@@ -1726,6 +1726,7 @@
     "value": "Value",
     "min": "Min",
     "max": "Max",
+    "toggleSign": "Flip sign (+/−)",
     "newCondition": "New",
     "newConditionHint": "Added from the selected transaction"
   },
