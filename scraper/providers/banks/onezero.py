@@ -1133,7 +1133,7 @@ class OneZeroScraper(ApiScraper):
         """
         account = portfolio["accounts"][0]
         cursor = None
-        movements: list[dict] = []
+        newest_first: list[dict] = []
 
         auth_headers = {"authorization": f"Bearer {self._access_token}"}
 
@@ -1160,28 +1160,31 @@ class OneZeroScraper(ApiScraper):
             )
 
             movements_data = result["movements"]
-            new_movements = movements_data["movements"]
+            newest_first.extend(movements_data["movements"])
             pagination = movements_data["pagination"]
-
-            # Prepend new movements (they come in reverse chronological order)
-            movements = new_movements + movements
             cursor = pagination["cursor"]
 
             if not pagination["hasMore"]:
                 break
 
-            # Check if we've gone past the start date
-            if movements and (
-                date.fromisoformat(_movement_date_str(movements[0])) < start_date
+            if newest_first and (
+                date.fromisoformat(_movement_date_str(newest_first[-1])) < start_date
             ):
                 break
 
-        # Sort by timestamp ascending
-        movements.sort(
-            key=lambda m: datetime.fromisoformat(
-                m["movementTimestamp"].replace("Z", "+00:00")
+        # The API lists movements newest first, and several can share one
+        # timestamp. The bank's own order breaks the tie, so the last
+        # movement really is the latest and carries the current balance.
+        movements = [
+            m
+            for _, m in sorted(
+                enumerate(newest_first),
+                key=lambda im: (
+                    datetime.fromisoformat(im[1]["movementTimestamp"]),
+                    -im[0],
+                ),
             )
-        )
+        ]
 
         # Filter to only include movements from start_date onwards, on the
         # same Israel-local basis the transaction date is stored with.
@@ -1191,7 +1194,6 @@ class OneZeroScraper(ApiScraper):
             if date.fromisoformat(_movement_date_str(m)) >= start_date
         ]
 
-        # Calculate balance from last movement's running balance
         balance = 0.0
         if movements:
             balance = float(movements[-1]["runningBalance"])
