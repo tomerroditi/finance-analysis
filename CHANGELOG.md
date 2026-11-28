@@ -1,3 +1,9 @@
+## v2.5.2 (2026-11-28)
+
+### Fix
+
+- **tagging-rules**: add a sign toggle to amount inputs for keypads without a minus key (#442)
+
 ## v2.5.1 (2026-11-28)
 
 ### Fix
