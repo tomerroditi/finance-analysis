@@ -28,6 +28,17 @@ certificates):
   block. Neither residential proxies, `show_browser`, delays, nor UA/JA3
   spoofing help — the gate is the client certificate, nothing else.
 
+## Second gate: TLS fingerprint (since ~2026-10)
+
+The cert alone stopped being enough: Cloudflare bot management also 403s
+clients whose TLS/HTTP2 handshake isn't a real browser's, even with the cert.
+`OneZeroScraper.initialize()` therefore sends through
+`scraper/utils/curl_transport.py` (an httpx transport over `curl_cffi`) with
+`TLS_IMPERSONATE_PROFILE` and `APP_USER_AGENT`. Measured 2026-11-28 against
+`/v1/devices/token`: `safari184_ios` + cert + the app UA returns 200;
+Chrome/Edge/Firefox profiles return 403, and Safari without the cert returns
+403. If the 403 returns, re-run that matrix before assuming the cert rotated.
+
 ## Why we can vendor it (and why it's safe to commit)
 
 The certificate is **bundled in the app's APK and shared across every

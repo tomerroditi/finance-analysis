@@ -1,7 +1,6 @@
 import logging
 import os
 import re
-import ssl
 from datetime import date, datetime, timedelta
 from typing import Optional
 
@@ -13,6 +12,7 @@ from scraper.exceptions import InvalidOtpError, ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
+from scraper.utils.curl_transport import CurlCffiTransport
 from scraper.utils.dates import utc_to_israel_date_str
 from scraper.utils.fetch import fetch_graphql, fetch_post
 from scraper.utils.otp_rate_limit import (
@@ -49,6 +49,15 @@ MTLS_MISSING_MESSAGE = (
 )
 
 
+# Since ~2026-10 Cloudflare also rejects non-browser TLS fingerprints, so a
+# plain httpx handshake is 403'd even with the certificate. Measured
+# 2026-11-28: the Safari-iOS handshake plus the app-style User-Agent plus the
+# client certificate passes; Chrome/Firefox/Edge profiles, and Safari without
+# the certificate, do not. Re-measure these if the 403 returns.
+TLS_IMPERSONATE_PROFILE = "safari184_ios"
+APP_USER_AGENT = "ONEZEROIL/4.4.2(530) Lokalize/1 Pixel MTLS"
+
+
 class OneZeroMtlsError(Exception):
     """Raised when OneZero's mTLS client certificate is unavailable.
 
@@ -58,27 +67,6 @@ class OneZeroMtlsError(Exception):
     the scrape proceed into an opaque Cloudflare 403.
     """
 
-
-def _build_mtls_ssl_context() -> ssl.SSLContext:
-    """Build an SSL context that presents the vendored client certificate.
-
-    Starts from the default (server-verifying, system-CA) context and loads
-    the bundled client cert/key so httpx presents them during the TLS
-    handshake. Passed to ``httpx.AsyncClient(verify=...)`` — the modern
-    replacement for the deprecated ``cert=`` argument, and the only way to
-    keep normal server verification while adding a client certificate.
-
-    Raises
-    ------
-    OneZeroMtlsError
-        When either bundled PEM file is missing.
-    """
-    if not os.path.isfile(MTLS_CERT_PATH) or not os.path.isfile(MTLS_KEY_PATH):
-        raise OneZeroMtlsError(MTLS_MISSING_MESSAGE)
-
-    context = ssl.create_default_context()
-    context.load_cert_chain(certfile=MTLS_CERT_PATH, keyfile=MTLS_KEY_PATH)
-    return context
 
 GET_CUSTOMER = """
 query GetCustomer {
@@ -855,10 +843,15 @@ class OneZeroScraper(ApiScraper):
             When the bundled certificate or key is absent — OneZero cannot be
             reached without them.
         """
+        if not os.path.isfile(MTLS_CERT_PATH) or not os.path.isfile(MTLS_KEY_PATH):
+            raise OneZeroMtlsError(MTLS_MISSING_MESSAGE)
         self.client = httpx.AsyncClient(
-            timeout=httpx.Timeout(30.0),
+            transport=CurlCffiTransport(
+                impersonate=TLS_IMPERSONATE_PROFILE,
+                cert=(MTLS_CERT_PATH, MTLS_KEY_PATH),
+            ),
+            headers={"User-Agent": APP_USER_AGENT},
             follow_redirects=True,
-            verify=_build_mtls_ssl_context(),
         )
 
     async def _trigger_two_factor_auth(self, phone_number: str) -> dict:
