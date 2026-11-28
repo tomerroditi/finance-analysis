@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import ssl
 from datetime import date
 from unittest.mock import AsyncMock, patch
 
@@ -581,16 +580,6 @@ class TestMutualTls:
         finally:
             asyncio.run(scraper.terminate(True))
 
-    def test_ssl_context_loads_the_real_cert_pair(self):
-        """The bundled cert + key load into an SSL context without error.
-
-        A near-end-to-end check: ``load_cert_chain`` parses and cross-checks
-        the cert against its private key, so this fails loudly if the vendored
-        pair is corrupt or mismatched.
-        """
-        context = onezero._build_mtls_ssl_context()
-        assert isinstance(context, ssl.SSLContext)
-
     def test_initialize_raises_when_cert_missing(self):
         """A missing bundled cert raises the actionable OneZeroMtlsError."""
         scraper = self._scraper()
@@ -599,22 +588,25 @@ class TestMutualTls:
                 asyncio.run(scraper.initialize())
 
     def test_initialize_presents_a_client_certificate(self):
-        """initialize() passes an mTLS-configured SSL context to httpx.
+        """initialize() sends through a browser-fingerprint transport with the cert.
 
-        Guards the wiring: the client must be built with ``verify=<context>``
-        carrying the client cert, not a bare default context.
+        Guards the wiring: Cloudflare rejects both a missing client cert and a
+        non-browser TLS fingerprint, so the transport must carry both, plus
+        the app User-Agent.
         """
         scraper = self._scraper()
-        sentinel = onezero._build_mtls_ssl_context()
         with patch(
-            "scraper.providers.banks.onezero._build_mtls_ssl_context",
-            return_value=sentinel,
-        ), patch(
+            "scraper.providers.banks.onezero.CurlCffiTransport"
+        ) as mock_transport, patch(
             "scraper.providers.banks.onezero.httpx.AsyncClient"
         ) as mock_client:
             asyncio.run(scraper.initialize())
+        _, transport_kwargs = mock_transport.call_args
+        assert transport_kwargs["impersonate"] == onezero.TLS_IMPERSONATE_PROFILE
+        assert transport_kwargs["cert"] == (onezero.MTLS_CERT_PATH, onezero.MTLS_KEY_PATH)
         _, kwargs = mock_client.call_args
-        assert kwargs["verify"] is sentinel
+        assert kwargs["transport"] is mock_transport.return_value
+        assert kwargs["headers"]["User-Agent"] == onezero.APP_USER_AGENT
 
 
 class TestLegacyLocalPhoneNumber:
