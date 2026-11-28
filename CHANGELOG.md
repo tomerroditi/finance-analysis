@@ -1,3 +1,9 @@
+## v2.5.3 (2026-11-28)
+
+### Fix
+
+- **scraper**: take OneZero's balance from the truly latest movement (#443)
+
 ## v2.5.2 (2026-11-28)
 
 ### Fix
