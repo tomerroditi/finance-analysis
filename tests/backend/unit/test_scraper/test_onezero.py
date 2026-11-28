@@ -553,6 +553,72 @@ class TestMovementDateBasis:
         ]
 
 
+class TestBalanceFromLatestMovement:
+    """The balance is the running balance of the bank's latest movement.
+
+    Movements arrive newest first and several can share a timestamp. A stable
+    ascending sort kept such a tie newest first, so the "last" movement was
+    the oldest of the tie and the account showed a balance from mid-day.
+    """
+
+    def _fetch(self, pages: list[list[dict]]):
+        """Run _fetch_portfolio_movements over canned pages, newest page first."""
+        scraper = _make_scraper()
+        scraper._access_token = "token"
+        scraper.client = None
+        portfolio = {
+            "portfolioId": "p1",
+            "portfolioNum": "12345",
+            "accounts": [{"accountId": "a1"}],
+        }
+        responses = [
+            {
+                "movements": {
+                    "movements": page,
+                    "pagination": {
+                        "cursor": f"c{i}",
+                        "hasMore": i < len(pages) - 1,
+                    },
+                }
+            }
+            for i, page in enumerate(pages)
+        ]
+
+        async def run():
+            with patch.object(
+                onezero, "fetch_graphql", new=AsyncMock(side_effect=responses)
+            ):
+                return await scraper._fetch_portfolio_movements(
+                    portfolio, date(2024, 3, 1)
+                )
+
+        return asyncio.run(run())
+
+    def test_tied_timestamps_take_the_bank_s_newest_movement(self):
+        """Three movements at one timestamp: the first one listed is the latest."""
+        ts = "2024-03-14T00:00:00Z"
+        result = self._fetch([[
+            _movement(movementId="c", movementTimestamp=ts, runningBalance="5000"),
+            _movement(movementId="b", movementTimestamp=ts, runningBalance="4000"),
+            _movement(movementId="a", movementTimestamp=ts, runningBalance="3000"),
+        ]])
+        assert result.balance == 5000.0
+        assert [t.identifier for t in result.transactions] == ["a", "b", "c"]
+
+    def test_a_tie_split_across_pages_keeps_the_bank_s_order(self):
+        """A tie straddling two pages still resolves to the newest movement."""
+        ts = "2024-03-14T00:00:00Z"
+        result = self._fetch([
+            [
+                _movement(movementId="c", movementTimestamp=ts, runningBalance="300"),
+                _movement(movementId="b", movementTimestamp=ts, runningBalance="200"),
+            ],
+            [_movement(movementId="a", movementTimestamp=ts, runningBalance="100")],
+        ])
+        assert result.balance == 300.0
+        assert [t.identifier for t in result.transactions] == ["a", "b", "c"]
+
+
 class TestMutualTls:
     """initialize() presents the vendored Cloudflare client certificate.
 
