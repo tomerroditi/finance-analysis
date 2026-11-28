@@ -1,3 +1,9 @@
+## v2.5.1 (2026-11-28)
+
+### Fix
+
+- **scraper**: pass Cloudflare TLS fingerprint check for OneZero (#441)
+
 ## v2.5.0 (2026-10-28)
 
 ### Feat
