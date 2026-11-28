@@ -131,6 +131,29 @@ test.describe("Auto-tagging rules manager + editor", () => {
     await expect(options.first()).toHaveText(/Equals/);
 
     await page.keyboard.press("Escape");
+
+    // --- Amount takes a negative value without a minus key ---
+    // Android's decimal keypad has no "-", so the amount input carries a ±
+    // button that flips the sign of what was typed.
+    await modal.getByRole("button", { name: /^Service$/ }).first().click();
+    await page
+      .getByRole("option", { name: /^Amount$/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    const amountInput = modal
+      .locator('input[placeholder="Value"]:visible')
+      .first();
+    await expect(amountInput).toHaveAttribute("inputmode", "decimal");
+    await amountInput.fill("100");
+    const signToggle = modal
+      .getByRole("button", { name: "Flip sign (+/−)" })
+      .first();
+    await signToggle.click();
+    await expect(amountInput).toHaveValue("-100");
+    await expect(signToggle).toHaveAttribute("aria-pressed", "true");
+    await signToggle.click();
+    await expect(amountInput).toHaveValue("100");
   });
 
   test("applying all rules surfaces a localized success toast", async ({

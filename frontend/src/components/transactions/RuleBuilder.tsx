@@ -54,6 +54,64 @@ const OPERATORS: Record<string, { value: string; labelKey: string }[]> = {
     ],
 };
 
+// Controlled type="number" inputs silently drop a lone "-" between keystrokes
+// (browsers omit it from e.target.value), making it impossible to type negative
+// numbers. Use type="text" with inputMode="decimal" for the mobile keypad, and
+// keep the raw string for partial input ("", "-", "12.", "-12.0") so the user
+// can finish typing — convert to Number only once the string round-trips.
+const parseNumericInput = (raw: string): string | number => {
+    if (raw === "" || raw === "-") return raw;
+    const num = Number(raw);
+    if (isNaN(num)) return raw;
+    if (String(num) !== raw) return raw;
+    return num;
+};
+
+const flipSign = (raw: string): string => (raw.startsWith("-") ? raw.slice(1) : `-${raw}`);
+
+interface SignedNumberInputProps {
+    value: string | number;
+    onChange: (value: string | number) => void;
+    placeholder: string;
+    className?: string;
+}
+
+// Android's decimal keypad (Gboard, Samsung) has no minus key, and an amount
+// rule is usually about an expense — a negative number. The ± button flips
+// the sign so a negative value can be entered from any keyboard.
+function SignedNumberInput({ value, onChange, placeholder, className = "" }: SignedNumberInputProps) {
+    const { t } = useTranslation();
+    const raw = String(value ?? "");
+    return (
+        <div
+            dir="ltr"
+            className={`flex items-stretch bg-[var(--surface)] border border-[var(--surface-light)] rounded focus-within:border-[var(--primary)] ${className}`}
+        >
+            <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChange(parseNumericInput(flipSign(raw)))}
+                aria-label={t("ruleBuilder.toggleSign")}
+                title={t("ruleBuilder.toggleSign")}
+                aria-pressed={raw.startsWith("-")}
+                className={`shrink-0 px-2.5 border-e border-[var(--surface-light)] text-sm font-bold transition-colors ${
+                    raw.startsWith("-") ? "text-red-400" : "text-[var(--text-muted)]"
+                } hover:bg-[var(--surface-light)]/50`}
+            >
+                ±
+            </button>
+            <input
+                type="text"
+                inputMode="decimal"
+                placeholder={placeholder}
+                value={raw}
+                onChange={(e) => onChange(parseNumericInput(e.target.value))}
+                className="flex-1 min-w-0 w-full bg-transparent px-2 py-1.5 text-sm @min-[28rem]:text-xs outline-none"
+            />
+        </div>
+    );
+}
+
 export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted }: RuleBuilderProps) {
     const { t } = useTranslation();
     const isGroup = value.type === "AND" || value.type === "OR";
@@ -180,19 +238,6 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
     const operators = OPERATORS[fieldDef.type] || OPERATORS.text;
     const isHighlighted = !!highlighted?.has(value);
 
-    // Controlled type="number" inputs silently drop a lone "-" between keystrokes
-    // (browsers omit it from e.target.value), making it impossible to type negative
-    // numbers. Use type="text" with inputMode="decimal" for the mobile keypad, and
-    // keep the raw string for partial input ("", "-", "12.", "-12.0") so the user
-    // can finish typing — convert to Number only once the string round-trips.
-    const parseNumericInput = (raw: string): string | number => {
-        if (raw === "" || raw === "-") return raw;
-        const num = Number(raw);
-        if (isNaN(num)) return raw;
-        if (String(num) !== raw) return raw;
-        return num;
-    };
-
     // The row lays out on its own width, not the viewport's: the editor's
     // desktop split pane can be narrower than a phone on a tablet-sized
     // window, and every nested group takes another indent off it.
@@ -240,37 +285,39 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
 
                 {value.operator === "between" ? (
                     <div className="row-start-3 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 flex items-center gap-1 @min-[28rem]:flex-1">
-                        <input
-                            type="text"
-                            inputMode="decimal"
+                        <SignedNumberInput
                             placeholder={t("ruleBuilder.min")}
                             value={Array.isArray(value.value) ? value.value[0] : ""}
-                            onChange={(e) => onChange({
+                            onChange={(next) => onChange({
                                 ...value,
-                                value: [parseNumericInput(e.target.value), Array.isArray(value.value) ? value.value[1] : 0]
+                                value: [next, Array.isArray(value.value) ? value.value[1] : 0]
                             })}
-                            className="flex-1 min-w-0 @min-[28rem]:w-20 @min-[28rem]:flex-initial bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1.5 text-sm @min-[28rem]:text-xs outline-none focus:border-[var(--primary)]"
+                            className="flex-1 min-w-0 @min-[28rem]:w-24 @min-[28rem]:flex-initial"
                         />
                         <span className="text-xs text-[var(--text-muted)]">-</span>
-                        <input
-                            type="text"
-                            inputMode="decimal"
+                        <SignedNumberInput
                             placeholder={t("ruleBuilder.max")}
                             value={Array.isArray(value.value) ? value.value[1] : ""}
-                            onChange={(e) => onChange({
+                            onChange={(next) => onChange({
                                 ...value,
-                                value: [Array.isArray(value.value) ? value.value[0] : 0, parseNumericInput(e.target.value)]
+                                value: [Array.isArray(value.value) ? value.value[0] : 0, next]
                             })}
-                            className="flex-1 min-w-0 @min-[28rem]:w-20 @min-[28rem]:flex-initial bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1.5 text-sm @min-[28rem]:text-xs outline-none focus:border-[var(--primary)]"
+                            className="flex-1 min-w-0 @min-[28rem]:w-24 @min-[28rem]:flex-initial"
                         />
                     </div>
+                ) : isNumberField ? (
+                    <SignedNumberInput
+                        placeholder={t("ruleBuilder.value")}
+                        value={typeof value.value === "string" || typeof value.value === "number" ? value.value : ""}
+                        onChange={(next) => onChange({ ...value, value: next })}
+                        className="row-start-3 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 @min-[28rem]:flex-1 @min-[28rem]:min-w-20"
+                    />
                 ) : (
                     <input
                         type="text"
-                        inputMode={isNumberField ? "decimal" : undefined}
                         placeholder={t("ruleBuilder.value")}
                         value={value.value != null && typeof value.value !== "boolean" && !Array.isArray(value.value) ? value.value : ""}
-                        onChange={(e) => onChange({ ...value, value: isNumberField ? parseNumericInput(e.target.value) : e.target.value })}
+                        onChange={(e) => onChange({ ...value, value: e.target.value })}
                         className="row-start-3 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 @min-[28rem]:flex-1 @min-[28rem]:min-w-20 bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1.5 text-sm @min-[28rem]:text-xs outline-none focus:border-[var(--primary)]"
                     />
                 )}

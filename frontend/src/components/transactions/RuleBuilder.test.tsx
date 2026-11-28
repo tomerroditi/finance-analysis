@@ -104,6 +104,64 @@ describe("RuleBuilder amount input", () => {
     });
 });
 
+describe("RuleBuilder sign toggle", () => {
+    const amountNode = (value: ConditionNode["value"], operator: ConditionNode["operator"] = "lte"): ConditionNode => ({
+        type: "CONDITION",
+        field: "amount",
+        operator,
+        value,
+    });
+
+    it("makes a typed amount negative without a minus key", async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode("")} />);
+
+        await user.type(screen.getByPlaceholderText("Value"), "100");
+        await user.click(screen.getByRole("button", { name: "Flip sign (+/−)" }));
+
+        expect(screen.getByTestId("captured-value").textContent).toBe("-100");
+        expect((screen.getByPlaceholderText("Value") as HTMLInputElement).value).toBe("-100");
+    });
+
+    it("flips a negative amount back to positive", async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode(-40)} />);
+
+        await user.click(screen.getByRole("button", { name: "Flip sign (+/−)" }));
+
+        expect(screen.getByTestId("captured-value").textContent).toBe("40");
+    });
+
+    it("starts an empty amount with a minus so the digits typed next are negative", async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode("")} />);
+
+        await user.click(screen.getByRole("button", { name: "Flip sign (+/−)" }));
+        await user.type(screen.getByPlaceholderText("Value"), "75");
+
+        expect(screen.getByTestId("captured-value").textContent).toBe("-75");
+    });
+
+    it("flips each 'between' bound on its own", async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode([50, 200], "between")} />);
+
+        const [minToggle, maxToggle] = screen.getAllByRole("button", { name: "Flip sign (+/−)" });
+        await user.click(maxToggle);
+        await user.click(minToggle);
+
+        expect(screen.getByTestId("captured-value").textContent).toBe("[-50,-200]");
+    });
+
+    it("offers no sign toggle on a text field", () => {
+        renderWithProviders(
+            <StatefulRuleBuilder initial={{ type: "CONDITION", field: "description", operator: "contains", value: "" }} />,
+        );
+
+        expect(screen.queryByRole("button", { name: "Flip sign (+/−)" })).toBeNull();
+    });
+});
+
 describe("RuleBuilder highlighted conditions", () => {
     function HighlightedRuleBuilder({ initial, highlighted }: { initial: ConditionNode; highlighted: WeakSet<ConditionNode> }) {
         const [node, setNode] = useState<ConditionNode>(initial);
