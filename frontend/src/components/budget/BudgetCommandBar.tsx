@@ -13,6 +13,12 @@ interface PeriodNavProps {
   todayTitle: string;
   /** Year labels are numerals only and need an explicit LTR run under RTL. */
   ltr?: boolean;
+  /**
+   * The label's fixed width from `md:` up. Below it the stepper fills what
+   * its row leaves — constant within the page, so the arrows still don't
+   * jump between months, and wide enough for the full month name whatever
+   * font the platform renders it in.
+   */
   widthClass?: string;
 }
 
@@ -42,15 +48,15 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
   onToday,
   todayTitle,
   ltr = false,
-  widthClass = "w-32 md:w-40",
+  widthClass = "md:w-40",
 }) => {
   const { t } = useTranslation();
   const isRtl = i18n.language === "he";
 
   return (
-    <div className="flex items-center gap-1 md:gap-2 min-w-0">
+    <div className="flex flex-1 md:flex-none items-center gap-1 md:gap-2 min-w-0">
       <div
-        className={`flex items-center min-w-0 rounded-xl border border-[var(--surface-light)] bg-[var(--surface-light)]/30 ${BAR_CONTROL}`}
+        className={`flex flex-1 md:flex-none items-center min-w-0 rounded-xl border border-[var(--surface-light)] bg-[var(--surface-light)]/30 ${BAR_CONTROL}`}
       >
         <button
           onClick={onPrev}
@@ -63,7 +69,7 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
           // Fixed width keeps the arrows from jumping between months, but it
           // must still be able to shrink: at a narrow width the whole nav
           // group is otherwise un-shrinkable and pushes the page sideways.
-          className={`px-1 text-center text-sm md:text-base font-semibold text-[var(--text-default)] select-none truncate max-w-full ${widthClass}`}
+          className={`flex-1 md:flex-none min-w-0 px-1 text-center text-sm md:text-base font-semibold text-[var(--text-default)] select-none truncate max-w-full ${widthClass}`}
           {...(ltr ? { dir: "ltr" } : {})}
         >
           {label}

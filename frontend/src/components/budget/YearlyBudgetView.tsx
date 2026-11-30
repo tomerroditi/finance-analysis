@@ -254,7 +254,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
           onToday={() => setYear(currentYear)}
           todayTitle={t("budget.yearly.currentYear")}
           ltr
-          widthClass="w-20 md:w-24"
+          widthClass="md:w-24"
         />
       </BudgetCommandBar>
 
