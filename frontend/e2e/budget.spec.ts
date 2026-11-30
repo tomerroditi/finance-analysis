@@ -34,7 +34,7 @@ test.describe("Budget", () => {
   // navigation, collapse/expand toggles), so they run as one journey on a
   // single navigation — the /budget cold load is the expensive step and it
   // used to be paid once per assertion group (8×).
-  test("tabs, month navigation, trend figure, card toggles, and projects jump on one load", async ({
+  test("tabs, month navigation, month strip, card toggles, and projects jump on one load", async ({
     page,
   }) => {
     await navigateTo(page, "/budget");
@@ -74,13 +74,25 @@ test.describe("Budget", () => {
     await nextMonth.click();
     await expect(monthLabel).toHaveText(initialMonth ?? "");
 
-    // --- The band carries the cap, how many rules are over, and days left ---
-    // No charts on the monthly ledger: the band's budget-vs-actual figure and
-    // each row's sparkline were removed (the Overview keeps the history), and
-    // so was "Biggest overspend" — the sorted list already puts it on top.
+    // A month column in the band opens that month, and the strip follows.
+    const stripColumns = page.getByTestId("month-trend-strip").getByRole("button");
+    await expect(stripColumns.nth(1)).toBeVisible({ timeout: 30_000 });
+    const currentIndex = await stripColumns.evaluateAll((cols) =>
+      cols.findIndex((col) => col.getAttribute("aria-current") === "date"),
+    );
+    expect(currentIndex).toBeGreaterThan(0);
+    await stripColumns.nth(currentIndex - 1).click();
+    await expect(monthLabel).not.toHaveText(initialMonth ?? "");
+    await expect(stripColumns.nth(currentIndex - 1)).toHaveAttribute("aria-current", "date");
+    await nextMonth.click();
+    await expect(monthLabel).toHaveText(initialMonth ?? "");
+
+    // --- The band carries the cap, how many rules are over, days left and
+    // the month strip. Rows carry no sparkline of their own, and "Biggest
+    // overspend" is gone — sorted by % used, the list already puts it on top.
     const band = page.getByTestId("budget-status-band");
     await expect(band).toBeVisible();
-    await expect(band.getByText(/Budget vs Actual/i)).toHaveCount(0);
+    await expect(band.getByText(/Budget vs Actual/i)).toBeVisible();
     await expect(band.getByText(/Biggest overspend/i)).toHaveCount(0);
     await expect(page.getByTestId("rule-sparkline")).toHaveCount(0);
     await expect(band.getByText(/^Over budget$/i)).toBeVisible();
@@ -90,6 +102,19 @@ test.describe("Budget", () => {
     const overCount = Number(await band.getByTestId("over-budget-count").textContent());
     await expect(segments.and(page.locator('[data-health="over"]'))).toHaveCount(overCount);
     await expect(segments.first()).toHaveAttribute("aria-label", /: /);
+
+    // --- Budget vs actual: one column per month, the viewed one current ---
+    const monthStrip = band.getByTestId("month-trend-strip");
+    const monthColumns = monthStrip.getByRole("button");
+    await expect(monthColumns.first()).toBeVisible();
+    expect(await monthColumns.count()).toBeGreaterThan(1);
+    const viewedColumn = monthStrip.locator('[aria-current="date"]');
+    await expect(viewedColumn).toHaveCount(1);
+    // Its accessible name carries the figures, so the bar is not colour alone.
+    await expect(viewedColumn).toHaveAttribute("aria-label", /spent of/);
+    // One budget mark per budgeted month, and none clipped to the top: the
+    // scale always clears the highest budget.
+    await expect(monthStrip.getByTestId("month-budget-mark").first()).toBeVisible();
 
     // --- Sorting the rule cards ---
     const ruleNames = async () =>
@@ -319,6 +344,26 @@ test.describe("Budget", () => {
     const listBox = (await txList.boundingBox())!;
     expect(listBox.x - cardBox.x).toBeGreaterThanOrEqual(8);
     expect(cardBox.x + cardBox.width - (listBox.x + listBox.width)).toBeLessThan(4);
+
+    // --- The month stepper, freshness chip and Add Rule share one row: the
+    // chip and the button shrink to their icons, keeping their names ---
+    const addRule = page.getByRole("button", { name: "Add Rule" });
+    const stepper = page.getByRole("button", { name: "Previous" }).first();
+    const addBox = (await addRule.boundingBox())!;
+    const stepperBox = (await stepper.boundingBox())!;
+    expect(Math.abs(addBox.y + addBox.height / 2 - (stepperBox.y + stepperBox.height / 2))).toBeLessThan(4);
+    // The month name fits whole.
+    const monthHeading = page.locator("h2").filter({ hasText: /\d{4}/ }).first();
+    expect(
+      await monthHeading.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+
+    // --- The month strip scrolls sideways inside the band, never the page ---
+    const monthStrip = page.getByTestId("month-trend-strip");
+    await expect(monthStrip.locator('[aria-current="date"]')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+    ).toBe(true);
 
     // --- The tab bar scrolls at this width, so the tab you switch to is not
     // necessarily inside it: Projects is the last of four and starts out of

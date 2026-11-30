@@ -42,7 +42,7 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
   onToday,
   todayTitle,
   ltr = false,
-  widthClass = "w-28 md:w-40",
+  widthClass = "w-32 md:w-40",
 }) => {
   const { t } = useTranslation();
   const isRtl = i18n.language === "he";

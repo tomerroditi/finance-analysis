@@ -839,7 +839,8 @@
     "trend": {
       "title": "תקציב מול ביצוע",
       "budget": "תקציב",
-      "aheadOfPace": "מקדים את הקצב"
+      "aheadOfPace": "מקדים את הקצב",
+      "monthSummary": "{{month}}: הוצאו {{spent}} מתוך {{budget}}"
     },
     "yearly": {
       "tab": "שנתי",
@@ -982,7 +983,8 @@
       "over": "{{name}}: חריגה מהתקציב",
       "near": "{{name}}: קרוב לגבול",
       "ok": "{{name}}: בתקציב"
-    }
+    },
+    "alsoThisMonth": "עוד החודש"
   },
   "budgetAlerts": {
     "title": "התראות תקציב",

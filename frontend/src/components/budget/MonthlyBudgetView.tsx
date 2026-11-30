@@ -20,6 +20,7 @@ import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
 import { sortRules, useRuleSort } from "./ruleSort";
 import { RuleSortControl } from "./RuleSortControl";
 import { RuleHealthStrip } from "./RuleHealthStrip";
+import { MonthTrendStrip, type MonthTrendPoint } from "./MonthTrendStrip";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
 import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
 import { useIsAnyScraping } from "../../stores/scrapingStore";
@@ -32,6 +33,9 @@ import { qkPrefix } from "../../services/queryKeys";
 import { monthlyRulePlan } from "./budgetPlans";
 import { isTotalBudget, monthTransactions } from "./monthTransactions";
 import { prefetchNeighbourMonths } from "./prefetchNeighbourMonths";
+
+/** The longest history `GET /budget/trend` serves in one request. */
+const TREND_MONTHS = 36;
 
 interface BudgetRule {
   id: number;
@@ -88,6 +92,23 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     queryKey: qk.budget.analysis(year, month, includeSplitParents),
     queryFn: () =>
       budgetApi.getAnalysis(year, month, includeSplitParents).then((res) => res.data),
+    placeholderData: keepPreviousData,
+  });
+
+  // One series for the month strip, ending at the later of today's month and
+  // the viewed one — so browsing back through history reuses one request, and
+  // a viewed future month still has its column.
+  const viewedIdx = year * 12 + (month - 1);
+  const todayIdx = today.getFullYear() * 12 + today.getMonth();
+  const trendEnd = Math.max(viewedIdx, todayIdx);
+  const trendEndYear = Math.floor(trendEnd / 12);
+  const trendEndMonth = (trendEnd % 12) + 1;
+  const { data: trendPoints } = useQuery({
+    queryKey: qk.budget.trend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents),
+    queryFn: () =>
+      budgetApi
+        .getTrend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents)
+        .then((res) => res.data),
     placeholderData: keepPreviousData,
   });
 
@@ -300,10 +321,11 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       actions={
         <button
           onClick={openAddModal}
-          className={`inline-flex items-center justify-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+          aria-label={t("budget.addRule")}
+          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
         >
           <Plus size={18} className="shrink-0" />
-          {t("budget.addRule")}
+          <span className="hidden sm:inline">{t("budget.addRule")}</span>
         </button>
       }
     >
@@ -348,8 +370,31 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   // row needs the same test to decide whether the goals half exists at all.
   const hasGoalMovement = (analysis?.savings_goals?.goals?.length ?? 0) > 0;
   const monthProjects = (project_spending?.projects ?? []) as ProjectSpendingItem[];
+  const hasExtras =
+    hasGoalMovement ||
+    monthProjects.length > 0 ||
+    (analysis?.pending_refunds?.items?.length ?? 0) > 0;
 
   const totalItem = rules.find((i: BudgetAnalysisItem) => isTotalBudget(i.rule));
+
+  // `/budget/trend` is read-only, while the analysis auto-fills an empty
+  // month, so the viewed month's column is read off the analysis on screen.
+  const monthPoints: MonthTrendPoint[] = (() => {
+    const points = (trendPoints ?? []).map((point) =>
+      point.year === year && point.month === month && totalItem
+        ? {
+            year,
+            month,
+            budget: totalItem.rule.amount,
+            actual: Math.max(totalItem.current_amount, 0),
+          }
+        : { year: point.year, month: point.month, budget: point.budget, actual: point.actual },
+    );
+    // Only months with something to show: the history starts at the first
+    // month that had a budget or spending.
+    const first = points.findIndex((point) => point.budget > 0 || point.actual > 0);
+    return first === -1 ? [] : points.slice(first);
+  })();
 
   const budgetedRules = budgetRules.filter((item) => (item.rule.amount || 0) > 0);
   // A rule's net can be negative when refunds exceed spend. Clamp to 0 so a
@@ -501,6 +546,15 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
             </span>
           }
         >
+          <MonthTrendStrip
+            points={monthPoints}
+            year={year}
+            month={month}
+            onSelect={(y, m) => {
+              setYear(y);
+              setMonth(m);
+            }}
+          />
           {showTotalTransactions && (
             <TransactionCollapsibleList
               transactions={monthTransactions<Transaction>(rules)}
@@ -545,32 +599,46 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         </div>
       )}
 
-      {/* Goals and projects share one row, half each. Both are month summaries
-          that sit beside the ledger rather than in it, and neither earns a full
-          row alone — projects used to ride in the 272px rail beside the ledger,
-          which left a tall column of empty space under it and was too narrow
-          for the transaction lists it now expands to. Either half takes the
-          whole row when the other has nothing to show. */}
-      {(hasGoalMovement || monthProjects.length > 0) && (
-        <div className="flex flex-col xl:flex-row items-start gap-1.5">
-          {hasGoalMovement && (
-            <div className="w-full min-w-0 xl:flex-1">
-              <SavingsGoalsBudgetSection month={analysis?.savings_goals} />
+      {/* Goals, projects and refunds sit beside the ledger rather than in
+          it, so they share a shaded region of their own — the shade behind
+          the cards is what separates them from the rule rows above. */}
+      {hasExtras && (
+        <section
+          data-testid="budget-extras"
+          aria-label={t("budget.alsoThisMonth")}
+          className="rounded-2xl bg-[var(--surface-light)]/25 p-1.5 md:p-2 space-y-1.5"
+        >
+          <p className="px-1.5 pt-0.5 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+            {t("budget.alsoThisMonth")}
+          </p>
+          {/* Goals and projects share one row, half each. Both are month summaries
+              that sit beside the ledger rather than in it, and neither earns a full
+              row alone — projects used to ride in the 272px rail beside the ledger,
+              which left a tall column of empty space under it and was too narrow
+              for the transaction lists it now expands to. Either half takes the
+              whole row when the other has nothing to show. */}
+          {(hasGoalMovement || monthProjects.length > 0) && (
+            <div className="flex flex-col xl:flex-row items-start gap-1.5">
+              {hasGoalMovement && (
+                <div className="w-full min-w-0 xl:flex-1">
+                  <SavingsGoalsBudgetSection month={analysis?.savings_goals} />
+                </div>
+              )}
+              {monthProjects.length > 0 && (
+                <div className="w-full min-w-0 xl:flex-1">
+                  <ProjectsThisMonthSummary
+                    projects={monthProjects}
+                    onViewAll={onViewProjects}
+                  />
+                </div>
+              )}
             </div>
           )}
-          {monthProjects.length > 0 && (
-            <div className="w-full min-w-0 xl:flex-1">
-              <ProjectsThisMonthSummary
-                projects={monthProjects}
-                onViewAll={onViewProjects}
-              />
-            </div>
-          )}
-        </div>
-      )}
 
-      {analysis?.pending_refunds && (
-        <PendingRefundsSection pendingRefunds={analysis.pending_refunds} />
+          {analysis?.pending_refunds && (
+            <PendingRefundsSection pendingRefunds={analysis.pending_refunds} />
+          )}
+        </section>
       )}
 
       <BudgetRuleModal
