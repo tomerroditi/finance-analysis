@@ -54,6 +54,7 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
 
   const staleValue = isStale ? "opacity-60" : "";
   const pair = stats.length === 2;
+  const single = stats.length === 1;
 
   const heading = (
     <span className="flex items-center gap-1.5 min-w-0 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
@@ -102,7 +103,7 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
         {/* Two stats share the phone row (the wide one takes the slack);
             three keep the 3-column grid with the wide one on its own row. */}
         <div
-          className={`grid ${pair ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-3"} xl:flex xl:flex-1 xl:items-start gap-2 xl:gap-5 min-w-0 xl:border-s xl:border-[var(--surface-light)] xl:ps-5`}
+          className={`grid ${single ? "grid-cols-1" : pair ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-3"} xl:flex xl:flex-1 xl:items-start gap-2 xl:gap-5 min-w-0 xl:border-s xl:border-[var(--surface-light)] xl:ps-5`}
         >
           {stats.map((stat) => (
             <div

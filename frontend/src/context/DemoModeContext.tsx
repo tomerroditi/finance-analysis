@@ -121,6 +121,15 @@ export function DemoModeProvider({
   );
 }
 
+/**
+ * Whether this browser is in Demo Mode, or `false` outside a provider — for
+ * shared presentational components that render in tests without one.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useIsDemoMode(): boolean {
+  return useContext(DemoModeContext)?.isDemoMode ?? false;
+}
+
 // eslint-disable-next-line react-refresh/only-export-components
 export function useDemoMode() {
   const context = useContext(DemoModeContext);

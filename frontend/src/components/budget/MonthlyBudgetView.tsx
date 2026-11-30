@@ -19,7 +19,6 @@ import { BudgetNoticeLine } from "./BudgetNoticeLine";
 import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
 import { sortRules, useRuleSort } from "./ruleSort";
 import { RuleSortControl } from "./RuleSortControl";
-import { RuleHealthStrip } from "./RuleHealthStrip";
 import { MonthTrendStrip, type MonthTrendPoint } from "./MonthTrendStrip";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
 import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
@@ -396,41 +395,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     return first === -1 ? [] : points.slice(first);
   })();
 
-  const budgetedRules = budgetRules.filter((item) => (item.rule.amount || 0) > 0);
-  // A rule's net can be negative when refunds exceed spend. Clamp to 0 so a
-  // refund is never counted as overspend.
-  const overCount = budgetedRules.filter(
-    (item) => Math.max(item.current_amount || 0, 0) > item.rule.amount,
-  ).length;
-
   const stats: BandStat[] = [
-    {
-      key: "health",
-      label: t("budget.overBudgetStat"),
-      grow: true,
-      value: (
-        <span className="block">
-          <span className="flex items-baseline gap-1">
-            <span
-              className={`text-lg md:text-xl font-bold ${overCount > 0 ? "text-rose-400" : "text-emerald-400"}`}
-              data-testid="over-budget-count"
-            >
-              {overCount}
-            </span>
-            <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
-              {t("budget.ofRules", { count: budgetedRules.length })}
-            </span>
-          </span>
-          <RuleHealthStrip
-            rules={budgetedRules.map((item) => ({
-              name: item.rule.name,
-              spent: item.current_amount,
-              total: item.rule.amount,
-            }))}
-          />
-        </span>
-      ),
-    },
     {
       key: "daysLeft",
       label: t("budget.daysLeft"),
@@ -577,10 +542,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           title={t("emptyStates.budget.title")}
           description={t("emptyStates.budget.description")}
           cta={{ label: t("budget.addRule"), onClick: () => setIsRuleModalOpen(true) }}
-          secondary={{
-            label: t("emptyStates.tryDemoMode"),
-            onClick: () => setShowDemoConfirm(true),
-          }}
+          demoOffer={() => setShowDemoConfirm(true)}
           footer={
             showDemoConfirm ? (
               <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />

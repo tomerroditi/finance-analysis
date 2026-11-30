@@ -970,19 +970,11 @@
       "unlink": "הסרת הקישור",
       "failed": "קישור התקציב ליעד נכשל"
     },
-    "overBudgetStat": "חריגה מתקציב",
-    "ofRules_one": "מתוך כלל {{count}}",
-    "ofRules_other": "מתוך {{count}} כללים",
     "sort": {
       "label": "מיון",
       "percent": "% ניצול",
       "amount": "סכום",
       "name": "א–ת"
-    },
-    "health": {
-      "over": "{{name}}: חריגה מהתקציב",
-      "near": "{{name}}: קרוב לגבול",
-      "ok": "{{name}}: בתקציב"
     },
     "alsoThisMonth": "עוד החודש"
   },

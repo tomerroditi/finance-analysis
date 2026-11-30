@@ -1,5 +1,7 @@
 import { Fragment, type ComponentType, type ReactNode } from "react";
 import { type LucideProps } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { useIsDemoMode } from "../../context/DemoModeContext";
 import { ForwardArrow } from "./ForwardArrow";
 
 interface EmptyStateProps {
@@ -32,6 +34,13 @@ interface EmptyStateProps {
     onClick: () => void;
   };
   /**
+   * Offer "Try demo mode" as the secondary action. The empty state owns the
+   * label and hides the offer while this browser is already in Demo Mode —
+   * an empty demo page offering demo mode is a dead end. Ignored when
+   * `secondary` is given.
+   */
+  demoOffer?: () => void;
+  /**
    * Optional fully-rendered footer slot for cases where the action isn't
    * a single button (e.g. inline confirmation dialogs).
    */
@@ -45,8 +54,8 @@ interface EmptyStateProps {
  * Per-page empty-state placeholder with an optional 3-step onboarding flow
  * and a single primary CTA.
  *
- * The component is presentational: callers are responsible for translating
- * all string props via i18next before passing them in.
+ * Callers translate every string prop before passing it in; the one label
+ * the component supplies itself is the demo offer's.
  */
 export function EmptyState({
   icon: Icon,
@@ -54,11 +63,19 @@ export function EmptyState({
   description,
   steps,
   cta,
-  secondary,
+  secondary: secondaryProp,
+  demoOffer,
   footer,
   size = "page",
   className = "",
 }: EmptyStateProps) {
+  const { t } = useTranslation();
+  const isDemoMode = useIsDemoMode();
+  const secondary =
+    secondaryProp ??
+    (demoOffer && !isDemoMode
+      ? { label: t("emptyStates.tryDemoMode"), onClick: demoOffer }
+      : undefined);
   const isPage = size === "page";
 
   const containerClasses = isPage

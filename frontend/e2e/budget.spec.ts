@@ -87,21 +87,24 @@ test.describe("Budget", () => {
     await nextMonth.click();
     await expect(monthLabel).toHaveText(initialMonth ?? "");
 
-    // --- The band carries the cap, how many rules are over, days left and
-    // the month strip. Rows carry no sparkline of their own, and "Biggest
-    // overspend" is gone — sorted by % used, the list already puts it on top.
+    // --- A month before any budget, opened in Demo Mode: its empty state
+    // offers to add a rule, not to "try demo mode" — that's where we are ---
+    await stripColumns.first().click();
+    await expect(page.getByText("No budgets configured")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add Rule" }).last()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Try demo mode/i })).toHaveCount(0);
+    await page.getByRole("button", { name: "Today" }).click();
+    await expect(monthLabel).toHaveText(initialMonth ?? "");
+
+    // --- The band carries the cap, days left and the month strip. No
+    // over-budget count (the rows' own colours say it), no per-row sparkline,
+    // and no "Biggest overspend" — sorted by % used, the list puts it first.
     const band = page.getByTestId("budget-status-band");
     await expect(band).toBeVisible();
     await expect(band.getByText(/Budget vs Actual/i)).toBeVisible();
     await expect(band.getByText(/Biggest overspend/i)).toHaveCount(0);
+    await expect(band.getByText(/^Over budget$/i)).toHaveCount(0);
     await expect(page.getByTestId("rule-sparkline")).toHaveCount(0);
-    await expect(band.getByText(/^Over budget$/i)).toBeVisible();
-    // One strip segment per budgeted rule, each named, worst first.
-    const segments = band.getByTestId("rule-health-strip").locator("[data-health]");
-    await expect(segments.first()).toBeVisible();
-    const overCount = Number(await band.getByTestId("over-budget-count").textContent());
-    await expect(segments.and(page.locator('[data-health="over"]'))).toHaveCount(overCount);
-    await expect(segments.first()).toHaveAttribute("aria-label", /: /);
 
     // --- Budget vs actual: one column per month, the viewed one current ---
     const monthStrip = band.getByTestId("month-trend-strip");
@@ -372,9 +375,18 @@ test.describe("Budget", () => {
     expect(Math.abs(labelBox.y + labelBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThan(6);
     expect(editBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
 
-    // --- The month strip scrolls sideways inside the band, never the page ---
+    // --- The month strip scrolls sideways inside the band, never the page.
+    // It reaches back past the first month with a budget (months with only
+    // spending get a column too), so the demo history overflows a phone. ---
     const monthStrip = page.getByTestId("month-trend-strip");
-    await expect(monthStrip.locator('[aria-current="date"]')).toBeVisible();
+    await expect(monthStrip.locator('[aria-current="date"]')).toBeInViewport();
+    const overflow = await monthStrip.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeGreaterThan(0);
+    const scrolledFrom = await monthStrip.evaluate((el) => el.scrollLeft);
+    await monthStrip.evaluate((el) => el.scrollBy({ left: -200 }));
+    await expect
+      .poll(() => monthStrip.evaluate((el) => el.scrollLeft))
+      .toBeLessThan(scrolledFrom);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
     ).toBe(true);
