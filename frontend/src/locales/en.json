@@ -767,7 +767,6 @@
     "over": "over",
     "onTrackLabel": "on track",
     "overBudgetLabel": "over budget",
-    "allGood": "All good!",
     "daysLeft_one": "{{count}} day left",
     "daysLeft_other": "{{count}} days left",
     "freshness": {
@@ -883,7 +882,6 @@
     "projectBurn": "Burn-down",
     "goals": {
       "title": "Savings goals this month",
-      "into": "Into savings goals",
       "added": "{{amount}} added",
       "income": "{{amount}} income",
       "spent": "{{amount}} spent",

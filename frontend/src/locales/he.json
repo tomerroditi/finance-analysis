@@ -778,7 +778,6 @@
     "over": "חריגה",
     "onTrackLabel": "בתקציב",
     "overBudgetLabel": "חריגה מתקציב",
-    "allGood": "הכל בסדר!",
     "daysLeft_one": "נותר יום אחד",
     "daysLeft_other": "נותרו {{count}} ימים",
     "freshness": {
@@ -894,7 +893,6 @@
     "projectBurn": "קצב שריפה",
     "goals": {
       "title": "יעדי חיסכון החודש",
-      "into": "ליעדי חיסכון",
       "added": "{{amount}} נוספו",
       "income": "{{amount}} הכנסה",
       "spent": "{{amount}} הוצאו",
