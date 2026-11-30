@@ -34,7 +34,7 @@ test.describe("Budget", () => {
   // navigation, collapse/expand toggles), so they run as one journey on a
   // single navigation — the /budget cold load is the expensive step and it
   // used to be paid once per assertion group (8×).
-  test("tabs, month navigation, trend figure, card toggles, and projects jump on one load", async ({
+  test("tabs, month navigation, month strip, card toggles, and projects jump on one load", async ({
     page,
   }) => {
     await navigateTo(page, "/budget");
@@ -74,23 +74,106 @@ test.describe("Budget", () => {
     await nextMonth.click();
     await expect(monthLabel).toHaveText(initialMonth ?? "");
 
-    // --- Budget-vs-actual lives in the summary band, not a card of its own ---
-    // The dedicated rail chart was removed: it restated the band's trend
-    // figure, so the band is now the only place this appears.
+    // A month column in the band opens that month, and the strip follows.
+    const stripColumns = page.getByTestId("month-trend-strip").getByRole("button");
+    await expect(stripColumns.nth(1)).toBeVisible({ timeout: 30_000 });
+    const currentIndex = await stripColumns.evaluateAll((cols) =>
+      cols.findIndex((col) => col.getAttribute("aria-current") === "date"),
+    );
+    expect(currentIndex).toBeGreaterThan(0);
+    await stripColumns.nth(currentIndex - 1).click();
+    await expect(monthLabel).not.toHaveText(initialMonth ?? "");
+    await expect(stripColumns.nth(currentIndex - 1)).toHaveAttribute("aria-current", "date");
+    await nextMonth.click();
+    await expect(monthLabel).toHaveText(initialMonth ?? "");
+
+    // --- A month before any budget, opened in Demo Mode: its empty state
+    // offers to add a rule, not to "try demo mode" — that's where we are ---
+    await stripColumns.first().click();
+    await expect(page.getByText("No budgets configured")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add Rule" }).last()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Try demo mode/i })).toHaveCount(0);
+    await page.getByRole("button", { name: "Today" }).click();
+    await expect(monthLabel).toHaveText(initialMonth ?? "");
+
+    // --- The band carries the cap, days left and the month strip. No
+    // over-budget count (the rows' own colours say it), no per-row sparkline,
+    // and no "Biggest overspend" — sorted by % used, the list puts it first.
     const band = page.getByTestId("budget-status-band");
     await expect(band).toBeVisible();
     await expect(band.getByText(/Budget vs Actual/i)).toBeVisible();
-    await expect(page.locator(".recharts-wrapper")).toHaveCount(0);
+    await expect(band.getByText(/Biggest overspend/i)).toHaveCount(0);
+    await expect(band.getByText(/^Over budget$/i)).toHaveCount(0);
+    await expect(page.getByTestId("rule-sparkline")).toHaveCount(0);
 
-    // The figure carries the trailing months and the Total Budget cap in its
-    // accessible label — if the old per-category-rule sum had crept back, the
-    // budget it names would be smaller than the gauge's cap.
-    const bandTrend = band.getByTestId("rule-sparkline");
-    await expect(bandTrend).toBeVisible();
-    await expect(bandTrend.locator("svg")).toHaveAttribute(
-      "aria-label",
-      /Budget\s/,
-    );
+    // --- Days left rides the figures line; under the bar, the remaining /
+    // over line reads like a rule card's, with the edit pencil at its end ---
+    const bar = band.getByTestId("budget-total-bar");
+    const daysLeft = bar.getByTestId("days-left");
+    await expect(daysLeft).toHaveText(/\d+ days? left/);
+    const remainingLine = bar.getByTestId("budget-total-remaining");
+    await expect(remainingLine).toHaveText(/(remaining|over)$/);
+    const editTotal = bar.getByTestId("edit-total-budget");
+    const remainingBox = (await remainingLine.boundingBox())!;
+    const editBox = (await editTotal.boundingBox())!;
+    const fillBox = (await bar.getByTestId("budget-total-bar-fill").boundingBox())!;
+    expect(remainingBox.y).toBeGreaterThan(fillBox.y);
+    expect(Math.abs(remainingBox.y + remainingBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThan(8);
+    expect(editBox.x).toBeGreaterThan(remainingBox.x + remainingBox.width);
+    expect((await daysLeft.boundingBox())!.y).toBeLessThan(fillBox.y);
+
+    // --- Budget vs actual: one column per month, the viewed one current ---
+    const monthStrip = band.getByTestId("month-trend-strip");
+    const monthColumns = monthStrip.getByRole("button");
+    await expect(monthColumns.first()).toBeVisible();
+    expect(await monthColumns.count()).toBeGreaterThan(1);
+    const viewedColumn = monthStrip.locator('[aria-current="date"]');
+    await expect(viewedColumn).toHaveCount(1);
+    // Its accessible name carries the figures, so the bar is not colour alone.
+    await expect(viewedColumn).toHaveAttribute("aria-label", /spent of/);
+    // One budget mark per budgeted month, and none clipped to the top: the
+    // scale always clears the highest budget.
+    await expect(monthStrip.getByTestId("month-budget-mark").first()).toBeVisible();
+
+    // --- Sorting the rule cards ---
+    const ruleNames = async () =>
+      (
+        await page
+          .locator("button[aria-expanded]")
+          .filter({ has: page.getByTestId("ledger-figures") })
+          .locator("span.md\\:hidden span.truncate")
+          .allTextContents()
+      ).filter((name) => name !== "Other Expenses");
+    const sort = page.getByTestId("rule-sort");
+    // The sort card spans the ledger like the rule cards under it, its label
+    // inside it — not a small box parked at the end of an empty row.
+    const sortBox = (await sort.boundingBox())!;
+    const firstRuleCard = (await page
+      .locator("button[aria-expanded]")
+      .filter({ has: page.getByTestId("ledger-figures") })
+      .first()
+      .locator("xpath=../..")
+      .boundingBox())!;
+    expect(Math.abs(sortBox.width - firstRuleCard.width)).toBeLessThan(2);
+    await expect(sort.getByText(/^Sort$/i)).toBeVisible();
+    await sort.getByRole("button", { name: "A–Z" }).click();
+    await expect(sort.getByRole("button", { name: "A–Z" })).toHaveAttribute("aria-pressed", "true");
+    const alphabetical = await ruleNames();
+    expect(alphabetical.length).toBeGreaterThan(1);
+    expect(alphabetical).toEqual([...alphabetical].sort((a, b) => a.localeCompare(b)));
+    await sort.getByRole("button", { name: "% used" }).click();
+    await expect(sort.getByRole("button", { name: "% used" })).toHaveAttribute("aria-pressed", "true");
+    const percents = (
+      await page
+        .locator("button[aria-expanded]")
+        .filter({ has: page.getByTestId("ledger-figures") })
+        .filter({ hasNotText: "Other Expenses" })
+        .getByTestId("ledger-percent")
+        .filter({ visible: true })
+        .allTextContents()
+    )
+      .map((text) => Number(text.replace(/[^\d]/g, "")));
+    expect(percents).toEqual([...percents].sort((a, b) => b - a));
 
     // --- The rule list is always shown; the band's label is no longer a toggle ---
     await expect(
@@ -140,33 +223,6 @@ test.describe("Budget", () => {
       await page.waitForTimeout(300);
       await expect(refundsHeader.first()).toBeVisible();
     }
-
-    // --- Per-rule trend column ---
-    // Every budgeted rule carries its own sparkline on top of the band's
-    // figure, and the summary in its aria-label names each month plus the
-    // reference figure, so the status is never conveyed by colour alone.
-    const sparklines = page.getByTestId("rule-sparkline");
-    await expect(sparklines.first()).toBeVisible();
-    expect(await sparklines.count()).toBeGreaterThan(1);
-    const monthlyLabel = await sparklines.first().locator("svg").getAttribute("aria-label");
-    expect(monthlyLabel).toBeTruthy();
-    expect(monthlyLabel).toMatch(/Budget/i);
-
-    // Monthly rules plot discrete bars against a dashed budget line; the
-    // yearly tab plots a cumulative burn line instead (different question,
-    // different mark), so the two must not render the same element type.
-    // Counted, not `toBeVisible`: a month with no spend draws a zero-height
-    // bar, and the leading month of a 12-month series is often exactly that.
-    expect(await sparklines.first().locator("rect").count()).toBeGreaterThan(0);
-    await expect(sparklines.first().locator("polyline")).toHaveCount(0);
-
-    // The dashed budget reference is one stepped path, not a straight line:
-    // each month is drawn against the limit it actually carried, so an
-    // rule raised or cut later cannot rewrite its own history.
-    await expect(
-      sparklines.first().locator('[data-testid="budget-reference"]'),
-    ).toHaveCount(1);
-    await expect(sparklines.first().locator("line")).toHaveCount(0);
 
     // --- Rule rows carry no chevron; the row itself is the toggle ---
     // The trailing chevron was a decorative <span>, not a control: it could
@@ -319,6 +375,49 @@ test.describe("Budget", () => {
     expect(listBox.x - cardBox.x).toBeGreaterThanOrEqual(8);
     expect(cardBox.x + cardBox.width - (listBox.x + listBox.width)).toBeLessThan(4);
 
+    // --- The month stepper, freshness chip and Add Rule share one row: the
+    // chip and the button shrink to their icons, keeping their names ---
+    const addRule = page.getByRole("button", { name: "Add Rule" });
+    const stepper = page.getByRole("button", { name: "Previous" }).first();
+    const addBox = (await addRule.boundingBox())!;
+    const stepperBox = (await stepper.boundingBox())!;
+    expect(Math.abs(addBox.y + addBox.height / 2 - (stepperBox.y + stepperBox.height / 2))).toBeLessThan(4);
+    // The month name fits whole.
+    const monthHeading = page.locator("h2").filter({ hasText: /\d{4}/ }).first();
+    expect(
+      await monthHeading.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+
+    // --- A rule card's edit/delete sit at the end of its remaining/over line ---
+    const firstCard = page
+      .locator("button[aria-expanded]")
+      .filter({ has: page.getByTestId("ledger-figures") })
+      .first()
+      .locator("xpath=../..");
+    const leftLabel = firstCard.getByTestId("ledger-left-label");
+    const editIcon = firstCard.getByRole("button", { name: /Edit Rule/i }).filter({ visible: true });
+    await expect(leftLabel).toHaveText(/remaining|over|refund/i);
+    const labelBox = (await leftLabel.boundingBox())!;
+    const editBox = (await editIcon.boundingBox())!;
+    expect(Math.abs(labelBox.y + labelBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThan(6);
+    expect(editBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
+
+    // --- The month strip scrolls sideways inside the band, never the page.
+    // It reaches back past the first month with a budget (months with only
+    // spending get a column too), so the demo history overflows a phone. ---
+    const monthStrip = page.getByTestId("month-trend-strip");
+    await expect(monthStrip.locator('[aria-current="date"]')).toBeInViewport();
+    const overflow = await monthStrip.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeGreaterThan(0);
+    const scrolledFrom = await monthStrip.evaluate((el) => el.scrollLeft);
+    await monthStrip.evaluate((el) => el.scrollBy({ left: -200 }));
+    await expect
+      .poll(() => monthStrip.evaluate((el) => el.scrollLeft))
+      .toBeLessThan(scrolledFrom);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+    ).toBe(true);
+
     // --- The tab bar scrolls at this width, so the tab you switch to is not
     // necessarily inside it: Projects is the last of four and starts out of
     // view, which left the page looking like it had opened on no tab at all.
@@ -394,5 +493,25 @@ test.describe("Budget", () => {
     await page.keyboard.press("Escape");
 
     await expect(page.getByRole("button", { name: /Budget Alerts/i })).toHaveCount(0);
+  });
+
+  test("the month's total budget is editable from its band", async ({ page }) => {
+    await navigateTo(page, "/budget");
+    await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
+    const band = page.getByTestId("budget-status-band");
+    await expect(band).toBeVisible({ timeout: 30_000 });
+
+    await band.getByTestId("edit-total-budget").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Edit total budget")).toBeVisible();
+    // The cap has no real category or tags, so the dialog asks for neither.
+    await expect(dialog.getByText(/^Category$/i)).toHaveCount(0);
+    await expect(dialog.getByText(/^Tags$/i)).toHaveCount(0);
+
+    await dialog.locator('input[type="number"]').fill("987654");
+    await dialog.getByRole("button", { name: /Save Rule/i }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(band.getByTestId("budget-total-bar")).toContainText("987,654");
   });
 });

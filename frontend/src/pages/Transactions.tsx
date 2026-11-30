@@ -405,10 +405,7 @@ export function Transactions() {
                 label: t("emptyStates.connectAccounts"),
                 onClick: () => navigate("/data-sources"),
               }}
-              secondary={{
-                label: t("emptyStates.tryDemoMode"),
-                onClick: () => setShowDemoConfirm(true),
-              }}
+              demoOffer={() => setShowDemoConfirm(true)}
               footer={
                 showDemoConfirm ? (
                   <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />

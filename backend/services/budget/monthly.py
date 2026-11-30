@@ -410,8 +410,9 @@ class MonthlyBudgetService(BudgetService):
         -------
         list[dict]
             One entry per month, oldest first, each with ``year``, ``month``,
-            ``budget`` (the "Total Budget" row's configured cap), ``actual``
-            (that row's spend, sign-normalised), ``rules`` mapping each rule
+            ``budget`` (the "Total Budget" row's configured cap, 0 without
+            one), ``actual`` (that row's spend, sign-normalised; without one,
+            what the month's monthly pool spent), ``rules`` mapping each rule
             name to its spend and ``limits`` mapping each rule name to the
             cap it carried that month.
         """
@@ -457,12 +458,25 @@ class MonthlyBudgetService(BudgetService):
                 item["rule"][NAME]: item["rule"].get(AMOUNT) or 0 for item in view
             }
 
+            # A month with no Total Budget still spent money: report what its
+            # monthly pool cost against a zero budget, so the history reaches
+            # back past the first month anyone set a budget.
+            actual = (
+                abs(total.get("current_amount") or 0)
+                if total
+                else max(
+                    ledger.spent(
+                        ledger.in_budget_month(claims, point_year, point_month)
+                    ),
+                    0,
+                )
+            )
             series.append(
                 {
                     "year": point_year,
                     "month": point_month,
                     "budget": (total or {}).get("rule", {}).get(AMOUNT) or 0,
-                    "actual": abs((total or {}).get("current_amount") or 0),
+                    "actual": actual,
                     "rules": rules,
                     "limits": limits,
                 }

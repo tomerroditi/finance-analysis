@@ -778,9 +778,9 @@
     "over": "חריגה",
     "onTrackLabel": "בתקציב",
     "overBudgetLabel": "חריגה מתקציב",
-    "biggestOverspend": "החריגה הגדולה ביותר",
     "allGood": "הכל בסדר!",
-    "daysLeft": "ימים נותרו",
+    "daysLeft_one": "נותר יום אחד",
+    "daysLeft_other": "נותרו {{count}} ימים",
     "freshness": {
       "upToDate": "מעודכן",
       "missingLabel": "חסר",
@@ -840,7 +840,8 @@
     "trend": {
       "title": "תקציב מול ביצוע",
       "budget": "תקציב",
-      "aheadOfPace": "מקדים את הקצב"
+      "aheadOfPace": "מקדים את הקצב",
+      "monthSummary": "{{month}}: הוצאו {{spent}} מתוך {{budget}}"
     },
     "yearly": {
       "tab": "שנתי",
@@ -969,7 +970,14 @@
       "fundsOther": "מממן כעת את {{name}}",
       "unlink": "הסרת הקישור",
       "failed": "קישור התקציב ליעד נכשל"
-    }
+    },
+    "sort": {
+      "label": "מיון",
+      "percent": "% ניצול",
+      "amount": "סכום",
+      "name": "א–ת"
+    },
+    "alsoThisMonth": "עוד החודש"
   },
   "budgetAlerts": {
     "title": "התראות תקציב",

@@ -121,10 +121,15 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
 
   // The range is LTR date content; keep it isolated from any surrounding RTL
   // label so the month/day order survives in Hebrew.
+  //
+  // "Syncing" and "Up to date" say nothing to act on, so on a phone they
+  // shrink to their icon (the text stays for screen readers) and the chip
+  // fits on the period stepper's row; a warning keeps its words.
+  const quiet = isSyncing || tier === "fresh";
   const labelNode = isSyncing ? (
-    <span>{t("budget.freshness.syncing")}</span>
+    <span className="sr-only sm:not-sr-only">{t("budget.freshness.syncing")}</span>
   ) : tier === "fresh" ? (
-    <span>{t("budget.freshness.upToDate")}</span>
+    <span className="sr-only sm:not-sr-only">{t("budget.freshness.upToDate")}</span>
   ) : tier === "never" ? (
     <span>{t("budget.freshness.neverSynced")}</span>
   ) : (
@@ -146,7 +151,7 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
   const chip = (
     <span
       className={`${BAR_CONTROL} inline-flex items-center gap-1.5 rounded-full border text-[11px] font-medium ${
-        isSevere ? "px-2" : "px-3"
+        isSevere ? "px-2" : quiet ? "px-2.5 sm:px-3" : "px-3"
       } ${style.chip} ${hasDetails ? "cursor-pointer" : ""}`}
       // Opens rather than toggles: a mouse click is preceded by a hover, which
       // already revealed the panel, so toggling here closed it on the way in.

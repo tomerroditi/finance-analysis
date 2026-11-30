@@ -4,7 +4,6 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tansta
 import { Plus } from "lucide-react";
 import i18n from "../../i18n";
 import { budgetApi, pendingRefundsApi, budgetMonthOverridesApi, type PendingRefund, type RefundLink, type BudgetMonthOverride } from "../../services/api";
-import { formatMonthCompact } from "../../utils/dateFormatting";
 import { Skeleton } from "../common/Skeleton";
 import { EmptyState } from "../common/EmptyState";
 import { DemoModeConfirmPopover } from "../common/DemoModeConfirmPopover";
@@ -15,14 +14,15 @@ import { PendingRefundsSection } from "./PendingRefundsSection";
 import { SavingsGoalsBudgetSection } from "./SavingsGoalsBudgetSection";
 import { useConfirm } from "../../context/DialogContext";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
-import { BudgetStatusBand, type BandStat } from "./BudgetStatusBand";
+import { BudgetStatusBand } from "./BudgetStatusBand";
 import { BudgetNoticeLine } from "./BudgetNoticeLine";
 import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
-import { RuleSparkline } from "./RuleSparkline";
+import { sortRules, useRuleSort } from "./ruleSort";
+import { RuleSortControl } from "./RuleSortControl";
+import { MonthTrendStrip, type MonthTrendPoint } from "./MonthTrendStrip";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
 import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
 import { useIsAnyScraping } from "../../stores/scrapingStore";
-import { useBudgetTrend } from "../../hooks/useBudgetTrend";
 import {
   ProjectsThisMonthSummary,
   type ProjectSpendingItem,
@@ -33,16 +33,8 @@ import { monthlyRulePlan } from "./budgetPlans";
 import { isTotalBudget, monthTransactions } from "./monthTransactions";
 import { prefetchNeighbourMonths } from "./prefetchNeighbourMonths";
 
-/**
- * Months in the summary band's budget-vs-actual figure. It spans the stats
- * row now (~330px), so six bars read as fat blocks rather than a trend.
- * Costs one `budget/analysis` request per month — the trailing few are warm
- * from the ±2 prefetch, the rest are cold on first load.
- */
-const TREND_MONTHS = 12;
-
-/** Per-rule sparklines live in a 78px column; 12 bars there is a smear. */
-const ROW_TREND_MONTHS = 6;
+/** The longest history `GET /budget/trend` serves in one request. */
+const TREND_MONTHS = 36;
 
 interface BudgetRule {
   id: number;
@@ -84,6 +76,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
   const [showTotalTransactions, setShowTotalTransactions] = useState(false);
   const [includeSplitParents, setIncludeSplitParents] = useState(false);
+  const [ruleSort, setRuleSort] = useRuleSort();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [dismissedCopyMonths, setDismissedCopyMonths] = useState<Set<string>>(
     new Set(),
@@ -101,17 +94,22 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     placeholderData: keepPreviousData,
   });
 
-  // Per-rule trend series. This reuses the trailing per-month analyses the
-  // trend chart already fetches, so the sparklines cost no extra requests.
-  const trend = useBudgetTrend(year, month, TREND_MONTHS, includeSplitParents);
-  const trendLabels = useMemo(
-    () => trend.data.map((point) => formatMonthCompact(`${point.key}-01`)),
-    [trend.data],
-  );
-  const rowTrendLabels = useMemo(
-    () => trendLabels.slice(-ROW_TREND_MONTHS),
-    [trendLabels],
-  );
+  // One series for the month strip, ending at the later of today's month and
+  // the viewed one — so browsing back through history reuses one request, and
+  // a viewed future month still has its column.
+  const viewedIdx = year * 12 + (month - 1);
+  const todayIdx = today.getFullYear() * 12 + today.getMonth();
+  const trendEnd = Math.max(viewedIdx, todayIdx);
+  const trendEndYear = Math.floor(trendEnd / 12);
+  const trendEndMonth = (trendEnd % 12) + 1;
+  const { data: trendPoints } = useQuery({
+    queryKey: qk.budget.trend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents),
+    queryFn: () =>
+      budgetApi
+        .getTrend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents)
+        .then((res) => res.data),
+    placeholderData: keepPreviousData,
+  });
 
   // Prefetch adjacent months for instant navigation — once the month on
   // screen has arrived, nearest first, one at a time, never past the current
@@ -322,10 +320,11 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       actions={
         <button
           onClick={openAddModal}
-          className={`inline-flex items-center justify-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+          aria-label={t("budget.addRule")}
+          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
         >
           <Plus size={18} className="shrink-0" />
-          {t("budget.addRule")}
+          <span className="hidden sm:inline">{t("budget.addRule")}</span>
         </button>
       }
     >
@@ -357,27 +356,10 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const budgetRules: BudgetAnalysisItem[] = rules.filter(
     (item: BudgetAnalysisItem) => !isTotalBudget(item.rule),
   );
-  // A rule's net can be negative when refunds exceed spend for the period.
-  // Clamp to 0 (net spend) so a refund is never counted as overspend or
-  // ranked as the "biggest overspend".
-  const onTrackCount = budgetRules.filter(
-    (item: BudgetAnalysisItem) =>
-      Math.max(item.current_amount || 0, 0) <= (item.rule.amount || 0),
-  ).length;
-  const overCount = budgetRules.length - onTrackCount;
-  const biggestOverspendItem = budgetRules
-    .filter(
-      (item: BudgetAnalysisItem) =>
-        item.rule.amount > 0 &&
-        Math.max(item.current_amount || 0, 0) > item.rule.amount,
-    )
-    .sort(
-      (a: BudgetAnalysisItem, b: BudgetAnalysisItem) =>
-        Math.max(b.current_amount, 0) / b.rule.amount -
-        Math.max(a.current_amount, 0) / a.rule.amount,
-    )[0];
   const daysInMonth = new Date(year, month, 0).getDate();
-  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() : daysInMonth;
+  // Today counts: the last day of the month still has a day left in it.
+  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() + 1 : daysInMonth;
+  const isPastMonth = viewedIdx < todayIdx;
 
   const currentMonthKey = `${year}-${month}`;
   const copiedFromForThisMonth =
@@ -389,80 +371,32 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   // row needs the same test to decide whether the goals half exists at all.
   const hasGoalMovement = (analysis?.savings_goals?.goals?.length ?? 0) > 0;
   const monthProjects = (project_spending?.projects ?? []) as ProjectSpendingItem[];
+  const hasExtras =
+    hasGoalMovement ||
+    monthProjects.length > 0 ||
+    (analysis?.pending_refunds?.items?.length ?? 0) > 0;
 
   const totalItem = rules.find((i: BudgetAnalysisItem) => isTotalBudget(i.rule));
-  const childItems = budgetRules;
 
-  const stats: BandStat[] = [
-    {
-      key: "health",
-      label: t("budget.budgetHealth"),
-      value: (
-        <span className="flex items-baseline gap-1 flex-wrap">
-          <span className="text-lg md:text-xl font-bold text-emerald-400">{onTrackCount}</span>
-          <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
-            {t("budget.onTrackLabel")}
-          </span>
-          {overCount > 0 && (
-            <>
-              <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">·</span>
-              <span className="text-lg md:text-xl font-bold text-rose-400">{overCount}</span>
-              <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
-                {t("budget.overBudgetLabel")}
-              </span>
-            </>
-          )}
-        </span>
-      ),
-    },
-    {
-      key: "worst",
-      label: t("budget.biggestOverspend"),
-      value: biggestOverspendItem ? (
-        <span className="block min-w-0">
-          <span className="block text-sm md:text-base font-bold text-rose-400 truncate" dir="auto">
-            {biggestOverspendItem.rule.name}
-          </span>
-          <span className="text-[10px] sm:text-xs text-[var(--text-muted)]" dir="ltr">
-            {Math.round(
-              (Math.max(biggestOverspendItem.current_amount, 0) /
-                biggestOverspendItem.rule.amount) *
-                100,
-            )}
-            %
-          </span>
-        </span>
-      ) : (
-        <span className="text-sm md:text-base font-bold text-emerald-400">
-          {t("budget.allGood")}
-        </span>
-      ),
-    },
-    {
-      key: "daysLeft",
-      label: t("budget.daysLeft"),
-      value: <span className="text-lg md:text-xl font-bold">{daysLeft}</span>,
-    },
-    {
-      key: "trend",
-      label: t("budget.trend.title"),
-      grow: true,
-      trend: trend.hasData ? (
-        <RuleSparkline
-          variant="bars"
-          series={trend.data.map((point) => point.actual)}
-          labels={trendLabels}
-          budget={trend.data[trend.data.length - 1]?.budget ?? 0}
-          budgets={trend.data.map((point) => point.budget)}
-          width={220}
-          height={44}
-          fluid
-        />
-      ) : (
-        <span className="text-[10px] text-[var(--text-muted)]">—</span>
-      ),
-    },
-  ];
+  // `/budget/trend` is read-only, while the analysis auto-fills an empty
+  // month, so the viewed month's column is read off the analysis on screen.
+  const monthPoints: MonthTrendPoint[] = (() => {
+    const points = (trendPoints ?? []).map((point) =>
+      point.year === year && point.month === month && totalItem
+        ? {
+            year,
+            month,
+            budget: totalItem.rule.amount,
+            actual: Math.max(totalItem.current_amount, 0),
+          }
+        : { year: point.year, month: point.month, budget: point.budget, actual: point.actual },
+    );
+    // Only months with something to show: the history starts at the first
+    // month that had a budget or spending.
+    const first = points.findIndex((point) => point.budget > 0 || point.actual > 0);
+    return first === -1 ? [] : points.slice(first);
+  })();
+
 
   // Both slots always render — a row that omitted them got a wider grid and
   // fell out of line with its neighbours (see LedgerRowAction).
@@ -510,17 +444,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       isExpanded={expandedRuleId === String(item.rule.id)}
       onToggleExpand={() => toggleExpand(String(item.rule.id))}
       actions={buildActions(item)}
-      trend={
-        <RuleSparkline
-          variant="bars"
-          series={(trend.byRule[item.rule.name] ?? []).slice(-ROW_TREND_MONTHS)}
-          labels={rowTrendLabels}
-          budget={item.rule.amount}
-          budgets={(trend.byRuleLimit[item.rule.name] ?? []).slice(
-            -ROW_TREND_MONTHS,
-          )}
-        />
-      }
     >
       <div className="ps-3 pb-3">
         <TransactionCollapsibleList
@@ -555,8 +478,18 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           label={t("budget.totalBudget")}
           spent={totalItem.current_amount}
           total={totalItem.rule.amount}
-          stats={stats}
+          stats={[]}
           isStale={isBudgetStale}
+          figureAside={
+            isPastMonth ? undefined : (
+              <span
+                className="text-[10px] sm:text-xs text-[var(--text-muted)] whitespace-nowrap"
+                data-testid="days-left"
+              >
+                {t("budget.daysLeft", { count: daysLeft })}
+              </span>
+            )
+          }
           footer={
             <button
               onClick={() => setShowTotalTransactions((v) => !v)}
@@ -567,7 +500,31 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
                 : t("budget.viewMonthTransactions")}
             </button>
           }
+          barEnd={
+            <LedgerRowAction
+              kind="edit"
+              label={t("budget.editTotalBudget")}
+              testId="edit-total-budget"
+              onClick={
+                totalItem.allow_edit
+                  ? () => {
+                      setEditingRule(totalItem.rule);
+                      setIsRuleModalOpen(true);
+                    }
+                  : undefined
+              }
+            />
+          }
         >
+          <MonthTrendStrip
+            points={monthPoints}
+            year={year}
+            month={month}
+            onSelect={(y, m) => {
+              setYear(y);
+              setMonth(m);
+            }}
+          />
           {showTotalTransactions && (
             <TransactionCollapsibleList
               transactions={monthTransactions<Transaction>(rules)}
@@ -590,10 +547,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           title={t("emptyStates.budget.title")}
           description={t("emptyStates.budget.description")}
           cta={{ label: t("budget.addRule"), onClick: () => setIsRuleModalOpen(true) }}
-          secondary={{
-            label: t("emptyStates.tryDemoMode"),
-            onClick: () => setShowDemoConfirm(true),
-          }}
+          demoOffer={() => setShowDemoConfirm(true)}
           footer={
             showDemoConfirm ? (
               <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
@@ -602,36 +556,56 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         />
       )}
 
-      {rules.length > 0 && (
-        <div className="w-full space-y-1.5">{childItems.map(renderRow)}</div>
+      {budgetRules.length > 1 && (
+        <RuleSortControl value={ruleSort} onChange={setRuleSort} />
       )}
 
-      {/* Goals and projects share one row, half each. Both are month summaries
-          that sit beside the ledger rather than in it, and neither earns a full
-          row alone — projects used to ride in the 272px rail beside the ledger,
-          which left a tall column of empty space under it and was too narrow
-          for the transaction lists it now expands to. Either half takes the
-          whole row when the other has nothing to show. */}
-      {(hasGoalMovement || monthProjects.length > 0) && (
-        <div className="flex flex-col xl:flex-row items-start gap-1.5">
-          {hasGoalMovement && (
-            <div className="w-full min-w-0 xl:flex-1">
-              <SavingsGoalsBudgetSection month={analysis?.savings_goals} />
-            </div>
-          )}
-          {monthProjects.length > 0 && (
-            <div className="w-full min-w-0 xl:flex-1">
-              <ProjectsThisMonthSummary
-                projects={monthProjects}
-                onViewAll={onViewProjects}
-              />
-            </div>
-          )}
+      {rules.length > 0 && (
+        <div className="w-full space-y-1.5">
+          {sortRules(budgetRules, ruleSort).map(renderRow)}
         </div>
       )}
 
-      {analysis?.pending_refunds && (
-        <PendingRefundsSection pendingRefunds={analysis.pending_refunds} />
+      {/* Goals, projects and refunds sit beside the ledger rather than in
+          it, so they share a shaded region of their own — the shade behind
+          the cards is what separates them from the rule rows above. */}
+      {hasExtras && (
+        <section
+          data-testid="budget-extras"
+          aria-label={t("budget.alsoThisMonth")}
+          className="rounded-2xl bg-[var(--surface-light)]/25 p-1.5 md:p-2 space-y-1.5"
+        >
+          <p className="px-1.5 pt-0.5 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+            {t("budget.alsoThisMonth")}
+          </p>
+          {/* Goals and projects share one row, half each. Both are month summaries
+              that sit beside the ledger rather than in it, and neither earns a full
+              row alone — projects used to ride in the 272px rail beside the ledger,
+              which left a tall column of empty space under it and was too narrow
+              for the transaction lists it now expands to. Either half takes the
+              whole row when the other has nothing to show. */}
+          {(hasGoalMovement || monthProjects.length > 0) && (
+            <div className="flex flex-col xl:flex-row items-start gap-1.5">
+              {hasGoalMovement && (
+                <div className="w-full min-w-0 xl:flex-1">
+                  <SavingsGoalsBudgetSection month={analysis?.savings_goals} />
+                </div>
+              )}
+              {monthProjects.length > 0 && (
+                <div className="w-full min-w-0 xl:flex-1">
+                  <ProjectsThisMonthSummary
+                    projects={monthProjects}
+                    onViewAll={onViewProjects}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {analysis?.pending_refunds && (
+            <PendingRefundsSection pendingRefunds={analysis.pending_refunds} />
+          )}
+        </section>
       )}
 
       <BudgetRuleModal

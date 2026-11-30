@@ -430,7 +430,7 @@ const content: DataFlowContent = {
     "budget-page": {
       title: "Budget Page", tag: "Overview + 3 Tabs",
       sections: [
-        { heading: "Views", items: ["Overview \u2014 fixed vs variable, free to spend, long rules needing attention", "Monthly \u2014 ledger rows with sparklines and a per-tag breakdown", "Yearly \u2014 annual rules, open and closed", "Projects \u2014 one tab per project, closed ones included"] },
+        { heading: "Views", items: ["Overview \u2014 fixed vs variable, free to spend, long rules needing attention", "Monthly \u2014 a scrollable month-by-month budget strip, then ledger rows you can sort by share used, amount or name", "Yearly \u2014 annual rules, open and closed", "Projects \u2014 one tab per project, closed ones included"] },
         { heading: "Alongside", items: ["Savings goals section", "Pending refunds section", "Budget alerts, also reachable from the bell in the sidebar", "A freshness badge so a stale scrape does not read as an underspend", "A dismissible notice for pre-existing category conflicts"] },
       ],
     },

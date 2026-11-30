@@ -447,12 +447,9 @@ export function Investments() {
                     onClick: () => setIsAddOpen(true),
                   }
             }
-            secondary={
+            demoOffer={
               Object.keys(filteredCategories).length > 0
-                ? {
-                    label: t("emptyStates.tryDemoMode"),
-                    onClick: () => setShowDemoConfirm(true),
-                  }
+                ? () => setShowDemoConfirm(true)
                 : undefined
             }
             footer={

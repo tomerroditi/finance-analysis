@@ -21,6 +21,7 @@ from backend.services.budget import (
     MonthlyBudgetService,
     ProjectBudgetService,
     YearlyBudgetService,
+    ledger,
 )
 from backend.services.budget.rules import rule_error
 
@@ -2878,6 +2879,26 @@ class TestMonthlyBudgetTrend:
             "rules": {},
             "limits": {},
         }
+
+    def test_a_month_without_rules_reports_what_it_spent(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """A month with spending but no budget plots that spend against zero.
+
+        The month strip reaches back through the history this way rather than
+        starting at the first month anyone set a budget. The figure is the
+        month's monthly pool, the same rows a Total Budget would have claimed.
+        """
+        service = MonthlyBudgetService(db_session)
+
+        [point] = service.get_budget_trend(2024, 2, months=1)
+
+        pool = ledger.of_kind(service.get_claims(), *ledger.MONTHLY_POOL)
+        expected = ledger.spent(ledger.in_budget_month(pool, 2024, 2))
+        assert point["budget"] == 0
+        assert point["rules"] == {}
+        assert expected > 0
+        assert point["actual"] == pytest.approx(expected)
 
     def test_reports_the_limit_each_rule_carried_that_month(
         self, db_session, seed_budget_rules, seed_base_transactions

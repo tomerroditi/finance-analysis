@@ -453,6 +453,43 @@ taken in the first place.
 Enforced by `frontend/src/cappedScrollRegions.test.ts` (a source scan, runs in
 `npm test`), with the behavioural half in `e2e/savings-goals.spec.ts`.
 
+## Cards Fill Their Row
+
+A card, panel or control strip that sits in a page's column of cards spans the
+column's full width (`w-full`), like the cards above and below it. Never park a
+small box at one end of an otherwise empty row: the empty part reads as a
+missing card or a layout bug, and on a phone it pushes the box into a corner
+away from the thumb.
+
+```tsx
+// WRONG — a self-sized box at the end of the row; the rest of it is empty
+<div className="flex justify-end gap-2">
+  <span>{t("budget.sort.label")}</span>
+  <div className="rounded-lg border …">{options}</div>
+</div>
+
+// CORRECT — the card spans the row; its label sits inside it and the
+// options share what is left
+<div className="w-full flex items-center gap-2 rounded-xl border … p-1 ps-3">
+  <span className="shrink-0">{t("budget.sort.label")}</span>
+  <div className="flex flex-1 gap-1">{options /* each flex-1 */}</div>
+</div>
+```
+
+- **Labels go inside the card they describe**, not beside it as loose text on
+  the page background.
+- **Fill the width with the content**, not with a void: let segmented options,
+  stats or columns `flex-1` across the card, or push a secondary item to the
+  far end (`justify-between`) so the card reads as one full row.
+- **Side-by-side cards share the row** (`flex-1` / a grid), and when one is
+  absent the other takes the whole row — `MonthlyBudgetView`'s goals/projects
+  pair does this. Don't leave a half-width card next to empty space.
+- Exempt: a lone primary action in a toolbar that is itself a full-width card
+  (e.g. Add Rule at the end of `BudgetCommandBar`); the bar fills the row, the
+  button inside it does not have to.
+
+Reference: `components/budget/RuleSortControl.tsx`.
+
 ## Loading Is Not Empty
 
 A query that has not answered yet has no data, and code that reads "no data"

@@ -3,7 +3,10 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Inbox } from "lucide-react";
 import { EmptyState } from "./EmptyState";
+import { render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderWithProviders } from "../../test-utils";
+import { DemoModeProvider } from "../../context/DemoModeContext";
 
 describe("EmptyState", () => {
   it("renders the title and (optional) description", () => {
@@ -100,5 +103,38 @@ describe("EmptyState", () => {
     expect(screen.getByText("Analyse")).toBeInTheDocument();
     // Two arrows between three steps
     expect(screen.getAllByText("→")).toHaveLength(2);
+  });
+
+  describe("demo offer", () => {
+    it("offers demo mode outside it, and runs the handler on click", async () => {
+      const user = userEvent.setup();
+      const onTry = vi.fn();
+      renderWithProviders(<EmptyState title="No budgets" demoOffer={onTry} />);
+      await user.click(screen.getByRole("button", { name: "Try demo mode" }));
+      expect(onTry).toHaveBeenCalledOnce();
+    });
+
+    it("hides the offer while this browser is already in demo mode", () => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <DemoModeProvider initialDemoMode>
+            <EmptyState title="No budgets" demoOffer={() => {}} />
+          </DemoModeProvider>
+        </QueryClientProvider>,
+      );
+      expect(screen.queryByRole("button", { name: "Try demo mode" })).toBeNull();
+    });
+
+    it("keeps an explicit secondary action over the offer", () => {
+      renderWithProviders(
+        <EmptyState
+          title="No budgets"
+          secondary={{ label: "Import", onClick: () => {} }}
+          demoOffer={() => {}}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try demo mode" })).toBeNull();
+    });
   });
 });

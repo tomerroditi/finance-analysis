@@ -767,9 +767,9 @@
     "over": "over",
     "onTrackLabel": "on track",
     "overBudgetLabel": "over budget",
-    "biggestOverspend": "Biggest Overspend",
     "allGood": "All good!",
-    "daysLeft": "Days Left",
+    "daysLeft_one": "{{count}} day left",
+    "daysLeft_other": "{{count}} days left",
     "freshness": {
       "upToDate": "Up to date",
       "missingLabel": "Missing",
@@ -829,7 +829,8 @@
     "trend": {
       "title": "Budget vs Actual",
       "budget": "Budget",
-      "aheadOfPace": "Ahead of pace"
+      "aheadOfPace": "Ahead of pace",
+      "monthSummary": "{{month}}: {{spent}} spent of {{budget}}"
     },
     "yearly": {
       "tab": "Yearly",
@@ -958,7 +959,14 @@
       "fundsOther": "Now funds {{name}}",
       "unlink": "Remove link",
       "failed": "Failed to link the budget to the goal"
-    }
+    },
+    "sort": {
+      "label": "Sort",
+      "percent": "% used",
+      "amount": "Amount",
+      "name": "A–Z"
+    },
+    "alsoThisMonth": "Also this month"
   },
   "budgetAlerts": {
     "title": "Budget Alerts",

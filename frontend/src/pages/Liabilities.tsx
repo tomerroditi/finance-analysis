@@ -725,10 +725,7 @@ export function Liabilities() {
               label: t("liabilities.addFirstLiability"),
               onClick: () => setIsAddOpen(true),
             }}
-            secondary={{
-              label: t("emptyStates.tryDemoMode"),
-              onClick: () => setShowDemoConfirm(true),
-            }}
+            demoOffer={() => setShowDemoConfirm(true)}
             footer={
               showDemoConfirm ? (
                 <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
