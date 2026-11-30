@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { AlertTriangle, HelpCircle, Lock, Target, Undo2, Wallet } from "lucide-react";
@@ -126,6 +126,16 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   initialMonth,
 }) => {
   const { t } = useTranslation();
+  const [trendBox, trendBoxRef] = useState<HTMLDivElement | null>(null);
+  const [trendBoxHeight, setTrendBoxHeight] = useState(0);
+  useEffect(() => {
+    if (!trendBox) return;
+    const measure = () => setTrendBoxHeight(trendBox.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(trendBox);
+    return () => observer.disconnect();
+  }, [trendBox]);
   const qk = useQueryKeys();
   const today = new Date();
   const [year, setYear] = useState(initialYear ?? today.getFullYear());
@@ -499,15 +509,27 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           {trend.isLoading ? (
             <LoadingSpinner size="inline" />
           ) : trend.hasData ? (
-            <RuleSparkline
-              variant="bars"
-              series={trend.data.map((point) => point.actual)}
-              labels={trendLabels}
-              budget={trend.data[trend.data.length - 1]?.budget ?? 0}
-              budgets={trend.data.map((point) => point.budget)}
-              height={96}
-              fluid
-            />
+            // The chart fills what its card has beside "across all three"
+            // rather than a fixed 96px strip over an empty card. The box is
+            // measured and the chart drawn absolutely inside it, so the chart
+            // never feeds back into the height it is given.
+            <div
+              ref={trendBoxRef}
+              data-testid="overview-trend-box"
+              className="relative flex-1 min-h-24"
+            >
+              <div className="absolute inset-0">
+                <RuleSparkline
+                  variant="bars"
+                  series={trend.data.map((point) => point.actual)}
+                  labels={trendLabels}
+                  budget={trend.data[trend.data.length - 1]?.budget ?? 0}
+                  budgets={trend.data.map((point) => point.budget)}
+                  height={Math.max(96, Math.floor(trendBoxHeight))}
+                  fluid
+                />
+              </div>
+            </div>
           ) : (
             <p className="text-sm text-[var(--text-muted)]">
               {t("budget.spendOverTimeEmpty")}

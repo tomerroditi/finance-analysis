@@ -326,6 +326,20 @@ test.describe("Budget", () => {
     // --- Three pools, stated as three pools ---
     await expect(page.getByTestId("budget-across-all-three")).toBeVisible();
 
+    // --- The trend chart fills its card beside the three pools ---
+    // It was a fixed 96px strip at the top of a card stretched to its
+    // neighbour's height, leaving most of the card empty.
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    const trendBox = page.getByTestId("overview-trend-box");
+    await expect(trendBox.getByTestId("rule-sparkline")).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await trendBox.boundingBox();
+        const svg = await trendBox.locator("svg").first().boundingBox();
+        return box && svg ? [box.height > 150, Math.abs(svg.height - box.height) < 4] : null;
+      })
+      .toEqual([true, true]);
+
     // --- Long rules carry both figures, under separate headings ---
     const rows = page.getByTestId("long-rule-row");
     await expect(rows.first()).toBeVisible();

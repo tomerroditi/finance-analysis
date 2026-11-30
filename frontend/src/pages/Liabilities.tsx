@@ -577,17 +577,6 @@ export function Liabilities() {
 
   return (
     <div className="space-y-1.5 animate-in fade-in duration-500 pb-20">
-      {/* Header */}
-      <div className="flex items-center justify-end gap-3">
-        <button
-          onClick={() => setIsAddOpen(true)}
-          disabled={!canAdd}
-          className={`flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm md:text-base ${canAdd ? "bg-[var(--primary)] text-white hover:bg-[var(--primary-dark)] shadow-lg shadow-[var(--primary)]/20" : "bg-[var(--surface-light)] text-[var(--text-muted)] cursor-not-allowed"}`}
-        >
-          <Plus size={18} /> {t("liabilities.addLiability")}
-        </button>
-      </div>
-
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
         <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-4 md:p-6">
@@ -696,12 +685,24 @@ export function Liabilities() {
       <div>
         {activeLiabilities.length > 0 ? (
           <>
-            <h2 className="text-xl font-bold mb-6 flex items-center gap-2">
-              {t("liabilities.activeLiabilities")}
-              <span className="text-[10px] font-black bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
-                {activeLiabilities.length}
-              </span>
-            </h2>
+            {/* The add button sits on its section's heading, as on the
+                Investments page, rather than alone in an empty row above
+                the summary cards. */}
+            <div className="flex items-center justify-between gap-3 mb-4 md:mb-6">
+              <h2 className="text-lg md:text-xl font-bold flex items-center gap-2">
+                {t("liabilities.activeLiabilities")}
+                <span className="text-[10px] font-black bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+                  {activeLiabilities.length}
+                </span>
+              </h2>
+              <button
+                onClick={() => setIsAddOpen(true)}
+                disabled={!canAdd}
+                className={`flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm md:text-base ${canAdd ? "bg-[var(--primary)] text-white hover:bg-[var(--primary-dark)] shadow-lg shadow-[var(--primary)]/20" : "bg-[var(--surface-light)] text-[var(--text-muted)] cursor-not-allowed"}`}
+              >
+                <Plus size={18} /> {t("liabilities.addLiability")}
+              </button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
               {activeLiabilities.map((l: Liability) => (
                 <LiabilityCard
