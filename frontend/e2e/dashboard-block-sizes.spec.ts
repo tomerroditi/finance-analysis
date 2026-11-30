@@ -200,6 +200,19 @@ test.describe("Dashboard half-width blocks", () => {
     expect(Math.abs(boxes.recurring.height - boxes.goals.height)).toBeLessThan(
       2,
     );
+    // --- The recurring card's lists use the card's height on >=lg ---
+    // The dashboard already caps and scrolls the whole card here, so an inner
+    // cap only shrank the review list to a sliver of an otherwise empty card.
+    const pendingList = page
+      .locator('[data-card-id="recurring"] [data-testid="recurring-pending-item"]')
+      .first()
+      .locator("xpath=..");
+    await expect(pendingList).toBeVisible();
+    expect(
+      await pendingList.evaluate((el) => getComputedStyle(el).overflowY),
+      "recurring review list must not scroll inside the card on >=lg",
+    ).toBe("visible");
+
     // `heatmap` is the last half card before a full one now that the
     // income-by-source card is gone (its all-time donut lives inside
     // `income_expenses`), so it sits alone on its row and the full card

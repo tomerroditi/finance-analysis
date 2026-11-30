@@ -16,6 +16,7 @@ import { useConfirm } from "../../context/DialogContext";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
 import { BudgetStatusBand } from "./BudgetStatusBand";
 import { BudgetNoticeLine } from "./BudgetNoticeLine";
+import { useRulesCopiedToast } from "./useRulesCopiedToast";
 import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
 import { sortRules, useRuleSort } from "./ruleSort";
 import { RuleSortControl } from "./RuleSortControl";
@@ -78,9 +79,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const [includeSplitParents, setIncludeSplitParents] = useState(false);
   const [ruleSort, setRuleSort] = useRuleSort();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
-  const [dismissedCopyMonths, setDismissedCopyMonths] = useState<Set<string>>(
-    new Set(),
-  );
 
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
@@ -141,6 +139,8 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       { cancelRefetch: false },
     );
   }, [analysis?.copied_from, year, month, queryClient]);
+
+  useRulesCopiedToast(`${year}-${month}`, analysis?.copied_from);
 
   // Started with the month rather than once it renders: the notice line
   // under the command bar shows the conflicts, and it mounts only after the
@@ -361,11 +361,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() + 1 : daysInMonth;
   const isPastMonth = viewedIdx < todayIdx;
 
-  const currentMonthKey = `${year}-${month}`;
-  const copiedFromForThisMonth =
-    analysis?.copied_from && !dismissedCopyMonths.has(currentMonthKey)
-      ? analysis.copied_from
-      : null;
 
   // SavingsGoalsBudgetSection self-hides when there is nothing to show, so the
   // row needs the same test to decide whether the goals half exists at all.
@@ -466,12 +461,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     <div className="space-y-1.5">
       {commandBar}
 
-      <BudgetNoticeLine
-        copiedFrom={copiedFromForThisMonth}
-        onDismissCopied={() =>
-          setDismissedCopyMonths((prev) => new Set(prev).add(currentMonthKey))
-        }
-      />
+      <BudgetNoticeLine />
 
       {totalItem && (
         <BudgetStatusBand

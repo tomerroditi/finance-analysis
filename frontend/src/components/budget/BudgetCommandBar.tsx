@@ -161,7 +161,12 @@ export const BudgetCommandBar: React.FC<BudgetCommandBarProps> = ({
        narrow end of that range (or while the sidebar margin animates after a
        resize) they don't fit. Without wrapping, the bar grows past `main` and
        scrolls the page sideways. */
-    <div className="bg-[var(--surface)] p-2 md:p-3 rounded-2xl shadow-sm border border-[var(--surface-light)] flex flex-col md:flex-row md:flex-wrap md:items-center gap-2 md:gap-3">
+    /* `md:items-start`, not `items-center`: every control is `BAR_CONTROL`
+       tall, so a one-line bar looks the same either way, but when the
+       controls wrap to a second line (a selected project's four actions) a
+       centred tab strip slid down to the middle of the taller bar — the tabs
+       moved every time the user switched to Projects. */
+    <div className="bg-[var(--surface)] p-2 md:p-3 rounded-2xl shadow-sm border border-[var(--surface-light)] flex flex-col md:flex-row md:flex-wrap md:items-start gap-2 md:gap-3">
       {/* `max-w-full` matters as much as the scroll container: with `md:w-auto`
           alone the strip is content-sized, so at a width where the labels don't
           fit (including mid-transition, while the sidebar margin animates) it
