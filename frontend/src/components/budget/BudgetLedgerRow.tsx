@@ -179,7 +179,13 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               (the old 112px figures track already spilled at "1,770 ₪ /
               3,000 ₪"). Sized measured: 152px holds "123,456 ₪ / 100,000 ₪"
               and 76px holds "-123,456 ₪". */}
-          <span className="hidden md:grid items-center gap-3 grid-cols-[10px_minmax(0,1.3fr)_minmax(0,1fr)_152px_76px_44px_78px]">
+          <span
+            className={`hidden md:grid items-center gap-3 ${
+              trend
+                ? "grid-cols-[10px_minmax(0,1.3fr)_minmax(0,1fr)_152px_76px_44px_78px]"
+                : "grid-cols-[10px_minmax(0,1.3fr)_minmax(0,1fr)_152px_76px_44px]"
+            }`}
+          >
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${total > 0 ? barColor : "bg-[var(--surface-light)]"}`}
             />
@@ -222,10 +228,14 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
                   : formatCurrency(remaining)
                 : "—"}
             </span>
-            <span className={`text-end font-mono text-xs font-bold ${pctColor}`} dir="ltr">
+            <span
+              className={`text-end font-mono text-xs font-bold ${pctColor}`}
+              dir="ltr"
+              data-testid="ledger-percent"
+            >
               {total > 0 ? `${Math.round((spent / total) * 100)}%` : "—"}
             </span>
-            <span className="flex justify-end">{trend}</span>
+            {trend && <span className="flex justify-end">{trend}</span>}
           </span>
 
           {/* Mobile: two lines */}
@@ -243,7 +253,11 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
                 </span>
                 {badge}
               </span>
-              <span className={`font-mono text-xs font-bold shrink-0 ${pctColor}`} dir="ltr">
+              <span
+                className={`font-mono text-xs font-bold shrink-0 ${pctColor}`}
+                dir="ltr"
+                data-testid="ledger-percent"
+              >
                 {total > 0 ? `${Math.round((spent / total) * 100)}%` : "—"}
               </span>
             </span>

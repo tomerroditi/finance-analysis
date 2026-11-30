@@ -7,7 +7,6 @@
   "e2e/budget-freshness.spec.ts": 5.344,
   "e2e/budget-month-override.spec.ts": 17.326,
   "e2e/budget-net-refund.spec.ts": 5.81,
-  "e2e/budget-stepped-limit.spec.ts": 8.496,
   "e2e/budget.spec.ts": 15.228,
   "e2e/categories.spec.ts": 3.301,
   "e2e/dashboard-block-sizes.spec.ts": 7.087,

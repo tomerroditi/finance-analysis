@@ -767,7 +767,6 @@
     "over": "over",
     "onTrackLabel": "on track",
     "overBudgetLabel": "over budget",
-    "biggestOverspend": "Biggest Overspend",
     "allGood": "All good!",
     "daysLeft": "Days Left",
     "freshness": {
@@ -958,6 +957,20 @@
       "fundsOther": "Now funds {{name}}",
       "unlink": "Remove link",
       "failed": "Failed to link the budget to the goal"
+    },
+    "overBudgetStat": "Over budget",
+    "ofRules_one": "of {{count}} rule",
+    "ofRules_other": "of {{count}} rules",
+    "sort": {
+      "label": "Sort",
+      "percent": "% used",
+      "amount": "Amount",
+      "name": "A–Z"
+    },
+    "health": {
+      "over": "{{name}}: over budget",
+      "near": "{{name}}: near the limit",
+      "ok": "{{name}}: on track"
     }
   },
   "budgetAlerts": {

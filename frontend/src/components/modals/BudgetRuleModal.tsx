@@ -5,6 +5,7 @@ import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { Modal } from "../common/Modal";
 import { PendingButton } from "../common/PendingButton";
+import { TOTAL_BUDGET } from "../budget/monthTransactions";
 
 interface BudgetRuleModalProps {
   isOpen: boolean;
@@ -102,9 +103,14 @@ export function BudgetRuleModal({
   };
 
   const isProjectRule = selectedYear === 0;
+  // The month's cap has no real category or tags — only its name and amount
+  // are the user's to change.
+  const isTotalBudgetRule = !!initialData && initialData.category === TOTAL_BUDGET;
 
   const modalTitle = initialData
-    ? isProjectRule
+    ? isTotalBudgetRule
+      ? t("budget.editTotalBudget")
+      : isProjectRule
       ? `${t("modals.budgetRule.editRule")}: ${category} - ${Array.isArray(initialData.tags) ? initialData.tags.join(", ") : initialData.tags}`
       : t("modals.budgetRule.editRule")
     : t("modals.budgetRule.addRule");
@@ -147,6 +153,8 @@ export function BudgetRuleModal({
             />
           </div>
 
+          {!isTotalBudgetRule && (
+          <>
           <div>
             <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
               {t("common.category")}
@@ -234,6 +242,8 @@ export function BudgetRuleModal({
               </div>
             )}
           </div>
+          </>
+          )}
 
           {error && (
             <p className="text-xs text-[var(--danger)] mt-2" dir="auto">

@@ -74,23 +74,51 @@ test.describe("Budget", () => {
     await nextMonth.click();
     await expect(monthLabel).toHaveText(initialMonth ?? "");
 
-    // --- Budget-vs-actual lives in the summary band, not a card of its own ---
-    // The dedicated rail chart was removed: it restated the band's trend
-    // figure, so the band is now the only place this appears.
+    // --- The band carries the cap, how many rules are over, and days left ---
+    // No charts on the monthly ledger: the band's budget-vs-actual figure and
+    // each row's sparkline were removed (the Overview keeps the history), and
+    // so was "Biggest overspend" — the sorted list already puts it on top.
     const band = page.getByTestId("budget-status-band");
     await expect(band).toBeVisible();
-    await expect(band.getByText(/Budget vs Actual/i)).toBeVisible();
-    await expect(page.locator(".recharts-wrapper")).toHaveCount(0);
+    await expect(band.getByText(/Budget vs Actual/i)).toHaveCount(0);
+    await expect(band.getByText(/Biggest overspend/i)).toHaveCount(0);
+    await expect(page.getByTestId("rule-sparkline")).toHaveCount(0);
+    await expect(band.getByText(/^Over budget$/i)).toBeVisible();
+    // One strip segment per budgeted rule, each named, worst first.
+    const segments = band.getByTestId("rule-health-strip").locator("[data-health]");
+    await expect(segments.first()).toBeVisible();
+    const overCount = Number(await band.getByTestId("over-budget-count").textContent());
+    await expect(segments.and(page.locator('[data-health="over"]'))).toHaveCount(overCount);
+    await expect(segments.first()).toHaveAttribute("aria-label", /: /);
 
-    // The figure carries the trailing months and the Total Budget cap in its
-    // accessible label — if the old per-category-rule sum had crept back, the
-    // budget it names would be smaller than the gauge's cap.
-    const bandTrend = band.getByTestId("rule-sparkline");
-    await expect(bandTrend).toBeVisible();
-    await expect(bandTrend.locator("svg")).toHaveAttribute(
-      "aria-label",
-      /Budget\s/,
-    );
+    // --- Sorting the rule cards ---
+    const ruleNames = async () =>
+      (
+        await page
+          .locator("button[aria-expanded]")
+          .filter({ has: page.getByTestId("ledger-figures") })
+          .locator("span.md\\:hidden span.truncate")
+          .allTextContents()
+      ).filter((name) => name !== "Other Expenses");
+    const sort = page.getByTestId("rule-sort");
+    await sort.getByRole("button", { name: "A–Z" }).click();
+    await expect(sort.getByRole("button", { name: "A–Z" })).toHaveAttribute("aria-pressed", "true");
+    const alphabetical = await ruleNames();
+    expect(alphabetical.length).toBeGreaterThan(1);
+    expect(alphabetical).toEqual([...alphabetical].sort((a, b) => a.localeCompare(b)));
+    await sort.getByRole("button", { name: "% used" }).click();
+    await expect(sort.getByRole("button", { name: "% used" })).toHaveAttribute("aria-pressed", "true");
+    const percents = (
+      await page
+        .locator("button[aria-expanded]")
+        .filter({ has: page.getByTestId("ledger-figures") })
+        .filter({ hasNotText: "Other Expenses" })
+        .getByTestId("ledger-percent")
+        .filter({ visible: true })
+        .allTextContents()
+    )
+      .map((text) => Number(text.replace(/[^\d]/g, "")));
+    expect(percents).toEqual([...percents].sort((a, b) => b - a));
 
     // --- The rule list is always shown; the band's label is no longer a toggle ---
     await expect(
@@ -140,33 +168,6 @@ test.describe("Budget", () => {
       await page.waitForTimeout(300);
       await expect(refundsHeader.first()).toBeVisible();
     }
-
-    // --- Per-rule trend column ---
-    // Every budgeted rule carries its own sparkline on top of the band's
-    // figure, and the summary in its aria-label names each month plus the
-    // reference figure, so the status is never conveyed by colour alone.
-    const sparklines = page.getByTestId("rule-sparkline");
-    await expect(sparklines.first()).toBeVisible();
-    expect(await sparklines.count()).toBeGreaterThan(1);
-    const monthlyLabel = await sparklines.first().locator("svg").getAttribute("aria-label");
-    expect(monthlyLabel).toBeTruthy();
-    expect(monthlyLabel).toMatch(/Budget/i);
-
-    // Monthly rules plot discrete bars against a dashed budget line; the
-    // yearly tab plots a cumulative burn line instead (different question,
-    // different mark), so the two must not render the same element type.
-    // Counted, not `toBeVisible`: a month with no spend draws a zero-height
-    // bar, and the leading month of a 12-month series is often exactly that.
-    expect(await sparklines.first().locator("rect").count()).toBeGreaterThan(0);
-    await expect(sparklines.first().locator("polyline")).toHaveCount(0);
-
-    // The dashed budget reference is one stepped path, not a straight line:
-    // each month is drawn against the limit it actually carried, so an
-    // rule raised or cut later cannot rewrite its own history.
-    await expect(
-      sparklines.first().locator('[data-testid="budget-reference"]'),
-    ).toHaveCount(1);
-    await expect(sparklines.first().locator("line")).toHaveCount(0);
 
     // --- Rule rows carry no chevron; the row itself is the toggle ---
     // The trailing chevron was a decorative <span>, not a control: it could
@@ -394,5 +395,25 @@ test.describe("Budget", () => {
     await page.keyboard.press("Escape");
 
     await expect(page.getByRole("button", { name: /Budget Alerts/i })).toHaveCount(0);
+  });
+
+  test("the month's total budget is editable from its band", async ({ page }) => {
+    await navigateTo(page, "/budget");
+    await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
+    const band = page.getByTestId("budget-status-band");
+    await expect(band).toBeVisible({ timeout: 30_000 });
+
+    await band.getByTestId("edit-total-budget").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Edit total budget")).toBeVisible();
+    // The cap has no real category or tags, so the dialog asks for neither.
+    await expect(dialog.getByText(/^Category$/i)).toHaveCount(0);
+    await expect(dialog.getByText(/^Tags$/i)).toHaveCount(0);
+
+    await dialog.locator('input[type="number"]').fill("987654");
+    await dialog.getByRole("button", { name: /Save Rule/i }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(band.getByTestId("budget-total-bar")).toContainText("987,654");
   });
 });
