@@ -370,7 +370,11 @@ export function Dashboard() {
   const navigate = useNavigate();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const { layout } = useDashboardLayout();
-  useScrollToDashboardCard();
+  // A `?card=` link shows its card first for this visit — see the hook.
+  const focusedCard = useScrollToDashboardCard();
+  const cardOrder = focusedCard
+    ? [focusedCard, ...layout.order.filter((id) => id !== focusedCard)]
+    : layout.order;
   const qk = useQueryKeys();
 
   // ---- Queries used by the page shell + the customizable cards ----
@@ -495,12 +499,13 @@ export function Dashboard() {
           taller card (still capped). On mobile the grid is a single column with
           natural, uncapped heights. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 [--dash-card-h:39rem]">
-        {layout.order.map((id, index) => (
+        {cardOrder.map((id, index) => (
           <div
             key={id}
             data-card-id={id}
             data-card-size={cardSize(id)}
-            className={`min-w-0 scroll-mt-16 md:scroll-mt-4 [&>*]:h-full [&>*]:overflow-y-auto ${
+            data-focused={id === focusedCard || undefined}
+            className={`min-w-0 scroll-mt-16 md:scroll-mt-4 data-[focused]:[&>*]:ring-2 data-[focused]:[&>*]:ring-inset data-[focused]:[&>*]:ring-[var(--primary)]/60 [&>*]:h-full [&>*]:overflow-y-auto ${
               id !== "recent" ? "lg:[&>*]:max-h-[var(--dash-card-h)]" : ""
             } ${cardSize(id) === "full" ? "lg:col-span-2" : ""}`}
           >

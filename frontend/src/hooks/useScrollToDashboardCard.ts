@@ -1,21 +1,9 @@
 import { useEffect } from "react";
 import { useSearchParams } from "react-router";
-import {
-  DASHBOARD_CARDS,
-  useDashboardLayout,
-  type DashboardCardId,
-} from "./useDashboardLayout";
+import { DASHBOARD_CARDS, type DashboardCardId } from "./useDashboardLayout";
 
-/**
- * How long the scroll keeps following the card while the page settles.
- *
- * Generous on purpose: the cards above the target grow as their reads land,
- * and against a cold hosted backend those take many seconds — at 4 s the
- * follow had already given up when they arrived, and the card slid back out
- * of view. Holding the position costs nothing while the reader is not
- * scrolling, and their first scroll ends it at once.
- */
-const FOLLOW_MS = 20_000;
+/** How long the scroll keeps following the card while the header above it loads. */
+const FOLLOW_MS = 6000;
 
 /** Build a dashboard link that lands on one card. */
 export function dashboardCardLink(id: DashboardCardId): string {
@@ -23,35 +11,30 @@ export function dashboardCardLink(id: DashboardCardId): string {
 }
 
 /**
- * Land the dashboard on the card a `?card=` link names.
+ * The card a `?card=` link names, which the dashboard shows first.
  *
  * A link from another page ("review recurring charges") that only opened the
- * dashboard left the reader to find the card among a dozen. Two things stand
- * between a link and its card, and both are handled here:
+ * dashboard left the reader to find the card among a dozen. Scrolling down to
+ * it was tried first and was not dependable: on a phone every card is stacked
+ * above the target and keeps growing as its reads land, so the scroll had to
+ * chase a moving position for as long as a slow backend took — and on real
+ * devices it still ended at the top of the page.
  *
- * - the card may be hidden in this browser's layout — it is shown, because a
- *   link to a card that is not on the page is a dead end;
- * - the cards above it load after first paint and change height as they do,
- *   so one scroll lands short — and the layout's own scroll-to-top on a new
- *   page can land after it. The scroll is re-applied for a few seconds, or
- *   until the reader scrolls for themselves.
- *
- * The param is dropped once handled, so going back and forward does not
- * drag the page to the card again.
+ * So the page comes to the reader instead: for a visit that names a card, the
+ * dashboard renders that card first (`Dashboard` puts the returned id at the
+ * head of its order, including a card this browser's layout hides — without
+ * touching the stored layout). Only the pinned KPI header sits above it, and
+ * the short follow below brings the card up under the top bar once that
+ * header has its height. The param stays in the URL, so a reload or the back
+ * button shows the same thing.
  */
-export function useScrollToDashboardCard(): void {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { layout, toggleHidden } = useDashboardLayout();
+export function useScrollToDashboardCard(): DashboardCardId | undefined {
+  const [searchParams] = useSearchParams();
   const requested = searchParams.get("card");
   const target = DASHBOARD_CARDS.find((card) => card.id === requested)?.id;
-  const isHidden = target !== undefined && layout.hidden.includes(target);
 
   useEffect(() => {
     if (!target) return;
-    if (isHidden) {
-      toggleHidden(target);
-      return;
-    }
     const element = document.querySelector<HTMLElement>(`[data-card-id="${target}"]`);
     if (!element) return;
 
@@ -63,7 +46,7 @@ export function useScrollToDashboardCard(): void {
       const atBottom =
         window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
       if (Math.abs(top - wanted) > 4 && !(top > wanted && atBottom)) {
-        element.scrollIntoView({ block: "start" });
+        window.scrollTo(0, window.scrollY + top - wanted);
       }
     };
     scroll();
@@ -80,25 +63,16 @@ export function useScrollToDashboardCard(): void {
         ? null
         : new ResizeObserver(scroll);
     if (observer && element.parentElement) observer.observe(element.parentElement);
-    // The resize observer alone is not enough. `Layout` scrolls every new
-    // page to the top from its own effect, and a parent's effect runs after
-    // its children's — so when the dashboard is already loaded it lands on
-    // top of the scroll above. On a phone the cards above are fixed-height
-    // placeholders, nothing resizes afterwards, and the page stayed at the
-    // top. Re-checking on a short interval covers any reset, whatever its
-    // source.
+    // `Layout` scrolls every new page to the top from its own effect, and a
+    // parent's effect runs after its children's, so it can land on top of the
+    // scroll above. Re-checking on a short interval covers any such reset.
     const poll = window.setInterval(scroll, 150);
     const timer = window.setTimeout(stop, FOLLOW_MS);
     for (const type of stopEvents) {
       window.addEventListener(type, stop, { passive: true, once: true });
     }
+    return stop;
+  }, [target]);
 
-    const next = new URLSearchParams(searchParams);
-    next.delete("card");
-    setSearchParams(next, { replace: true });
-    // The follow outlives this effect on purpose: clearing the param re-runs
-    // it with no target, and tearing the observer down there would stop the
-    // scroll before the cards above had finished loading.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target, isHidden]);
+  return target;
 }
