@@ -395,6 +395,22 @@ test.describe("Budget", () => {
         "Overview",
       );
     }
+
+    // --- "Review" lands on the dashboard's recurring card, not just the dashboard ---
+    await navigateTo(page, "/budget");
+    const nudge = page.getByTestId("overview-recurring-nudge");
+    await expect(page.getByTestId("overview-hero")).toBeVisible();
+    if (await nudge.count()) {
+      await nudge.click();
+      const recurringCard = page.locator('[data-card-id="recurring"]');
+      await expect(recurringCard).toBeInViewport({ timeout: 15_000 });
+      await expect(page).toHaveURL(/\/$/);
+      // It stays there once the cards above have finished loading.
+      await page.waitForLoadState("networkidle");
+      const top = await recurringCard.evaluate((el) => el.getBoundingClientRect().top);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(200);
+    }
   });
 
   test("at mobile width the page does not scroll sideways, the active tab stays in view, and the picker fills its row", async ({

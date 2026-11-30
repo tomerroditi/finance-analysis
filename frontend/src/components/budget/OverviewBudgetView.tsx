@@ -18,6 +18,7 @@ import { ForwardArrow } from "../common/ForwardArrow";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useBudgetTrend } from "../../hooks/useBudgetTrend";
 import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
+import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { useIsAnyScraping } from "../../stores/scrapingStore";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
@@ -352,7 +353,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
           {pendingRecurring > 0 && (
             <Link
-              to="/"
+              to={dashboardCardLink("recurring")}
               data-testid="overview-recurring-nudge"
               className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-[13px] hover:bg-[var(--primary)]/15 transition-colors"
             >

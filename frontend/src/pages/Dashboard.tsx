@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
+import { useScrollToDashboardCard } from "../hooks/useScrollToDashboardCard";
 import { useQuery } from "@tanstack/react-query";
 import { DollarSign } from "lucide-react";
 import {
@@ -369,6 +370,7 @@ export function Dashboard() {
   const navigate = useNavigate();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const { layout } = useDashboardLayout();
+  useScrollToDashboardCard();
   const qk = useQueryKeys();
 
   // ---- Queries used by the page shell + the customizable cards ----
@@ -498,7 +500,7 @@ export function Dashboard() {
             key={id}
             data-card-id={id}
             data-card-size={cardSize(id)}
-            className={`min-w-0 [&>*]:h-full [&>*]:overflow-y-auto ${
+            className={`min-w-0 scroll-mt-16 md:scroll-mt-4 [&>*]:h-full [&>*]:overflow-y-auto ${
               id !== "recent" ? "lg:[&>*]:max-h-[var(--dash-card-h)]" : ""
             } ${cardSize(id) === "full" ? "lg:col-span-2" : ""}`}
           >
