@@ -304,8 +304,37 @@ test.describe("Budget", () => {
     await expect(bar.getByText("Fixed, charged")).toBeVisible();
     await expect(bar.getByText("Fixed, committed")).toBeVisible();
 
-    // --- Three pools, stated as three pools ---
+    // --- One answer leads the page, and the legend does not repeat it ---
+    await expect(page.getByTestId("overview-headline")).toHaveText(/₪/);
+    await expect(bar.getByText("Free to spend")).toHaveCount(0);
+
+    // --- Three pools, stated as three pools, under the month's true total ---
     await expect(page.getByTestId("budget-across-all-three")).toBeVisible();
+    await expect(page.getByTestId("overview-total-out")).toHaveText(/₪/);
+    await expect(page.getByTestId("overview-pool-monthly")).toBeVisible();
+
+    // --- The attention header counts exactly the rows listed under it ---
+    const attention = page.getByTestId("overview-attention");
+    await expect(attention).toBeVisible();
+    const attentionRows = await attention.getByTestId("overview-attention-row").count();
+    if (attentionRows > 0) {
+      const counted = (await attention.getByTestId("overview-attention-summary").innerText())
+        .match(/\d+/g)!
+        .reduce((sum, n) => sum + Number(n), 0);
+      expect(counted).toBe(attentionRows);
+    }
+
+    // --- Bookkeeping rows lead to where they are fixed ---
+    const uncategorized = page.getByTestId("overview-tidy-uncategorized");
+    if (await uncategorized.count()) {
+      await expect(uncategorized).toHaveAttribute("href", "/transactions?untagged=1");
+    }
+
+    // --- The trend is a readable chart: twelve labelled months, values on hover ---
+    const trendBars = page.getByTestId("budget-trend-chart").locator(".recharts-bar-rectangle");
+    await expect(trendBars).toHaveCount(12);
+    await trendBars.last().hover();
+    await expect(page.getByTestId("budget-trend-tooltip")).toContainText(/Spent/);
 
     // --- Long rules carry both figures, under separate headings ---
     const rows = page.getByTestId("long-rule-row");
@@ -337,6 +366,35 @@ test.describe("Budget", () => {
       .textContent();
     expect(pastStanding).toBe(liveStanding);
     expect(pastContribution).not.toBe(liveContribution);
+
+    // --- A settled month reads as closed, not as money still free to spend ---
+    await expect(page.getByTestId("overview-hero")).toContainText(/closed/i);
+    await expect(bar.getByText("Free to spend")).toHaveCount(0);
+
+    // --- Clicking a month's bar opens that month ---
+    const period = page.locator("h2").filter({ hasText: /\d{4}/ }).first();
+    const before = await period.textContent();
+    await trendBars.first().click();
+    await expect(period).not.toHaveText(before!);
+
+    // --- Every row is a way in: a long rule opens its own tab... ---
+    const firstRule = rows.first();
+    const isProject = /project/i.test((await firstRule.textContent()) ?? "");
+    await firstRule.click();
+    await expect(
+      page.getByRole("button", { name: isProject ? "Project Budgets" : "Yearly" }).first(),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // --- ...and a rule that needs attention opens the tab it lives on ---
+    await page.getByRole("button", { name: "Overview" }).first().click();
+    const firstAttention = page.getByTestId("overview-attention-row").first();
+    await expect(page.getByTestId("overview-attention")).toBeVisible();
+    if (await firstAttention.count()) {
+      await firstAttention.click();
+      await expect(page.getByTestId("budget-tab-strip").locator('[aria-pressed="true"]')).not.toHaveText(
+        "Overview",
+      );
+    }
   });
 
   test("at mobile width the page does not scroll sideways, the active tab stays in view, and the picker fills its row", async ({
@@ -356,6 +414,9 @@ test.describe("Budget", () => {
       clientWidth: document.documentElement.clientWidth,
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
+
+    // --- The tab strip scrolls, and says so: a fade marks the cut-off end ---
+    await expect(page.getByTestId("budget-tab-strip-more")).toBeVisible();
 
     // --- An expanded rule's transactions sit inset from the card's start
     // edge (the dates side), while the amounts keep the rows' own padding

@@ -11,7 +11,7 @@ export const BUDGET_TABS = ["overview", "monthly", "yearly", "projects"] as cons
 
 export type BudgetTabId = (typeof BUDGET_TABS)[number];
 
-interface BudgetLinkParams {
+export interface BudgetLinkParams {
   year?: number;
   month?: number;
   project?: string | null;
