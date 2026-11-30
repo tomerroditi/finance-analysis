@@ -1,3 +1,9 @@
+## v2.6.0 (2026-11-30)
+
+### Feat
+
+- **budget**: editable total budget and a cleaner monthly budget page (#444)
+
 ## v2.5.3 (2026-11-28)
 
 ### Fix
