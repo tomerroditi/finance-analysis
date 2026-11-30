@@ -145,6 +145,17 @@ test.describe("Budget", () => {
           .allTextContents()
       ).filter((name) => name !== "Other Expenses");
     const sort = page.getByTestId("rule-sort");
+    // The sort card spans the ledger like the rule cards under it, its label
+    // inside it — not a small box parked at the end of an empty row.
+    const sortBox = (await sort.boundingBox())!;
+    const firstRuleCard = (await page
+      .locator("button[aria-expanded]")
+      .filter({ has: page.getByTestId("ledger-figures") })
+      .first()
+      .locator("xpath=../..")
+      .boundingBox())!;
+    expect(Math.abs(sortBox.width - firstRuleCard.width)).toBeLessThan(2);
+    await expect(sort.getByText(/^Sort$/i)).toBeVisible();
     await sort.getByRole("button", { name: "A–Z" }).click();
     await expect(sort.getByRole("button", { name: "A–Z" })).toHaveAttribute("aria-pressed", "true");
     const alphabetical = await ruleNames();
