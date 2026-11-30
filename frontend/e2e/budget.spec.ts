@@ -358,6 +358,20 @@ test.describe("Budget", () => {
       await monthHeading.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
 
+    // --- A rule card's edit/delete sit at the end of its remaining/over line ---
+    const firstCard = page
+      .locator("button[aria-expanded]")
+      .filter({ has: page.getByTestId("ledger-figures") })
+      .first()
+      .locator("xpath=../..");
+    const leftLabel = firstCard.getByTestId("ledger-left-label");
+    const editIcon = firstCard.getByRole("button", { name: /Edit Rule/i }).filter({ visible: true });
+    await expect(leftLabel).toHaveText(/remaining|over|refund/i);
+    const labelBox = (await leftLabel.boundingBox())!;
+    const editBox = (await editIcon.boundingBox())!;
+    expect(Math.abs(labelBox.y + labelBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThan(6);
+    expect(editBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
+
     // --- The month strip scrolls sideways inside the band, never the page ---
     const monthStrip = page.getByTestId("month-trend-strip");
     await expect(monthStrip.locator('[aria-current="date"]')).toBeVisible();

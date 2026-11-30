@@ -272,7 +272,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               </span>
               {trend}
             </span>
-            {leftLabel && (
+            {leftLabel && !actions && (
               <span className="text-[10px] text-[var(--text-muted)]">
                 {leftLabel}
               </span>
@@ -289,9 +289,20 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
         )}
       </div>
 
-      {/* Mobile has no hover, so actions get their own always-visible row. */}
+      {/* Mobile: the remaining / over figure and the actions share the last
+          line, actions at the end, rather than the actions taking a row of
+          their own under it. */}
       {actions && (
-        <div className="md:hidden flex items-center gap-1 px-2 pb-1.5">{actions}</div>
+        <div className="md:hidden flex items-center justify-between gap-2 px-2 pb-1">
+          <span
+            className="text-[10px] text-[var(--text-muted)] min-w-0"
+            onClick={onToggleExpand}
+            data-testid="ledger-left-label"
+          >
+            {leftLabel}
+          </span>
+          <div className="flex items-center gap-1 shrink-0">{actions}</div>
+        </div>
       )}
 
       {isExpanded && children}
