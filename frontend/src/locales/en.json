@@ -961,7 +961,9 @@
       "perDayLeft_other": "{{amount}} a day for {{count}} days",
       "recurringNudge_one": "{{count}} recurring charge is waiting for review. Confirm it to see what part of the month is fixed.",
       "recurringNudge_other": "{{count}} recurring charges are waiting for review. Confirm them to see what part of the month is fixed.",
-      "recurringNudgeAction": "Review"
+      "recurringNudgeAction": "Review",
+      "headlineNotStarted": "budget for the month",
+      "notStartedYet": "{{month}} has not started yet"
     },
     "goalLink": {
       "action": "Pay for this budget from a savings goal",

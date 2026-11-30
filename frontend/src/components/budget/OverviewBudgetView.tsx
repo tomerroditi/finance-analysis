@@ -44,6 +44,7 @@ const HEADLINE_TONE: Record<MonthStatus["kind"], string> = {
   closedUnder: "text-emerald-400",
   over: "text-rose-400",
   closedOver: "text-rose-400",
+  notStarted: "",
   noBudget: "",
 };
 
@@ -113,9 +114,14 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   // month with none reads as a row of zeros, which looks broken rather than
   // unconfigured — so that is the one case where the candidates awaiting a
   // verdict are asked for, to say what would fill it in.
+  //
+  // Deliberately not limited to the live month. A settled month with nothing
+  // on the fixed side is explained by the same unreviewed candidates, and
+  // "live" is the server's call: a hosted backend on UTC still reports the
+  // old month for the first hours of a new one in a timezone ahead of it,
+  // and the note vanished for exactly those hours.
   const noFixedSplit =
     !!overview &&
-    overview.is_current_month &&
     overview.fixed_charge_count === 0 &&
     overview.charges_due.length === 0;
   const { data: recurring } = useQuery({
@@ -186,7 +192,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
         }}
         todayTitle={t("budget.currentMonth")}
       />
-      {!isCurrentMonth && (
+      {viewedIndex < currentIndex && (
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-[var(--text-muted)] bg-[var(--surface-light)]/40 ${BAR_CONTROL}`}
         >
@@ -272,6 +278,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
     over: t("budget.overview.headlineOver"),
     closedUnder: t("budget.overview.headlineClosedUnder"),
     closedOver: t("budget.overview.headlineClosedOver"),
+    notStarted: t("budget.overview.headlineNotStarted"),
     noBudget: t("budget.overview.headlineNoBudget"),
   }[status.kind];
 
@@ -308,7 +315,9 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
               <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
                 {isCurrent
                   ? t("budget.overview.whereItStands")
-                  : t("budget.overview.howItClosed", { month: monthLabel })}
+                  : status.kind === "notStarted"
+                    ? t("budget.overview.notStartedYet", { month: monthLabel })
+                    : t("budget.overview.howItClosed", { month: monthLabel })}
               </p>
               <p className="flex items-baseline gap-2 flex-wrap">
                 <span

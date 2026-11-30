@@ -54,13 +54,19 @@ describe("monthStatus", () => {
   });
 
   it("reads a settled month as closed under or over its budget", () => {
-    const closed = { ...base, is_current_month: false, projected: null };
+    const closed = { ...base, is_current_month: false, projected: null, days_elapsed: 30 };
     expect(monthStatus(closed)).toMatchObject({ kind: "closedUnder", amount: 6_000 });
     expect(monthStatus({ ...closed, monthly_spent: 12_000 })).toMatchObject({
       kind: "closedOver",
       amount: 2_000,
       spentPercent: 120,
     });
+  });
+
+  it("does not call a month that has not begun closed", () => {
+    expect(
+      monthStatus({ ...base, is_current_month: false, projected: null, days_elapsed: 0 }),
+    ).toMatchObject({ kind: "notStarted", amount: 10_000 });
   });
 
   it("has nothing to judge against without a budget", () => {

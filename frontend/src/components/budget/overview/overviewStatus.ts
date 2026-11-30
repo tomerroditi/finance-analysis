@@ -5,9 +5,11 @@ export interface MonthStatus {
   /**
    * `free` — a live month with room left; `over` — a live month already past
    * its budget or heading there; `closedUnder` / `closedOver` — a settled
-   * month; `noBudget` — nothing to measure against.
+   * month; `notStarted` — a month the server's calendar has not reached, which
+   * has a budget and nothing to say about how it went; `noBudget` — nothing
+   * to measure against.
    */
-  kind: "free" | "over" | "closedUnder" | "closedOver" | "noBudget";
+  kind: "free" | "over" | "closedUnder" | "closedOver" | "notStarted" | "noBudget";
   /** The headline figure, always positive. */
   amount: number;
   /** Budget minus the projected (or final) spend. Negative is an overspend. */
@@ -43,6 +45,13 @@ export function monthStatus(overview: BudgetOverview): MonthStatus {
 
   if (budget <= 0) {
     return { kind: "noBudget", amount: Math.max(spent, 0), delta, spentPercent, perDay: null };
+  }
+  // The server reports no elapsed days only for a month ahead of its own
+  // calendar. That is not a month that "closed under budget": nothing has
+  // been judged yet. It is also what the first hours of a new month look like
+  // from a timezone ahead of a UTC server.
+  if (!isCurrent && overview.days_elapsed === 0) {
+    return { kind: "notStarted", amount: budget, delta, spentPercent, perDay: null };
   }
   if (!isCurrent) {
     return {

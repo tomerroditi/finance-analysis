@@ -984,7 +984,9 @@
       "recurringNudge_two": "{{count}} חיובים קבועים ממתינים לבדיקה. אשרו אותם כדי לראות איזה חלק מהחודש קבוע.",
       "recurringNudge_many": "{{count}} חיובים קבועים ממתינים לבדיקה. אשרו אותם כדי לראות איזה חלק מהחודש קבוע.",
       "recurringNudge_other": "{{count}} חיובים קבועים ממתינים לבדיקה. אשרו אותם כדי לראות איזה חלק מהחודש קבוע.",
-      "recurringNudgeAction": "לבדיקה"
+      "recurringNudgeAction": "לבדיקה",
+      "headlineNotStarted": "תקציב החודש",
+      "notStartedYet": "{{month}} עוד לא התחיל"
     },
     "goalLink": {
       "action": "מימון התקציב מיעד חיסכון",
