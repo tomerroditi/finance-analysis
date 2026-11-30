@@ -106,6 +106,22 @@ test.describe("Budget", () => {
     await expect(band.getByText(/^Over budget$/i)).toHaveCount(0);
     await expect(page.getByTestId("rule-sparkline")).toHaveCount(0);
 
+    // --- Days left rides the figures line; under the bar, the remaining /
+    // over line reads like a rule card's, with the edit pencil at its end ---
+    const bar = band.getByTestId("budget-total-bar");
+    const daysLeft = bar.getByTestId("days-left");
+    await expect(daysLeft).toHaveText(/\d+ days? left/);
+    const remainingLine = bar.getByTestId("budget-total-remaining");
+    await expect(remainingLine).toHaveText(/(remaining|over)$/);
+    const editTotal = bar.getByTestId("edit-total-budget");
+    const remainingBox = (await remainingLine.boundingBox())!;
+    const editBox = (await editTotal.boundingBox())!;
+    const fillBox = (await bar.getByTestId("budget-total-bar-fill").boundingBox())!;
+    expect(remainingBox.y).toBeGreaterThan(fillBox.y);
+    expect(Math.abs(remainingBox.y + remainingBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThan(8);
+    expect(editBox.x).toBeGreaterThan(remainingBox.x + remainingBox.width);
+    expect((await daysLeft.boundingBox())!.y).toBeLessThan(fillBox.y);
+
     // --- Budget vs actual: one column per month, the viewed one current ---
     const monthStrip = band.getByTestId("month-trend-strip");
     const monthColumns = monthStrip.getByRole("button");

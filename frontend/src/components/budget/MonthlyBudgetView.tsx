@@ -14,7 +14,7 @@ import { PendingRefundsSection } from "./PendingRefundsSection";
 import { SavingsGoalsBudgetSection } from "./SavingsGoalsBudgetSection";
 import { useConfirm } from "../../context/DialogContext";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
-import { BudgetStatusBand, type BandStat } from "./BudgetStatusBand";
+import { BudgetStatusBand } from "./BudgetStatusBand";
 import { BudgetNoticeLine } from "./BudgetNoticeLine";
 import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
 import { sortRules, useRuleSort } from "./ruleSort";
@@ -357,7 +357,9 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     (item: BudgetAnalysisItem) => !isTotalBudget(item.rule),
   );
   const daysInMonth = new Date(year, month, 0).getDate();
-  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() : daysInMonth;
+  // Today counts: the last day of the month still has a day left in it.
+  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() + 1 : daysInMonth;
+  const isPastMonth = viewedIdx < todayIdx;
 
   const currentMonthKey = `${year}-${month}`;
   const copiedFromForThisMonth =
@@ -395,13 +397,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     return first === -1 ? [] : points.slice(first);
   })();
 
-  const stats: BandStat[] = [
-    {
-      key: "daysLeft",
-      label: t("budget.daysLeft"),
-      value: <span className="text-lg md:text-xl font-bold">{daysLeft}</span>,
-    },
-  ];
 
   // Both slots always render — a row that omitted them got a wider grid and
   // fell out of line with its neighbours (see LedgerRowAction).
@@ -483,32 +478,42 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           label={t("budget.totalBudget")}
           spent={totalItem.current_amount}
           total={totalItem.rule.amount}
-          stats={stats}
+          stats={[]}
           isStale={isBudgetStale}
-          footer={
-            <span className="flex items-center gap-1">
-              <button
-                onClick={() => setShowTotalTransactions((v) => !v)}
-                className="text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+          figureAside={
+            isPastMonth ? undefined : (
+              <span
+                className="text-[10px] sm:text-xs text-[var(--text-muted)] whitespace-nowrap"
+                data-testid="days-left"
               >
-                {showTotalTransactions
-                  ? t("budget.hideTransactions")
-                  : t("budget.viewMonthTransactions")}
-              </button>
-              <LedgerRowAction
-                kind="edit"
-                label={t("budget.editTotalBudget")}
-                testId="edit-total-budget"
-                onClick={
-                  totalItem.allow_edit
-                    ? () => {
-                        setEditingRule(totalItem.rule);
-                        setIsRuleModalOpen(true);
-                      }
-                    : undefined
-                }
-              />
-            </span>
+                {t("budget.daysLeft", { count: daysLeft })}
+              </span>
+            )
+          }
+          footer={
+            <button
+              onClick={() => setShowTotalTransactions((v) => !v)}
+              className="text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+            >
+              {showTotalTransactions
+                ? t("budget.hideTransactions")
+                : t("budget.viewMonthTransactions")}
+            </button>
+          }
+          barEnd={
+            <LedgerRowAction
+              kind="edit"
+              label={t("budget.editTotalBudget")}
+              testId="edit-total-budget"
+              onClick={
+                totalItem.allow_edit
+                  ? () => {
+                      setEditingRule(totalItem.rule);
+                      setIsRuleModalOpen(true);
+                    }
+                  : undefined
+              }
+            />
           }
         >
           <MonthTrendStrip

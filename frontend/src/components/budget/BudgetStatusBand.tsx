@@ -30,6 +30,10 @@ interface BudgetStatusBandProps {
   footer?: React.ReactNode;
   /** Figures are provisional because the underlying scrape is stale. */
   isStale?: boolean;
+  /** End of the figures line, e.g. "5 days left". */
+  figureAside?: React.ReactNode;
+  /** End of the remaining/over line under the bar, e.g. an edit control. */
+  barEnd?: React.ReactNode;
   children?: React.ReactNode;
 }
 
@@ -48,13 +52,14 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
   stats,
   footer,
   isStale = false,
+  figureAside,
+  barEnd,
   children,
 }) => {
   const { t } = useTranslation();
 
   const staleValue = isStale ? "opacity-60" : "";
   const pair = stats.length === 2;
-  const single = stats.length === 1;
 
   const heading = (
     <span className="flex items-center gap-1.5 min-w-0 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
@@ -84,7 +89,10 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
             row's whole width would restate a number already spelled out
             above it, leaving the stats — and the trend figure in particular
             — squeezed. */}
-        <div className="w-full xl:w-[32%] xl:shrink-0 min-w-0">
+        {/* Without stats beside it the total takes the band's full width. */}
+        <div
+          className={`w-full min-w-0 ${stats.length > 0 ? "xl:w-[32%] xl:shrink-0" : ""}`}
+        >
           {/* Top-aligned, not centred: the heading has to sit on the same line as
               the stat labels across the divider, and the footer control is
               taller than the label it rides beside. */}
@@ -96,27 +104,36 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
           </div>
 
           <div className="mt-1.5">
-            <BudgetTotalBar spent={spent} total={total} muted={isStale} />
+            <BudgetTotalBar
+              spent={spent}
+              total={total}
+              muted={isStale}
+              remainingBelow
+              figureAside={figureAside}
+              belowEnd={barEnd}
+            />
           </div>
         </div>
 
         {/* Two stats share the phone row (the wide one takes the slack);
             three keep the 3-column grid with the wide one on its own row. */}
-        <div
-          className={`grid ${single ? "grid-cols-1" : pair ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-3"} xl:flex xl:flex-1 xl:items-start gap-2 xl:gap-5 min-w-0 xl:border-s xl:border-[var(--surface-light)] xl:ps-5`}
-        >
-          {stats.map((stat) => (
-            <div
-              key={stat.key}
-              className={`min-w-0 ${stat.grow ? `${pair ? "" : "col-span-3"} xl:flex-1 xl:min-w-[180px]` : ""}`}
-            >
-              <p className="text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide truncate">
-                {stat.label}
-              </p>
-              <div className={`mt-1 ${staleValue}`}>{stat.trend ?? stat.value}</div>
-            </div>
-          ))}
-        </div>
+        {stats.length > 0 && (
+          <div
+            className={`grid ${pair ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-3"} xl:flex xl:flex-1 xl:items-start gap-2 xl:gap-5 min-w-0 xl:border-s xl:border-[var(--surface-light)] xl:ps-5`}
+          >
+            {stats.map((stat) => (
+              <div
+                key={stat.key}
+                className={`min-w-0 ${stat.grow ? `${pair ? "" : "col-span-3"} xl:flex-1 xl:min-w-[180px]` : ""}`}
+              >
+                <p className="text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide truncate">
+                  {stat.label}
+                </p>
+                <div className={`mt-1 ${staleValue}`}>{stat.trend ?? stat.value}</div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {children}

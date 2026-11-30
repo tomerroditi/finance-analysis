@@ -768,7 +768,8 @@
     "onTrackLabel": "on track",
     "overBudgetLabel": "over budget",
     "allGood": "All good!",
-    "daysLeft": "Days Left",
+    "daysLeft_one": "{{count}} day left",
+    "daysLeft_other": "{{count}} days left",
     "freshness": {
       "upToDate": "Up to date",
       "missingLabel": "Missing",
