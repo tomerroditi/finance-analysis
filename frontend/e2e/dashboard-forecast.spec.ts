@@ -156,19 +156,14 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await expect(page.getByTestId("recurring-confirmed-item")).toHaveCount(0);
     await expect(page.getByText(/Needs review/i).first()).toBeVisible();
 
-    // A charge that stopped billing is history, not a commitment: the demo
-    // data's lapsed national-insurance run is detected but kept off the card
-    // until it is asked for. The toggle names how many are waiting.
-    const endedToggle = page.getByTestId("recurring-toggle-ended");
-    await expect(endedToggle).toContainText("1");
-    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
-
-    await endedToggle.click();
-    await expect(page.getByText(/BITUACH LEUMI/i).first()).toBeVisible();
-    await expect(pending).toHaveCount(pendingBefore + 1);
-
-    await endedToggle.click();
-    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
+    // A charge that stopped billing is still a question while it awaits a
+    // verdict: the demo data's lapsed national-insurance run is listed for
+    // review with its "ended" chip, not hidden behind the ended toggle —
+    // which, with nothing confirmed yet, has nothing to hide.
+    const endedPending = pending.filter({ hasText: /BITUACH LEUMI/i });
+    await expect(endedPending).toHaveCount(1);
+    await expect(endedPending.getByTestId("recurring-status-badge")).toBeVisible();
+    await expect(page.getByTestId("recurring-toggle-ended")).toHaveCount(0);
 
     // Confirming the first one moves it into the list of real charges.
     // --- The refresh after a verdict reaches only what reads verdicts ---
@@ -232,6 +227,16 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     // the direction, not a worded badge that wrapped the next date away.
     await page.getByRole("button", { name: /Confirm all/i }).click();
     await expect(pending).toHaveCount(0);
+
+    // Once confirmed, an ended charge is history rather than a commitment:
+    // it leaves the list and waits behind the toggle, which names how many.
+    const endedToggle = page.getByTestId("recurring-toggle-ended");
+    await expect(endedToggle).toContainText("1");
+    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
+    await endedToggle.click();
+    await expect(page.getByText(/BITUACH LEUMI/i).first()).toBeVisible();
+    await endedToggle.click();
+    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
     await page.setViewportSize({ width: 360, height: 800 });
     await expect(
       page.getByRole("img", { name: /Price went (up|down) by/ }).first(),

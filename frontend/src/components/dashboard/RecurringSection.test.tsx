@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { RecurringSection } from "./RecurringSection";
 import { createMutationCache } from "../../queryInvalidation";
@@ -200,6 +200,23 @@ describe("RecurringSection", () => {
 
       fireEvent.click(screen.getByTestId("recurring-toggle-ended"));
       expect(await screen.findByText("GITHUB INC")).toBeTruthy();
+    });
+
+    it("always lists an ended charge still awaiting a verdict", async () => {
+      await renderCard([
+        makeItem({ confirmation: "confirmed" }),
+        makeItem({
+          label: "GITHUB INC",
+          normalized: "github inc",
+          status: "ended",
+          confirmation: "pending",
+        }),
+      ]);
+
+      const row = await screen.findByTestId("recurring-pending-item");
+      expect(row.textContent).toContain("GITHUB INC");
+      expect(within(row).getByTestId("recurring-status-badge")).toBeTruthy();
+      expect(screen.queryByTestId("recurring-toggle-ended")).toBeNull();
     });
 
     it("still offers the way back when every charge has ended", async () => {
