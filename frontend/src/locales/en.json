@@ -869,11 +869,7 @@
     },
     "categoryConflict": {
       "banner": "These categories are in both a project and a monthly/yearly budget: {{names}}. Resolve to avoid double-tracking.",
-      "saveFailed": "Could not save — this category conflicts with another budget.",
-      "chip": "{{names}} — category conflict"
-    },
-    "notices": {
-      "copiedChip": "Rules copied from {{month}}"
+      "saveFailed": "Could not save — this category conflicts with another budget."
     },
     "editTotalBudget": "Edit total budget",
     "projectTags": "Tags",

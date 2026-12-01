@@ -238,6 +238,40 @@ invalidations remounting components mid-interaction).
    helpers in `frontend/e2e/helpers.ts`. Run it once locally
    (`cd frontend && npx playwright test e2e/<file>.spec.ts`).
 
+5. Look at every page you touched at phone width **and** at desktop widths
+   (1440px and 1920px). Desktop layout bugs — empty margins, a tiny scroll
+   region in a big card, a chart that fills a third of its card, controls that
+   move when a toolbar wraps — pass every functional test. See
+   "Desktop screenshot sweep" below and `frontend_pitfalls.md` →
+   "Desktop Layout".
+
+### Desktop screenshot sweep
+
+`.claude/scripts/desktop_audit.cjs` opens every page (and each budget tab) in
+Demo Mode at 1920px and 1440px and saves full-page screenshots, so a layout
+change can be checked across the app in one run:
+
+```bash
+python .claude/scripts/with_server.py -- node .claude/scripts/desktop_audit.cjs <out-dir>
+```
+
+Pass `--widths 1280,1920` or `--only budget,liabilities` to narrow it. Read the
+screenshots; they assert nothing. Sidebar artifacts in a full-page shot are
+expected — it is `position: fixed`, so it is captured only at the top.
+
+### A prefilled picker is a placeholder until its options load
+
+`SelectDropdown` shows its placeholder until its value is among the options it
+has loaded, so a picker prefilled with a category reads "Select Category" until
+the category list arrives. A spec that clicks "the" Select Category button then
+matches two of them on a slow load (CI's production build) and fails in strict
+mode. Wait for the prefilled picker to show its value first:
+
+```ts
+await expect(dialog.getByRole("button", { name: tx.category!, exact: true })).toBeVisible();
+await dialog.getByRole("button", { name: /select category/i }).click();
+```
+
 ### Running e2e specs (start both servers + sandbox browser override)
 
 Specs need the **backend AND frontend dev servers** up. Don't start them

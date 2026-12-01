@@ -46,15 +46,34 @@ test.describe("Budget", () => {
       timeout: 30_000,
     });
 
+    // --- The page fills the content column on wide screens ---
+    // It used to sit in a `max-w-7xl` box, leaving wide empty margins on
+    // either side that no other page has.
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    const pageWidths = await page.getByTestId("budget-page").evaluate((el) => ({
+      page: el.getBoundingClientRect().width,
+      column: (el.parentElement as HTMLElement).clientWidth,
+    }));
+    expect(pageWidths.page).toBeGreaterThan(1400);
+    expect(pageWidths.column - pageWidths.page).toBeLessThan(80);
+
     // --- Both tabs visible ---
     await expect(page.getByText(/Monthly Budget/i)).toBeVisible();
     await expect(page.getByText(/Project Budgets/i)).toBeVisible();
 
     // --- Tab switching: Projects hides the month header, Monthly restores it ---
+    // The tab strip stays put across the switch: a selected project's actions
+    // wrap the bar onto a second line, and the strip used to centre itself in
+    // the taller bar and drop down.
+    const stripBefore = await page.getByTestId("budget-tab-strip").boundingBox();
     await page.getByText(/Project Budgets/i).click();
     await expect(
       page.getByRole("button", { name: "Previous" }).first(),
     ).toBeHidden();
+    await expect(page.getByTestId("project-delete")).toBeVisible();
+    const stripAfter = await page.getByTestId("budget-tab-strip").boundingBox();
+    expect(Math.abs(stripAfter!.y - stripBefore!.y)).toBeLessThan(2);
+    expect(Math.abs(stripAfter!.x - stripBefore!.x)).toBeLessThan(2);
 
     await page.getByText(/Monthly Budget/i).click();
     const prevMonth = page.getByRole("button", { name: "Previous" }).first();
@@ -296,10 +315,12 @@ test.describe("Budget", () => {
     const bar = page.getByTestId("budget-commitment-bar").first();
     await expect(bar).toBeVisible();
     // A live month owes money it has not yet spent, so all four parts exist.
-    await expect(page.getByTestId("commitment-segment-fixed").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-variable").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-committed").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-free").first()).toBeVisible();
+    // Attached, not visible: a segment's width is its shekels, and early in a
+    // month (the 1st, before any recurring charge lands) "fixed, charged" is
+    // 0 ₪ and draws no width at all — that is the bar being right, not missing.
+    for (const key of ["fixed", "variable", "committed", "free"]) {
+      await expect(page.getByTestId(`commitment-segment-${key}`).first()).toBeAttached();
+    }
     // Both fixed parts are named as one pair: what was charged, what is still to come.
     await expect(bar.getByText("Fixed, charged")).toBeVisible();
     await expect(bar.getByText("Fixed, committed")).toBeVisible();

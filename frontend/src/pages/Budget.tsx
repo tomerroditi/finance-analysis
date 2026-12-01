@@ -105,7 +105,7 @@ export const Budget: React.FC = () => {
   );
 
   return (
-    <div className="container mx-auto max-w-7xl animate-in fade-in duration-500">
+    <div data-testid="budget-page" className="w-full animate-in fade-in duration-500">
       <div className="min-h-[600px]">
         {activeTab === "overview" && (
           <OverviewBudgetView

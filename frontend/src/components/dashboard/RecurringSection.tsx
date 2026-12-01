@@ -183,7 +183,8 @@ export function RecurringSection() {
     .filter((item) => item.confirmation === "pending")
     .sort((a, b) => b.confidence - a.confidence);
   const confirmed = live.filter((item) => item.confirmation === "confirmed");
-  // Both lists cap themselves, and only once a cap would hide a row — see
+  // Both lists cap themselves below lg (on lg+ the dashboard caps and scrolls
+  // the card as a whole), and only once a cap would hide a row — see
   // `useScrollCap`: a list that scrolls by a hair swallows the drag meant for
   // the page.
   const [pendingListRef, pendingCapped] = useScrollCap(220, pending.length);
@@ -279,13 +280,15 @@ export function RecurringSection() {
                 </button>
               </div>
 
-              {/* Capped so a long backlog of candidates cannot push the
-                  confirmed charges out of the card's own scroll view — but
-                  only once the cap hides a row, so a short list still lets a
-                  drag across it scroll the page. */}
+              {/* Capped below lg so a long backlog of candidates cannot push
+                  the confirmed charges far down the page — but only once the
+                  cap hides a row, so a short list still lets a drag across it
+                  scroll the page. On lg+ the dashboard already caps the whole
+                  card at the row height and scrolls it, so an inner cap there
+                  only shrank the list to a sliver of an otherwise empty card. */}
               <div
                 ref={pendingListRef}
-                className={`space-y-1.5 ${pendingCapped ? "max-h-[220px] overflow-y-auto pe-1" : ""}`}
+                className={`space-y-1.5 ${pendingCapped ? "max-lg:max-h-[220px] max-lg:overflow-y-auto max-lg:pe-1" : ""}`}
               >
                 {pending.map((item) => (
                   <div
@@ -362,7 +365,7 @@ export function RecurringSection() {
           ) : (
             <div
               ref={confirmedListRef}
-              className={`space-y-1.5 ${confirmedCapped ? "max-h-[360px] overflow-y-auto pe-1" : ""}`}
+              className={`space-y-1.5 ${confirmedCapped ? "max-lg:max-h-[360px] max-lg:overflow-y-auto max-lg:pe-1" : ""}`}
             >
               {confirmed.map((item) => (
                 <div
