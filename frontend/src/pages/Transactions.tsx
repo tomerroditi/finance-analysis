@@ -472,6 +472,24 @@ export function Transactions() {
                 </div>
               )}
               {isPhone ? (
+                <div className="space-y-2">
+                    <label className="relative block">
+                      <Search
+                        size={14}
+                        className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+                      />
+                      <input
+                        type="text"
+                        inputMode="search"
+                        enterKeyHint="search"
+                        autoComplete="off"
+                        value={phoneSearch}
+                        onChange={(e) => setPhoneSearch(e.target.value)}
+                        placeholder={t("transactions.filters.search")}
+                        aria-label={t("transactions.filters.search")}
+                        className="w-full rounded-lg border border-[var(--surface-light)] bg-[var(--background)] py-1.5 pe-3 ps-8 text-sm outline-none focus:border-[var(--primary)]"
+                      />
+                    </label>
                 <RecentTransactionsFeed
                   embedded
                   fullPage
@@ -493,26 +511,10 @@ export function Transactions() {
                           <Plus size={14} /> {t("common.add")}
                         </button>
                       )}
-                      <label className="relative order-last w-full">
-                        <Search
-                          size={14}
-                          className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
-                        />
-                        <input
-                          type="text"
-                          inputMode="search"
-                          enterKeyHint="search"
-                          autoComplete="off"
-                          value={phoneSearch}
-                          onChange={(e) => setPhoneSearch(e.target.value)}
-                          placeholder={t("transactions.filters.search")}
-                          aria-label={t("transactions.filters.search")}
-                          className="w-full rounded-lg border border-[var(--surface-light)] bg-[var(--background)] py-1.5 pe-3 ps-8 text-sm outline-none focus:border-[var(--primary)]"
-                        />
-                      </label>
                     </>
                   }
                 />
+                </div>
               ) : (
                 <TransactionsTable
                   transactions={transactions || []}
