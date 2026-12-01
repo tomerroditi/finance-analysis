@@ -295,7 +295,7 @@ function NotificationStack({
 }) {
   if (notifications.length === 0) return null;
   return (
-    <div className="fixed z-[80] bottom-4 inset-x-4 sm:inset-x-auto sm:end-4 sm:bottom-4 flex flex-col gap-2 pointer-events-none sm:max-w-sm w-auto sm:w-96">
+    <div className="fixed z-[80] bottom-[4.5rem] md:bottom-4 inset-x-4 sm:inset-x-auto sm:end-4 flex flex-col gap-2 pointer-events-none sm:max-w-sm w-auto sm:w-96">
       {notifications.map((n) => (
         // `onDismiss` is passed through by identity (the stable
         // `dismissNotification` callback) and the id is applied inside the

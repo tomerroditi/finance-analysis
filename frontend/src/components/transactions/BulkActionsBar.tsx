@@ -58,7 +58,7 @@ export function BulkActionsBar({
   const { t } = useTranslation();
 
   return (
-    <div className="fixed bottom-4 md:bottom-8 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 bg-[var(--surface)] backdrop-blur-xl border-2 border-[var(--primary)] rounded-2xl shadow-[0_0_40px_rgba(0,0,0,0.5)] flex animate-in fade-in slide-in-from-bottom-4 duration-300 z-40 max-h-[60vh] overflow-hidden">
+    <div className="fixed bottom-[4.5rem] md:bottom-8 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 bg-[var(--surface)] backdrop-blur-xl border-2 border-[var(--primary)] rounded-2xl shadow-[0_0_40px_rgba(0,0,0,0.5)] flex animate-in fade-in slide-in-from-bottom-4 duration-300 z-40 max-h-[60vh] overflow-hidden">
       {/* The bar clips; the row inside scrolls when the actions wrap past
           60vh. A scroll container paints its scrollbar over its own rounded
           border, so the radius has to live on a non-scrolling parent. */}
