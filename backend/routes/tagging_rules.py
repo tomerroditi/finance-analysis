@@ -1,9 +1,10 @@
 """
 Tagging Rules API routes.
 
-Provides endpoints to manage and apply auto-tagging rules. Rules are evaluated
-in creation order (oldest first) and the first matching rule wins; overlapping
-rules that would assign different category/tag pairs are rejected on save.
+Provides endpoints to manage and apply auto-tagging rules. No rule outranks
+another: overlapping rules that would assign different category/tag pairs are
+rejected on save, and a later transaction that rules disagree about is tagged
+by none of them.
 """
 
 from typing import Any
@@ -128,8 +129,8 @@ def apply_tagging_rules(
     overwrite : bool, optional
         When ``True``, reset every transaction matching a rule to that rule's
         category/tag — including transactions tagged by hand, since the
-        tables keep no record of how a tag was set. Rules run in creation
-        order and the first match wins in both modes.
+        tables keep no record of how a tag was set. A transaction that rules
+        disagree about is left as it is in both modes.
         When ``False`` (default), only tag transactions with no category/tag.
 
     Returns

@@ -17,7 +17,7 @@ import type { RefreshPlan } from "../../queryInvalidation";
 import {
   appendDescriptionConditions,
   evalConditionTree,
-  findMatchingRule,
+  findMatchingRules,
   isRuleApplicable,
 } from "../../utils/taggingRuleEval";
 import { PossibleOverlapNote } from "./PossibleOverlapNote";
@@ -147,23 +147,27 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   }, [index, queue, byKey]);
   const current = position < queue.length ? byKey.get(queue[position]) : undefined;
 
-  // A rule that already matches the row is the strongest suggestion there
-  // is — rules only tag rows when applied, so a matching row can still be
-  // waiting. It leads the list; the merchant's history follows.
-  const matchingRule = useMemo(
-    () => (current && isRuleApplicable(current) ? findMatchingRule(rules ?? [], current) : undefined),
-    [current, rules],
-  );
+  // The pairs the rules matching this row assign, one each. A single pair
+  // is the strongest suggestion there is — rules only tag rows when applied,
+  // so a matching row can still be waiting. Several means the rules disagree:
+  // none of them tagged the row, and each is offered for the user to choose.
+  // Rule pairs lead the list; the merchant's history follows.
+  const rulePairs = useMemo<TagSuggestion[]>(() => {
+    if (!current || !isRuleApplicable(current)) return [];
+    const pairs = new Map<string, TagSuggestion>();
+    for (const rule of findMatchingRules(rules ?? [], current)) {
+      pairs.set(`${rule.category}\u0000${rule.tag}`, { category: rule.category, tag: rule.tag, count: 0 });
+    }
+    return [...pairs.values()];
+  }, [current, rules]);
+  const rulesDisagree = rulePairs.length > 1;
   const suggestions = useMemo<TagSuggestion[]>(() => {
     if (!current) return [];
-    const fromHistory = suggestTags(current, transactions);
-    if (!matchingRule) return fromHistory;
-    const fromRule = { category: matchingRule.category, tag: matchingRule.tag, count: 0 };
-    return [
-      fromRule,
-      ...fromHistory.filter((s) => s.category !== fromRule.category || s.tag !== fromRule.tag),
-    ].slice(0, 4);
-  }, [current, transactions, matchingRule]);
+    const fromHistory = suggestTags(current, transactions).filter(
+      (s) => !rulePairs.some((pair) => pair.category === s.category && pair.tag === s.tag),
+    );
+    return [...rulePairs, ...fromHistory].slice(0, Math.max(4, rulePairs.length));
+  }, [current, transactions, rulePairs]);
 
   const tagMutation = useMutation({
     mutationFn: ({ tx, category, tag }: { tx: Transaction; category: string; tag: string }) =>
@@ -222,7 +226,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   });
 
   const canMakeRule =
-    !!current && isRuleApplicable(current) && describe(current) !== "" && !matchingRule;
+    !!current && isRuleApplicable(current) && describe(current) !== "" && rulePairs.length === 0;
 
   // What the saved rule matches on. It starts as the whole description and
   // can be trimmed to the merchant ("UBER TRIP 1234" → "UBER"); an edit
@@ -464,8 +468,13 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
             {suggestions.length > 0 && (
               <div>
-                <p className="mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
-                  {t(matchingRule ? "transactions.review.suggestionsRule" : "transactions.review.suggestions")}
+                <p
+                  data-testid={rulesDisagree ? "tag-review-rules-disagree" : undefined}
+                  className={`mb-1.5 text-xs font-semibold ${rulesDisagree ? "text-amber-400" : "text-[var(--text-muted)]"}`}
+                >
+                  {rulesDisagree
+                    ? t("transactions.review.suggestionsDisagree", { count: rulePairs.length })
+                    : t(rulePairs.length > 0 ? "transactions.review.suggestionsRule" : "transactions.review.suggestions")}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {suggestions.map((s, i) => (

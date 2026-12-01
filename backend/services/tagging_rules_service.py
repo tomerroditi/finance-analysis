@@ -61,11 +61,11 @@ class TaggingRulesService:
     ``bank_transactions`` tables. Conflict detection prevents overlapping rules
     that would assign different category/tag pairs to the same transactions.
 
-    Rules have no priority: they are evaluated in creation order (``id``
-    ascending) and the first rule that matches a transaction wins. Overlaps
-    are blocked at creation time by ``check_conflicts``, so ordering only
-    matters for transactions that arrive later and happen to match several
-    rules.
+    Rules have no priority and no rule outranks another. Overlaps that exist
+    when a rule is saved are refused by ``check_conflicts``; a transaction
+    that arrives later and matches rules assigning *different* pairs is
+    *contested* and no rule tags it — it stays as it is (untagged, for a new
+    row) so the user decides, with those rules offered as suggestions.
 
     Parameters
     ----------
@@ -302,7 +302,11 @@ class TaggingRulesService:
             "category": new_category,
             "tag": new_tag,
         }
-        return len(self._apply_single_rule_returning_ids(rule_dict, previous=previous))
+        return len(
+            self._apply_single_rule_returning_ids(
+                rule_dict, previous=previous, claimed=self._contested()
+            )
+        )
 
     def delete_rule(self, rule_id: int) -> bool:
         """
@@ -332,16 +336,18 @@ class TaggingRulesService:
         """
         Apply all tagging rules to matching transactions.
 
-        Rules are applied in creation order (``id`` ascending) and the first
-        rule to claim a transaction wins: a transaction tagged by an earlier
-        rule in this run is skipped by every later rule, in both modes.
+        A transaction matched by rules that assign different pairs is
+        *contested*: no rule writes it, in either mode, so it keeps whatever
+        it carries and an untagged one waits for the user. Every other
+        matching transaction has one answer, whatever order the rules run in.
         Rules whose stored conditions cannot be parsed are skipped and logged.
 
         Parameters
         ----------
         overwrite : bool, optional
             When ``True``, every transaction matching a rule is (re)tagged
-            with that rule's category/tag, whatever it carried before — the
+            with that rule's category/tag (contested ones excepted),
+            whatever it carried before — the
             tables keep no record of whether a tag was set by a rule or by
             hand, so ``overwrite`` means "reset every matching transaction to
             what the rules say". Default is ``False`` (only untagged rows).
@@ -353,12 +359,9 @@ class TaggingRulesService:
         """
         rules = self.rules_repo.get_all_rules().to_dict(orient="records")
 
-        # ``claimed`` is every pair some rule *matched* — a rule owns a
-        # transaction even when it had nothing to change about it, otherwise a
-        # later overlapping rule would steal the rows the first rule already
-        # agrees with. ``modified`` is the subset actually written, which is
-        # what the caller counts.
-        claimed: set[tuple[str, int]] = set()
+        # Seeding ``claimed`` with the contested rows makes every rule skip
+        # them; what is left has a single answer.
+        claimed = self._contested(rules)
         modified: set[tuple[str, int]] = set()
         for rule in rules:
             modified |= self._apply_single_rule_returning_ids(
@@ -399,7 +402,9 @@ class TaggingRulesService:
             "tag": rule.tag,
         }
         return len(
-            self._apply_single_rule_returning_ids(rule_dict, overwrite=overwrite)
+            self._apply_single_rule_returning_ids(
+                rule_dict, overwrite=overwrite, claimed=self._contested()
+            )
         )
 
     def preview_rule(
@@ -716,6 +721,38 @@ class TaggingRulesService:
             )
             return None
 
+    def _contested(
+        self, rules: list[dict[str, Any]] | None = None
+    ) -> set[tuple[str, int]]:
+        """
+        Find the transactions matched by rules that assign different pairs.
+
+        Parameters
+        ----------
+        rules : list of dict, optional
+            Rule dicts to compare; every stored rule when omitted.
+
+        Returns
+        -------
+        set of (str, int)
+            ``(table, unique_id)`` of each transaction no rule may tag,
+            because at least two matching rules disagree about it.
+        """
+        if rules is None:
+            rules = self.rules_repo.get_all_rules().to_dict(orient="records")
+        answers: dict[tuple[str, int], tuple[str, str]] = {}
+        contested: set[tuple[str, int]] = set()
+        for rule in rules:
+            conditions = self._stored_conditions(rule)
+            if conditions is None:
+                continue
+            pair = (rule["category"], rule["tag"])
+            for table in self._get_tables_names_for_conditions(conditions):
+                for uid in self.match_repo.match_ids(table, conditions):
+                    if answers.setdefault((table, uid), pair) != pair:
+                        contested.add((table, uid))
+        return contested
+
     def _apply_single_rule_returning_ids(
         self,
         rule: dict[str, Any],
@@ -734,11 +771,9 @@ class TaggingRulesService:
             When ``True``, matching rows are re-tagged whatever they carry;
             otherwise only untagged rows (``category IS NULL``) are touched.
         claimed : set of (str, int), optional
-            In/out. Pairs already claimed by an earlier rule in the same run
-            are skipped, and every pair this rule matches is added — matched,
-            not merely written, so a rule owns the rows it already agrees with
-            and a later overlapping rule cannot steal them. The first matching
-            rule therefore wins regardless of mode.
+            In/out. Pairs in it are skipped — callers seed it with the
+            contested transactions (see ``_contested``) — and every pair this
+            rule matches is added.
         previous : (str, str), optional
             The rule's former ``(category, tag)``. Rows still carrying it and
             matching the conditions are moved to the new pair even when

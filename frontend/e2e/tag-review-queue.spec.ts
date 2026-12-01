@@ -203,4 +203,36 @@ test.describe("tag review queue", () => {
     expect(shopping).toContain("SHI");
     expect(shopping).toMatch(/"field":\s*"amount"/);
   });
+
+  test("a row two rules disagree about offers both rules' tags", async ({ page }) => {
+    // Rules that overlap today are refused on save, so the second rule is
+    // added to the list the browser reads: the state a later scrape leaves.
+    await page.route("**/api/tagging-rules/rules", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const rules = await response.json();
+      rules.push({
+        id: 9001,
+        name: "Deals",
+        category: "Shopping",
+        tag: "Online",
+        conditions: { type: "CONDITION", field: "description", operator: "contains", value: "DEAL" },
+      });
+      await route.fulfill({ response, json: rules });
+    });
+
+    await page.goto("/transactions?untagged=1&review=1");
+    const queue = page.getByTestId("tag-review-queue");
+    const currentCard = queue.getByTestId("tag-review-current");
+    await expect(currentCard).toBeVisible({ timeout: 45_000 });
+    for (let i = 0; i < 20 && !(await currentCard.innerText()).includes("SHUFERSAL DEAL"); i += 1) {
+      await page.keyboard.press("s");
+    }
+    await expect(currentCard).toContainText("SHUFERSAL DEAL");
+
+    await expect(queue.getByTestId("tag-review-rules-disagree")).toContainText("2 of your rules");
+    const offered = queue.getByTestId("tag-review-suggestion");
+    await expect(offered.nth(0)).toContainText("Groceries");
+    await expect(offered.nth(1)).toContainText("Online");
+  });
 });

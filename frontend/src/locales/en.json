@@ -542,6 +542,8 @@
       "title": "Categorize transactions",
       "progress": "{{current}} of {{total}}",
       "taggedSoFar": "{{count}} categorized",
+      "suggestionsDisagree_one": "{{count}} of your rules match this one and disagree, so none tagged it. Pick one:",
+      "suggestionsDisagree_other": "{{count}} of your rules match this one and disagree, so none tagged it. Pick one:",
       "suggestionsRule": "Suggested by your rules and earlier tags",
       "suggestions": "You tagged this merchant before",
       "orPick": "Or pick another",

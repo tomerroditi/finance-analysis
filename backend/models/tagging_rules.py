@@ -9,8 +9,8 @@ from backend.models.base import Base, TimestampMixin
 class TaggingRule(Base, TimestampMixin):
     """ORM model for an automated tagging rule with recursive conditions.
 
-    Rules run in creation order (``id`` ascending) and the first match wins;
-    there is no priority column.
+    There is no priority column: a transaction matched by rules that disagree
+    is tagged by none of them and left for the user.
 
     Attributes
     ----------
