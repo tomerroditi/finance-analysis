@@ -1,3 +1,9 @@
+## v2.7.1 (2026-12-01)
+
+### Fix
+
+- **ui**: use desktop space on budget, dashboard recurring and liabilities (#446)
+
 ## v2.7.0 (2026-12-01)
 
 ### Feat
