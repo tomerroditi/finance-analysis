@@ -1,3 +1,9 @@
+## v2.8.0 (2026-12-01)
+
+### Feat
+
+- **ux**: task-based navigation, a Needs-you inbox, tagging review queue and command palette (#448)
+
 ## v2.7.1 (2026-12-01)
 
 ### Fix
