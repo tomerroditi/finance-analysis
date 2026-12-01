@@ -644,8 +644,19 @@ class TestSuggestedThisMonth:
 class TestRunwayUsesRealDays:
     """`monthly_needed` is sized off days remaining, not whole calendar months."""
 
-    def test_monthly_needed_accounts_for_partial_first_month(self, service):
-        """A goal due early next month asks for more than a naive month split."""
+    def test_monthly_needed_accounts_for_partial_first_month(
+        self, service, monkeypatch
+    ):
+        """A goal due early next month asks for more than a naive month split.
+
+        Today is pinned mid-month: on the 1st, a target on the 1st two months
+        out is two whole months away, so there is no partial first month and
+        the runway is no shorter than the calendar-month count.
+        """
+        mid_month = pd.Timestamp.today().normalize().replace(day=15)
+        monkeypatch.setattr(
+            pd.Timestamp, "today", classmethod(lambda cls, tz=None: mid_month)
+        )
         target_ts = (
             pd.Timestamp.today().normalize() + pd.DateOffset(months=2)
         ).replace(day=1)
