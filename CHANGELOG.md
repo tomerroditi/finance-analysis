@@ -1,3 +1,9 @@
+## v2.10.3 (2026-12-01)
+
+### Fix
+
+- **transactions**: start 'always tag this merchant' unticked on every row (#454)
+
 ## v2.10.2 (2026-12-01)
 
 ### Fix
