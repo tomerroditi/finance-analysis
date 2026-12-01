@@ -1,3 +1,9 @@
+## v2.10.1 (2026-12-01)
+
+### Fix
+
+- **bootstrap**: upgrade pip through python -m pip so Windows can sync deps (#451)
+
 ## v2.10.0 (2026-12-01)
 
 ### Feat
