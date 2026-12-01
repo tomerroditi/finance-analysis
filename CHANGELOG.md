@@ -1,3 +1,9 @@
+## v2.10.2 (2026-12-01)
+
+### Fix
+
+- **budget**: readable month on phones; a past month is closed only once synced (#452)
+
 ## v2.10.1 (2026-12-01)
 
 ### Fix
