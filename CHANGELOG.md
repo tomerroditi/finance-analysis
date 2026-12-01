@@ -1,3 +1,9 @@
+## v2.10.4 (2026-12-01)
+
+### Fix
+
+- **recurring**: always list ended charges still awaiting a verdict (#453)
+
 ## v2.10.3 (2026-12-01)
 
 ### Fix
