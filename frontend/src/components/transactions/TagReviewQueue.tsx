@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Check, CheckCircle2, ChevronLeft, ChevronRight, Wand2 } from "lucide-react";
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
 import { taggingApi, transactionsApi, type TaggingRule } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { Modal } from "../common/Modal";
@@ -51,7 +51,10 @@ const describe = (tx: Transaction) => (tx.description ?? tx.desc ?? "").trim();
  * picked, `S` skips. "Always tag … like this" saves the choice as an
  * auto-tagging rule (growing the rule that already owns the pair, since only
  * one rule per category/tag is allowed), which also tags the merchant's other
- * waiting transactions.
+ * waiting transactions. What the rule matches on is editable — the whole
+ * description by default, trimmed to the merchant when that is what recurs —
+ * and has to stay a part of this transaction's description, so the rule
+ * always covers the row it was saved from.
  */
 export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }: TagReviewQueueProps) {
   const { t, i18n } = useTranslation();
@@ -68,6 +71,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   const [category, setCategory] = useState("");
   const [tag, setTag] = useState("");
   const [always, setAlways] = useState(false);
+  const [matchEdit, setMatchEdit] = useState<{ key: string; text: string } | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
 
   // Snapshot the queue as the dialog opens (state adjusted during render,
@@ -170,6 +174,29 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   const canMakeRule =
     !!current && isRuleApplicable(current) && describe(current) !== "" && !matchingRule;
 
+  // What the saved rule matches on. It starts as the whole description and
+  // can be trimmed to the merchant ("UBER TRIP 1234" → "UBER"); an edit
+  // belongs to the transaction it was typed for, so moving on starts afresh.
+  const currentKey = current ? keyOf(current) : "";
+  const matchText =
+    matchEdit && matchEdit.key === currentKey ? matchEdit.text : current ? describe(current) : "";
+  const matchNeedle = matchText.trim().toLowerCase();
+  // The rule has to cover the transaction it is being saved for.
+  const matchValid =
+    matchNeedle !== "" && !!current && describe(current).toLowerCase().includes(matchNeedle);
+  const ruleBlocked = always && canMakeRule && !matchValid;
+  const matchReach = useMemo(() => {
+    if (!always || !canMakeRule || !matchValid) return null;
+    let total = 0;
+    let untagged = 0;
+    for (const tx of transactions) {
+      if (!isRuleApplicable(tx) || !describe(tx).toLowerCase().includes(matchNeedle)) continue;
+      total += 1;
+      if (isUntagged(tx)) untagged += 1;
+    }
+    return { total, untagged };
+  }, [always, canMakeRule, matchValid, matchNeedle, transactions]);
+
   const advance = useCallback(() => {
     setIndex(position + 1);
     setCategory("");
@@ -178,14 +205,14 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   const apply = useCallback(
     (pickedCategory: string, pickedTag: string) => {
-      if (!current || !pickedCategory || !pickedTag) return;
+      if (!current || !pickedCategory || !pickedTag || ruleBlocked) return;
       tagMutation.mutate({ tx: current, category: pickedCategory, tag: pickedTag });
       if (always && canMakeRule) {
         const owner = (rules ?? [])
           .filter((r) => r.category === pickedCategory && r.tag === pickedTag)
           .sort((a, b) => a.id - b.id)[0];
         ruleMutation.mutate({
-          description: describe(current),
+          description: matchText.trim(),
           category: pickedCategory,
           tag: pickedTag,
           owner,
@@ -194,7 +221,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
       setTaggedCount((n) => n + 1);
       advance();
     },
-    [current, always, canMakeRule, rules, tagMutation, ruleMutation, advance],
+    [current, always, canMakeRule, ruleBlocked, matchText, rules, tagMutation, ruleMutation, advance],
   );
 
   const back = useCallback(() => {
@@ -312,7 +339,8 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                       type="button"
                       data-testid="tag-review-suggestion"
                       onClick={() => apply(s.category, s.tag)}
-                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20"
+                      disabled={ruleBlocked}
+                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
                     >
                       <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-[10px] font-bold md:inline">
                         {i + 1}
@@ -360,26 +388,74 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
             </div>
 
             {canMakeRule && (
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--surface-light)] px-3 py-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  checked={always}
-                  onChange={(e) => setAlways(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]"
-                />
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 font-semibold">
-                    <Wand2 size={14} className="shrink-0 text-violet-400" />
-                    {t("transactions.review.always")}
-                  </span>
-                  <span className="block text-xs text-[var(--text-muted)]">
-                    {t("transactions.review.alwaysHint")}{" "}
-                    <span dir="auto" className="font-medium text-[var(--text-default)]">
-                      {describe(current)}
+              <div className="rounded-lg border border-[var(--surface-light)] px-3 py-2.5 text-sm">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={always}
+                    onChange={(e) => setAlways(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <Wand2 size={14} className="shrink-0 text-violet-400" />
+                      {t("transactions.review.always")}
+                    </span>
+                    <span className="block text-xs text-[var(--text-muted)]">
+                      {t("transactions.review.alwaysHint")}
                     </span>
                   </span>
-                </span>
-              </label>
+                </label>
+                {always && (
+                  <div className="mt-2.5 ps-[26px]">
+                    <label
+                      htmlFor="tag-review-match"
+                      className="mb-1 block text-xs font-medium text-[var(--text-muted)]"
+                    >
+                      {t("transactions.review.matchOn")}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="tag-review-match"
+                        data-testid="tag-review-match"
+                        type="text"
+                        dir="auto"
+                        autoComplete="off"
+                        value={matchText}
+                        onChange={(e) => setMatchEdit({ key: currentKey, text: e.target.value })}
+                        aria-invalid={!matchValid}
+                        className={`min-w-0 flex-1 rounded-lg border bg-[var(--background)] px-2.5 py-1.5 text-sm outline-none ${
+                          matchValid
+                            ? "border-[var(--surface-light)] focus:border-[var(--primary)]"
+                            : "border-rose-500/60"
+                        }`}
+                      />
+                      {matchText !== describe(current) && (
+                        <button
+                          type="button"
+                          onClick={() => setMatchEdit(null)}
+                          title={t("transactions.review.matchReset")}
+                          aria-label={t("transactions.review.matchReset")}
+                          className="shrink-0 rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                      )}
+                    </div>
+                    <p
+                      data-testid="tag-review-match-note"
+                      className={`mt-1 text-xs ${matchValid ? "text-[var(--text-muted)]" : "text-rose-400"}`}
+                    >
+                      {matchReach
+                        ? t("transactions.review.matchReach", {
+                            total: matchReach.total,
+                            untagged: matchReach.untagged,
+                          })
+                        : t("transactions.review.matchInvalid")}
+                    </p>
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="flex items-center justify-between gap-2 pt-1">
@@ -403,7 +479,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                 <button
                   type="button"
                   onClick={() => apply(category, tag)}
-                  disabled={!category || !tag}
+                  disabled={!category || !tag || ruleBlocked}
                   className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-40"
                 >
                   <Check size={16} /> {t("transactions.review.apply")}

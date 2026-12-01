@@ -70,6 +70,21 @@ test.describe("tag review queue", () => {
     await queue.getByRole("button", { name: "Select Tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     await queue.getByRole("checkbox").check();
+
+    // What the rule matches on starts as the whole description and can be
+    // trimmed to the merchant. It must stay part of this description: text
+    // that is not blocks Apply and says why.
+    const matchOn = queue.getByTestId("tag-review-match");
+    const note = queue.getByTestId("tag-review-match-note");
+    const description = await matchOn.inputValue();
+    expect(description.length).toBeGreaterThan(0);
+    await matchOn.fill("zzz-not-in-it");
+    await expect(note).toHaveText("Must be part of this transaction's description");
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
+    const merchant = description.split(" ")[0];
+    await matchOn.fill(merchant.toLowerCase());
+    await expect(note).toHaveText(/Matches \d+ transactions, \d+ still untagged/);
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeEnabled();
     const ruleSaved = page.waitForResponse(
       (res) =>
         ["POST", "PUT"].includes(res.request().method()) &&
@@ -82,6 +97,8 @@ test.describe("tag review queue", () => {
       await request.get(`${API_BASE}/tagging-rules/rules`, demo)
     ).json();
     expect(JSON.stringify(rulesAfter)).not.toBe(JSON.stringify(rulesBefore));
+    // The saved condition is the trimmed text, not the whole description.
+    expect(JSON.stringify(rulesAfter)).toContain(`"value": "${merchant.toLowerCase()}"`.replace(": ", ":"));
 
     // --- Closing returns to the table, whose banner shows the new count ---
     await page.keyboard.press("Escape");
