@@ -315,30 +315,47 @@ test.describe("Budget", () => {
     const bar = page.getByTestId("budget-commitment-bar").first();
     await expect(bar).toBeVisible();
     // A live month owes money it has not yet spent, so all four parts exist.
-    await expect(page.getByTestId("commitment-segment-fixed").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-variable").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-committed").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-free").first()).toBeVisible();
+    // Attached, not visible: a segment's width is its shekels, and early in a
+    // month (the 1st, before any recurring charge lands) "fixed, charged" is
+    // 0 ₪ and draws no width at all — that is the bar being right, not missing.
+    for (const key of ["fixed", "variable", "committed", "free"]) {
+      await expect(page.getByTestId(`commitment-segment-${key}`).first()).toBeAttached();
+    }
     // Both fixed parts are named as one pair: what was charged, what is still to come.
     await expect(bar.getByText("Fixed, charged")).toBeVisible();
     await expect(bar.getByText("Fixed, committed")).toBeVisible();
 
-    // --- Three pools, stated as three pools ---
-    await expect(page.getByTestId("budget-across-all-three")).toBeVisible();
+    // --- One answer leads the page, and the legend does not repeat it ---
+    await expect(page.getByTestId("overview-headline")).toHaveText(/₪/);
+    await expect(bar.getByText("Free to spend")).toHaveCount(0);
 
-    // --- The trend chart fills its card beside the three pools ---
-    // It was a fixed 96px strip at the top of a card stretched to its
-    // neighbour's height, leaving most of the card empty.
-    await page.setViewportSize({ width: 1600, height: 1000 });
-    const trendBox = page.getByTestId("overview-trend-box");
-    await expect(trendBox.getByTestId("rule-sparkline")).toBeVisible();
-    await expect
-      .poll(async () => {
-        const box = await trendBox.boundingBox();
-        const svg = await trendBox.locator("svg").first().boundingBox();
-        return box && svg ? [box.height > 150, Math.abs(svg.height - box.height) < 4] : null;
-      })
-      .toEqual([true, true]);
+    // --- Three pools, stated as three pools, under the month's true total ---
+    await expect(page.getByTestId("budget-across-all-three")).toBeVisible();
+    await expect(page.getByTestId("overview-total-out")).toHaveText(/₪/);
+    await expect(page.getByTestId("overview-pool-monthly")).toBeVisible();
+
+    // --- The attention header counts exactly the rows listed under it ---
+    const attention = page.getByTestId("overview-attention");
+    await expect(attention).toBeVisible();
+    const attentionRows = await attention.getByTestId("overview-attention-row").count();
+    if (attentionRows > 0) {
+      const counted = (await attention.getByTestId("overview-attention-summary").innerText())
+        .match(/\d+/g)!
+        .reduce((sum, n) => sum + Number(n), 0);
+      expect(counted).toBe(attentionRows);
+    }
+
+    // --- Bookkeeping rows lead to where they are fixed ---
+    const uncategorized = page.getByTestId("overview-tidy-uncategorized");
+    if (await uncategorized.count()) {
+      await expect(uncategorized).toHaveAttribute("href", "/transactions?untagged=1");
+    }
+
+    // --- The trend is a readable chart: twelve labelled months, values on hover ---
+    const trendBars = page.getByTestId("budget-trend-chart").locator(".recharts-bar-rectangle");
+    await expect(trendBars).toHaveCount(12);
+    await trendBars.last().hover();
+    await expect(page.getByTestId("budget-trend-tooltip")).toContainText(/Spent/);
 
     // --- Long rules carry both figures, under separate headings ---
     const rows = page.getByTestId("long-rule-row");
@@ -370,6 +387,51 @@ test.describe("Budget", () => {
       .textContent();
     expect(pastStanding).toBe(liveStanding);
     expect(pastContribution).not.toBe(liveContribution);
+
+    // --- A settled month reads as closed, not as money still free to spend ---
+    await expect(page.getByTestId("overview-hero")).toContainText(/closed/i);
+    await expect(bar.getByText("Free to spend")).toHaveCount(0);
+
+    // --- Clicking a month's bar opens that month ---
+    const period = page.locator("h2").filter({ hasText: /\d{4}/ }).first();
+    const before = await period.textContent();
+    await trendBars.first().click();
+    await expect(period).not.toHaveText(before!);
+
+    // --- Every row is a way in: a long rule opens its own tab... ---
+    const firstRule = rows.first();
+    const isProject = /project/i.test((await firstRule.textContent()) ?? "");
+    await firstRule.click();
+    await expect(
+      page.getByRole("button", { name: isProject ? "Project Budgets" : "Yearly" }).first(),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // --- ...and a rule that needs attention opens the tab it lives on ---
+    await page.getByRole("button", { name: "Overview" }).first().click();
+    const firstAttention = page.getByTestId("overview-attention-row").first();
+    await expect(page.getByTestId("overview-attention")).toBeVisible();
+    if (await firstAttention.count()) {
+      await firstAttention.click();
+      await expect(page.getByTestId("budget-tab-strip").locator('[aria-pressed="true"]')).not.toHaveText(
+        "Overview",
+      );
+    }
+
+    // --- "Review" lands on the dashboard's recurring card, not just the dashboard ---
+    await navigateTo(page, "/budget");
+    const nudge = page.getByTestId("overview-recurring-nudge");
+    await expect(page.getByTestId("overview-hero")).toBeVisible();
+    if (await nudge.count()) {
+      await nudge.click();
+      const recurringCard = page.locator('[data-card-id="recurring"]');
+      await expect(recurringCard).toBeInViewport({ timeout: 15_000 });
+      await expect(page).toHaveURL(/\/$/);
+      // It stays there once the cards above have finished loading.
+      await page.waitForLoadState("networkidle");
+      const top = await recurringCard.evaluate((el) => el.getBoundingClientRect().top);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(200);
+    }
   });
 
   test("at mobile width the page does not scroll sideways, the active tab stays in view, and the picker fills its row", async ({
@@ -389,6 +451,9 @@ test.describe("Budget", () => {
       clientWidth: document.documentElement.clientWidth,
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
+
+    // --- The tab strip scrolls, and says so: a fade marks the cut-off end ---
+    await expect(page.getByTestId("budget-tab-strip-more")).toBeVisible();
 
     // --- An expanded rule's transactions sit inset from the card's start
     // edge (the dates side), while the amounts keep the rows' own padding

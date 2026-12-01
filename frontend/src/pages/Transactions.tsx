@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { transactionsApi, cashBalancesApi, type PendingRefund, type RefundLink } from "../services/api";
 import { useCashBalances } from "../hooks/useCashBalances";
@@ -273,7 +273,12 @@ export function Transactions() {
   const { selectedService, setSelectedService } = useAppStore();
   const [includeSplitParents, setIncludeSplitParents] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [filterOnlyUntagged, setFilterOnlyUntagged] = useState(false);
+  // `?untagged=1` opens the page already narrowed — the budget Overview's
+  // "uncategorized" row lands here.
+  const [searchParams] = useSearchParams();
+  const [filterOnlyUntagged, setFilterOnlyUntagged] = useState(
+    () => searchParams.get("untagged") === "1",
+  );
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const qk = useQueryKeys();
   const { isDemoMode } = useDemoMode();

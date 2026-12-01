@@ -218,10 +218,14 @@ test.describe("Monthly budget row actions answer on click", () => {
 
     await row.getByTitle("Split transaction").click();
     const dialog = page.getByRole("dialog", { name: /split transaction/i });
-    // The first part starts on the row's own category, but its picker shows
-    // the "Select Category" placeholder until the category list has loaded —
-    // so wait for it, or the empty second part's picker is not the only one.
-    await expect(dialog.getByRole("button", { name: tx.category!, exact: true })).toBeVisible();
+    // The first part carries the row's category, but its picker reads
+    // "Select Category" until the category list has loaded — and two pickers
+    // with that name are a strict-mode violation, not something a click waits
+    // out. Wait for the first part to show its category before picking the
+    // second's.
+    await expect(
+      dialog.getByRole("button", { name: tx.category!, exact: true }).first(),
+    ).toBeVisible();
     await dialog.getByRole("button", { name: /select category/i }).click();
     await page.getByRole("listbox").getByRole("option", { name: tx.category!, exact: true }).click();
 

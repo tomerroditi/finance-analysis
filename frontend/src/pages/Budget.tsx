@@ -9,6 +9,7 @@ import { ProjectBudgetView } from "../components/budget/ProjectBudgetView";
 import {
   parseBudgetEntry,
   type BudgetEntry,
+  type BudgetLinkParams,
   type BudgetTabId,
 } from "../utils/budgetNavigation";
 
@@ -25,7 +26,7 @@ import {
 export const Budget: React.FC = () => {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [entry] = useState(() => parseBudgetEntry(searchParams));
+  const [entry, setEntry] = useState(() => parseBudgetEntry(searchParams));
   const [activeTab, setActiveTab] = useState<BudgetTabId>(entry.tab);
 
   const selectTab = (tab: BudgetTabId) => {
@@ -33,6 +34,23 @@ export const Budget: React.FC = () => {
     // `replace`: switching tabs is not a navigation the back button should
     // have to walk through, but the URL still names where you are.
     setSearchParams({ tab }, { replace: true });
+  };
+
+  /**
+   * Open another tab on a named period or project — the Overview's rows lead
+   * to the rule they describe. Each view reads its cursor once, at mount, and
+   * switching tabs mounts the target afresh, so the intent travels the same
+   * way a deep link's does.
+   */
+  const openTab = (tab: BudgetTabId, params: BudgetLinkParams = {}) => {
+    setEntry({ tab, ...params, project: params.project ?? undefined });
+    setActiveTab(tab);
+    const search: Record<string, string> = { tab };
+    if (params.year !== undefined) search.year = String(params.year);
+    if (params.month !== undefined) search.month = String(params.month);
+    if (params.project) search.project = params.project;
+    setSearchParams(search, { replace: true });
+    window.scrollTo({ top: 0 });
   };
 
   /** A period param only applies to the tab it arrived for. */
@@ -92,6 +110,7 @@ export const Budget: React.FC = () => {
         {activeTab === "overview" && (
           <OverviewBudgetView
             tabs={tabs}
+            onOpenTab={openTab}
             initialYear={entryFor("overview").year}
             initialMonth={entryFor("overview").month}
           />

@@ -1,133 +1,93 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Calendar, CalendarRange, Layers } from "lucide-react";
+import { Calendar, CalendarRange, Layers, Target } from "lucide-react";
 import type { BudgetOverview } from "../../../services/api";
-import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
-import { ruleColor } from "./ruleMath";
+import { formatCurrency } from "../../../utils/numberFormatting";
+import type { BudgetTabId } from "../../../utils/budgetNavigation";
 
 interface AcrossAllThreeProps {
   overview: BudgetOverview;
   /** Month label, e.g. "September". */
   monthLabel: string;
+  /** Money set aside into savings goals this month — stated, never summed in. */
+  intoGoals: number;
+  /** Open the tab a pool belongs to. */
+  onOpen: (tab: BudgetTabId) => void;
 }
 
 /**
- * The month's spending across the three kinds of budget, stated as three pools.
+ * What left the accounts this month, and which of the three budgets it sat in.
  *
- * This card replaced a "by budget kind" card that stacked three bars in a
- * column, which read as three slices of one budget. They are not: the backend's
+ * The three kinds are separate pools, not slices of one: the backend's
  * ``get_filtered_expenses`` drops project categories and
  * ``_exclude_yearly_claimed`` drops yearly-claimed spend, so neither is inside
- * the monthly budget at all. Only the monthly row gets a bar and a percentage,
- * because only it has a limit for the month. The other two report what the
- * month put in, and the footer gives the figure none of them gave before: what
- * actually left the accounts.
+ * the monthly budget at all. The total leads because it is the one figure no
+ * single tab gives; each pool underneath opens its own tab. A pool the month
+ * put nothing into is left out — a row of zeros is not information.
  */
 export const AcrossAllThree: React.FC<AcrossAllThreeProps> = ({
   overview,
   monthLabel,
+  intoGoals,
+  onOpen,
 }) => {
   const { t } = useTranslation();
   const {
     monthly_spent: spent,
-    monthly_budget: budget,
     projects_month_spent: projects,
     yearly_month_spent: yearly,
     total_out: totalOut,
   } = overview;
 
-  const percent =
-    budget > 0 ? Math.round((Math.max(spent, 0) / budget) * 100) : 0;
-
-  const row = (
-    key: string,
-    Icon: typeof Calendar,
-    label: string,
-    middle: React.ReactNode,
-    figure: React.ReactNode,
-  ) => (
-    <div
-      key={key}
-      className="grid grid-cols-[104px_minmax(0,1fr)_auto] gap-3 items-center py-2 border-b border-[var(--surface-light)] last:border-b-0"
-    >
-      <span className="inline-flex items-center gap-2 font-semibold text-sm">
-        <Icon size={16} className="shrink-0 text-[var(--primary)]" />
-        {label}
-      </span>
-      {middle}
-      <span className="text-end">{figure}</span>
-    </div>
-  );
+  const pools = [
+    { tab: "monthly" as const, Icon: Calendar, label: t("budget.monthlyBudget"), amount: spent },
+    { tab: "projects" as const, Icon: Layers, label: t("budget.projectBudgets"), amount: projects },
+    { tab: "yearly" as const, Icon: CalendarRange, label: t("budget.overview.yearlyRules"), amount: yearly },
+  ].filter((pool) => pool.tab === "monthly" || pool.amount > 0);
 
   return (
     <div
       data-testid="budget-across-all-three"
-      className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3 h-full"
+      className="border-t border-[var(--surface-light)] pt-3 flex flex-col gap-2.5"
     >
-      <p className="font-bold text-sm md:text-base">
-        {t("budget.overview.acrossAllThree", { month: monthLabel })}
-      </p>
-
-      <div className="flex flex-col">
-        {row(
-          "monthly",
-          Calendar,
-          t("budget.monthlyBudget"),
-          <span className="relative block h-1.5 w-full rounded-full bg-[var(--surface-light)] overflow-hidden">
-            <span
-              className={`absolute inset-y-0 start-0 rounded-full ${ruleColor(percent)}`}
-              style={{ width: `${Math.min(percent, 100)}%` }}
-            />
-          </span>,
-          <span dir="ltr" className="text-xs font-mono font-bold whitespace-nowrap">
-            {/* One ₪ on the line, carried by the ceiling — unless there is no
-                ceiling to carry it, in which case the spend keeps its own.
-                The rows below hold a single figure each, so they keep theirs. */}
-            {budget > 0 ? formatAmount(spent) : formatCurrency(spent)}
-            <span className="text-[var(--text-muted)] font-normal">
-              {" / "}
-              {budget > 0 ? formatCurrency(budget) : "—"}
-            </span>
-          </span>,
-        )}
-        {row(
-          "projects",
-          Layers,
-          t("budget.projectBudgets"),
-          <span className="text-xs text-[var(--text-muted)]">
-            {t("budget.overview.noMonthlyLimit")}
-          </span>,
-          <span dir="ltr" className="text-xs font-mono font-bold whitespace-nowrap">
-            {formatCurrency(projects)}
-          </span>,
-        )}
-        {row(
-          "yearly",
-          CalendarRange,
-          t("budget.yearly.tab"),
-          <span className="text-xs text-[var(--text-muted)]">
-            {t("budget.overview.noMonthlyLimit")}
-          </span>,
-          <span dir="ltr" className="text-xs font-mono font-bold whitespace-nowrap">
-            {formatCurrency(yearly)}
-          </span>,
-        )}
-      </div>
-
-      <div className="border-t border-[var(--surface-light)] pt-2.5 flex items-baseline gap-2 flex-wrap">
-        <span className="text-xs text-[var(--text-muted)]">
+      <div className="flex items-baseline justify-between gap-3 flex-wrap">
+        <span className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
           {t("budget.overview.leftYourAccounts", { month: monthLabel })}
         </span>
-        <span dir="ltr" className="text-base font-mono font-bold">
+        <span data-testid="overview-total-out" className="text-base font-mono font-bold">
           {formatCurrency(totalOut)}
         </span>
       </div>
 
-      <p className="text-[11px] text-[var(--text-muted)] text-pretty">
-        {t("budget.overview.separatePools", {
-          amount: formatCurrency(budget),
-        })}
-      </p>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-1.5">
+        {pools.map(({ tab, Icon, label, amount }) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => onOpen(tab)}
+            data-testid={`overview-pool-${tab}`}
+            className="flex items-center gap-2.5 min-w-0 px-3 py-2 rounded-xl border border-[var(--surface-light)] text-start hover:bg-[var(--surface-light)]/40 transition-colors"
+          >
+            <Icon size={16} className="shrink-0 text-[var(--primary)]" />
+            <span className="flex flex-col min-w-0">
+              <span className="text-[13px] font-mono font-bold">{formatCurrency(amount)}</span>
+              <span className="text-[11px] text-[var(--text-muted)] truncate">{label}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {(pools.length > 1 || intoGoals > 0) && (
+        <p className="text-[11px] text-[var(--text-muted)] text-pretty">
+          {pools.length > 1 && t("budget.overview.separatePools")}
+          {intoGoals > 0 && (
+            <span className="inline-flex items-center gap-1 ms-1">
+              <Target size={11} className="shrink-0" />
+              {t("budget.overview.intoGoals", { amount: formatCurrency(intoGoals) })}
+            </span>
+          )}
+        </p>
+      )}
     </div>
   );
 };

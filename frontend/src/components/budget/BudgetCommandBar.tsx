@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import i18n from "../../i18n";
@@ -155,6 +155,26 @@ export const BudgetCommandBar: React.FC<BudgetCommandBarProps> = ({
     if (delta !== 0) strip.scrollBy({ left: delta });
   }, []);
 
+  // A scrolling strip with its scrollbar hidden gives no sign that there is
+  // more of it: on a phone the last tab was simply cut off mid-word. A fade
+  // over the trailing edge says "this continues" for as long as it does.
+  // `Math.abs` because `scrollLeft` runs negative under RTL.
+  const [moreTabs, setMoreTabs] = useState(false);
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setMoreTabs(Math.abs(strip.scrollLeft) + strip.clientWidth < strip.scrollWidth - 4);
+    measure();
+    strip.addEventListener("scroll", measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    return () => {
+      strip.removeEventListener("scroll", measure);
+      observer.disconnect();
+    };
+  }, []);
+
   return (
     /* `flex-wrap` on the row layout as well as the column one: the bar packs
        tabs + period nav + actions onto a single line from `md:` up, and at the
@@ -179,7 +199,7 @@ export const BudgetCommandBar: React.FC<BudgetCommandBarProps> = ({
           scroll container paints its scrollbar in its border box, where the
           corner radius does not clip it, so the strip's own scrollbar rode
           over its rounded corners. */}
-      <div className="w-full md:w-auto max-w-full min-w-0 bg-[var(--surface-light)]/40 rounded-xl overflow-hidden">
+      <div className="relative w-full md:w-auto max-w-full min-w-0 bg-[var(--surface-light)]/40 rounded-xl overflow-hidden">
         <div
           ref={tabStripRef}
           data-testid="budget-tab-strip"
@@ -187,6 +207,13 @@ export const BudgetCommandBar: React.FC<BudgetCommandBarProps> = ({
         >
           {tabs}
         </div>
+        {moreTabs && (
+          <span
+            aria-hidden
+            data-testid="budget-tab-strip-more"
+            className="pointer-events-none absolute inset-y-0 end-0 w-10 bg-gradient-to-l rtl:bg-gradient-to-r from-[var(--surface)] to-transparent"
+          />
+        )}
       </div>
 
       {/* `flex-wrap` is load-bearing: period nav + freshness chip + the primary

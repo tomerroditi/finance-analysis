@@ -506,8 +506,9 @@ only at phone width (`testing.md` → "Desktop screenshot sweep").
   the breakpoints where its container does not scroll (`max-lg:max-h-…`).
 - **Size a chart to its card, not in fixed pixels.** A card in a grid row
   stretches to its neighbour's height; a fixed 96px chart in it leaves the rest
-  empty. Measure the box and draw the chart absolutely inside it, so the chart
-  never feeds back into the height it is given (`OverviewBudgetView`'s trend).
+  empty. Give the chart a responsive height (`h-44 md:h-52` around a
+  `ResponsiveContainer`), or measure the box and draw the chart absolutely
+  inside it so the chart never feeds back into the height it is given.
 - **A toolbar that can wrap anchors its controls to the top** (`items-start`).
   With `items-center`, a second line of actions (a selected project's buttons)
   drops the tab strip to the middle of the taller bar, so the tabs move every

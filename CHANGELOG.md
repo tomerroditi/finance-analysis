@@ -1,3 +1,9 @@
+## v2.7.0 (2026-12-01)
+
+### Feat
+
+- **budget**: redesign the Overview tab around one answer, with every row a way in (#445)
+
 ## v2.6.0 (2026-11-30)
 
 ### Feat
