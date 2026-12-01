@@ -185,25 +185,30 @@ describe("TransactionsTable", () => {
   });
 
   describe("clear category/tag", () => {
-    it("renders the eraser button enabled when a row has a category", () => {
+    it("offers Clear in the row's More menu when a row has a category", async () => {
       const tx = makeTx({ category: "Food", tag: "Groceries" });
       renderWithProviders(
         <TransactionsTable transactions={[tx]} showActions />,
       );
+      // The occasional actions are not on the row itself.
       expect(
-        screen.getByRole("button", { name: "Clear category and tag" }),
+        screen.queryByRole("button", { name: "Clear category and tag" }),
+      ).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+      expect(
+        screen.getByRole("menuitem", { name: "Clear category and tag" }),
       ).toBeEnabled();
+      expect(screen.getByRole("menuitem", { name: "Split transaction" })).toBeInTheDocument();
     });
 
-    it("renders the eraser button disabled when a row has neither category nor tag", () => {
+    it("disables Clear when a row has neither category nor tag", async () => {
       const tx = makeTx({ category: undefined, tag: undefined });
       renderWithProviders(
         <TransactionsTable transactions={[tx]} showActions />,
       );
-      // The button stays in the DOM (kept for action-column alignment) but is
-      // disabled since there is nothing to clear.
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
       expect(
-        screen.getByRole("button", { name: "Clear category and tag" }),
+        screen.getByRole("menuitem", { name: "Clear category and tag" }),
       ).toBeDisabled();
     });
 
@@ -227,8 +232,9 @@ describe("TransactionsTable", () => {
         <TransactionsTable transactions={[tx]} showActions />,
       );
 
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
       await userEvent.click(
-        screen.getByRole("button", { name: "Clear category and tag" }),
+        screen.getByRole("menuitem", { name: "Clear category and tag" }),
       );
 
       await waitFor(() => expect(capturedBody).toHaveBeenCalledOnce());

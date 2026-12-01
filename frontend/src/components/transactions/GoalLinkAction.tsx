@@ -42,8 +42,9 @@ export function GoalLinkAction({
   /**
    * `icon` — bare icon button for the transactions table's actions column.
    * `compact` — icon + label, matching the dashboard feed's row action bar.
+   * `menu` — a full-width labelled entry of the table's "More actions" menu.
    */
-  variant?: "icon" | "compact";
+  variant?: "icon" | "compact" | "menu";
 }) {
   const { t } = useTranslation();
   const qk = useQueryKeys();
@@ -163,12 +164,17 @@ export function GoalLinkAction({
         className={`${
           variant === "compact"
             ? "flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap"
-            : "p-1.5 rounded-md"
+            : variant === "menu"
+              ? "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-start text-sm"
+              : "p-1.5 rounded-md"
         } hover:bg-[var(--surface-light)] transition-colors ${
           existing
             ? "text-[var(--primary)]"
-            : "text-[var(--text-muted)] hover:text-white"
+            : variant === "menu"
+              ? "text-[var(--text-default)]"
+              : "text-[var(--text-muted)] hover:text-white"
         }`}
+        role={variant === "menu" ? "menuitem" : undefined}
         title={
           linkedGoal
             ? t("transactions.goalLink.linkedTo", { name: linkedGoal.name })
@@ -180,8 +186,12 @@ export function GoalLinkAction({
           setIsOpen(true);
         }}
       >
-        <Target size={variant === "compact" ? 13 : 14} className="shrink-0" />
+        <Target size={variant === "compact" ? 13 : variant === "menu" ? 15 : 14} className="shrink-0" />
         {variant === "compact" && t("transactions.goalLink.short")}
+        {variant === "menu" &&
+          (linkedGoal
+            ? t("transactions.goalLink.linkedTo", { name: linkedGoal.name })
+            : t("transactions.goalLink.action"))}
       </button>
 
       {isOpen && (
