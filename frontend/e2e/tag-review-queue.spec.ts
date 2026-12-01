@@ -121,7 +121,9 @@ test.describe("tag review queue", () => {
       await page.keyboard.press("s");
     }
     await expect(currentCard).toContainText("FOX HOME");
-    await expect(always).toBeChecked();
+    // "Always" is a per-transaction choice: moving on starts it unticked.
+    await expect(always).not.toBeChecked();
+    await always.check();
     await matchOn.fill("RAANANA");
     await queue.getByRole("button", { name: "Select Category" }).click();
     await page.getByRole("option", { name: /Shopping/ }).click();
