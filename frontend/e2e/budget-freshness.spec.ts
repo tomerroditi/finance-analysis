@@ -265,12 +265,13 @@ test.describe("Budget data freshness", () => {
     await prev.click();
     await expect(badgeOf(page)).toHaveCount(0); // settled
   });
-  test("on a phone the freshness chip and Closed wrap below the month rather than squeeze it", async ({
+  test("a past month is Closed only once synced past its end, and its name stays readable on a phone", async ({
     page,
   }) => {
-    // A settled month with a stale-sync chip puts the stepper, Today, Closed
-    // and "Missing 29–30 Nov" on one row; the stepper used to give up its
-    // room and show only the month's first letter.
+    // A sync behind November's end: transactions can still land in it, so it
+    // is "so far", not closed. October is fully synced and is closed. On a
+    // phone the month stepper shares its row with Today and the freshness
+    // chip; it used to give up its room and show only the month's first letter.
     await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
     await mockLastScrapes(page, [
       {
@@ -282,9 +283,11 @@ test.describe("Budget data freshness", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await navigateTo(page, "/budget");
 
-    await page.getByRole("button", { name: /Previous/i }).first().click();
+    const prev = page.getByRole("button", { name: /Previous/i }).first();
+    await prev.click();
     await expect(page.getByText("29–30 Nov")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Closed", { exact: true })).toBeVisible();
+    await expect(page.getByText("November so far · not final yet")).toBeVisible();
+    await expect(page.getByText("Closed", { exact: true })).toHaveCount(0);
 
     const monthHeading = page.locator("h2").filter({ hasText: "November 2026" });
     await expect(monthHeading).toBeVisible();
@@ -294,5 +297,9 @@ test.describe("Budget data freshness", () => {
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
       ),
     ).toBe(true);
+
+    await prev.click();
+    await expect(page.getByText("How October closed")).toBeVisible();
+    await expect(page.getByText("Closed", { exact: true })).toBeVisible();
   });
 });
