@@ -17,6 +17,65 @@
   --success: #22c55e;
 }
 
+/* Light theme. The app is built on the variables above, so the palette swap
+   does most of the work. Three things need more:
+   - Tailwind's own colour utilities are variables too (`text-emerald-400` is
+     `var(--color-emerald-400)`), and the 300/400 tints were picked to read on
+     a dark surface — on white they are remapped to their 600/700 shades.
+   - `text-white` is used both for text on a solid colour (a primary button,
+     a badge) and for emphasis on a dark surface. Only the second kind flips:
+     an element keeps white text when its own class list carries one of the
+     solid backgrounds named below (matched as whole class tokens, so
+     `hover:bg-…` and `bg-…/10` tints do not count).
+   - Translucent white hairlines (`border-white/5`) become dark ones. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #eef2f7;
+  --surface: #ffffff;
+  --surface-base: #ffffff;
+  --surface-light: #dbe3ee;
+  --text: #0f172a;
+  --text-muted: #55657c;
+
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-green-400: #16a34a;
+  --color-rose-300: #be123c;
+  --color-rose-400: #e11d48;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+  --color-amber-300: #b45309;
+  --color-amber-400: #b45309;
+  --color-yellow-400: #a16207;
+  --color-orange-400: #c2410c;
+  --color-blue-300: #1d4ed8;
+  --color-blue-400: #2563eb;
+  --color-sky-400: #0284c7;
+  --color-cyan-400: #0e7490;
+  --color-violet-400: #7c3aed;
+  --color-purple-400: #7e22ce;
+  --color-slate-300: #475569;
+  --color-slate-400: #64748b;
+}
+
+:root[data-theme="light"] body {
+  color-scheme: light;
+}
+
+:root[data-theme="light"] .text-white:not([class~="bg-[var(--primary)]"]):not([class~="bg-rose-500"]):not([class~="bg-red-500"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
+:root[data-theme="light"] .hover\:text-white:hover:not([class~="bg-[var(--primary)]"]):not([class~="bg-rose-500"]):not([class~="bg-red-500"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
+:root[data-theme="light"] .group:hover .group-hover\:text-white {
+  color: var(--text);
+}
+
+:root[data-theme="light"] [class*="border-white/"] {
+  border-color: rgb(15 23 42 / 0.08);
+}
+
+:root[data-theme="light"] [class*="bg-white/"] {
+  background-color: rgb(15 23 42 / 0.06);
+}
+
 body {
   margin: 0;
   min-height: 100dvh;

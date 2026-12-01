@@ -841,7 +841,7 @@ export function Insurances() {
               height={280}
               labelMode="label-percent-outside"
               centerLabel={
-                <span className="text-base font-semibold text-[#f8fafc]">{formatCurrency(totalBalance)}</span>
+                <span className="text-base font-semibold text-[var(--text)]">{formatCurrency(totalBalance)}</span>
               }
             />
           ) : (

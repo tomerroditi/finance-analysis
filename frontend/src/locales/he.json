@@ -114,6 +114,9 @@
     "dataFlow": "זרימת מידע"
   },
   "settings": {
+    "theme": "ערכת צבעים",
+    "themeDark": "כהה",
+    "themeLight": "בהירה",
     "title": "הגדרות",
     "language": "שפה",
     "english": "English",

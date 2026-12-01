@@ -3,6 +3,10 @@ import { createRoot } from "react-dom/client";
 import "./i18n";
 import "./index.css";
 import App from "./App.tsx";
+import { applyTheme, readTheme } from "./hooks/useTheme";
+
+// Before the first paint, so a light-theme reload never flashes dark.
+applyTheme(readTheme());
 
 // Pages are lazy chunks. A client still running the previous build asks for
 // chunk hashes a redeploy has removed; reload once to pick up the new index.

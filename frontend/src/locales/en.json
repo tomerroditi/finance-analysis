@@ -112,6 +112,9 @@
     "dataFlow": "Data Flow"
   },
   "settings": {
+    "theme": "Theme",
+    "themeDark": "Dark",
+    "themeLight": "Light",
     "title": "Settings",
     "language": "Language",
     "english": "English",

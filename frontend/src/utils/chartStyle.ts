@@ -27,8 +27,8 @@ export const CHART_COLORS = [
   "#84cc16", // lime
 ];
 
-/** Surface colour used to separate donut/pie segments (matches --surface). */
-export const CHART_SURFACE_COLOR = "#1e293b";
+/** Surface colour used to separate donut/pie segments (follows the theme's --surface). */
+export const CHART_SURFACE_COLOR = "var(--surface)";
 
 /** Muted tick-label colour (slate-500). */
 export const CHART_TICK_COLOR = "#64748b";

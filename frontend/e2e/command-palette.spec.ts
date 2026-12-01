@@ -3,7 +3,8 @@ import { enableDemoMode } from "./helpers";
 
 /**
  * The command palette: Ctrl+K (or the Search button) opens one search box
- * over every page, the common actions, and the merchants in the ledger.
+ * over every page, the common actions, and the merchants in the ledger. The
+ * same load covers the theme switch its Settings action leads to.
  */
 test.describe("command palette", () => {
   test.beforeEach(async ({ page }) => {
@@ -43,6 +44,25 @@ test.describe("command palette", () => {
     await expect(page).toHaveURL(/\/transactions\?q=NETFLIX/i);
     await expect(page.getByPlaceholder("Search descriptions...")).toHaveValue(/NETFLIX/i);
     await expect(page.locator("tbody tr").first()).toContainText(/NETFLIX/i);
+
+    // --- The palette's Settings action opens Settings, where the theme
+    // switches at once and survives a reload ---
+    await page.keyboard.press("Control+k");
+    await input.fill("settings");
+    await page.keyboard.press("Enter");
+    const themeToggle = page.getByTestId("theme-toggle");
+    await expect(themeToggle).toBeVisible();
+    const background = () =>
+      page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const dark = await background();
+    await themeToggle.getByRole("button", { name: "Light" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    expect(await background()).not.toBe(dark);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await page.evaluate(() => localStorage.setItem("fa.theme", "dark"));
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
     // --- Nothing matching says so ---
     await page.keyboard.press("Control+k");
