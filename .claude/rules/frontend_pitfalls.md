@@ -490,6 +490,40 @@ away from the thumb.
 
 Reference: `components/budget/RuleSortControl.tsx`.
 
+## Desktop Layout
+
+The rules above are mostly about phones; these are the desktop mistakes that
+shipped together in one round (PR #446). Check a page at 1440px and 1920px, not
+only at phone width (`testing.md` → "Desktop screenshot sweep").
+
+- **Pages fill the content column.** No `container`, `mx-auto` or
+  `max-w-*xl` box around a page's root: the Budget page sat in `max-w-7xl` and
+  left wide empty margins no other page had. `src/pageWidth.test.ts` enforces it.
+- **Cap a list only where nothing around it already does.** The dashboard caps
+  every card at `--dash-card-h` and scrolls the card itself from `lg:` up, so a
+  list capped *inside* such a card (the recurring card's 220px review list)
+  became a sliver of scroll in an otherwise empty card. Scope an inner cap to
+  the breakpoints where its container does not scroll (`max-lg:max-h-…`).
+- **Size a chart to its card, not in fixed pixels.** A card in a grid row
+  stretches to its neighbour's height; a fixed 96px chart in it leaves the rest
+  empty. Measure the box and draw the chart absolutely inside it, so the chart
+  never feeds back into the height it is given (`OverviewBudgetView`'s trend).
+- **A toolbar that can wrap anchors its controls to the top** (`items-start`).
+  With `items-center`, a second line of actions (a selected project's buttons)
+  drops the tab strip to the middle of the taller bar, so the tabs move every
+  time the user switches tab. Give a picker in a toolbar a fixed width rather
+  than `flex-auto`, which pushes its neighbours onto a line of their own.
+- **One-time events are toasts; standing states are inline.** "This month's
+  rules were copied" happened once: announce it with `useNotify()` once per
+  event (`useRulesCopiedToast`), never as a banner fed from a cached or
+  persisted response that repeats it on every visit. A standing state (a
+  category conflict) is one inline line saying the whole thing, with its
+  dismiss button always visible — never a collapsed chip that has to be
+  expanded before it can be dismissed.
+- **An action belongs to the section it acts on** — "Add Liability" on the
+  Active Liabilities heading, as on Investments — not alone in an empty row
+  above the page (see "Cards Fill Their Row").
+
 ## Loading Is Not Empty
 
 A query that has not answered yet has no data, and code that reads "no data"
