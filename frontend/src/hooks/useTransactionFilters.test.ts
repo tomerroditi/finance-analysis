@@ -137,23 +137,56 @@ describe("useTransactionFilters", () => {
   });
 
   describe("amount filter", () => {
-    it("filters by minimum amount", () => {
+    it("matches the minimum by size, whatever the sign", () => {
       const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
-      act(() => result.current.updateFilters({ amountMin: 0 }));
-      expect(result.current.filteredTransactions).toHaveLength(1);
-      expect(result.current.filteredTransactions[0].amount).toBe(8000);
+      act(() => result.current.updateFilters({ amountMin: 200 }));
+      // The 200 and 300 expenses and the 8,000 salary; not the 15 or the 150.
+      expect(result.current.filteredTransactions.map((tx) => tx.amount).sort((x, y) => x - y)).toEqual([
+        -300, -200, 8000,
+      ]);
     });
 
-    it("filters by maximum amount", () => {
+    it("matches the maximum by size, whatever the sign", () => {
       const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
-      act(() => result.current.updateFilters({ amountMax: -200 }));
+      act(() => result.current.updateFilters({ amountMax: 200 }));
+      expect(result.current.filteredTransactions).toHaveLength(3);
+      expect(result.current.filteredTransactions.every((tx) => Math.abs(tx.amount) <= 200)).toBe(true);
+    });
+
+    it("filters by a size range", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ amountMin: 100, amountMax: 200 }));
       expect(result.current.filteredTransactions).toHaveLength(2);
     });
 
-    it("filters by range", () => {
+    it("reads a typed minus as its magnitude", () => {
       const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
-      act(() => result.current.updateFilters({ amountMin: -200, amountMax: -100 }));
+      act(() => result.current.updateFilters({ amountMin: -100, amountMax: -200 }));
       expect(result.current.filteredTransactions).toHaveLength(2);
+    });
+  });
+
+  describe("direction filter", () => {
+    it("keeps expenses only", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ direction: "expense" }));
+      expect(result.current.filteredTransactions).toHaveLength(4);
+      expect(result.current.filteredTransactions.every((tx) => tx.amount < 0)).toBe(true);
+    });
+
+    it("keeps income only", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ direction: "income" }));
+      expect(result.current.filteredTransactions.map((tx) => tx.amount)).toEqual([8000]);
+    });
+
+    it("combines with a size range, and counts as one active filter", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ direction: "income", amountMin: 100 }));
+      expect(result.current.filteredTransactions.map((tx) => tx.amount)).toEqual([8000]);
+      expect(result.current.activeFilterCount).toBe(2);
+      act(() => result.current.updateFilters({ direction: "expense" }));
+      expect(result.current.filteredTransactions).toHaveLength(3);
     });
   });
 
@@ -202,8 +235,8 @@ describe("useTransactionFilters", () => {
       act(() =>
         result.current.updateFilters({
           selectedCategories: ["Food"],
-          amountMin: -200,
-          amountMax: -100,
+          amountMin: 100,
+          amountMax: 200,
         }),
       );
       expect(result.current.filteredTransactions).toHaveLength(2);
@@ -214,7 +247,7 @@ describe("useTransactionFilters", () => {
       act(() =>
         result.current.updateFilters({
           onlyUntagged: true,
-          amountMin: -500,
+          amountMin: 500,
           selectedAccounts: ["Leumi - Main"],
         }),
       );
@@ -229,7 +262,7 @@ describe("useTransactionFilters", () => {
         result.current.updateFilters({
           filterText: "test",
           onlyUntagged: true,
-          amountMin: -500,
+          amountMin: 500,
         }),
       );
       expect(result.current.activeFilterCount).toBeGreaterThan(0);

@@ -574,6 +574,10 @@
       "refundNetted": "Netted into its purchase"
     },
     "filters": {
+      "direction": "Expenses or income",
+      "direction_all": "All",
+      "direction_expense": "Expenses",
+      "direction_income": "Income",
       "showingCount": "Showing {{shown}} of {{total}}",
       "title": "Filters",
       "search": "Search descriptions...",
@@ -581,7 +585,7 @@
       "tag": "Tag",
       "source": "Source",
       "dateRange": "Date Range",
-      "amountRange": "Amount Range",
+      "amountRange": "Amount",
       "clearAll": "Clear All Filters",
       "onlyUntagged": "Only Untagged",
       "withoutRule": "Without Rule",
