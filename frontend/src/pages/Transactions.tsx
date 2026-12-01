@@ -9,7 +9,9 @@ import { useAppStore } from "../stores/appStore";
 import { TransactionsTable } from "../components/TransactionsTable";
 import RefundsView from "../components/transactions/RefundsView";
 import { pendingRefundsApi } from "../services/api";
-import { Plus, Trash2, DollarSign, X, ListChecks } from "lucide-react";
+import { Plus, Trash2, DollarSign, X, ListChecks, Search } from "lucide-react";
+import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
@@ -284,6 +286,7 @@ export function Transactions() {
   // `?review=1` opens the one-at-a-time tagging queue — the dashboard's
   // "to categorize" row lands here.
   const [reviewOpen, setReviewOpen] = useState(() => searchParams.get("review") === "1");
+  const isPhone = useMediaQuery("(max-width: 767px)");
   const qk = useQueryKeys();
   const { isDemoMode } = useDemoMode();
 
@@ -355,8 +358,21 @@ export function Transactions() {
   const { data: categoryIcons } = useQuery({
     queryKey: qk.tagging.icons(),
     queryFn: () => taggingApi.getIcons().then((res) => res.data),
-    enabled: reviewOpen,
+    enabled: reviewOpen || isPhone,
   });
+
+  // A phone gets the dashboard's feed instead of the table: a row there is
+  // two lines with its actions under a tap, where the table's seven columns
+  // need sideways scrolling to reach the amount.
+  const [phoneSearch, setPhoneSearch] = useState("");
+  const phoneRows = useMemo(() => {
+    const needle = phoneSearch.trim().toLowerCase();
+    if (!needle || !transactions) return transactions;
+    return transactions.filter((tx) =>
+      [tx.description ?? tx.desc, tx.category, tx.tag, tx.account_name]
+        .some((field) => field?.toLowerCase().includes(needle)),
+    );
+  }, [transactions, phoneSearch]);
 
   const services = [
     { value: "all", label: t("common.all") },
@@ -444,7 +460,7 @@ export function Transactions() {
                       onClick={() => setFilterOnlyUntagged(true)}
                       className="rounded-lg px-3 py-1.5 font-medium transition-colors hover:bg-amber-500/20"
                     >
-                      {t("transactions.review.showInTable")}
+                      {t("transactions.review.showOnly")}
                     </button>
                     <button
                       onClick={() => setReviewOpen(true)}
@@ -455,28 +471,72 @@ export function Transactions() {
                   </div>
                 </div>
               )}
-              <TransactionsTable
-                transactions={transactions || []}
-                showSelection
-                showBulkActions
-                showActions
-                showDelete
-                showFilter
-                showSplitParentsFilter
-                showWithoutRuleFilter
-                includeSplitParents={includeSplitParents}
-                onIncludeSplitParentsChange={setIncludeSplitParents}
-                rowsPerPage={100}
-                rowsPerPageOptions={[10, 50, 100, 500, 1000]}
-                pendingRefundsMap={pendingRefundsMap}
-                refundLinksMap={refundLinksMap}
-                onlyUntagged={filterOnlyUntagged}
-                onAddTransaction={
-                  (selectedService === "cash" || selectedService === "manual_investments")
-                    ? () => setIsCreateModalOpen(true)
-                    : undefined
-                }
-              />
+              {isPhone ? (
+                <RecentTransactionsFeed
+                  embedded
+                  fullPage
+                  transactions={phoneRows}
+                  categoryIcons={categoryIcons}
+                  isLoading={false}
+                  pendingRefundsMap={pendingRefundsMap}
+                  refundLinksMap={refundLinksMap}
+                  initialOnlyUntagged={filterOnlyUntagged}
+                  key={filterOnlyUntagged ? "untagged" : "all"}
+                  filterExtras={
+                    <>
+                      {(selectedService === "cash" || selectedService === "manual_investments") && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCreateModalOpen(true)}
+                          className="flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-semibold text-white"
+                        >
+                          <Plus size={14} /> {t("common.add")}
+                        </button>
+                      )}
+                      <label className="relative order-last w-full">
+                        <Search
+                          size={14}
+                          className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+                        />
+                        <input
+                          type="text"
+                          inputMode="search"
+                          enterKeyHint="search"
+                          autoComplete="off"
+                          value={phoneSearch}
+                          onChange={(e) => setPhoneSearch(e.target.value)}
+                          placeholder={t("transactions.filters.search")}
+                          aria-label={t("transactions.filters.search")}
+                          className="w-full rounded-lg border border-[var(--surface-light)] bg-[var(--background)] py-1.5 pe-3 ps-8 text-sm outline-none focus:border-[var(--primary)]"
+                        />
+                      </label>
+                    </>
+                  }
+                />
+              ) : (
+                <TransactionsTable
+                  transactions={transactions || []}
+                  showSelection
+                  showBulkActions
+                  showActions
+                  showDelete
+                  showFilter
+                  showSplitParentsFilter
+                  showWithoutRuleFilter
+                  includeSplitParents={includeSplitParents}
+                  onIncludeSplitParentsChange={setIncludeSplitParents}
+                  rowsPerPage={100}
+                  rowsPerPageOptions={[10, 50, 100, 500, 1000]}
+                  pendingRefundsMap={pendingRefundsMap}
+                  refundLinksMap={refundLinksMap}
+                  onlyUntagged={filterOnlyUntagged}
+                  onAddTransaction={
+                    (selectedService === "cash" || selectedService === "manual_investments")
+                      ? () => setIsCreateModalOpen(true)
+                      : undefined
+                  }
+                />
+              )}
             </>
           )}
         </div>

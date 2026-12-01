@@ -524,7 +524,7 @@
       "doneSummary": "{{tagged}} of {{total}} categorized in this pass.",
       "ruleFailed": "Tagged, but the rule could not be saved",
       "start": "Review one by one",
-      "showInTable": "Show in table"
+      "showOnly": "Show only these"
     },
     "title": "Transactions",
     "subtitle": "View and manage your transactions",

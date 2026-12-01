@@ -30,6 +30,15 @@ test.describe("mobile navigation", () => {
     const sectionTabs = page.getByTestId("mobile-section-tabs");
     await expect(sectionTabs.getByRole("link")).toHaveText(["Transactions", "Budget", "Categories"]);
 
+    // On a phone the transactions are a two-line list, not a table that has
+    // to be scrolled sideways to reach the amount; search narrows it.
+    await expect(page.getByTestId("recent-tx-date").first()).toBeVisible({ timeout: 45_000 });
+    await expect(page.locator("table")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Search descriptions..." }).fill("zzz-no-such-merchant");
+    await expect(page.getByTestId("recent-tx-date")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Search descriptions..." }).fill("");
+    await expect(page.getByTestId("recent-tx-date").first()).toBeVisible();
+
     await sectionTabs.getByRole("link", { name: "Budget" }).click();
     await expect(page).toHaveURL(/\/budget$/);
     await expect(tabBar.getByRole("link", { name: /Spending/ })).toHaveAttribute("aria-current", "page");

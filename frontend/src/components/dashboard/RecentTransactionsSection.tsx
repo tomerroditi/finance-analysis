@@ -132,6 +132,14 @@ interface RecentTransactionsFeedProps {
   budgetMonth?: { overrides?: Map<string, BudgetMonthOverride> };
   /** Extra controls for the filters row. */
   filterExtras?: ReactNode;
+  /**
+   * The list is the page (the phone's Transactions page): it never caps its
+   * height, rows load as the page itself scrolls, and date headers scroll
+   * with their rows.
+   */
+  fullPage?: boolean;
+  /** Open with the "only untagged" filter already on. */
+  initialOnlyUntagged?: boolean;
 }
 
 export function RecentTransactionsFeed({
@@ -144,6 +152,8 @@ export function RecentTransactionsFeed({
   refundLinksMap,
   budgetMonth,
   filterExtras,
+  fullPage = false,
+  initialOnlyUntagged = false,
 }: RecentTransactionsFeedProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -153,7 +163,7 @@ export function RecentTransactionsFeed({
   const { createCategory, createTag } = useCategoryTagCreate();
   const [visibleCount, setVisibleCount] = useState(TRANSACTIONS_PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const [onlyUntagged, setOnlyUntagged] = useState(false);
+  const [onlyUntagged, setOnlyUntagged] = useState(initialOnlyUntagged);
   const [onlyWithoutRule, setOnlyWithoutRule] = useState(false);
   const [sourceFilter, setSourceFilter] = useState("");
   const headerRef = useRef<HTMLDivElement>(null);
@@ -460,7 +470,8 @@ export function RecentTransactionsFeed({
   // The feed caps itself only once the cap hides a row (see `useScrollCap`):
   // a couple of transactions must not turn the card into a scroll region that
   // swallows the drag meant for the page.
-  const [feedRef, feedCapped] = useScrollCap(500, visible.length);
+  const [feedRef, capReached] = useScrollCap(500, visible.length);
+  const feedCapped = capReached && !fullPage;
 
   // IntersectionObserver to auto-load more when sentinel enters viewport
   const handleObserver = useCallback(
@@ -644,7 +655,7 @@ export function RecentTransactionsFeed({
 
       <div
         ref={feedRef}
-        data-scroll-root=""
+        {...(fullPage ? {} : { "data-scroll-root": "" })}
         className={`scrollbar-auto-hide ${
           feedCapped ? "max-h-[500px] overflow-y-auto" : ""
         }`}
@@ -681,7 +692,9 @@ export function RecentTransactionsFeed({
           <Fragment key={group.label}>
             <p
               data-testid="recent-tx-date"
-              className={`text-xs font-semibold text-[var(--text-muted)] sticky top-0 z-10 bg-[var(--surface)] pt-1 pb-2 shadow-[0_-26px_0_2px_var(--surface)] ${
+              className={`text-xs font-semibold text-[var(--text-muted)] pt-1 pb-2 ${
+                fullPage ? "" : "sticky top-0 z-10 bg-[var(--surface)] shadow-[0_-26px_0_2px_var(--surface)]"
+              } ${
                 groupIndex > 0 ? "mt-7" : ""
               }`}
             >
