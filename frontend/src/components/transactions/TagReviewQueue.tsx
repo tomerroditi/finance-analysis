@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
-import { taggingApi, transactionsApi, type TaggingRule } from "../../services/api";
+import { AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
+import { taggingApi, transactionsApi, type ConditionNode, type TaggingRule } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { Modal } from "../common/Modal";
 import { SelectDropdown } from "../common/SelectDropdown";
@@ -14,7 +14,19 @@ import { patchBudgetForRetag, widenForCascade, UNCHANGED_BY_RETAG } from "../bud
 import { patchTransactionLists } from "../../writePlans";
 import { qkPrefix } from "../../services/queryKeys";
 import type { RefreshPlan } from "../../queryInvalidation";
-import { appendDescriptionConditions, findMatchingRule, isRuleApplicable } from "../../utils/taggingRuleEval";
+import {
+  appendDescriptionConditions,
+  evalConditionTree,
+  findMatchingRule,
+  isRuleApplicable,
+} from "../../utils/taggingRuleEval";
+import {
+  addBranch,
+  descriptionContains,
+  findConflicts,
+  suggestResolutions,
+  type ConflictResolution,
+} from "./ruleConflicts";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
 import { suggestTags, type TagSuggestion } from "./tagSuggestions";
@@ -35,6 +47,28 @@ const RULE_SAVE_PLAN: { refresh: RefreshPlan } = {
   },
 };
 
+const RESOLVE_BUTTON =
+  "block w-full rounded-lg border border-[var(--surface-light)] bg-[var(--surface)] px-2.5 py-2 text-start transition-colors hover:border-[var(--primary)]/60";
+
+type AmountResolution = Extract<ConflictResolution, { kind: "amount" }>;
+
+/**
+ * Whether an amount split is between two expenses. Rules compare signed
+ * amounts, where "above -167" means a *smaller* charge — so a split between
+ * expenses is worded by the size of the charge instead.
+ */
+const isExpenseSplit = (option: AmountResolution, tx: Transaction) =>
+  option.threshold < 0 && tx.amount < 0;
+
+/** Locale-key stem for an amount split: by charge size for expenses, by signed amount otherwise. */
+function amountWording(option: AmountResolution, tx: Transaction): string {
+  if (isExpenseSplit(option, tx)) return option.side === "above" ? "ChargeSmaller" : "ChargeLarger";
+  return option.side === "above" ? "AmountAbove" : "AmountBelow";
+}
+
+const amountShown = (option: AmountResolution, tx: Transaction) =>
+  formatCurrency(isExpenseSplit(option, tx) ? Math.abs(option.threshold) : option.threshold);
+
 const keyOf = (tx: Transaction) => `${tx.source ?? ""}:${tx.unique_id ?? tx.id ?? ""}`;
 const isUntagged = (tx: Transaction) => !tx.category || tx.category === "Uncategorized";
 const describe = (tx: Transaction) => (tx.description ?? tx.desc ?? "").trim();
@@ -54,7 +88,11 @@ const describe = (tx: Transaction) => (tx.description ?? tx.desc ?? "").trim();
  * waiting transactions. What the rule matches on is editable — the whole
  * description by default, trimmed to the merchant when that is what recurs —
  * and has to stay a part of this transaction's description, so the rule
- * always covers the row it was saved from.
+ * always covers the row it was saved from. A text trimmed far enough to
+ * overlap another rule is called out by name before anything is saved, with
+ * the ways round it: the full description again, or one more condition (an
+ * amount threshold, this account) that tells this charge apart — applied to
+ * the new rule, and to the conflicting one where that costs it nothing.
  */
 export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }: TagReviewQueueProps) {
   const { t, i18n } = useTranslation();
@@ -72,6 +110,10 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   const [tag, setTag] = useState("");
   const [always, setAlways] = useState(false);
   const [matchEdit, setMatchEdit] = useState<{ key: string; text: string } | null>(null);
+  const [resolutionChoice, setResolutionChoice] = useState<{
+    id: string;
+    kind: ConflictResolution["kind"];
+  } | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
 
   // Snapshot the queue as the dialog opens (state adjusted during render,
@@ -141,14 +183,23 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   const ruleMutation = useMutation({
     meta: { reportsOwnError: true },
-    mutationFn: async ({ description, category, tag, owner }: {
-      description: string;
+    mutationFn: async ({ branch, category, tag, owner, others }: {
+      /** What the new rule matches on: the description text, plus any restriction chosen to settle a conflict. */
+      branch: ConditionNode;
       category: string;
       tag: string;
       owner: TaggingRule | undefined;
+      /** Conflicting rules to narrow first, so the new rule no longer overlaps them. */
+      others: { rule: TaggingRule; conditions: ConditionNode }[];
     }): Promise<void> => {
+      for (const other of others) {
+        await taggingApi.updateRule(other.rule.id, { ...other.rule, conditions: other.conditions });
+      }
       if (owner) {
-        const { conditions } = appendDescriptionConditions(owner.conditions, [description]);
+        const conditions =
+          branch.type === "CONDITION" && typeof branch.value === "string"
+            ? appendDescriptionConditions(owner.conditions, [branch.value]).conditions
+            : addBranch(owner.conditions, branch);
         await taggingApi.updateRule(owner.id, { ...owner, conditions });
         return;
       }
@@ -156,12 +207,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
         name: `${category} - ${tag}`,
         category,
         tag,
-        conditions: {
-          type: "OR",
-          subconditions: [
-            { type: "CONDITION", field: "description", operator: "contains", value: description },
-          ],
-        },
+        conditions: { type: "OR", subconditions: [branch] },
       });
     },
     onMutate: () => RULE_SAVE_PLAN,
@@ -184,18 +230,59 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   // The rule has to cover the transaction it is being saved for.
   const matchValid =
     matchNeedle !== "" && !!current && describe(current).toLowerCase().includes(matchNeedle);
-  const ruleBlocked = always && canMakeRule && !matchValid;
+  const ruleOn = always && canMakeRule && matchValid;
+
+  // A text trimmed too far overlaps other rules — "AM" for AM:PM also catches
+  // every AMAZON charge. The backend refuses such a rule, so it is found here
+  // first, named, and offered a way round. A rule assigning the very pair
+  // being picked is no conflict; until a pair is picked, every overlap counts.
+  const conflicts = useMemo(
+    () =>
+      ruleOn
+        ? findConflicts(
+            rules ?? [],
+            transactions,
+            descriptionContains(matchText.trim()),
+            category && tag ? { category, tag } : undefined,
+          )
+        : [],
+    [ruleOn, rules, transactions, matchText, category, tag],
+  );
+  const resolutions = useMemo(
+    () =>
+      current && conflicts.length > 0
+        ? suggestResolutions(current, matchText.trim(), conflicts, transactions)
+        : [],
+    [current, conflicts, matchText, transactions],
+  );
+  // The chosen way round belongs to the exact text it was offered for.
+  const resolutionId = `${currentKey}\u0000${matchNeedle}`;
+  const resolution =
+    resolutionChoice && resolutionChoice.id === resolutionId
+      ? resolutions.find((r) => r.kind === resolutionChoice.kind)
+      : undefined;
+  const fullDescriptionIsClear = useMemo(
+    () =>
+      !!current &&
+      conflicts.length > 0 &&
+      matchText.trim() !== describe(current) &&
+      findConflicts(rules ?? [], transactions, descriptionContains(describe(current))).length === 0,
+    [current, conflicts, matchText, rules, transactions],
+  );
+  const ruleBranch = resolution ? resolution.mine : descriptionContains(matchText.trim());
+  const unresolved = conflicts.length > 0 && !resolution;
+  const ruleBlocked = always && canMakeRule && (!matchValid || unresolved);
   const matchReach = useMemo(() => {
-    if (!always || !canMakeRule || !matchValid) return null;
+    if (!ruleOn) return null;
     let total = 0;
     let untagged = 0;
     for (const tx of transactions) {
-      if (!isRuleApplicable(tx) || !describe(tx).toLowerCase().includes(matchNeedle)) continue;
+      if (!isRuleApplicable(tx) || !evalConditionTree(ruleBranch, tx)) continue;
       total += 1;
       if (isUntagged(tx)) untagged += 1;
     }
     return { total, untagged };
-  }, [always, canMakeRule, matchValid, matchNeedle, transactions]);
+  }, [ruleOn, ruleBranch, transactions]);
 
   const advance = useCallback(() => {
     setIndex(position + 1);
@@ -205,23 +292,54 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   const apply = useCallback(
     (pickedCategory: string, pickedTag: string) => {
-      if (!current || !pickedCategory || !pickedTag || ruleBlocked) return;
+      if (!current || !pickedCategory || !pickedTag) return;
+      if (always && canMakeRule) {
+        if (!matchValid) return;
+        // A suggestion's pair may conflict where the staged one did not (or
+        // nothing was staged yet): stage it, so the conflict and its ways
+        // round are shown for the pair actually being saved.
+        const pending = findConflicts(
+          rules ?? [],
+          transactions,
+          descriptionContains(matchText.trim()),
+          { category: pickedCategory, tag: pickedTag },
+        );
+        if (pending.length > 0 && !resolution) {
+          setCategory(pickedCategory);
+          setTag(pickedTag);
+          return;
+        }
+      }
       tagMutation.mutate({ tx: current, category: pickedCategory, tag: pickedTag });
       if (always && canMakeRule) {
         const owner = (rules ?? [])
           .filter((r) => r.category === pickedCategory && r.tag === pickedTag)
           .sort((a, b) => a.id - b.id)[0];
         ruleMutation.mutate({
-          description: matchText.trim(),
+          branch: ruleBranch,
           category: pickedCategory,
           tag: pickedTag,
           owner,
+          others: resolution?.others ?? [],
         });
       }
       setTaggedCount((n) => n + 1);
       advance();
     },
-    [current, always, canMakeRule, ruleBlocked, matchText, rules, tagMutation, ruleMutation, advance],
+    [
+      current,
+      always,
+      canMakeRule,
+      matchValid,
+      matchText,
+      resolution,
+      ruleBranch,
+      rules,
+      transactions,
+      tagMutation,
+      ruleMutation,
+      advance,
+    ],
   );
 
   const back = useCallback(() => {
@@ -339,7 +457,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                       type="button"
                       data-testid="tag-review-suggestion"
                       onClick={() => apply(s.category, s.tag)}
-                      disabled={ruleBlocked}
+                      disabled={always && canMakeRule && !matchValid}
                       className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
                     >
                       <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-[10px] font-bold md:inline">
@@ -453,6 +571,99 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                           })
                         : t("transactions.review.matchInvalid")}
                     </p>
+                    {conflicts.length > 0 && (
+                      <div
+                        data-testid="tag-review-conflict"
+                        role="alert"
+                        className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs"
+                      >
+                        <p className="flex items-start gap-1.5 font-semibold text-amber-400">
+                          <AlertTriangle size={14} className="mt-px shrink-0" />
+                          <span>{t("transactions.review.conflictTitle")}</span>
+                        </p>
+                        <ul className="mt-1.5 space-y-1 ps-5 text-[var(--text-default)]">
+                          {conflicts.map(({ rule, overlap }) => (
+                            <li key={rule.id} className="list-disc">
+                              <span dir="auto" className="font-semibold">
+                                {rule.category} / {rule.tag}
+                              </span>{" "}
+                              — {t("transactions.review.conflictOverlap", { count: overlap.length })}{" "}
+                              <span dir="auto" className="text-[var(--text-muted)]">
+                                ({describe(overlap[0])})
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-2 font-medium text-[var(--text-muted)]">
+                          {t("transactions.review.conflictWays")}
+                        </p>
+                        <div className="mt-1.5 space-y-1.5">
+                          {fullDescriptionIsClear && (
+                            <button
+                              type="button"
+                              data-testid="tag-review-resolve-full"
+                              onClick={() => setMatchEdit(null)}
+                              className={RESOLVE_BUTTON}
+                            >
+                              <span className="font-semibold">
+                                {t("transactions.review.resolveFull")}
+                              </span>
+                              <span dir="auto" className="block text-[var(--text-muted)]">
+                                {describe(current)}
+                              </span>
+                            </button>
+                          )}
+                          {resolutions.map((option) => {
+                            const chosen = resolution?.kind === option.kind;
+                            return (
+                              <button
+                                key={option.kind}
+                                type="button"
+                                data-testid={`tag-review-resolve-${option.kind}`}
+                                aria-pressed={chosen}
+                                onClick={() =>
+                                  setResolutionChoice(
+                                    chosen ? null : { id: resolutionId, kind: option.kind },
+                                  )
+                                }
+                                className={`${RESOLVE_BUTTON} ${chosen ? "border-[var(--primary)] bg-[var(--primary)]/10" : ""}`}
+                              >
+                                <span className="font-semibold">
+                                  {option.kind === "amount"
+                                    ? t(`transactions.review.resolve${amountWording(option, current)}`, {
+                                        amount: amountShown(option, current),
+                                      })
+                                    : t("transactions.review.resolveAccount", {
+                                        account: option.account,
+                                      })}
+                                </span>
+                                <span className="block text-[var(--text-muted)]">
+                                  {option.others.length > 0
+                                    ? t(
+                                        option.kind === "amount"
+                                          ? `transactions.review.resolve${amountWording(option, current)}Others`
+                                          : "transactions.review.resolveAccountOthers",
+                                        {
+                                          rules: option.others
+                                            .map(({ rule }) => `${rule.category} / ${rule.tag}`)
+                                            .join(", "),
+                                          amount:
+                                            option.kind === "amount" ? amountShown(option, current) : "",
+                                        },
+                                      )
+                                    : t("transactions.review.resolveOthersUntouched")}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {!fullDescriptionIsClear && resolutions.length === 0 && (
+                            <p className="text-[var(--text-muted)]">
+                              {t("transactions.review.resolveNone")}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

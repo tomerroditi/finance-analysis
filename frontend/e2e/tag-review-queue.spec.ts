@@ -81,6 +81,18 @@ test.describe("tag review queue", () => {
     await matchOn.fill("zzz-not-in-it");
     await expect(note).toHaveText("Must be part of this transaction's description");
     await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
+
+    // A text broad enough to overlap another rule is called out by name,
+    // blocks Apply, and offers the full description as a way back.
+    await matchOn.fill("a");
+    const conflict = queue.getByTestId("tag-review-conflict");
+    await expect(conflict).toContainText("conflict with a rule you already have");
+    await expect(conflict.locator("li").first()).toContainText(/\d+ transactions? match(es)? both/);
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
+    await conflict.getByTestId("tag-review-resolve-full").click();
+    await expect(conflict).toHaveCount(0);
+    await expect(matchOn).toHaveValue(description);
+
     const merchant = description.split(" ")[0];
     await matchOn.fill(merchant.toLowerCase());
     await expect(note).toHaveText(/Matches \d+ transactions, \d+ still untagged/);
@@ -99,6 +111,40 @@ test.describe("tag review queue", () => {
     expect(JSON.stringify(rulesAfter)).not.toBe(JSON.stringify(rulesBefore));
     // The saved condition is the trimmed text, not the whole description.
     expect(JSON.stringify(rulesAfter)).toContain(`"value": "${merchant.toLowerCase()}"`.replace(": ", ":"));
+
+    // --- A conflict can also be settled by one more condition. "RAANANA"
+    // overlaps the groceries rule (SHUFERSAL DEAL RAANANA); this charge is
+    // smaller than that one, so the amount tells them apart ---
+    const currentCard = queue.getByTestId("tag-review-current");
+    for (let i = 0; i < before.count && !(await currentCard.innerText()).includes("FOX HOME"); i += 1) {
+      await page.keyboard.press("s");
+    }
+    await expect(currentCard).toContainText("FOX HOME");
+    await expect(always).toBeChecked();
+    await matchOn.fill("RAANANA");
+    await queue.getByRole("button", { name: "Select Category" }).click();
+    await page.getByRole("option", { name: /Shopping/ }).click();
+    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await page.getByRole("listbox").getByRole("option").first().click();
+    await expect(conflict).toContainText("Food / Groceries");
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
+    const byAmount = conflict.getByTestId("tag-review-resolve-amount");
+    await expect(byAmount).toContainText(/only charges smaller than/);
+    await byAmount.click();
+    await expect(byAmount).toHaveAttribute("aria-pressed", "true");
+    const restricted = page.waitForResponse(
+      (res) =>
+        ["POST", "PUT"].includes(res.request().method()) &&
+        /\/tagging-rules\/rules(\/\d+)?$/.test(res.url()),
+    );
+    await queue.getByRole("button", { name: /Apply/ }).click();
+    // The backend accepts it: restricted, the new rule no longer overlaps.
+    expect((await restricted).ok()).toBeTruthy();
+    const rulesWithSplit = JSON.stringify(
+      await (await request.get(`${API_BASE}/tagging-rules/rules`, demo)).json(),
+    );
+    expect(rulesWithSplit).toContain("RAANANA");
+    expect(rulesWithSplit).toMatch(/"field":\s*"amount",\s*"operator":\s*"gt"/);
 
     // --- Closing returns to the table, whose banner shows the new count ---
     await page.keyboard.press("Escape");
