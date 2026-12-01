@@ -9,7 +9,9 @@ import { useAppStore } from "../stores/appStore";
 import { TransactionsTable } from "../components/TransactionsTable";
 import RefundsView from "../components/transactions/RefundsView";
 import { pendingRefundsApi } from "../services/api";
-import { Plus, Trash2, DollarSign, X, ListChecks, Search } from "lucide-react";
+import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
+import { FilterPanel } from "../components/transactions/FilterPanel";
+import { useTransactionFilters } from "../hooks/useTransactionFilters";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
@@ -269,6 +271,8 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
   );
 }
 
+const EMPTY_ROWS: Transaction[] = [];
+
 export function Transactions() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -367,20 +371,23 @@ export function Transactions() {
   // `?q=` opens the page already searched — the command palette's merchant
   // results land here.
   const urlSearch = searchParams.get("q") ?? "";
-  const [phoneSearch, setPhoneSearch] = useState(urlSearch);
-  const [seenUrlSearch, setSeenUrlSearch] = useState(urlSearch);
+  // The phone list filters through the same hook as the table, so a filter
+  // means the same thing on both: text over description, category, tag and
+  // account, plus the amount, date, account, category and tag filters.
+  const {
+    filters: phoneFilters,
+    filteredTransactions: phoneRows,
+    options: phoneFilterOptions,
+    activeFilterCount: phoneFilterCount,
+    updateFilters: updatePhoneFilters,
+    resetFilters: resetPhoneFilters,
+  } = useTransactionFilters(transactions ?? EMPTY_ROWS);
+  const [phoneFiltersOpen, setPhoneFiltersOpen] = useState(false);
+  const [seenUrlSearch, setSeenUrlSearch] = useState<string | null>(null);
   if (seenUrlSearch !== urlSearch) {
     setSeenUrlSearch(urlSearch);
-    setPhoneSearch(urlSearch);
+    if (urlSearch || seenUrlSearch !== null) updatePhoneFilters({ filterText: urlSearch });
   }
-  const phoneRows = useMemo(() => {
-    const needle = phoneSearch.trim().toLowerCase();
-    if (!needle || !transactions) return transactions;
-    return transactions.filter((tx) =>
-      [tx.description ?? tx.desc, tx.category, tx.tag, tx.account_name]
-        .some((field) => field?.toLowerCase().includes(needle)),
-    );
-  }, [transactions, phoneSearch]);
 
   const services = [
     { value: "all", label: t("common.all") },
@@ -481,7 +488,8 @@ export function Transactions() {
               )}
               {isPhone ? (
                 <div className="space-y-2">
-                    <label className="relative block">
+                  <div className="flex items-center gap-2">
+                    <label className="relative block min-w-0 flex-1">
                       <Search
                         size={14}
                         className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
@@ -491,13 +499,51 @@ export function Transactions() {
                         inputMode="search"
                         enterKeyHint="search"
                         autoComplete="off"
-                        value={phoneSearch}
-                        onChange={(e) => setPhoneSearch(e.target.value)}
+                        value={phoneFilters.filterText}
+                        onChange={(e) => updatePhoneFilters({ filterText: e.target.value })}
                         placeholder={t("transactions.filters.search")}
                         aria-label={t("transactions.filters.search")}
                         className="w-full rounded-lg border border-[var(--surface-light)] bg-[var(--background)] py-1.5 pe-3 ps-8 text-sm outline-none focus:border-[var(--primary)]"
                       />
                     </label>
+                    <button
+                      type="button"
+                      data-testid="phone-filters-toggle"
+                      aria-expanded={phoneFiltersOpen}
+                      onClick={() => setPhoneFiltersOpen((open) => !open)}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                        phoneFiltersOpen || phoneFilterCount > 0
+                          ? "border-[var(--primary)]/50 bg-[var(--primary)]/10 text-[var(--primary)]"
+                          : "border-[var(--surface-light)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      <SlidersHorizontal size={14} />
+                      {t("transactions.filters.title")}
+                      {phoneFilterCount > 0 && (
+                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-white">
+                          {phoneFilterCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                  {phoneFiltersOpen && (
+                    <FilterPanel
+                      compact
+                      filters={phoneFilters}
+                      options={phoneFilterOptions}
+                      onFilterChange={updatePhoneFilters}
+                      onReset={resetPhoneFilters}
+                      activeFilterCount={phoneFilterCount}
+                    />
+                  )}
+                  {(phoneFilters.filterText || phoneFilterCount > 0) && (
+                    <p data-testid="phone-filter-count" className="px-1 text-xs text-[var(--text-muted)]">
+                      {t("transactions.filters.showingCount", {
+                        shown: phoneRows.length,
+                        total: transactions?.length ?? 0,
+                      })}
+                    </p>
+                  )}
                 <RecentTransactionsFeed
                   embedded
                   fullPage
