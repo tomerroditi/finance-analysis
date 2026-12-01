@@ -104,9 +104,11 @@ fi
 source "$VENV_BIN/activate"
 
 # poetry lives inside the venv; a fresh venv (or one predating this check)
-# needs it installed before we can run the install.
-pip install --quiet --upgrade pip
-command -v poetry >/dev/null 2>&1 || pip install --quiet poetry
+# needs it installed before we can run the install. pip is always run as
+# `python -m pip`: on Windows the pip.exe launcher is locked while it runs,
+# so pip refuses to upgrade itself through it.
+python -m pip install --quiet --upgrade pip
+command -v poetry >/dev/null 2>&1 || python -m pip install --quiet poetry
 poetry install --no-root
 
 # Record the lock hash only after a successful install so an interrupted run
