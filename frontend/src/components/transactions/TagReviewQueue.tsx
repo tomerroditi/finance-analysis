@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
+import { AlertTriangle, Check, Info, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
 import { taggingApi, transactionsApi, type ConditionNode, type TaggingRule } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { Modal } from "../common/Modal";
@@ -24,6 +24,7 @@ import {
   addBranch,
   descriptionContains,
   findConflicts,
+  findPossibleOverlaps,
   suggestResolutions,
   type ConflictResolution,
 } from "./ruleConflicts";
@@ -90,9 +91,11 @@ const describe = (tx: Transaction) => (tx.description ?? tx.desc ?? "").trim();
  * and has to stay a part of this transaction's description, so the rule
  * always covers the row it was saved from. A text trimmed far enough to
  * overlap another rule is called out by name before anything is saved, with
- * the ways round it: the full description again, or one more condition (an
- * amount threshold, this account) that tells this charge apart — applied to
- * the new rule, and to the conflicting one where that costs it nothing.
+ * the ways round it. Every way offered leaves the rules provably apart — on
+ * their filters, not just on today's transactions: the full description
+ * again, excluding the other rule's text, or a split by amount or account
+ * applied to both rules. A rule that merely could overlap another on a future
+ * charge is saved, with a note saying which.
  */
 export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }: TagReviewQueueProps) {
   const { t, i18n } = useTranslation();
@@ -270,6 +273,19 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     [current, conflicts, matchText, rules, transactions],
   );
   const ruleBranch = resolution ? resolution.mine : descriptionContains(matchText.trim());
+  // Rules the saved branch is not provably apart from: nothing matches both
+  // today, but a future charge could. Allowed, and said.
+  const possibleOverlaps = useMemo(
+    () =>
+      ruleOn
+        ? findPossibleOverlaps(
+            rules ?? [],
+            ruleBranch,
+            category && tag ? { category, tag } : undefined,
+          )
+        : [],
+    [ruleOn, rules, ruleBranch, category, tag],
+  );
   const unresolved = conflicts.length > 0 && !resolution;
   const ruleBlocked = always && canMakeRule && (!matchValid || unresolved);
   const matchReach = useMemo(() => {
@@ -571,6 +587,26 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                           })
                         : t("transactions.review.matchInvalid")}
                     </p>
+                    {conflicts.length === 0 && possibleOverlaps.length > 0 && (
+                      <p
+                        data-testid="tag-review-possible-overlap"
+                        className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--text-muted)]"
+                      >
+                        <Info size={13} className="mt-px shrink-0" />
+                        <span>
+                          {t("transactions.review.possibleOverlap", {
+                            count: possibleOverlaps.length,
+                          })}{" "}
+                          <span dir="auto">
+                            {possibleOverlaps
+                              .slice(0, 3)
+                              .map((rule) => `${rule.category} / ${rule.tag}`)
+                              .join(", ")}
+                            {possibleOverlaps.length > 3 ? "…" : ""}
+                          </span>
+                        </span>
+                      </p>
+                    )}
                     {conflicts.length > 0 && (
                       <div
                         data-testid="tag-review-conflict"
@@ -633,13 +669,18 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                                     ? t(`transactions.review.resolve${amountWording(option, current)}`, {
                                         amount: amountShown(option, current),
                                       })
-                                    : t("transactions.review.resolveAccount", {
-                                        account: option.account,
-                                      })}
+                                    : option.kind === "account"
+                                      ? t("transactions.review.resolveAccount", {
+                                          account: option.account,
+                                        })
+                                      : t("transactions.review.resolveExclude", {
+                                          texts: option.excluded.join(", "),
+                                        })}
                                 </span>
                                 <span className="block text-[var(--text-muted)]">
-                                  {option.others.length > 0
-                                    ? t(
+                                  {option.kind === "exclude"
+                                    ? t("transactions.review.resolveExcludeOthers")
+                                    : t(
                                         option.kind === "amount"
                                           ? `transactions.review.resolve${amountWording(option, current)}Others`
                                           : "transactions.review.resolveAccountOthers",
@@ -647,11 +688,11 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                                           rules: option.others
                                             .map(({ rule }) => `${rule.category} / ${rule.tag}`)
                                             .join(", "),
+                                          account: option.kind === "account" ? option.account : "",
                                           amount:
                                             option.kind === "amount" ? amountShown(option, current) : "",
                                         },
-                                      )
-                                    : t("transactions.review.resolveOthersUntouched")}
+                                      )}
                                 </span>
                               </button>
                             );

@@ -20,8 +20,8 @@ class TaggingRule(Base, TimestampMixin):
         JSON condition tree. Branch nodes combine children with ``AND`` /
         ``OR``; leaf nodes (``type == "CONDITION"``) compare a transaction
         ``field`` against ``value`` with an ``operator`` (``contains``,
-        ``equals``, ``starts_with``, ``ends_with``, ``gt``, ``lt``, ``gte``,
-        ``lte``, ``between``). The ``service`` pseudo-field restricts which
+        ``not_contains``, ``equals``, ``not_equals``, ``starts_with``,
+        ``ends_with``, ``gt``, ``lt``, ``gte``, ``lte``, ``between``). The ``service`` pseudo-field restricts which
         transaction tables the rule scans.
     category : str
         Category assigned to matching transactions.

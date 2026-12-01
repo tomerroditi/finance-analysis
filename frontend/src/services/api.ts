@@ -355,7 +355,9 @@ export interface YearlyAnalysis {
 // Tagging API
 export type Operator =
   | "contains"
+  | "not_contains"
   | "equals"
+  | "not_equals"
   | "starts_with"
   | "ends_with"
   | "gt"

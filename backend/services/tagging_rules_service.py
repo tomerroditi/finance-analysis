@@ -23,6 +23,7 @@ from backend.repositories.tagging_rule_match_repository import (
 from backend.repositories.tagging_rules_repository import TaggingRulesRepository
 from backend.repositories.transactions import TransactionsRepository, TxRef
 from backend.services.refund_tag_alignment import RefundTagAlignmentService
+from backend.services.tagging_rule_overlap import can_overlap
 from backend.services.tagging_service import CategoriesTagsService
 from backend.services.transactions_service import TransactionsService
 
@@ -34,7 +35,14 @@ TEXT_CONDITION_FIELDS: list[str] = [
     "service",
 ]
 NUMERIC_CONDITION_FIELDS: list[str] = ["amount"]
-VALID_TEXT_OPERATORS: list[str] = ["contains", "equals", "starts_with", "ends_with"]
+VALID_TEXT_OPERATORS: list[str] = [
+    "contains",
+    "not_contains",
+    "equals",
+    "not_equals",
+    "starts_with",
+    "ends_with",
+]
 VALID_NUMERIC_OPERATORS: list[str] = ["gt", "lt", "gte", "lte", "equals", "between"]
 # ``service`` is not a column: it selects which transaction table(s) a rule
 # runs against, so it only makes sense with ``equals`` and one of these values.
@@ -553,9 +561,14 @@ class TaggingRulesService:
         """
         Reject a rule that overlaps an existing rule assigning a different pair.
 
-        Two rules overlap when at least one current transaction matches both.
-        Overlap with a rule assigning the same category/tag is harmless and
-        allowed; stored rules whose conditions cannot be parsed are ignored.
+        The filters decide first: two rules whose conditions cannot both hold
+        for any transaction (``can_overlap``) never conflict. Rules that can
+        overlap are refused only when at least one current transaction
+        matches both — otherwise nearly every pair of ``description contains``
+        rules would be a conflict — and are reported by
+        ``possible_overlaps`` instead. Overlap with a rule assigning the same
+        category/tag is harmless and allowed; stored rules whose conditions
+        cannot be parsed are ignored.
 
         Parameters
         ----------
@@ -599,6 +612,8 @@ class TaggingRulesService:
             rule_conds = self._stored_conditions(rule)
             if rule_conds is None:
                 continue
+            if not can_overlap(conditions, rule_conds):
+                continue
 
             r_tables = self._get_tables_names_for_conditions(rule_conds)
 
@@ -615,6 +630,58 @@ class TaggingRulesService:
                         f"Conflict detected: This rule matches transactions that are also matched by existing rule '{rule['name']}' "
                         f"which assigns a different tag ('{rule['category']} - {rule['tag']}')."
                     )
+
+    def possible_overlaps(
+        self,
+        conditions: dict[str, Any],
+        category: str,
+        tag: str,
+        exclude_rule_id: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        List the rules a rule could come to overlap on a future transaction.
+
+        These are the rules assigning a different category/tag whose filters
+        are not provably apart from ``conditions``. A rule in this list that
+        also shares a current transaction is a conflict and is refused by
+        ``check_conflicts``; the rest are saved, and reported so the user can
+        tighten either rule before a charge lands in both.
+
+        Parameters
+        ----------
+        conditions : dict
+            Condition tree of the new (or edited) rule.
+        category : str
+            Category the rule assigns.
+        tag : str
+            Tag the rule assigns.
+        exclude_rule_id : int, optional
+            Rule to leave out of the comparison — the rule being edited.
+
+        Returns
+        -------
+        list of dict
+            ``{"id", "name", "category", "tag"}`` per rule that could overlap.
+        """
+        conditions = self._normalize_conditions(conditions)
+        overlaps: list[dict[str, Any]] = []
+        for rule in self.rules_repo.get_all_rules().to_dict(orient="records"):
+            if exclude_rule_id and rule["id"] == exclude_rule_id:
+                continue
+            if rule["category"] == category and rule["tag"] == tag:
+                continue
+            rule_conds = self._stored_conditions(rule)
+            if rule_conds is None or not can_overlap(conditions, rule_conds):
+                continue
+            overlaps.append(
+                {
+                    "id": int(rule["id"]),
+                    "name": rule["name"],
+                    "category": rule["category"],
+                    "tag": rule["tag"],
+                }
+            )
+        return overlaps
 
     def _stored_conditions(self, rule: dict[str, Any]) -> dict[str, Any] | None:
         """

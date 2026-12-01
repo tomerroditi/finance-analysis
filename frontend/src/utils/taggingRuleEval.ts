@@ -44,7 +44,9 @@ export function evalCondition(node: ConditionNode, tx: Transaction): boolean {
   const svLower = sv.toLowerCase();
   const tvLower = tv.toLowerCase();
   if (operator === "contains") return svLower.includes(tvLower);
+  if (operator === "not_contains") return !svLower.includes(tvLower);
   if (operator === "equals") return sv === tv;
+  if (operator === "not_equals") return sv !== tv;
   if (operator === "starts_with") return svLower.startsWith(tvLower);
   if (operator === "ends_with") return svLower.endsWith(tvLower);
   return false;

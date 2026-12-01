@@ -145,6 +145,56 @@ class TestTaggingRulesService:
                 _condition("amount", "lt", -10), "Entertainment", "Fun"
             )
 
+    def test_rules_proven_apart_by_their_filters_never_conflict(
+        self, service, setup_transactions
+    ):
+        """Complementary amount ranges cannot both hold, whatever the data.
+
+        Both rules use the text of the one GitHub charge; split by amount on
+        both sides they are provably apart, so neither blocks the other and
+        neither is listed as a possible overlap.
+        """
+        below = {
+            "type": "AND",
+            "subconditions": [_contains("GitHub"), _condition("amount", "lt", -20)],
+        }
+        above = {
+            "type": "AND",
+            "subconditions": [_contains("GitHub"), _condition("amount", "gte", -20)],
+        }
+        service.add_rule("Big", below, "Software", "Dev")
+
+        service.check_conflicts(above, "Software", "Small")
+        assert service.possible_overlaps(above, "Software", "Small") == []
+
+    def test_possible_overlaps_lists_rules_only_the_future_could_collide_with(
+        self, service, setup_transactions
+    ):
+        """Two ``contains`` rules share no charge today but could tomorrow.
+
+        Saving is allowed — no current transaction matches both — and the
+        other rule is reported so it can be tightened. A rule assigning the
+        same pair is never reported.
+        """
+        service.add_rule("AWS Rule", _contains("AWS"), "Cloud", "Hosting")
+
+        service.check_conflicts(_contains("GitHub"), "Software", "Dev")
+        overlaps = service.possible_overlaps(_contains("GitHub"), "Software", "Dev")
+        assert [(o["name"], o["category"], o["tag"]) for o in overlaps] == [
+            ("AWS Rule", "Cloud", "Hosting")
+        ]
+        assert service.possible_overlaps(_contains("GitHub"), "Cloud", "Hosting") == []
+
+        # Excluding the other rule's text makes the pair provably apart.
+        apart = {
+            "type": "AND",
+            "subconditions": [
+                _contains("GitHub"),
+                _condition("description", "not_contains", "AWS"),
+            ],
+        }
+        assert service.possible_overlaps(apart, "Software", "Dev") == []
+
     def test_check_conflicts_same_tag_allowed(self, service, setup_transactions):
         """Test overlapping rule with SAME tag is allowed."""
         service.add_rule("Rule A", _contains("GitHub"), "Software", "Dev")
@@ -268,11 +318,28 @@ class TestOperatorSemantics:
             ("ends_with", "SHOP", {"Coffee Shop", "coffee shop"}),
             ("equals", "coffee shop", {"coffee shop"}),
             ("contains", "סופר", {"סופר פארם"}),
+            ("not_contains", "COFFEE", {"Supermarket", "סופר פארם", "Gas"}),
+            (
+                "not_equals",
+                "coffee shop",
+                {"Coffee Shop", "Supermarket", "סופר פארם", "Gas"},
+            ),
         ],
-        ids=["contains", "starts_with", "ends_with", "equals", "contains-hebrew"],
+        ids=[
+            "contains",
+            "starts_with",
+            "ends_with",
+            "equals",
+            "contains-hebrew",
+            "not_contains",
+            "not_equals",
+        ],
     )
     def test_text_operator_case_sensitivity(self, service, operator, value, expected):
         """LIKE-backed operators ignore ASCII case; ``equals`` is exact.
+
+        The negations follow their positives: ``not_contains`` ignores case,
+        ``not_equals`` is exact.
 
         Hebrew has no case, so a Hebrew ``contains`` is a plain substring
         match.

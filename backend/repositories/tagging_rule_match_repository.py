@@ -116,8 +116,15 @@ def build_single_filter(
 
     if operator == "contains":
         return column.like(f"%{escape_like(value)}%", escape="\\")
+    if operator == "not_contains":
+        # A row with no value at all does not contain the text either.
+        return or_(
+            column.is_(None), column.notlike(f"%{escape_like(value)}%", escape="\\")
+        )
     if operator == "equals":
         return column == value
+    if operator == "not_equals":
+        return or_(column.is_(None), column != value)
     if operator == "starts_with":
         return column.like(f"{escape_like(value)}%", escape="\\")
     if operator == "ends_with":

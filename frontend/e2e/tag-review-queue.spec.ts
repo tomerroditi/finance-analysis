@@ -112,9 +112,10 @@ test.describe("tag review queue", () => {
     // The saved condition is the trimmed text, not the whole description.
     expect(JSON.stringify(rulesAfter)).toContain(`"value": "${merchant.toLowerCase()}"`.replace(": ", ":"));
 
-    // --- A conflict can also be settled by one more condition. "RAANANA"
-    // overlaps the groceries rule (SHUFERSAL DEAL RAANANA); this charge is
-    // smaller than that one, so the amount tells them apart ---
+    // --- A conflict is settled by a fix that leaves the two rules apart on
+    // their filters. "RAANANA" overlaps the groceries rule (SHUFERSAL DEAL
+    // RAANANA); excluding that rule's text means no charge, present or
+    // future, can match both ---
     const currentCard = queue.getByTestId("tag-review-current");
     for (let i = 0; i < before.count && !(await currentCard.innerText()).includes("FOX HOME"); i += 1) {
       await page.keyboard.press("s");
@@ -128,23 +129,23 @@ test.describe("tag review queue", () => {
     await page.getByRole("listbox").getByRole("option").first().click();
     await expect(conflict).toContainText("Food / Groceries");
     await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
-    const byAmount = conflict.getByTestId("tag-review-resolve-amount");
-    await expect(byAmount).toContainText(/only charges smaller than/);
-    await byAmount.click();
-    await expect(byAmount).toHaveAttribute("aria-pressed", "true");
+    const byExclusion = conflict.getByTestId("tag-review-resolve-exclude");
+    await expect(byExclusion).toContainText(/but not descriptions containing/i);
+    await byExclusion.click();
+    await expect(byExclusion).toHaveAttribute("aria-pressed", "true");
     const restricted = page.waitForResponse(
       (res) =>
         ["POST", "PUT"].includes(res.request().method()) &&
         /\/tagging-rules\/rules(\/\d+)?$/.test(res.url()),
     );
     await queue.getByRole("button", { name: /Apply/ }).click();
-    // The backend accepts it: restricted, the new rule no longer overlaps.
+    // The backend accepts it: the filters themselves now rule out an overlap.
     expect((await restricted).ok()).toBeTruthy();
     const rulesWithSplit = JSON.stringify(
       await (await request.get(`${API_BASE}/tagging-rules/rules`, demo)).json(),
     );
     expect(rulesWithSplit).toContain("RAANANA");
-    expect(rulesWithSplit).toMatch(/"field":\s*"amount",\s*"operator":\s*"gt"/);
+    expect(rulesWithSplit).toMatch(/"field":\s*"description",\s*"operator":\s*"not_contains"/);
 
     // --- Closing returns to the table, whose banner shows the new count ---
     await page.keyboard.press("Escape");
