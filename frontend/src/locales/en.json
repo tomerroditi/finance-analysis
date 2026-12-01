@@ -560,6 +560,7 @@
       "refundNetted": "Netted into its purchase"
     },
     "filters": {
+      "showingCount": "Showing {{shown}} of {{total}}",
       "title": "Filters",
       "search": "Search descriptions...",
       "category": "Category",

@@ -570,6 +570,7 @@
       "refundNetted": "קוזז מול הרכישה"
     },
     "filters": {
+      "showingCount": "מוצגות {{shown}} מתוך {{total}}",
       "title": "מסננים",
       "search": "חיפוש בתיאורים...",
       "category": "קטגוריה",

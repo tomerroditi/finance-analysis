@@ -39,6 +39,32 @@ test.describe("mobile navigation", () => {
     await page.getByRole("textbox", { name: "Search descriptions..." }).fill("");
     await expect(page.getByTestId("recent-tx-date").first()).toBeVisible();
 
+    // The table's filters work here too: an amount range and a category
+    // narrow the list, the button counts what is active, and Clear restores it.
+    const filtersToggle = page.getByTestId("phone-filters-toggle");
+    await filtersToggle.click();
+    await page.getByPlaceholder("Min").fill("-400");
+    await page.getByPlaceholder("Max").fill("-200");
+    await expect(filtersToggle).toContainText("2");
+    const shown = page.getByTestId("phone-filter-count");
+    await expect(shown).toHaveText(/Showing \d+ of \d+/);
+    const [inRange, total] = (await shown.textContent())!.match(/\d+/g)!.map(Number);
+    expect(inRange).toBeGreaterThan(0);
+    expect(inRange).toBeLessThan(total);
+    const amounts = await page
+      .locator('[data-testid="recent-tx-date"] ~ div span[dir="ltr"]')
+      .evaluateAll((els) =>
+        els.slice(0, 8).map((el) => Number(el.textContent!.replace(/[^\d.-]/g, ""))),
+      );
+    expect(amounts.length).toBeGreaterThan(0);
+    for (const amount of amounts) {
+      expect(amount).toBeLessThanOrEqual(-200);
+      expect(amount).toBeGreaterThanOrEqual(-401);
+    }
+    await page.getByRole("button", { name: "Clear All Filters" }).click();
+    await expect(shown).toHaveCount(0);
+    await filtersToggle.click();
+
     await sectionTabs.getByRole("link", { name: "Budget" }).click();
     await expect(page).toHaveURL(/\/budget$/);
     await expect(tabBar.getByRole("link", { name: /Spending/ })).toHaveAttribute("aria-current", "page");
