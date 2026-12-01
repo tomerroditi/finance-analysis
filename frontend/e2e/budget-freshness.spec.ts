@@ -265,4 +265,34 @@ test.describe("Budget data freshness", () => {
     await prev.click();
     await expect(badgeOf(page)).toHaveCount(0); // settled
   });
+  test("on a phone the freshness chip and Closed wrap below the month rather than squeeze it", async ({
+    page,
+  }) => {
+    // A settled month with a stale-sync chip puts the stepper, Today, Closed
+    // and "Missing 29–30 Nov" on one row; the stepper used to give up its
+    // room and show only the month's first letter.
+    await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
+    await mockLastScrapes(page, [
+      {
+        provider: "hapoalim",
+        account_name: "Checking",
+        last_scrape_date: new Date(2026, 10, 28, 12).toISOString(),
+      },
+    ]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await navigateTo(page, "/budget");
+
+    await page.getByRole("button", { name: /Previous/i }).first().click();
+    await expect(page.getByText("29–30 Nov")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Closed", { exact: true })).toBeVisible();
+
+    const monthHeading = page.locator("h2").filter({ hasText: "November 2026" });
+    await expect(monthHeading).toBeVisible();
+    expect(await monthHeading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+      ),
+    ).toBe(true);
+  });
 });
