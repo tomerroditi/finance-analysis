@@ -1,4 +1,4 @@
-import { test, expect, request, type Page, type Route } from "@playwright/test";
+import { test, expect, request, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
 
 /**
@@ -33,22 +33,59 @@ const TARGET_CATEGORY = "Entertainment";
 
 const rowKey = (tx: LedgerTx) => `${tx.source}_${tx.unique_id}`;
 
-/** An untagged expense the current month's "Other Expenses" list holds. */
-async function pickUntaggedExpense(): Promise<LedgerTx> {
+async function monthRules(ctx: APIRequestContext): Promise<AnalysisRule[]> {
   const now = new Date();
+  const res = await ctx.get(
+    `${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`,
+  );
+  expect(res.ok()).toBeTruthy();
+  return ((await res.json()) as { rules: AnalysisRule[] }).rules;
+}
+
+const isRetaggable = (row: LedgerTx) =>
+  row.amount < 0 && row.source !== "cash_transactions" && row.split_id == null;
+
+/**
+ * Clear the tag of one of this month's tagged expenses, so "Other Expenses"
+ * holds an untagged row to retag.
+ *
+ * The demo's dates are shifted to stay relative to today, so on the first
+ * days of a month the current month holds only a handful of rows and none of
+ * them is untagged. `preferSameDay` picks a row that shares its date with
+ * another row of the month's pool.
+ */
+async function untagOneThisMonth(ctx: APIRequestContext, preferSameDay: boolean) {
+  const rules = await monthRules(ctx);
+  const tagged = rules
+    .filter((r) => r.rule.name !== "Total Budget" && r.rule.name !== "Other Expenses")
+    .flatMap((r) => r.data)
+    .filter((row) => row.category && isRetaggable(row));
+  const pool = rules.filter((r) => r.rule.name !== "Total Budget").flatMap((r) => r.data);
+  const row = preferSameDay
+    ? tagged.find((tx) => pool.filter((other) => other.date === tx.date).length > 1)
+    : tagged[0];
+  if (!row) throw new Error("demo data has no tagged expense this month to untag");
+  const res = await ctx.post(`${API_BASE}/transactions/bulk-tag`, {
+    data: { transaction_ids: [row.unique_id], source: row.source, category: "", tag: "" },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
+/**
+ * An untagged expense the current month's "Other Expenses" list holds, with at
+ * least one more beside it, so the pool still lists a row once this one has
+ * been retagged out of it.
+ */
+async function pickUntaggedExpense(): Promise<LedgerTx> {
   const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
   try {
-    const res = await ctx.get(
-      `${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`,
-    );
-    expect(res.ok()).toBeTruthy();
-    const { rules } = (await res.json()) as { rules: AnalysisRule[] };
-    const other = rules.find((r) => r.rule.name === "Other Expenses");
-    const tx = other?.data.find(
-      (row) => !row.category && row.amount < 0 && row.source !== "cash_transactions",
-    );
-    if (!tx) throw new Error("demo data has no untagged expense this month");
-    return tx;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const other = (await monthRules(ctx)).find((r) => r.rule.name === "Other Expenses");
+      const untagged = (other?.data ?? []).filter((row) => !row.category && isRetaggable(row));
+      if (untagged.length > 1) return untagged[0];
+      await untagOneThisMonth(ctx, false);
+    }
+    throw new Error("demo data has no untagged expense this month");
   } finally {
     await ctx.dispose();
   }
@@ -59,23 +96,21 @@ async function pickUntaggedExpense(): Promise<LedgerTx> {
  * row of the month's pool, with the keys of every pool row on that date.
  */
 async function pickUntaggedWithSameDaySibling(): Promise<{ tx: LedgerTx; sameDay: string[] }> {
-  const now = new Date();
   const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
   try {
-    const res = await ctx.get(
-      `${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`,
-    );
-    expect(res.ok()).toBeTruthy();
-    const { rules } = (await res.json()) as { rules: AnalysisRule[] };
-    const pool = rules
-      .filter((r) => r.rule.name !== "Total Budget")
-      .flatMap((r) => r.data)
-      .filter((row) => row.split_id == null);
-    const other = rules.find((r) => r.rule.name === "Other Expenses");
-    for (const tx of other?.data ?? []) {
-      if (tx.category || tx.amount >= 0 || tx.source === "cash_transactions" || tx.split_id != null) continue;
-      const sameDay = pool.filter((row) => row.date === tx.date).map(rowKey);
-      if (sameDay.length > 1) return { tx, sameDay };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const rules = await monthRules(ctx);
+      const pool = rules
+        .filter((r) => r.rule.name !== "Total Budget")
+        .flatMap((r) => r.data)
+        .filter((row) => row.split_id == null);
+      const other = rules.find((r) => r.rule.name === "Other Expenses");
+      for (const tx of other?.data ?? []) {
+        if (tx.category || !isRetaggable(tx)) continue;
+        const sameDay = pool.filter((row) => row.date === tx.date).map(rowKey);
+        if (sameDay.length > 1) return { tx, sameDay };
+      }
+      await untagOneThisMonth(ctx, true);
     }
     throw new Error("demo data has no untagged expense sharing a day this month");
   } finally {
