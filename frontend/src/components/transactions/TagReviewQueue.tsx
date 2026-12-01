@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, Check, Info, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
 import { taggingApi, transactionsApi, type ConditionNode, type TaggingRule } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { Modal } from "../common/Modal";
@@ -20,11 +20,12 @@ import {
   findMatchingRule,
   isRuleApplicable,
 } from "../../utils/taggingRuleEval";
+import { PossibleOverlapNote } from "./PossibleOverlapNote";
 import {
   addBranch,
   descriptionContains,
   findConflicts,
-  findPossibleOverlaps,
+  findLikelyOverlaps,
   suggestResolutions,
   type ConflictResolution,
 } from "./ruleConflicts";
@@ -273,12 +274,12 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     [current, conflicts, matchText, rules, transactions],
   );
   const ruleBranch = resolution ? resolution.mine : descriptionContains(matchText.trim());
-  // Rules the saved branch is not provably apart from: nothing matches both
-  // today, but a future charge could. Allowed, and said.
+  // Rules the saved branch is likely to meet on a future charge though
+  // nothing matches both today. Allowed, and said.
   const possibleOverlaps = useMemo(
     () =>
       ruleOn
-        ? findPossibleOverlaps(
+        ? findLikelyOverlaps(
             rules ?? [],
             ruleBranch,
             category && tag ? { category, tag } : undefined,
@@ -587,25 +588,8 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                           })
                         : t("transactions.review.matchInvalid")}
                     </p>
-                    {conflicts.length === 0 && possibleOverlaps.length > 0 && (
-                      <p
-                        data-testid="tag-review-possible-overlap"
-                        className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--text-muted)]"
-                      >
-                        <Info size={13} className="mt-px shrink-0" />
-                        <span>
-                          {t("transactions.review.possibleOverlap", {
-                            count: possibleOverlaps.length,
-                          })}{" "}
-                          <span dir="auto">
-                            {possibleOverlaps
-                              .slice(0, 3)
-                              .map((rule) => `${rule.category} / ${rule.tag}`)
-                              .join(", ")}
-                            {possibleOverlaps.length > 3 ? "…" : ""}
-                          </span>
-                        </span>
-                      </p>
+                    {conflicts.length === 0 && (
+                      <PossibleOverlapNote rules={possibleOverlaps} className="mt-1.5" />
                     )}
                     {conflicts.length > 0 && (
                       <div

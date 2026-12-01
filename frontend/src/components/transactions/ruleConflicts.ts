@@ -46,7 +46,8 @@ export function descriptionContains(text: string): ConditionNode {
  * least one transaction it matches too. This is the backend's own test
  * (`check_conflicts`), run in the browser so the conflict can be shown before
  * anything is saved. Rules that could overlap but share no transaction yet
- * are {@link findPossibleOverlaps}' — allowed, and worth a warning.
+ * are {@link findPossibleOverlaps}' — allowed, and the likely ones among them
+ * ({@link findLikelyOverlaps}) are worth a note.
  *
  * @param rules - Every tagging rule.
  * @param transactions - Every known transaction.
@@ -90,6 +91,59 @@ export function findPossibleOverlaps(
       !(pair && rule.category === pair.category && rule.tag === pair.tag) &&
       canOverlap(conditions, rule.conditions),
   );
+}
+
+/** The description texts one alternative of a rule requires, lowercased. */
+function requiredTexts(alternative: ConditionNode[]): string[] {
+  return alternative
+    .filter(
+      (node) =>
+        node.field === "description" &&
+        ["contains", "starts_with", "ends_with", "equals"].includes(String(node.operator)),
+    )
+    .map((node) => String(node.value ?? "").trim().toLowerCase())
+    .filter((text) => text !== "");
+}
+
+const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
+
+/** One text sits inside the other, or they share a word: the same merchant, or close to it. */
+function textsRelated(first: string, second: string): boolean {
+  if (first.includes(second) || second.includes(first)) return true;
+  const shared = new Set(words(first));
+  return words(second).some((word) => shared.has(word));
+}
+
+/**
+ * The possible overlaps worth telling the user about. Any two "description
+ * contains" rules *could* match one future charge, so naming them all is
+ * noise; what is likely is narrower — two alternatives that can hold together
+ * and either name related texts ("AM" and "AMAZON", "SUPER PHARM" and
+ * "SUPER YUDA") or where one of them names no description at all (a rule on
+ * an amount or an account alone reaches every merchant).
+ */
+export function findLikelyOverlaps(
+  rules: TaggingRule[],
+  conditions: ConditionNode,
+  pair?: { category: string; tag: string },
+): TaggingRule[] {
+  // An alternative still being typed (an empty value) says nothing yet.
+  const blank = (node: ConditionNode) => node.value === null || node.value === undefined || node.value === "";
+  const mine = branches(conditions)?.filter((alternative) => !alternative.some(blank)) ?? null;
+  return findPossibleOverlaps(rules, conditions, pair).filter((rule) => {
+    const theirs = branches(rule.conditions);
+    if (mine === null || theirs === null) return true;
+    return mine.some((left) =>
+      theirs.some((right) => {
+        const together =
+          canOverlap({ type: "AND", subconditions: left }, { type: "AND", subconditions: right });
+        if (!together) return false;
+        const [leftTexts, rightTexts] = [requiredTexts(left), requiredTexts(right)];
+        if (leftTexts.length === 0 || rightTexts.length === 0) return true;
+        return leftTexts.some((a) => rightTexts.some((b) => textsRelated(a, b)));
+      }),
+    );
+  });
 }
 
 const matches = (conditions: ConditionNode, tx: Transaction) =>

@@ -3,6 +3,7 @@ import {
   addBranch,
   descriptionContains,
   findConflicts,
+  findLikelyOverlaps,
   findPossibleOverlaps,
   suggestResolutions,
   type ConflictResolution,
@@ -85,6 +86,34 @@ describe("findPossibleOverlaps", () => {
     expect(
       findPossibleOverlaps([amazon], descriptionContains("PAZ"), { category: "Shopping", tag: "Online" }),
     ).toEqual([]);
+  });
+});
+
+describe("findLikelyOverlaps", () => {
+  const amountOnly: TaggingRule = {
+    id: 2,
+    name: "Other - Small",
+    category: "Other",
+    tag: "Small",
+    conditions: { type: "CONDITION", field: "amount", operator: "gt", value: -10 },
+  };
+
+  it("stays quiet about an unrelated merchant, though the filters could overlap", () => {
+    expect(findPossibleOverlaps([amazon], descriptionContains("PAZ"))).toHaveLength(1);
+    expect(findLikelyOverlaps([amazon], descriptionContains("PAZ"))).toEqual([]);
+  });
+
+  it("names a rule whose text contains, or shares a word with, the new one", () => {
+    expect(findLikelyOverlaps([amazon], descriptionContains("AM")).map((r) => r.id)).toEqual([1]);
+    expect(findLikelyOverlaps([amazon], descriptionContains("amazon prime")).map((r) => r.id)).toEqual([1]);
+    const superPharm: TaggingRule = { ...amazon, id: 3, conditions: descriptionContains("SUPER PHARM") };
+    expect(findLikelyOverlaps([superPharm], descriptionContains("SUPER YUDA")).map((r) => r.id)).toEqual([3]);
+  });
+
+  it("names a rule that reaches every merchant, and ignores an alternative still being typed", () => {
+    expect(findLikelyOverlaps([amountOnly], descriptionContains("PAZ")).map((r) => r.id)).toEqual([2]);
+    const halfTyped = { type: "OR" as const, subconditions: [descriptionContains("PAZ"), descriptionContains("")] };
+    expect(findLikelyOverlaps([amazon], halfTyped)).toEqual([]);
   });
 });
 

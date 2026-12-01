@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { X, Save, Loader2, AlertTriangle, Info } from "lucide-react";
@@ -11,6 +11,9 @@ import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
+import { findConflicts, findLikelyOverlaps } from "./ruleConflicts";
+import type { Transaction } from "../../types/transaction";
+import { PossibleOverlapNote } from "./PossibleOverlapNote";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { qkPrefix } from "../../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
@@ -184,6 +187,27 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
 
     const isSaving = createMutation.isPending || updateMutation.isPending;
 
+    // Other rules this one runs into, once it has a pair to disagree with:
+    // those already matching one of its transactions (the save will be
+    // refused), and those a future charge is likely to match as well.
+    const overlaps = useMemo(() => {
+        if (!isOpen || !category || !tag || !hasValidCondition(debouncedConditions)) {
+            return { conflicting: [], likely: [] };
+        }
+        const others = (existingRules ?? []).filter((rule) => rule.id !== editingRule?.id);
+        const pair = { category, tag };
+        const conflicting = findConflicts(
+            others,
+            (preview?.matches ?? []) as unknown as Transaction[],
+            debouncedConditions,
+            pair,
+        ).map((conflict) => conflict.rule);
+        const likely = findLikelyOverlaps(others, debouncedConditions, pair).filter(
+            (rule) => !conflicting.includes(rule),
+        );
+        return { conflicting, likely };
+    }, [isOpen, debouncedConditions, existingRules, editingRule, category, tag, preview]);
+
     if (!isOpen) return null;
 
     const ruleForm = (
@@ -299,6 +323,12 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         <div className={`flex-1 flex items-center gap-2 p-2.5 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-sm animate-in duration-200 ${isRtl ? "slide-in-from-right-2" : "slide-in-from-left-2"}`}>
                             <AlertTriangle size={16} className="shrink-0" />
                             <span className="line-clamp-2" dir="auto">{error}</span>
+                        </div>
+                    )}
+                    {!error && (
+                        <div className="flex-1 space-y-1">
+                            <PossibleOverlapNote rules={overlaps.conflicting} conflict />
+                            <PossibleOverlapNote rules={overlaps.likely} />
                         </div>
                     )}
                     <div className="flex items-center gap-3 sm:ms-auto">

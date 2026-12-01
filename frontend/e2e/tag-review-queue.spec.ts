@@ -154,4 +154,53 @@ test.describe("tag review queue", () => {
       /\d+ transactions? to categorize/,
     );
   });
+
+  test("a conflict settled by an amount split narrows both rules", async ({ page, request }) => {
+    await resetDemoData();
+    const rules = async (): Promise<{ category: string; tag: string; conditions: unknown }[]> =>
+      (await request.get(`${API_BASE}/tagging-rules/rules`, demo)).json();
+    const gymBefore = (await rules()).find((rule) => rule.tag === "Gym");
+    expect(JSON.stringify(gymBefore)).not.toContain('"amount"');
+
+    await page.goto("/transactions?untagged=1&review=1");
+    const queue = page.getByTestId("tag-review-queue");
+    const currentCard = queue.getByTestId("tag-review-current");
+    await expect(currentCard).toBeVisible({ timeout: 45_000 });
+    for (let i = 0; i < 20 && !(await currentCard.innerText()).includes("CASTRO"); i += 1) {
+      await page.keyboard.press("s");
+    }
+    await expect(currentCard).toContainText("CASTRO");
+
+    // "SHI" (faSHIon) is also in the gym's "memberSHIp" charges, which are
+    // all larger than this one — so the amount tells the two rules apart.
+    await queue.getByRole("checkbox").check();
+    await queue.getByTestId("tag-review-match").fill("SHI");
+    await queue.getByRole("button", { name: "Select Category" }).click();
+    await page.getByRole("option", { name: /Shopping/ }).click();
+    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await page.getByRole("listbox").getByRole("option").first().click();
+    const conflict = queue.getByTestId("tag-review-conflict");
+    await expect(conflict).toContainText("Health / Gym");
+    const byAmount = conflict.getByTestId("tag-review-resolve-amount");
+    await expect(byAmount).toContainText("Health / Gym");
+    await byAmount.click();
+
+    const saves: number[] = [];
+    page.on("response", (res) => {
+      if (res.request().method() !== "GET" && /\/tagging-rules\/rules(\/\d+)?$/.test(res.url())) {
+        saves.push(res.status());
+      }
+    });
+    await queue.getByRole("button", { name: /Apply/ }).click();
+    // Two writes, both accepted: the gym rule narrowed, then the new rule.
+    await expect.poll(() => saves).toEqual([200, 200]);
+
+    const after = await rules();
+    const gym = JSON.stringify(after.find((rule) => rule.tag === "Gym"));
+    expect(gym).toContain("HOLMES PLACE");
+    expect(gym).toMatch(/"field":\s*"amount"/);
+    const shopping = JSON.stringify(after.filter((rule) => rule.category === "Shopping"));
+    expect(shopping).toContain("SHI");
+    expect(shopping).toMatch(/"field":\s*"amount"/);
+  });
 });
