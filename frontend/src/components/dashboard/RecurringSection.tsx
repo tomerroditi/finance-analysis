@@ -174,22 +174,30 @@ export function RecurringSection() {
   // date — so it is history, not a commitment, and listing it alongside the
   // live ones only pads the card. It stays one click away rather than gone:
   // a cancellation that turns out to be a billing gap comes straight back.
-  const ended = items.filter((item) => item.status === "ended");
-  const live = showEnded ? items : items.filter((item) => item.status !== "ended");
+  // Only *confirmed* charges are hidden that way: one still awaiting a verdict
+  // is a question the card is asking, and the review header (and the
+  // dashboard's "Needs you" row) count it whether or not it has ended — so
+  // hiding it left a "needs review" with nothing to review.
+  const ended = items.filter(
+    (item) => item.status === "ended" && item.confirmation === "confirmed",
+  );
   // Detection is a heuristic, so the review list leads with the candidates it
   // is most sure about — the reviewer works down from the obvious ones rather
   // than meeting a marginal guess first.
-  const pending = live
+  const pending = items
     .filter((item) => item.confirmation === "pending")
     .sort((a, b) => b.confidence - a.confidence);
-  const confirmed = live.filter((item) => item.confirmation === "confirmed");
+  const confirmed = items.filter(
+    (item) =>
+      item.confirmation === "confirmed" && (showEnded || item.status !== "ended"),
+  );
   // Both lists cap themselves below lg (on lg+ the dashboard caps and scrolls
   // the card as a whole), and only once a cap would hide a row — see
   // `useScrollCap`: a list that scrolls by a hair swallows the drag meant for
   // the page.
   const [pendingListRef, pendingCapped] = useScrollCap(220, pending.length);
   const [confirmedListRef, confirmedCapped] = useScrollCap(360, confirmed.length);
-  // Deliberately off `items`, not `live`: "show dismissed" is an explicit
+  // Deliberately off `items` whatever `showEnded` says: "show dismissed" is an explicit
   // request to see everything that was ruled out, and its count comes from
   // the backend over every candidate. Filtering it by `showEnded` too would
   // let the toggle promise two and reveal one.
@@ -197,7 +205,7 @@ export function RecurringSection() {
   // "Nothing detected", not "nothing on screen". Dismissed candidates are
   // absent from `items` in this view but still real, and the empty state
   // carries no toggles — so counting this as empty would strand them with no
-  // way back. Ended ones are in `items` already, just filtered out of `live`.
+  // way back. Ended ones are in `items` already, just filtered out of `confirmed`.
   const isEmpty = items.length === 0 && (data?.dismissed_count ?? 0) === 0;
 
   // Deliberately not gated on `decide.isPending`. Disabling every verdict
@@ -315,6 +323,7 @@ export function RecurringSection() {
                             },
                           )}
                         </span>
+                        {item.status === "ended" && <StatusBadge item={item} />}
                         <span
                           className={`text-[9px] md:text-[10px] px-1.5 py-0.5 rounded ${
                             item.confidence >= 0.85
