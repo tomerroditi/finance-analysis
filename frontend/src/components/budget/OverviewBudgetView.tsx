@@ -1,103 +1,58 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { AlertTriangle, HelpCircle, Lock, Target, Undo2, Wallet } from "lucide-react";
+import { Link } from "react-router";
+import { Lock, Repeat } from "lucide-react";
 import i18n from "../../i18n";
-import { budgetApi, type BudgetLongRule, type SavingsGoalMonth } from "../../services/api";
+import {
+  analyticsApi,
+  budgetApi,
+  type BudgetLongRule,
+  type SavingsGoalMonth,
+} from "../../services/api";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatShortDate } from "../../utils/dateFormatting";
+import type { BudgetLinkParams, BudgetTabId } from "../../utils/budgetNavigation";
 import { Skeleton } from "../common/Skeleton";
+import { ForwardArrow } from "../common/ForwardArrow";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useBudgetTrend } from "../../hooks/useBudgetTrend";
 import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
+import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { useIsAnyScraping } from "../../stores/scrapingStore";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
-import { RuleSparkline } from "./RuleSparkline";
 import { CommitmentBar } from "./overview/CommitmentBar";
 import { AcrossAllThree } from "./overview/AcrossAllThree";
+import { AttentionList, type AttentionItem } from "./overview/AttentionList";
+import { BudgetTrendChart } from "./overview/BudgetTrendChart";
 import { LongRules } from "./overview/LongRules";
+import { TidyUp } from "./overview/TidyUp";
+import { monthStatus, type MonthStatus } from "./overview/overviewStatus";
 import { monthlyAlerts, percentOf, rankRules, type MonthlyAlert } from "./overview/ruleMath";
-import { isTotalBudget, uncategorizedSummary } from "./monthTransactions";
+import { uncategorizedSummary } from "./monthTransactions";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 
 /** Months in the budget-vs-actual figure. Closed months compare cleanly. */
 const TREND_MONTHS = 12;
 
-/** A rule is "hot" once this full — the same threshold the ledger rows use. */
+/** A rule is "close to its limit" once this full — the ledger rows' threshold. */
 const HOT = 90;
 
-interface AttentionItem {
-  key: string;
-  name: string;
-  kind: "monthly" | "yearly" | "project";
-  percent: number;
-  /** Signed: positive is headroom left, negative is the overspend. */
-  remaining: number;
-}
-
-function Kpi({
-  label,
-  value,
-  sub,
-  tone = "muted",
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  tone?: "muted" | "good" | "bad";
-}) {
-  const subColor =
-    tone === "good"
-      ? "text-emerald-400"
-      : tone === "bad"
-        ? "text-rose-400"
-        : "text-[var(--text-muted)]";
-  return (
-    <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm px-4 py-3.5 flex flex-col gap-1.5 min-w-0">
-      <p className="text-xs uppercase tracking-wide text-[var(--text-muted)] truncate">
-        {label}
-      </p>
-      <p dir="ltr" className="text-xl md:text-[22px] font-bold font-mono leading-tight">
-        {value}
-      </p>
-      <span className={`text-[11px] ${subColor}`}>{sub}</span>
-    </div>
-  );
-}
-
-function LooseEnd({
-  icon: Icon,
-  figure,
-  caption,
-  tone,
-}: {
-  icon: typeof Wallet;
-  figure: string;
-  caption: string;
-  tone?: "warn";
-}) {
-  return (
-    <div className="flex items-center gap-2.5 min-w-0">
-      <span className="inline-flex p-1.5 rounded-lg bg-[var(--surface-light)]/60 text-[var(--text-muted)] shrink-0">
-        <Icon size={16} />
-      </span>
-      <div className="flex flex-col min-w-0">
-        <span
-          dir="ltr"
-          className={`text-[13px] font-bold font-mono ${tone === "warn" ? "text-amber-400" : ""}`}
-        >
-          {figure}
-        </span>
-        <span className="text-[11px] text-[var(--text-muted)] truncate">{caption}</span>
-      </div>
-    </div>
-  );
-}
+const HEADLINE_TONE: Record<MonthStatus["kind"], string> = {
+  free: "text-emerald-400",
+  closedUnder: "text-emerald-400",
+  over: "text-rose-400",
+  closedOver: "text-rose-400",
+  notStarted: "",
+  noBudget: "",
+};
 
 interface OverviewBudgetViewProps {
   /** Tab group rendered into the shared command bar. */
   tabs: React.ReactNode;
+  /** Open another tab on a period or project — every row here leads somewhere. */
+  onOpenTab: (tab: BudgetTabId, params?: BudgetLinkParams) => void;
   /** Month to open on, when the link that got here named one. */
   initialYear?: number;
   initialMonth?: number;
@@ -114,6 +69,13 @@ interface OverviewBudgetViewProps {
  * genuinely free; the projection is built from those parts rather than from
  * elapsed days.
  *
+ * The page reads top to bottom as answer, then action, then context: one hero
+ * card states where the month stands (and what left the accounts across all
+ * three kinds of budget), the rules needing a decision sit beside it, the
+ * month's unfinished bookkeeping follows, and the twelve-month trend and the
+ * yearly/project rules close it. Every row leads to the place it is fixed —
+ * the screen used to name problems without offering a way to any of them.
+ *
  * Stepping back to a settled month changes the question from "can I still act?"
  * to "how did it close?", so the screen changes with it: nothing is committed,
  * the projection becomes a final figure, and only monthly rules keep a
@@ -122,6 +84,7 @@ interface OverviewBudgetViewProps {
  */
 export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   tabs,
+  onOpenTab,
   initialYear,
   initialMonth,
 }) => {
@@ -147,14 +110,31 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
     placeholderData: keepPreviousData,
   });
 
+  // The fixed/committed split is built from *confirmed* recurring charges. A
+  // month with none reads as a row of zeros, which looks broken rather than
+  // unconfigured — so that is the one case where the candidates awaiting a
+  // verdict are asked for, to say what would fill it in.
+  //
+  // Deliberately not limited to the live month. A settled month with nothing
+  // on the fixed side is explained by the same unreviewed candidates, and
+  // "live" is the server's call: a hosted backend on UTC still reports the
+  // old month for the first hours of a new one in a timezone ahead of it,
+  // and the note vanished for exactly those hours.
+  const noFixedSplit =
+    !!overview &&
+    overview.fixed_charge_count === 0 &&
+    overview.charges_due.length === 0;
+  const { data: recurring } = useQuery({
+    queryKey: qk.analytics.recurring(false),
+    queryFn: () => analyticsApi.getRecurring(false).then((res) => res.data),
+    enabled: noFixedSplit,
+  });
+  const pendingRecurring = noFixedSplit ? (recurring?.pending_count ?? 0) : 0;
+
   const freshness = useBudgetFreshness();
   const isAnyScraping = useIsAnyScraping();
 
   const trend = useBudgetTrend(year, month, TREND_MONTHS, false);
-  const trendLabels = useMemo(
-    () => trend.data.map((point) => point.key),
-    [trend.data],
-  );
 
   const locale = i18n.language === "he" ? "he-IL" : "en-US";
   const monthLabel = new Date(year, month - 1).toLocaleString(locale, { month: "long" });
@@ -212,7 +192,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
         }}
         todayTitle={t("budget.currentMonth")}
       />
-      {!isCurrentMonth && (
+      {viewedIndex < currentIndex && (
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-[var(--text-muted)] bg-[var(--surface-light)]/40 ${BAR_CONTROL}`}
         >
@@ -238,18 +218,17 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
     is_current_month: isCurrent,
     monthly_spent: spent,
     monthly_budget: budget,
-    committed_remaining: committed,
-    free_to_spend: free,
-    projected,
     charges_due: chargesDue,
     days_left: daysLeft,
     long_envelopes: longRules,
   } = overview;
 
-  const spentPercent =
-    budget > 0 ? Math.round((Math.max(spent, 0) / budget) * 100) : 0;
-  const finalOrProjected = projected ?? spent;
-  const delta = budget - finalOrProjected;
+  const status = monthStatus(overview);
+  const openMonthly = () => onOpenTab("monthly", { year, month });
+  const openLongRule = (rule: BudgetLongRule) =>
+    rule.kind === "project"
+      ? onOpenTab("projects", { project: rule.category })
+      : onOpenTab("yearly", { year });
 
   // Monthly trouble is read off the month's analysis (what the server's
   // `/budget/alerts` computes, from the same rule view); the long rules are
@@ -261,252 +240,215 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
       kind: "monthly" as const,
       percent: Math.round(alert.percentage * 100),
       remaining: alert.amount - alert.spent,
+      onOpen: openMonthly,
     }),
   );
-  const longAttention: AttentionItem[] = longRules
-    .filter((rule) => percentOf(rule) >= HOT)
-    .map((rule: BudgetLongRule) => ({
-      key: `${rule.kind}-${rule.name}`,
-      name: rule.name,
-      kind: rule.kind,
-      percent: percentOf(rule),
-      remaining: rule.budget - rule.spent,
-    }));
+  // A settled month lists monthly rules only: a yearly or project rule's
+  // percentage always describes today, never the month being looked back on.
+  const longAttention: AttentionItem[] = isCurrent
+    ? longRules
+        .filter((rule) => percentOf(rule) >= HOT)
+        .map((rule: BudgetLongRule) => ({
+          key: `${rule.kind}-${rule.name}`,
+          name: rule.name,
+          kind: rule.kind,
+          percent: percentOf(rule),
+          remaining: rule.budget - rule.spent,
+          onOpen: () => openLongRule(rule),
+        }))
+    : [];
   const attention = [...monthlyAttention, ...longAttention].sort(
     (a, b) => b.percent - a.percent,
   );
-  const overCount = attention.filter((item) => item.percent > 100).length;
-  const hotCount = attention.length - overCount;
 
   const otherRow = (analysis?.rules ?? []).find(
     (item: { rule: { name: string } }) => item.rule.name === "Other Expenses",
   );
+  const unbudgetedAmount = otherRow?.current_amount ?? 0;
   const { count: uncategorizedCount, amount: uncategorizedAmount } =
     uncategorizedSummary(analysis);
   const refunds = analysis?.pending_refunds;
+  const refundsCount = refunds?.items?.length ?? 0;
   const goals: SavingsGoalMonth | undefined = analysis?.savings_goals;
   const intoGoals = (goals?.goals ?? []).reduce((sum, row) => sum + row.added + row.income, 0);
+  const hasTidyUp = uncategorizedCount > 0 || unbudgetedAmount > 0 || refundsCount > 0;
 
-  const ruleCount =
-    (analysis?.rules ?? []).filter(
-      (item: { rule: { name: string; category: string } }) =>
-        !isTotalBudget(item.rule) && item.rule.name !== "Other Expenses",
-    ).length + longRules.length;
+  const headlineLabel = {
+    free: t("budget.overview.freeToSpend"),
+    over: t("budget.overview.headlineOver"),
+    closedUnder: t("budget.overview.headlineClosedUnder"),
+    closedOver: t("budget.overview.headlineClosedOver"),
+    notStarted: t("budget.overview.headlineNotStarted"),
+    noBudget: t("budget.overview.headlineNoBudget"),
+  }[status.kind];
+
+  const chip =
+    status.kind === "free"
+      ? {
+          tone: "bg-emerald-500/15 text-emerald-400",
+          text: t("budget.overview.chipOnTrack", { amount: formatCurrency(status.delta) }),
+        }
+      : status.kind === "over"
+        ? {
+            tone: "bg-rose-500/15 text-rose-400",
+            text:
+              status.delta < 0
+                ? t("budget.overview.chipHeadingOver", {
+                    amount: formatCurrency(Math.abs(status.delta)),
+                  })
+                : t("budget.overview.chipCommittedOver"),
+          }
+        : null;
 
   return (
     <div className="space-y-1.5">
       {commandBar}
 
-      {/* KPI strip. On a settled month the forward-looking tiles become
-          backward-looking ones — there is no commitment or projection left. */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-1.5">
-        <Kpi
-          label={t("budget.overview.spent")}
-          value={formatCurrency(spent)}
-          sub={t("budget.overview.ofMonthly", {
-            amount: formatCurrency(budget),
-            percent: spentPercent,
-          })}
-        />
-        {isCurrent ? (
-          <Kpi
-            label={t("budget.overview.fixedCommitted")}
-            value={formatCurrency(committed)}
-            sub={t("budget.overview.chargesDueCount", { count: chargesDue.length })}
-          />
-        ) : (
-          <Kpi
-            label={
-              delta < 0
-                ? t("budget.overview.overBudgetSegment")
-                : t("budget.overview.freeToSpend")
-            }
-            value={formatCurrency(Math.abs(delta))}
-            sub={
-              delta < 0
-                ? t("budget.overview.closedOver")
-                : t("budget.overview.closedUnder")
-            }
-            tone={delta < 0 ? "bad" : "good"}
-          />
-        )}
-        {isCurrent && (
-          <Kpi
-            label={t("budget.overview.freeToSpend")}
-            value={formatCurrency(free)}
-            sub={t("budget.overview.perDay", {
-              amount: formatCurrency(daysLeft > 0 ? free / daysLeft : free),
-            })}
-            tone={free < 0 ? "bad" : "good"}
-          />
-        )}
-        {isCurrent && (
-          <Kpi
-            label={t("budget.overview.projected")}
-            value={formatCurrency(finalOrProjected)}
-            sub={
-              delta < 0
-                ? t("budget.overview.overBudget", {
-                    amount: formatCurrency(Math.abs(delta)),
-                  })
-                : t("budget.overview.underBudget", {
-                    amount: formatCurrency(delta),
-                  })
-            }
-            tone={delta < 0 ? "bad" : "good"}
-          />
-        )}
-        <Kpi
-          label={t("budget.overview.attention")}
-          value={t("budget.overview.attentionCounts", {
-            over: overCount,
-            hot: hotCount,
-          })}
-          sub={t("budget.overview.ofRules", { count: ruleCount })}
-          tone={overCount > 0 ? "bad" : "muted"}
-        />
-      </div>
-
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-1.5">
-        {/* Where the month stands / how it closed. */}
-        <div className="xl:col-span-7 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3">
-          <p className="font-bold text-sm md:text-base">
-            {isCurrent
-              ? t("budget.overview.whereItStands")
-              : t("budget.overview.howItClosed", { month: monthLabel })}
-          </p>
-
-          <CommitmentBar overview={overview} height={16} />
-
-          {isCurrent && (
-            <div className="border-t border-[var(--surface-light)] pt-3 flex flex-col gap-1">
+        {/* The answer: where the month stands / how it closed. */}
+        <div
+          data-testid="overview-hero"
+          className="xl:col-span-7 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3.5"
+        >
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex flex-col gap-1 min-w-0">
               <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
-                {t("budget.overview.stillToLand")}
-              </p>
-              <p className="text-[13px]">
-                {chargesDue.length === 0
-                  ? t("budget.overview.nothingToLand")
-                  : chargesDue
-                      .map(
-                        (charge) =>
-                          `${charge.label} ${formatCurrency(charge.amount)} (${formatShortDate(charge.expected_date)})`,
-                      )
-                      .join(" · ")}
-              </p>
-            </div>
-          )}
-
-          <div className="border-t border-[var(--surface-light)] pt-3 flex flex-col gap-2.5">
-            <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
-              {t("budget.overview.looseEnds")}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <LooseEnd
-                icon={Wallet}
-                figure={formatCurrency(otherRow?.current_amount ?? 0)}
-                caption={`${t("budget.overview.unbudgetedSpend")} · ${t("budget.overview.transactionCount", { count: otherRow?.data?.length ?? 0 })}`}
-                tone={(otherRow?.current_amount ?? 0) > 0 ? "warn" : undefined}
-              />
-              <LooseEnd
-                icon={HelpCircle}
-                figure={String(uncategorizedCount)}
-                caption={`${t("budget.overview.uncategorized")} · ${t("budget.overview.notCounted", { amount: formatCurrency(uncategorizedAmount) })}`}
-                tone={uncategorizedCount > 0 ? "warn" : undefined}
-              />
-              <LooseEnd
-                icon={Undo2}
-                figure={formatCurrency(refunds?.total_expected ?? 0)}
-                caption={`${t("budget.pendingRefunds")} · ${t("budget.overview.expectedBackCount", { count: refunds?.items?.length ?? 0 })}`}
-              />
-              <LooseEnd
-                icon={Target}
-                figure={formatCurrency(intoGoals)}
-                caption={t("budget.goals.into")}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Needs attention / rule by rule. */}
-        <div className="xl:col-span-5 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="inline-flex p-1.5 rounded-lg bg-rose-500/15 text-rose-400 shrink-0">
-                <AlertTriangle size={16} />
-              </span>
-              <p className="font-bold text-sm md:text-base truncate">
                 {isCurrent
-                  ? t("budget.overview.needsAttention")
-                  : t("budget.overview.monthlyRules")}
+                  ? t("budget.overview.whereItStands")
+                  : status.kind === "notStarted"
+                    ? t("budget.overview.notStartedYet", { month: monthLabel })
+                    : t("budget.overview.howItClosed", { month: monthLabel })}
+              </p>
+              <p className="flex items-baseline gap-2 flex-wrap">
+                <span
+                  data-testid="overview-headline"
+                  className={`text-3xl md:text-4xl font-bold font-mono leading-none ${HEADLINE_TONE[status.kind]}`}
+                >
+                  {formatCurrency(status.amount)}
+                </span>
+                <span className="text-sm font-semibold">{headlineLabel}</span>
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                {budget > 0
+                  ? t("budget.overview.spentOfBudget", {
+                      spent: formatCurrency(spent),
+                      budget: formatCurrency(budget),
+                      percent: status.spentPercent,
+                    })
+                  : t("budget.overview.noBudgetForMonth")}
+                {status.perDay !== null && (
+                  <>
+                    {" · "}
+                    {t("budget.overview.perDayLeft", {
+                      amount: formatCurrency(status.perDay),
+                      count: daysLeft,
+                    })}
+                  </>
+                )}
               </p>
             </div>
-            <span className="text-xs text-[var(--text-muted)] shrink-0">
-              {isCurrent
-                ? attention.length
-                : t("budget.overview.monthlyRulesOnly")}
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            {(isCurrent
-              ? attention
-              : monthlyAttention.sort((a, b) => b.percent - a.percent)
-            ).map((item) => (
-              <div
-                key={item.key}
-                data-testid="overview-attention-row"
-                className="flex items-center gap-3 px-3 py-2 rounded-xl border border-[var(--surface-light)]"
+            {chip && (
+              <span
+                data-testid="overview-status-chip"
+                className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold ${chip.tone}`}
               >
-                <span
-                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.percent > 100 ? "bg-rose-500" : "bg-amber-500"}`}
-                />
-                <span className="flex-1 min-w-0 font-semibold text-sm truncate" dir="auto">
-                  {item.name}
-                </span>
-                <span
-                  dir="ltr"
-                  className={`text-xs font-mono font-bold shrink-0 ${item.percent > 100 ? "text-rose-400" : "text-amber-400"}`}
-                >
-                  {item.percent}%
-                </span>
-                <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
-                  {item.remaining < 0
-                    ? t("budget.overByAmount", {
-                        amount: formatCurrency(Math.abs(item.remaining)),
-                      })
-                    : t("budget.remainingAmount", {
-                        amount: formatCurrency(item.remaining),
-                      })}
-                </span>
-              </div>
-            ))}
-            {(isCurrent ? attention : monthlyAttention).length === 0 && (
-              <p className="text-sm text-emerald-400 py-2">{t("budget.allGood")}</p>
+                {chip.text}
+              </span>
             )}
           </div>
 
-          {!isCurrent && (
-            <p className="text-[11px] text-[var(--text-muted)] text-pretty mt-auto">
-              {t("budget.overview.closedAgainstLimit", { month: monthLabel })}
-            </p>
+          {/* The headline already states what is free, so the legend does not. */}
+          <CommitmentBar overview={overview} height={16} hideFreeInLegend={isCurrent} />
+
+          {pendingRecurring > 0 && (
+            <Link
+              to={dashboardCardLink("recurring")}
+              data-testid="overview-recurring-nudge"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-[13px] hover:bg-[var(--primary)]/15 transition-colors"
+            >
+              <Repeat size={16} className="shrink-0 text-[var(--primary)]" />
+              <span className="flex-1 min-w-0 text-pretty">
+                {t("budget.overview.recurringNudge", { count: pendingRecurring })}
+              </span>
+              <span className="shrink-0 font-semibold text-[var(--primary)] whitespace-nowrap">
+                {t("budget.overview.recurringNudgeAction")} <ForwardArrow />
+              </span>
+            </Link>
           )}
+
+          {isCurrent && chargesDue.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                {t("budget.overview.stillToLand")}
+              </p>
+              <ul className="flex flex-wrap gap-1.5">
+                {chargesDue.map((charge) => (
+                  <li
+                    key={`${charge.label}-${charge.expected_date}`}
+                    data-testid="overview-charge-due"
+                    className="inline-flex items-baseline gap-1.5 max-w-full px-2.5 py-1 rounded-lg border border-[var(--surface-light)] text-xs"
+                  >
+                    <span className="font-semibold truncate" dir="auto">
+                      {charge.label}
+                    </span>
+                    <span className="font-mono">{formatCurrency(charge.amount)}</span>
+                    <span className="text-[var(--text-muted)]">
+                      {formatShortDate(charge.expected_date)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-auto">
+            <AcrossAllThree
+              overview={overview}
+              monthLabel={monthLabel}
+              intoGoals={intoGoals}
+              onOpen={(tab) =>
+                onOpenTab(tab, tab === "monthly" ? { year, month } : tab === "yearly" ? { year } : {})
+              }
+            />
+          </div>
+        </div>
+
+        {/* The action: rules that need a decision. */}
+        <div className="xl:col-span-5">
+          <AttentionList items={attention} isPast={!isCurrent} monthLabel={monthLabel} />
         </div>
       </div>
 
+      {/* Bookkeeping comes before the chart in reading order (and on a phone),
+          but sits beside it on a wide screen; with nothing to tidy the chart
+          takes the whole row. */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-1.5">
-        <div className="xl:col-span-7 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3">
-          <p className="font-bold text-sm md:text-base">{t("budget.trend.title")}</p>
+        {hasTidyUp && (
+          <div className="xl:col-span-5 xl:order-2">
+            <TidyUp
+              unbudgetedAmount={unbudgetedAmount}
+              unbudgetedCount={otherRow?.data?.length ?? 0}
+              uncategorizedCount={uncategorizedCount}
+              uncategorizedAmount={uncategorizedAmount}
+              refundsAmount={refunds?.total_expected ?? 0}
+              refundsCount={refundsCount}
+              onOpenMonthly={openMonthly}
+            />
+          </div>
+        )}
+        <div
+          className={`${hasTidyUp ? "xl:col-span-7" : "xl:col-span-12"} bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3`}
+        >
+          <p className="font-bold text-sm md:text-base">{t("budget.overview.trendTitle")}</p>
           {trend.isLoading ? (
             <LoadingSpinner size="inline" />
           ) : trend.hasData ? (
-            <RuleSparkline
-              variant="bars"
-              series={trend.data.map((point) => point.actual)}
-              labels={trendLabels}
-              budget={trend.data[trend.data.length - 1]?.budget ?? 0}
-              budgets={trend.data.map((point) => point.budget)}
-              height={96}
-              fluid
+            <BudgetTrendChart
+              data={trend.data}
+              onSelectMonth={(nextYear, nextMonth) => {
+                setYear(nextYear);
+                setMonth(nextMonth);
+              }}
             />
           ) : (
             <p className="text-sm text-[var(--text-muted)]">
@@ -514,15 +456,13 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
             </p>
           )}
         </div>
-        <div className="xl:col-span-5">
-          <AcrossAllThree overview={overview} monthLabel={monthLabel} />
-        </div>
       </div>
 
       <LongRules
         rules={rankRules(longRules)}
         monthLabel={monthLabel}
         isPast={!isCurrent}
+        onOpen={openLongRule}
       />
     </div>
   );

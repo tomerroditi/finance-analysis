@@ -163,7 +163,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
       key: "free",
       grow: Math.max(budget - spent, 0),
       style: TRACK,
-      label: t("budget.overview.freeToSpend"),
+      label: t("budget.overview.leftUnspent"),
       amount: Math.max(budget - spent, 0),
     });
   }

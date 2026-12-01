@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { CalendarRange, Layers } from "lucide-react";
+import { CalendarRange, ChevronLeft, ChevronRight, Layers } from "lucide-react";
 import type { BudgetLongRule } from "../../../services/api";
 import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
 import { ruleColor, ruleTextColor, percentOf, rankRules } from "./ruleMath";
@@ -22,6 +22,8 @@ interface LongRulesProps {
   monthLabel: string;
   /** A settled month: the standing column describes today, not that month. */
   isPast: boolean;
+  /** Open the rule in its own tab. */
+  onOpen: (rule: BudgetLongRule) => void;
 }
 
 /**
@@ -36,20 +38,24 @@ interface LongRulesProps {
  * month it showed the lifetime figure, and on a past month the contribution,
  * under headings that looked identical.
  *
- * Hence two columns with their own headings, and on a settled month the
- * standing column says so out loud.
+ * Hence two columns with their own headings — "this month" and "total so
+ * far" — and on a settled month the second is headed "as of today". The
+ * headings carry the distinction on their own; the footnote that used to
+ * explain the columns is gone. Each row opens the rule's own tab.
  */
 export const LongRules: React.FC<LongRulesProps> = ({
   rules,
   monthLabel,
   isPast,
+  onOpen,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const Chevron = i18n.language === "he" ? ChevronLeft : ChevronRight;
   if (rules.length === 0) return null;
 
   const ranked = rankRules(rules);
   const columns =
-    "grid-cols-[minmax(0,1.4fr)_96px_minmax(0,1fr)_120px_168px_44px]";
+    "grid-cols-[minmax(0,1.4fr)_96px_minmax(0,1fr)_120px_168px_44px_16px]";
 
   return (
     <div
@@ -61,7 +67,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
           {t("budget.overview.longRules")}
         </p>
         <span className="text-xs text-[var(--text-muted)]">
-          {t("budget.overview.longRulesCount", { count: rules.length })}
+          {t("budget.overview.longRulesOutside")}
         </span>
       </div>
 
@@ -77,19 +83,22 @@ export const LongRules: React.FC<LongRulesProps> = ({
           {isPast ? t("budget.overview.overallNow") : t("budget.overview.overall")}
         </span>
         <span />
+        <span />
       </div>
 
       <div className="flex flex-col gap-1.5">
         {ranked.map((rule) => {
           const percent = percentOf(rule);
           return (
-            <div
+            <button
               key={`${rule.kind}-${rule.name}`}
+              type="button"
+              onClick={() => onOpen(rule)}
               data-testid="long-rule-row"
-              className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] px-3 py-2.5"
+              className="group w-full text-start rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] px-3 py-2.5 hover:bg-[var(--surface-light)]/40 transition-colors"
             >
               {/* Desktop: one line, both figures under their headings. */}
-              <div className={`hidden md:grid ${columns} gap-3 items-center`}>
+              <span className={`hidden md:grid ${columns} gap-3 items-center`}>
                 <span className="font-semibold text-sm truncate" dir="auto">
                   {rule.name}
                 </span>
@@ -132,10 +141,14 @@ export const LongRules: React.FC<LongRulesProps> = ({
                 >
                   {rule.budget > 0 ? `${percent}%` : "—"}
                 </span>
-              </div>
+                <Chevron
+                  size={16}
+                  className="text-[var(--text-muted)] group-hover:text-[var(--text-default)] transition-colors"
+                />
+              </span>
 
               {/* Mobile: the two figures stack, each still labelled. */}
-              <div className="md:hidden flex flex-col gap-1.5">
+              <span className="md:hidden flex flex-col gap-1.5">
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 min-w-0">
                     <span className="font-semibold text-sm truncate" dir="auto">
@@ -169,17 +182,11 @@ export const LongRules: React.FC<LongRulesProps> = ({
                     </span>
                   </span>
                 </span>
-              </div>
-            </div>
+              </span>
+            </button>
           );
         })}
       </div>
-
-      <p className="text-[11px] text-[var(--text-muted)] text-pretty">
-        {isPast
-          ? t("budget.overview.longNotePast", { month: monthLabel })
-          : t("budget.overview.longNoteLive", { month: monthLabel })}
-      </p>
     </div>
   );
 };
