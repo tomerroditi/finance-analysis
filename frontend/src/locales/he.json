@@ -80,6 +80,22 @@
     "skipForNow": "דלג לעת עתה",
     "stepProgressLabel": "התקדמות הכוונה ראשונית"
   },
+  "commandPalette": {
+    "title": "חיפוש ופקודות",
+    "open": "חיפוש",
+    "searchPlaceholder": "חיפוש עמודים, פעולות, בתי עסק...",
+    "pages": "עמודים",
+    "actions": "פעולות",
+    "merchants": "בתי עסק",
+    "noResults": "אין תוצאות",
+    "reviewUntagged": "תיוג תנועות לא מתויגות",
+    "reviewRecurring": "בדיקת חיובים חוזרים",
+    "openRefunds": "פתיחת החזרים",
+    "transactionCount_one": "תנועה אחת",
+    "transactionCount_two": "{{count}} תנועות",
+    "transactionCount_many": "{{count}} תנועות",
+    "transactionCount_other": "{{count}} תנועות"
+  },
   "sidebar": {
     "sectionToday": "היום",
     "sectionSpending": "הוצאות",

@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from "react";
 import { Outlet, useLocation } from "react-router";
 import { Sidebar } from "./Sidebar";
+import { CommandPalette } from "./CommandPalette";
 import { DemoSandboxNotice } from "./DemoSandboxNotice";
 import { ScrapingTracker } from "../ScrapingTracker";
 import { useAppStore } from "../../stores/appStore";
@@ -19,6 +20,7 @@ export function Layout() {
           prompt stays answerable no matter which page is on screen. */}
       <ScrapingTracker />
       <Sidebar />
+      <CommandPalette />
       <main
         className={`transition-all duration-300 ${
           sidebarOpen ? "md:ms-64" : "md:ms-20"

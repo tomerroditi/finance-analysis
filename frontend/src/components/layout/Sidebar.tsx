@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, NavLink, useLocation } from "react-router";
-import { ChevronLeft, ChevronRight, Settings as SettingsIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Settings as SettingsIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../stores/appStore";
@@ -31,9 +31,8 @@ function Badge({ count }: { count: number | null }) {
 }
 
 export function Sidebar() {
-  const { sidebarOpen, toggleSidebar } = useAppStore();
+  const { sidebarOpen, toggleSidebar, settingsOpen, setSettingsOpen, setPaletteOpen } = useAppStore();
   const { t, i18n } = useTranslation();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const location = useLocation();
   const queryClient = useQueryClient();
   const { isDemoMode } = useDemoMode();
@@ -132,6 +131,24 @@ export function Sidebar() {
           </button>
         </div>
 
+        <div className="shrink-0 px-4 pt-3">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            title={sidebarOpen ? undefined : t("commandPalette.open")}
+            aria-label={t("commandPalette.open")}
+            className="flex w-full items-center gap-3 rounded-lg border border-[var(--surface-light)] px-4 py-2 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--primary)]/50 hover:text-[var(--text-default)]"
+          >
+            <Search size={16} className="shrink-0" />
+            {sidebarOpen && (
+              <>
+                <span className="flex-1 text-start">{t("commandPalette.open")}</span>
+                <kbd className="rounded border border-[var(--surface-light)] px-1.5 text-[10px]">Ctrl K</kbd>
+              </>
+            )}
+          </button>
+        </div>
+
         <nav className="flex-1 min-h-0 overflow-y-auto scrollbar-auto-hide px-4 py-3 [@media(max-height:800px)]:py-2">
           {NAV_SECTIONS.map((section, index) => (
             <div
@@ -221,6 +238,13 @@ export function Sidebar() {
           </span>
         )}
         <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            onClick={() => setPaletteOpen(true)}
+            aria-label={t("commandPalette.open")}
+            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-default)] hover:bg-[var(--surface-light)] transition-colors"
+          >
+            <Search size={20} />
+          </button>
           {budgetAlertsEnabled && <BudgetAlertsBell variant="compact" />}
           <button
             onClick={() => setSettingsOpen(true)}

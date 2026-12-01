@@ -80,6 +80,20 @@
     "skipForNow": "Skip for now",
     "stepProgressLabel": "Onboarding progress"
   },
+  "commandPalette": {
+    "title": "Search and commands",
+    "open": "Search",
+    "searchPlaceholder": "Search pages, actions, merchants...",
+    "pages": "Pages",
+    "actions": "Actions",
+    "merchants": "Merchants",
+    "noResults": "Nothing matches",
+    "reviewUntagged": "Categorize untagged transactions",
+    "reviewRecurring": "Review recurring charges",
+    "openRefunds": "Open refunds",
+    "transactionCount_one": "{{count}} transaction",
+    "transactionCount_other": "{{count}} transactions"
+  },
   "sidebar": {
     "sectionToday": "Today",
     "sectionSpending": "Spending",

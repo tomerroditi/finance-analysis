@@ -112,6 +112,8 @@ export interface TransactionsTableProps {
 
   // External filter control
   onlyUntagged?: boolean;
+  /** Seeds the description search — and re-seeds it whenever it changes. */
+  searchText?: string;
 
   // Styling
   compact?: boolean;
@@ -214,6 +216,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   budgetViewYear,
   budgetViewMonth,
   onlyUntagged: onlyUntaggedProp,
+  searchText,
   compact = false,
 }) => {
   const { t, i18n } = useTranslation();
@@ -542,6 +545,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
       updateFilters({ onlyUntagged: onlyUntaggedProp });
     }
   }, [onlyUntaggedProp, updateFilters]);
+
+  useEffect(() => {
+    if (searchText) updateFilters({ filterText: searchText });
+  }, [searchText, updateFilters]);
 
   // Sync selection with parent
   useEffect(() => {

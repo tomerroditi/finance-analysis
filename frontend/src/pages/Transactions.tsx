@@ -364,7 +364,15 @@ export function Transactions() {
   // A phone gets the dashboard's feed instead of the table: a row there is
   // two lines with its actions under a tap, where the table's seven columns
   // need sideways scrolling to reach the amount.
-  const [phoneSearch, setPhoneSearch] = useState("");
+  // `?q=` opens the page already searched — the command palette's merchant
+  // results land here.
+  const urlSearch = searchParams.get("q") ?? "";
+  const [phoneSearch, setPhoneSearch] = useState(urlSearch);
+  const [seenUrlSearch, setSeenUrlSearch] = useState(urlSearch);
+  if (seenUrlSearch !== urlSearch) {
+    setSeenUrlSearch(urlSearch);
+    setPhoneSearch(urlSearch);
+  }
   const phoneRows = useMemo(() => {
     const needle = phoneSearch.trim().toLowerCase();
     if (!needle || !transactions) return transactions;
@@ -532,6 +540,7 @@ export function Transactions() {
                   pendingRefundsMap={pendingRefundsMap}
                   refundLinksMap={refundLinksMap}
                   onlyUntagged={filterOnlyUntagged}
+                  searchText={urlSearch}
                   onAddTransaction={
                     (selectedService === "cash" || selectedService === "manual_investments")
                       ? () => setIsCreateModalOpen(true)
