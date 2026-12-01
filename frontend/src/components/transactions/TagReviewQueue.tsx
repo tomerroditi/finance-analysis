@@ -309,6 +309,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     setIndex(position + 1);
     setCategory("");
     setTag("");
+    setAlways(false);
   }, [position]);
 
   const apply = useCallback(
@@ -367,6 +368,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     setIndex(Math.max(0, position - 1));
     setCategory("");
     setTag("");
+    setAlways(false);
   }, [position]);
 
   useEffect(() => {
