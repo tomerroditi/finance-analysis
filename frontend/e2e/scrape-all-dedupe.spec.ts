@@ -148,7 +148,7 @@ test.describe("Per-account scraping concurrency", () => {
     const runningCard = cardFor(RUNNING_ACCOUNT);
     const idleCard = cardFor(IDLE_ACCOUNT);
     const playButton = (card: ReturnType<typeof cardFor>) =>
-      card.getByTitle(/Scrape This Source|שלוף מקור זה/);
+      card.getByTitle(/Sync This Source|שלוף מקור זה/);
 
     await expect(runningCard).toBeVisible();
     await expect(idleCard).toBeVisible();
@@ -246,7 +246,7 @@ test.describe("Per-account scraping concurrency", () => {
       timeout: 10_000,
     });
     // Still mid-scrape, so the card offers Abort rather than Scrape.
-    const abortButton = runningCard.getByTitle(/Abort Scraping|הפסק שליפה/);
+    const abortButton = runningCard.getByTitle(/Stop Sync|הפסק שליפה/);
     await expect(abortButton).toBeVisible();
 
     // Aborting is the user's own choice, not a failure: the card must read
@@ -303,7 +303,7 @@ test.describe("Per-account scraping concurrency", () => {
         .getByRole("heading", { name: FAILED_ACCOUNT, exact: true })
         .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
 
-      const scrapeButton = card.getByTitle(/Scrape This Source|שלוף מקור זה/);
+      const scrapeButton = card.getByTitle(/Sync This Source|שלוף מקור זה/);
       await expect(scrapeButton).toBeVisible();
       await scrapeButton.click();
 
@@ -402,7 +402,7 @@ test.describe("Per-account scraping concurrency", () => {
 
     // Tick one source: the button stops offering "everything" and names the
     // count instead.
-    await expect(scrapeButton).toHaveText(/Scrape All|שלוף הכל/);
+    await expect(scrapeButton).toHaveText(/Sync All|שלוף הכל/);
     await cardFor(IDLE_ACCOUNT).getByTestId("select-source").check();
     await expect(page.getByTestId("selection-bar")).toContainText(
       /1 source selected|נבחר מקור אחד/,
@@ -418,7 +418,7 @@ test.describe("Per-account scraping concurrency", () => {
     // Clearing hands the button back its scrape-everything default.
     await page.getByTestId("selection-bar").getByRole("button").last().click();
     await expect(page.getByTestId("selection-bar")).toHaveCount(0);
-    await expect(scrapeButton).toHaveText(/Scrape All|שלוף הכל/);
+    await expect(scrapeButton).toHaveText(/Sync All|שלוף הכל/);
     await scrapeButton.click();
     await expect.poll(() => startedAccounts.length).toBeGreaterThan(2);
   });

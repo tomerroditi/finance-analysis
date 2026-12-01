@@ -480,7 +480,7 @@ test.describe("DataSources", () => {
       const status = card
         .getByText(/Yesterday|Never synced|אתמול|לא סונכרן/)
         .first();
-      const actions = card.getByTitle(/Scrape This Source|שלוף מקור זה/);
+      const actions = card.getByTitle(/Sync This Source|שלוף מקור זה/);
       await expect(status).toBeVisible();
       await expect(actions).toBeVisible();
 

@@ -380,6 +380,9 @@ export function DataSources() {
           the period, the scrape trigger and Connect Account stay side by side
           on a phone. */}
       <div className="flex items-center justify-end gap-1.5 md:gap-3">
+          <span className="hidden shrink-0 text-xs font-medium text-[var(--text-muted)] md:inline">
+            {t("dataSources.scrapePeriodLabel")}
+          </span>
           <div className="relative shrink-0">
             <select
               value={scrapingPeriodDays ?? "auto"}

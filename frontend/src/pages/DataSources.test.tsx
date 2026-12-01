@@ -163,7 +163,7 @@ describe("DataSources", () => {
       const started = captureScrapeStarts();
       const scrapeButton = await renderWithAccounts();
 
-      expect(scrapeButton).toHaveTextContent(/scrape all/i);
+      expect(scrapeButton).toHaveTextContent(/sync all/i);
       await user.click(scrapeButton);
 
       await waitFor(() => expect(started).toHaveLength(2));
@@ -176,12 +176,12 @@ describe("DataSources", () => {
       const scrapeButton = await renderWithAccounts();
 
       await user.click(
-        screen.getByRole("checkbox", { name: /select Main Account for scraping/i }),
+        screen.getByRole("checkbox", { name: /select Main Account for syncing/i }),
       );
       expect(screen.getByTestId("selection-bar")).toHaveTextContent(
         /1 source selected/i,
       );
-      expect(scrapeButton).toHaveTextContent("Scrape (1)");
+      expect(scrapeButton).toHaveTextContent("Sync (1)");
 
       await user.click(scrapeButton);
 
@@ -196,12 +196,12 @@ describe("DataSources", () => {
       const scrapeButton = await renderWithAccounts();
 
       await user.click(
-        screen.getByRole("checkbox", { name: /select Max Card for scraping/i }),
+        screen.getByRole("checkbox", { name: /select Max Card for syncing/i }),
       );
       await user.click(screen.getByRole("button", { name: /^clear$/i }));
 
       expect(screen.queryByTestId("selection-bar")).not.toBeInTheDocument();
-      expect(scrapeButton).toHaveTextContent(/scrape all/i);
+      expect(scrapeButton).toHaveTextContent(/sync all/i);
 
       await user.click(scrapeButton);
       await waitFor(() => expect(started).toHaveLength(2));
@@ -212,7 +212,7 @@ describe("DataSources", () => {
       await renderWithAccounts();
 
       await user.click(
-        screen.getByRole("checkbox", { name: /select Max Card for scraping/i }),
+        screen.getByRole("checkbox", { name: /select Max Card for syncing/i }),
       );
       await user.click(screen.getByRole("button", { name: /select all/i }));
 
