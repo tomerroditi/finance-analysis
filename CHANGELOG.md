@@ -1,3 +1,9 @@
+## v2.9.0 (2026-12-01)
+
+### Feat
+
+- **ux**: row actions menu, Settings as a page, and a Wealth overview (#449)
+
 ## v2.8.0 (2026-12-01)
 
 ### Feat
