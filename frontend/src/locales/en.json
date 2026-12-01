@@ -2111,6 +2111,10 @@
       "years": "{{years}} years"
     },
     "plan": {
+      "assumptions": "Assumptions",
+      "assumptionsHint": "What the answer above is built from. Open a section to change it.",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
       "subtitle": "Filled from your tracked accounts. Values marked with a link follow your data and update as it changes; type over one to make it your own.",
       "save": "Save plan",
       "saving": "Saving…",
