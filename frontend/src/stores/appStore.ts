@@ -5,9 +5,7 @@ interface AppState {
   sidebarOpen: boolean;
   toggleSidebar: () => void;
 
-  // Overlays opened from more than one place (navigation, command palette)
-  settingsOpen: boolean;
-  setSettingsOpen: (open: boolean) => void;
+  // The command palette, opened from the navigation and the keyboard
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
 
@@ -29,8 +27,6 @@ export const useAppStore = create<AppState>((set) => ({
   sidebarOpen: true,
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 
-  settingsOpen: false,
-  setSettingsOpen: (open) => set({ settingsOpen: open }),
   paletteOpen: false,
   setPaletteOpen: (open) => set({ paletteOpen: open }),
 

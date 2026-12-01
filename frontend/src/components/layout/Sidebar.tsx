@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, NavLink, useLocation } from "react-router";
-import { ChevronLeft, ChevronRight, Search, Settings as SettingsIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../stores/appStore";
@@ -9,7 +9,6 @@ import { useStaleSourceCount } from "../../hooks/useStaleSources";
 import { useDemoMode } from "../../context/DemoModeContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { prefetchRoute } from "../../services/routePrefetch";
-import { SettingsPopup } from "./SettingsPopup";
 import { BudgetAlertsBell } from "./BudgetAlertsBell";
 import { useBudgetAlertSettings } from "../../hooks/useBudgetAlertSettings";
 import { NAV_SECTIONS, sectionForPath, type NavSectionId } from "./navigation";
@@ -31,7 +30,7 @@ function Badge({ count }: { count: number | null }) {
 }
 
 export function Sidebar() {
-  const { sidebarOpen, toggleSidebar, settingsOpen, setSettingsOpen, setPaletteOpen } = useAppStore();
+  const { sidebarOpen, toggleSidebar, setPaletteOpen } = useAppStore();
   const { t, i18n } = useTranslation();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -186,22 +185,11 @@ export function Sidebar() {
           ))}
         </nav>
 
-        <div data-testid="sidebar-footer" className="shrink-0 p-4 [@media(max-height:800px)]:py-2 border-t border-[var(--surface-light)] space-y-1">
-          {budgetAlertsEnabled && (
+        {budgetAlertsEnabled && (
+          <div data-testid="sidebar-footer" className="shrink-0 p-4 [@media(max-height:800px)]:py-2 border-t border-[var(--surface-light)] space-y-1">
             <BudgetAlertsBell variant="sidebar" expanded={sidebarOpen} />
-          )}
-          <button
-            onClick={() => setSettingsOpen(!settingsOpen)}
-            className={`flex items-center gap-3 px-4 py-2.5 [@media(max-height:800px)]:py-1.5 rounded-lg transition-all w-full ${
-              settingsOpen
-                ? "bg-blue-500/10 text-[var(--primary)]"
-                : "text-[var(--text-muted)] hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
-            }`}
-          >
-            <SettingsIcon size={20} />
-            {sidebarOpen && <span className="text-sm font-medium">{t("settings.title")}</span>}
-          </button>
-        </div>
+          </div>
+        )}
       </aside>
 
       {/* Mobile top bar — the current section's pages, auto-hides on scroll */}
@@ -246,13 +234,6 @@ export function Sidebar() {
             <Search size={20} />
           </button>
           {budgetAlertsEnabled && <BudgetAlertsBell variant="compact" />}
-          <button
-            onClick={() => setSettingsOpen(true)}
-            aria-label={t("settings.title")}
-            className="p-1.5 -me-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-default)] hover:bg-[var(--surface-light)] transition-colors"
-          >
-            <SettingsIcon size={20} />
-          </button>
         </div>
       </div>
 
@@ -284,10 +265,6 @@ export function Sidebar() {
         })}
       </nav>
 
-      <SettingsPopup
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-      />
     </>
   );
 }

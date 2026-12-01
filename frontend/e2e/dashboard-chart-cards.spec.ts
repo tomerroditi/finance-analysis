@@ -65,11 +65,8 @@ test.describe("Dashboard per-chart cards", () => {
     await expect(netWorthChart.locator(".recharts-area")).toHaveCount(0);
     await expect(netWorthChart.getByText("Outstanding Debt").first()).toBeVisible();
 
-    await page
-      .getByRole("button", { name: /^Settings$/ })
-      .first()
-      .click();
-    await page.getByRole("button", { name: /^Dashboard$/ }).click();
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // A default-hidden card that is not beta (Early Retirement) carries no
     // Beta pill; the forecast card, which is beta, does.

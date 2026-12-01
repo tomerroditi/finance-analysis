@@ -54,7 +54,6 @@ const SCROLL_LOCKED = [
   "/components/modals/", // dialogs, all scroll-locked by `Modal`
   "/components/common/Modal", // the dialog shell itself
   "/components/categories/", // detail panel's relocate dialog
-  "/components/layout/SettingsPopup", // popover over a locked page
   "/components/layout/Sidebar", // fixed rail + mobile drawer
   "/components/dataflow/DataFlowDiagram", // bottom sheet
   "/pages/DataSources", // the connection wizard's provider grid (a modal)

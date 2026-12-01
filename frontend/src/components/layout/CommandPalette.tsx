@@ -11,7 +11,6 @@ import {
   Receipt,
   Repeat,
   Search,
-  Settings as SettingsIcon,
   Undo2,
   type LucideIcon,
 } from "lucide-react";
@@ -54,7 +53,7 @@ function matchMerchants(transactions: Transaction[], needle: string) {
 /**
  * One search box for the whole app, opened with Ctrl/Cmd+K or the search
  * button in the navigation: every page, the things there are to do (review
- * untagged transactions, confirm recurring charges, open refunds, settings)
+ * untagged transactions, confirm recurring charges, open refunds)
  * and, once something is typed, the merchants matching it — each opening the
  * Transactions page already searched for that merchant.
  */
@@ -64,7 +63,6 @@ export function CommandPalette() {
   const qk = useQueryKeys();
   const isOpen = useAppStore((s) => s.paletteOpen);
   const setOpen = useAppStore((s) => s.setPaletteOpen);
-  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const setSelectedService = useAppStore((s) => s.setSelectedService);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -157,13 +155,6 @@ export function CommandPalette() {
           navigate("/transactions");
         },
       },
-      {
-        id: "action:settings",
-        group: "actions",
-        label: t("settings.title"),
-        icon: SettingsIcon,
-        run: () => setSettingsOpen(true),
-      },
     ];
     const all = [...pages, ...budgetTabs, ...actions];
     if (!needle) return all;
@@ -184,7 +175,7 @@ export function CommandPalette() {
           }))
         : [];
     return [...matched, ...merchants];
-  }, [needle, transactions, t, navigate, setSelectedService, setSettingsOpen]);
+  }, [needle, transactions, t, navigate, setSelectedService]);
 
   const activeIndex = Math.min(active, Math.max(0, commands.length - 1));
 

@@ -97,6 +97,7 @@
     "transactionCount_other": "{{count}} תנועות"
   },
   "sidebar": {
+    "settings": "הגדרות",
     "sectionToday": "היום",
     "sectionSpending": "הוצאות",
     "sectionWealth": "הון",

@@ -18,6 +18,7 @@ export const ROUTE_CHUNKS = {
   "/data-sources": () => import("./pages/DataSources"),
   "/early-retirement": () => import("./pages/EarlyRetirement"),
   "/data-flow": () => import("./pages/DataFlow"),
+  "/settings": () => import("./pages/Settings"),
   "/onboarding": () => import("./pages/Onboarding"),
 } as const;
 

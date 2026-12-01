@@ -87,9 +87,11 @@ export function RowActionsMenu({ children }: RowActionsMenuProps) {
             data-testid="row-actions-menu"
             style={style}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-40 overflow-y-auto overscroll-contain rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-1 shadow-2xl"
+            className="fixed z-40 flex flex-col overflow-hidden rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl"
           >
-            {children(() => setOpen(false))}
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
+              {children(() => setOpen(false))}
+            </div>
           </div>,
           document.body,
         )}
