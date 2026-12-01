@@ -1,10 +1,11 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { ChevronLeft, ChevronRight, Settings as SettingsIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../stores/appStore";
-import { transactionsApi, scrapingApi } from "../../services/api";
+import { transactionsApi } from "../../services/api";
+import { useStaleSourceCount } from "../../hooks/useStaleSources";
 import { useDemoMode } from "../../context/DemoModeContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { prefetchRoute } from "../../services/routePrefetch";
@@ -80,23 +81,7 @@ export function Sidebar() {
   });
   const uncategorizedCount = uncategorizedData?.count ?? 0;
 
-  // Check for stale data sources (>7 days since last scrape)
-  const { data: lastScrapes } = useQuery({
-    queryKey: qk.scraping.lastScrapes(),
-    queryFn: () => scrapingApi.getLastScrapes().then((res) => res.data),
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const staleSourceCount = useMemo(() =>
-    lastScrapes?.filter((s: { last_scrape_date: string | null }) => {
-      if (!s.last_scrape_date) return true;
-      const daysSince =
-        // eslint-disable-next-line react-hooks/purity
-        (Date.now() - new Date(s.last_scrape_date).getTime()) /
-        (1000 * 60 * 60 * 24);
-      return daysSince > 7;
-    }).length ?? 0
-  , [lastScrapes]);
+  const staleSourceCount = useStaleSourceCount();
 
   const getBadge = (path: string): number | null => {
     if (path === "/transactions" && uncategorizedCount > 0)

@@ -139,6 +139,19 @@
     "beta": "Beta"
   },
   "dashboard": {
+    "needsYou": {
+      "title": "Needs you",
+      "subtitle": "Decisions waiting, each a click away",
+      "uncategorized": "to categorize",
+      "uncategorizedDetail": "Not counted in any budget until tagged",
+      "recurring": "recurring to confirm",
+      "recurringDetail": "a month, not yet counted as fixed",
+      "budgets": "budgets near or over their limit",
+      "refunds": "refunds still owed",
+      "refundsDetail": "expected back",
+      "sources": "accounts out of date",
+      "sourcesDetail": "Not synced in over a week"
+    },
     "title": "Dashboard",
     "subtitle": "Your financial snapshot at a glance",
     "totalIncome": "Total Income",

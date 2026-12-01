@@ -1,0 +1,219 @@
+import { useMemo, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import {
+  BellRing,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Repeat,
+  Tags,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
+import { analyticsApi, pendingRefundsApi, transactionsApi } from "../../services/api";
+import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
+import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
+import { useStaleSourceCount } from "../../hooks/useStaleSources";
+import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
+import { useAppStore } from "../../stores/appStore";
+import { formatCurrency } from "../../utils/numberFormatting";
+
+type Tone = "amber" | "rose" | "blue";
+
+const TONE_CLASS: Record<Tone, string> = {
+  amber: "bg-amber-500/10 text-amber-400",
+  rose: "bg-rose-500/10 text-rose-400",
+  blue: "bg-blue-500/10 text-[var(--primary)]",
+};
+
+interface NeedsYouItem {
+  id: string;
+  icon: LucideIcon;
+  tone: Tone;
+  count: number;
+  label: string;
+  detail: ReactNode;
+  to?: string;
+  onClick?: () => void;
+}
+
+/**
+ * Everything waiting on a decision, in one place at the top of the dashboard:
+ * transactions to categorize, recurring charges to confirm, budgets at their
+ * limit, refunds still owed and accounts that stopped syncing. Each row leads
+ * to where the thing gets done; the section is absent when nothing is waiting.
+ *
+ * Every read here is one another part of the page already makes (the
+ * navigation badges, the alerts bell, the recurring and refunds cards), so
+ * the list costs the dashboard no request of its own.
+ */
+export function NeedsYouSection() {
+  const { t, i18n } = useTranslation();
+  const qk = useQueryKeys();
+  const navigate = useNavigate();
+  const setSelectedService = useAppStore((s) => s.setSelectedService);
+  const Chevron = i18n.dir() === "rtl" ? ChevronLeft : ChevronRight;
+
+  const { data: uncategorized } = useQuery({
+    queryKey: qk.transactions.uncategorizedCount(),
+    queryFn: () => transactionsApi.getUncategorizedCount().then((res) => res.data),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: recurring } = useQuery({
+    queryKey: qk.analytics.recurring(false),
+    queryFn: () => analyticsApi.getRecurring(false).then((res) => res.data),
+  });
+
+  const { data: refunds } = useQuery({
+    queryKey: qk.pendingRefunds.all(),
+    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
+  });
+
+  const { data: alertsData } = useBudgetAlerts();
+  const { isDismissed } = useBudgetAlertDismissals(alertsData?.year, alertsData?.month);
+  const staleSources = useStaleSourceCount();
+
+  const items = useMemo<NeedsYouItem[]>(() => {
+    const list: NeedsYouItem[] = [];
+
+    const untagged = uncategorized?.count ?? 0;
+    if (untagged > 0) {
+      list.push({
+        id: "uncategorized",
+        icon: Tags,
+        tone: "amber",
+        count: untagged,
+        label: t("dashboard.needsYou.uncategorized"),
+        detail: t("dashboard.needsYou.uncategorizedDetail"),
+        to: "/transactions?untagged=1",
+      });
+    }
+
+    const pendingRecurring = recurring?.pending_count ?? 0;
+    if (pendingRecurring > 0) {
+      list.push({
+        id: "recurring",
+        icon: Repeat,
+        tone: "blue",
+        count: pendingRecurring,
+        label: t("dashboard.needsYou.recurring"),
+        detail: (
+          <>
+            <span dir="ltr">{formatCurrency(recurring?.pending_monthly ?? 0)}</span>{" "}
+            {t("dashboard.needsYou.recurringDetail")}
+          </>
+        ),
+        to: dashboardCardLink("recurring"),
+      });
+    }
+
+    const alerts = (alertsData?.alerts ?? []).filter((a) => !isDismissed(a.rule_id));
+    if (alerts.length > 0) {
+      const worst = alerts.reduce((a, b) => (b.percentage > a.percentage ? b : a));
+      list.push({
+        id: "budgets",
+        icon: BellRing,
+        tone: "rose",
+        count: alerts.length,
+        label: t("dashboard.needsYou.budgets"),
+        detail: (
+          <>
+            <span dir="auto">{worst.name}</span> ·{" "}
+            <span dir="ltr">{Math.round(worst.percentage)}%</span>
+          </>
+        ),
+        to: `/budget?tab=monthly&year=${alertsData!.year}&month=${alertsData!.month}`,
+      });
+    }
+
+    const openRefunds = (refunds ?? []).filter(
+      (r) => r.status === "pending" || r.status === "partial",
+    );
+    if (openRefunds.length > 0) {
+      const owed = openRefunds.reduce(
+        (sum, r) => sum + (r.remaining ?? r.expected_amount - (r.total_refunded ?? 0)),
+        0,
+      );
+      list.push({
+        id: "refunds",
+        icon: Undo2,
+        tone: "amber",
+        count: openRefunds.length,
+        label: t("dashboard.needsYou.refunds"),
+        detail: (
+          <>
+            <span dir="ltr">{formatCurrency(owed)}</span> {t("dashboard.needsYou.refundsDetail")}
+          </>
+        ),
+        onClick: () => {
+          setSelectedService("refunds");
+          navigate("/transactions");
+        },
+      });
+    }
+
+    if (staleSources > 0) {
+      list.push({
+        id: "sources",
+        icon: Database,
+        tone: "rose",
+        count: staleSources,
+        label: t("dashboard.needsYou.sources"),
+        detail: t("dashboard.needsYou.sourcesDetail"),
+        to: "/data-sources",
+      });
+    }
+
+    return list;
+  }, [uncategorized, recurring, alertsData, isDismissed, refunds, staleSources, t, navigate, setSelectedService]);
+
+  if (items.length === 0) return null;
+
+  const rowClass =
+    "group flex w-full min-w-0 items-center gap-3 rounded-lg border border-[var(--surface-light)] bg-[var(--background)]/40 px-3 py-2.5 text-start transition-colors hover:border-[var(--primary)]/50 hover:bg-[var(--surface-light)]/40";
+
+  return (
+    <section
+      data-testid="needs-you"
+      aria-label={t("dashboard.needsYou.title")}
+      className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-3 sm:p-4"
+    >
+      <div className="mb-2.5 flex items-baseline justify-between gap-2">
+        <h2 className="text-sm font-bold">{t("dashboard.needsYou.title")}</h2>
+        <p className="hidden text-xs text-[var(--text-muted)] sm:block">{t("dashboard.needsYou.subtitle")}</p>
+      </div>
+      <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+        {items.map((item) => {
+          const body = (
+            <>
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${TONE_CLASS[item.tone]}`}>
+                <item.icon size={18} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-1.5">
+                  <span dir="ltr" className="text-base font-bold tabular-nums">{item.count}</span>
+                  <span className="truncate text-sm font-semibold">{item.label}</span>
+                </span>
+                <span className="block truncate text-xs text-[var(--text-muted)]">{item.detail}</span>
+              </span>
+              <Chevron size={16} className="shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--primary)]" />
+            </>
+          );
+          return (
+            <li key={item.id} data-testid={`needs-you-${item.id}`} className="min-w-0">
+              {item.to ? (
+                <Link to={item.to} className={rowClass}>{body}</Link>
+              ) : (
+                <button type="button" onClick={item.onClick} className={rowClass}>{body}</button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

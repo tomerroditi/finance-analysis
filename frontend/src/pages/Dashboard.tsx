@@ -17,6 +17,7 @@ import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceMo
 import { BudgetSection } from "../components/dashboard/BudgetSection";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { CashFlowForecastSection } from "../components/dashboard/CashFlowForecastCard";
+import { NeedsYouSection } from "../components/dashboard/NeedsYouSection";
 import { InsightsStrip } from "../components/dashboard/InsightsStrip";
 import { RecurringSection } from "../components/dashboard/RecurringSection";
 import { GoalsSection } from "../components/dashboard/GoalsSection";
@@ -481,6 +482,9 @@ export function Dashboard() {
         cashBalances={cashBalances}
         isLoading={netWorthLoading}
       />
+
+      {/* Pinned: everything waiting on a decision */}
+      <NeedsYouSection />
 
       {/* Customizable region: 2-column grid on wide screens (>=lg). Full-size
           cards span both columns; half-size cards take one. Native
