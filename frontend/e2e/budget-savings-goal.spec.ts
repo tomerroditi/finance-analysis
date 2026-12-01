@@ -193,20 +193,23 @@ test.describe("Paying for a budget out of a savings goal", () => {
     await navigateTo(page, "/transactions");
     const rows = page.locator("table tbody tr");
     await expect(rows.first()).toBeVisible({ timeout: 30_000 });
-    const linkButton = page.getByRole("button", { name: "Link to a savings goal" });
+    // The goal link is one of the row's "More actions".
+    const linkEntry = page.getByRole("menuitem", { name: "Link to a savings goal" });
     const dialog = page.getByRole("dialog");
 
-    const expense = rows.filter({ has: page.locator("td.text-red-500") }).filter({ has: linkButton }).first();
-    await expense.hover();
-    await expense.getByRole("button", { name: "Link to a savings goal" }).click();
+    const expense = rows.filter({ has: page.locator("td.text-red-500") }).first();
+    await expense.getByRole("button", { name: "More actions" }).click();
+    await linkEntry.click();
     await expect(dialog.getByRole("button", { name: "Paid from" }).first()).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Saved into" })).toHaveCount(0);
     await dialog.getByRole("button", { name: /^Cancel$/ }).click();
     await expect(dialog).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("row-actions-menu")).toHaveCount(0);
 
-    const income = rows.filter({ has: page.locator("td.text-emerald-500") }).filter({ has: linkButton }).first();
-    await income.hover();
-    await income.getByRole("button", { name: "Link to a savings goal" }).click();
+    const income = rows.filter({ has: page.locator("td.text-emerald-500") }).first();
+    await income.getByRole("button", { name: "More actions" }).click();
+    await linkEntry.click();
     await expect(dialog.getByRole("button", { name: "Saved into" }).first()).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Paid from" }).first()).toBeVisible();
   });
