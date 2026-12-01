@@ -3,9 +3,12 @@ import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MultiSelect } from "../common/MultiSelect";
 import type {
+  AmountDirection,
   TransactionFilterState,
   FilterOptions,
 } from "../../hooks/useTransactionFilters";
+
+const DIRECTIONS: AmountDirection[] = ["all", "expense", "income"];
 
 interface FilterPanelProps {
   filters: TransactionFilterState;
@@ -86,14 +89,38 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           />
         </div>
 
-        {/* Amount Range */}
+        {/* Amount: which side of zero, then how large */}
         <div>
           <label className="text-xs font-medium text-[var(--text-muted)] mb-1.5 block">
             {t("transactions.filters.amountRange")}
           </label>
+          <div
+            role="group"
+            aria-label={t("transactions.filters.direction")}
+            data-testid="filter-direction"
+            className="mb-2 flex gap-1 rounded-lg bg-[var(--surface-light)] p-0.5"
+          >
+            {DIRECTIONS.map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                aria-pressed={filters.direction === direction}
+                onClick={() => onFilterChange({ direction })}
+                className={`flex-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition-colors ${
+                  filters.direction === direction
+                    ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                    : "text-[var(--text-muted)]"
+                }`}
+              >
+                {t(`transactions.filters.direction_${direction}`)}
+              </button>
+            ))}
+          </div>
           <div className="flex gap-2">
             <input
               type="number"
+              min={0}
+              inputMode="decimal"
               placeholder={t("ruleBuilder.min")}
               value={filters.amountMin ?? ""}
               onChange={(e) =>
@@ -105,6 +132,8 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             />
             <input
               type="number"
+              min={0}
+              inputMode="decimal"
               placeholder={t("ruleBuilder.max")}
               value={filters.amountMax ?? ""}
               onChange={(e) =>

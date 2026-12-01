@@ -39,28 +39,42 @@ test.describe("mobile navigation", () => {
     await page.getByRole("textbox", { name: "Search descriptions..." }).fill("");
     await expect(page.getByTestId("recent-tx-date").first()).toBeVisible();
 
-    // The table's filters work here too: an amount range and a category
-    // narrow the list, the button counts what is active, and Clear restores it.
+    // The table's filters work here too. Amounts are matched by size,
+    // whatever their sign, and a toggle picks expenses or income.
     const filtersToggle = page.getByTestId("phone-filters-toggle");
     await filtersToggle.click();
-    await page.getByPlaceholder("Min").fill("-400");
-    await page.getByPlaceholder("Max").fill("-200");
+    await page.getByPlaceholder("Min").fill("200");
+    await page.getByPlaceholder("Max").fill("400");
     await expect(filtersToggle).toContainText("2");
     const shown = page.getByTestId("phone-filter-count");
     await expect(shown).toHaveText(/Showing \d+ of \d+/);
-    const [inRange, total] = (await shown.textContent())!.match(/\d+/g)!.map(Number);
+    const counts = async () => (await shown.textContent())!.match(/\d+/g)!.map(Number);
+    const [inRange, total] = await counts();
     expect(inRange).toBeGreaterThan(0);
     expect(inRange).toBeLessThan(total);
-    const amounts = await page
-      .locator('[data-testid="recent-tx-date"] ~ div span[dir="ltr"]')
-      .evaluateAll((els) =>
-        els.slice(0, 8).map((el) => Number(el.textContent!.replace(/[^\d.-]/g, ""))),
-      );
-    expect(amounts.length).toBeGreaterThan(0);
-    for (const amount of amounts) {
+    const listedAmounts = () =>
+      page
+        .locator('[data-testid="recent-tx-date"] ~ div span[dir="ltr"]')
+        .evaluateAll((els) =>
+          els.slice(0, 8).map((el) => Number(el.textContent!.replace(/[^\d.-]/g, ""))),
+        );
+
+    const direction = page.getByTestId("filter-direction");
+    await direction.getByRole("button", { name: "Expenses" }).click();
+    await expect(filtersToggle).toContainText("3");
+    const [expensesInRange] = await counts();
+    const expenses = await listedAmounts();
+    expect(expenses.length).toBeGreaterThan(0);
+    for (const amount of expenses) {
       expect(amount).toBeLessThanOrEqual(-200);
       expect(amount).toBeGreaterThanOrEqual(-401);
     }
+
+    // Income of the same size is the rest of the range, and never negative.
+    await direction.getByRole("button", { name: "Income" }).click();
+    const [incomeInRange] = await counts();
+    expect(expensesInRange + incomeInRange).toBe(inRange);
+    for (const amount of await listedAmounts()) expect(amount).toBeGreaterThan(0);
     await page.getByRole("button", { name: "Clear All Filters" }).click();
     await expect(shown).toHaveCount(0);
     await filtersToggle.click();

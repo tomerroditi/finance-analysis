@@ -570,6 +570,10 @@
       "refundNetted": "קוזז מול הרכישה"
     },
     "filters": {
+      "direction": "הוצאות או הכנסות",
+      "direction_all": "הכול",
+      "direction_expense": "הוצאות",
+      "direction_income": "הכנסות",
       "showingCount": "מוצגות {{shown}} מתוך {{total}}",
       "title": "מסננים",
       "search": "חיפוש בתיאורים...",
