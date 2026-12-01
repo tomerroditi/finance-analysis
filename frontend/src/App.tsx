@@ -53,6 +53,9 @@ const EarlyRetirement = lazy(() =>
 const DataFlow = lazy(() =>
   ROUTE_CHUNKS["/data-flow"]().then((m) => ({ default: m.DataFlow })),
 );
+const Wealth = lazy(() =>
+  ROUTE_CHUNKS["/wealth"]().then((m) => ({ default: m.Wealth })),
+);
 const Settings = lazy(() =>
   ROUTE_CHUNKS["/settings"]().then((m) => ({ default: m.Settings })),
 );
@@ -120,6 +123,7 @@ function App() {
                       <Route path="transactions" element={<Transactions />} />
                       <Route path="budget" element={<Budget />} />
                       <Route path="categories" element={<Categories />} />
+                      <Route path="wealth" element={<Wealth />} />
                       <Route path="investments" element={<Investments />} />
                       <Route path="liabilities" element={<Liabilities />} />
                       <Route path="insurances" element={<Insurances />} />

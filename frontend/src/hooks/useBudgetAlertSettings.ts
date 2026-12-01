@@ -4,7 +4,7 @@ const ENABLED_KEY = "fa.budgetAlerts.enabled";
 const THRESHOLD_KEY = "fa.budgetAlerts.threshold";
 const DEFAULT_THRESHOLD = 0.8;
 
-// Module-level pub-sub so the Settings popup, sidebar bell, popup, and the
+// Module-level pub-sub so the Settings page, sidebar bell, alerts popup, and the
 // in-page banner all reflect changes immediately (same pattern as
 // useBudgetAlertDismissals).
 const listeners = new Set<() => void>();

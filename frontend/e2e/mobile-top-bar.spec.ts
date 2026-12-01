@@ -45,13 +45,22 @@ test.describe("mobile navigation", () => {
     await expect(tabBar.getByRole("link", { name: /Spending/ })).toHaveAttribute("aria-current", "page");
 
     await tabBar.getByRole("link", { name: /Wealth/ }).click();
-    await expect(page).toHaveURL(/\/investments$/);
+    await expect(page).toHaveURL(/\/wealth$/);
     await expect(sectionTabs.getByRole("link")).toHaveText([
+      "Overview",
       "Investments",
       "Pension Savings",
       "Liabilities",
       "Early Retirement",
     ]);
+
+    // The Wealth overview puts what is owned and owed side by side, each
+    // figure a way into its page.
+    const summary = page.getByTestId("wealth-summary");
+    await expect(summary.getByTestId("wealth-net-worth")).toContainText("₪", { timeout: 45_000 });
+    await expect(summary.getByTestId("wealth-pension")).toContainText(/\d+ polic/);
+    await summary.getByTestId("wealth-debt").click();
+    await expect(page).toHaveURL(/\/liabilities$/);
 
     await tabBar.getByRole("link", { name: /Setup/ }).click();
     await expect(page).toHaveURL(/\/data-sources$/);

@@ -80,6 +80,19 @@ test.describe("Transactions", () => {
       "Split transaction",
       /savings goal/i,
     ]);
+    // The menu's rounded panel clips and its inner block scrolls: a scrollbar
+    // on the rounded element itself would be painted over its corners.
+    const menuBox = await rowMenu.evaluate((panel) => {
+      const body = panel.firstElementChild as HTMLElement;
+      return {
+        panelOverflow: getComputedStyle(panel).overflowY,
+        bodyOverflow: getComputedStyle(body).overflowY,
+        bodyOverhang: body.getBoundingClientRect().right - panel.getBoundingClientRect().right,
+      };
+    });
+    expect(menuBox.panelOverflow).toBe("hidden");
+    expect(menuBox.bodyOverflow).toBe("auto");
+    expect(menuBox.bodyOverhang).toBeLessThanOrEqual(0);
     await page.keyboard.press("Escape");
     await expect(rowMenu).toHaveCount(0);
 

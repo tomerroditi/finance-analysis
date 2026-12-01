@@ -317,7 +317,7 @@ hand-rolling a panel.
 
 Both shapes are enforced by `frontend/src/roundedScrollContainers.test.ts`
 (a source scan, runs in `npm test`), with the behavioural half in
-`e2e/dashboard-layout.spec.ts`.
+`e2e/transactions.spec.ts` (the row-actions menu).
 
 ## Dialogs Scroll Themselves, Never the Page
 

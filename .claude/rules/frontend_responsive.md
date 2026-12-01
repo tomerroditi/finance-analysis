@@ -9,10 +9,10 @@ paths:
 
 ### Sidebar & Navigation
 - **Four sections, one config.** `components/layout/navigation.ts` (`NAV_SECTIONS`) groups every page under Today, Spending, Wealth or Setup. Adding a page means adding it there — the desktop sidebar, the phone's tabs and the command palette all read it.
-- **Desktop (`md:` and up):** Fixed sidebar (`hidden md:flex`), collapsible between `w-64` (open) and `w-20` (icons), listing every page under its section heading. Main content uses `md:ms-64` / `md:ms-20` margin. The footer holds Budget Alerts and Settings.
-- **Mobile (below `md:`):** No drawer. A bottom tab bar (`data-testid="mobile-tab-bar"`, `h-14`, `z-40`) has one tab per section, opening the section's first page; the top bar (`h-10`, auto-hides on scroll down) lists the current section's pages as tabs, beside Search, Budget Alerts and Settings. `Layout.tsx` pads the content `pt-10 pb-14` so neither bar covers it.
+- **Desktop (`md:` and up):** Fixed sidebar (`hidden md:flex`), collapsible between `w-64` (open) and `w-20` (icons), listing every page under its section heading. Main content uses `md:ms-64` / `md:ms-20` margin. The footer holds only the Budget Alerts bell, and is absent when alerts are turned off.
+- **Mobile (below `md:`):** No drawer. A bottom tab bar (`data-testid="mobile-tab-bar"`, `h-14`, `z-40`) has one tab per section, opening the section's first page; the top bar (`h-10`, auto-hides on scroll down) lists the current section's pages as tabs, beside Search and Budget Alerts. Settings is a page of the Setup section (`/settings`), not a popup. `Layout.tsx` pads the content `pt-10 pb-14` so neither bar covers it.
 - **DOM order matters to specs:** the desktop `<aside>` is rendered before the two phone bars, so `getByRole("link", { name }).first()` finds the sidebar link on desktop, as it always has.
-- **Command palette:** `CommandPalette.tsx` (Ctrl/Cmd+K, or the Search button in the sidebar / top bar) searches pages, actions and merchants. Its open state and the Settings popup's live in `appStore` (`paletteOpen`, `settingsOpen`) because both are opened from more than one place.
+- **Command palette:** `CommandPalette.tsx` (Ctrl/Cmd+K, or the Search button in the sidebar / top bar) searches pages, actions and merchants. Its open state lives in `appStore` (`paletteOpen`) because it is opened from more than one place.
 
 ### Main Content
 - Padding: `p-2 sm:p-4 md:p-8` (tighter on mobile to maximize screen real estate)

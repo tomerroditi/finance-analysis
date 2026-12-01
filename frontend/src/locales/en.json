@@ -94,7 +94,20 @@
     "transactionCount_one": "{{count}} transaction",
     "transactionCount_other": "{{count}} transactions"
   },
+  "wealth": {
+    "netWorth": "Net worth",
+    "netWorthHint": "Bank, cash and investments",
+    "sinceLastMonth": "since last month",
+    "investmentsHint": "Current value of what you hold",
+    "pensionHint_one": "{{count}} policy",
+    "pensionHint_other": "{{count}} policies",
+    "debt": "Debt",
+    "debtHint_one": "{{count}} open loan",
+    "debtHint_other": "{{count}} open loans",
+    "retirementHint": "See when your savings could carry you, and what would bring it closer"
+  },
   "sidebar": {
+    "wealthOverview": "Overview",
     "settings": "Settings",
     "sectionToday": "Today",
     "sectionSpending": "Spending",
