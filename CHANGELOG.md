@@ -1,3 +1,9 @@
+## v2.10.0 (2026-12-01)
+
+### Feat
+
+- **transactions**: editable match text and conflict handling for the review queue's rule (#450)
+
 ## v2.9.0 (2026-12-01)
 
 ### Feat
