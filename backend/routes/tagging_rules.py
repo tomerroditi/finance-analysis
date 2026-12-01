@@ -1,9 +1,10 @@
 """
 Tagging Rules API routes.
 
-Provides endpoints to manage and apply auto-tagging rules. Rules are evaluated
-in creation order (oldest first) and the first matching rule wins; overlapping
-rules that would assign different category/tag pairs are rejected on save.
+Provides endpoints to manage and apply auto-tagging rules. No rule outranks
+another: overlapping rules that would assign different category/tag pairs are
+rejected on save, and a later transaction that rules disagree about is tagged
+by none of them.
 """
 
 from typing import Any
@@ -128,8 +129,8 @@ def apply_tagging_rules(
     overwrite : bool, optional
         When ``True``, reset every transaction matching a rule to that rule's
         category/tag — including transactions tagged by hand, since the
-        tables keep no record of how a tag was set. Rules run in creation
-        order and the first match wins in both modes.
+        tables keep no record of how a tag was set. A transaction that rules
+        disagree about is left as it is in both modes.
         When ``False`` (default), only tag transactions with no category/tag.
 
     Returns
@@ -169,7 +170,7 @@ def apply_single_tagging_rule(
 @router.post("/rules/validate")
 def validate_rule_conflicts(
     rule: RuleValidate, db: Session = Depends(get_database)
-) -> dict[str, str]:
+) -> dict[str, Any]:
     """Check whether a rule's conditions conflict with existing rules.
 
     Optionally excludes a specific rule from the conflict check (used when
@@ -184,7 +185,10 @@ def validate_rule_conflicts(
     Returns
     -------
     dict
-        ``{"status": "valid"}`` if no conflicts found.
+        ``{"status": "valid", "possible_overlaps": list[dict]}`` when no
+        current transaction matches both this rule and another. The list
+        names the rules whose filters are not provably apart from this one's
+        — rules a future transaction could match together with it.
 
     Raises
     ------
@@ -199,7 +203,15 @@ def validate_rule_conflicts(
         tag=rule.tag,
         exclude_rule_id=rule.rule_id,
     )
-    return {"status": "valid"}
+    return {
+        "status": "valid",
+        "possible_overlaps": service.possible_overlaps(
+            conditions=rule.conditions,
+            category=rule.category,
+            tag=rule.tag,
+            exclude_rule_id=rule.rule_id,
+        ),
+    }
 
 
 class RulePreview(BaseModel):

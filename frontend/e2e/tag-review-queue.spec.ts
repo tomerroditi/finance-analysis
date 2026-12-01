@@ -70,6 +70,33 @@ test.describe("tag review queue", () => {
     await queue.getByRole("button", { name: "Select Tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     await queue.getByRole("checkbox").check();
+
+    // What the rule matches on starts as the whole description and can be
+    // trimmed to the merchant. It must stay part of this description: text
+    // that is not blocks Apply and says why.
+    const matchOn = queue.getByTestId("tag-review-match");
+    const note = queue.getByTestId("tag-review-match-note");
+    const description = await matchOn.inputValue();
+    expect(description.length).toBeGreaterThan(0);
+    await matchOn.fill("zzz-not-in-it");
+    await expect(note).toHaveText("Must be part of this transaction's description");
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
+
+    // A text broad enough to overlap another rule is called out by name,
+    // blocks Apply, and offers the full description as a way back.
+    await matchOn.fill("a");
+    const conflict = queue.getByTestId("tag-review-conflict");
+    await expect(conflict).toContainText("conflict with a rule you already have");
+    await expect(conflict.locator("li").first()).toContainText(/\d+ transactions? match(es)? both/);
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
+    await conflict.getByTestId("tag-review-resolve-full").click();
+    await expect(conflict).toHaveCount(0);
+    await expect(matchOn).toHaveValue(description);
+
+    const merchant = description.split(" ")[0];
+    await matchOn.fill(merchant.toLowerCase());
+    await expect(note).toHaveText(/Matches \d+ transactions, \d+ still untagged/);
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeEnabled();
     const ruleSaved = page.waitForResponse(
       (res) =>
         ["POST", "PUT"].includes(res.request().method()) &&
@@ -82,6 +109,43 @@ test.describe("tag review queue", () => {
       await request.get(`${API_BASE}/tagging-rules/rules`, demo)
     ).json();
     expect(JSON.stringify(rulesAfter)).not.toBe(JSON.stringify(rulesBefore));
+    // The saved condition is the trimmed text, not the whole description.
+    expect(JSON.stringify(rulesAfter)).toContain(`"value": "${merchant.toLowerCase()}"`.replace(": ", ":"));
+
+    // --- A conflict is settled by a fix that leaves the two rules apart on
+    // their filters. "RAANANA" overlaps the groceries rule (SHUFERSAL DEAL
+    // RAANANA); excluding that rule's text means no charge, present or
+    // future, can match both ---
+    const currentCard = queue.getByTestId("tag-review-current");
+    for (let i = 0; i < before.count && !(await currentCard.innerText()).includes("FOX HOME"); i += 1) {
+      await page.keyboard.press("s");
+    }
+    await expect(currentCard).toContainText("FOX HOME");
+    await expect(always).toBeChecked();
+    await matchOn.fill("RAANANA");
+    await queue.getByRole("button", { name: "Select Category" }).click();
+    await page.getByRole("option", { name: /Shopping/ }).click();
+    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await page.getByRole("listbox").getByRole("option").first().click();
+    await expect(conflict).toContainText("Food / Groceries");
+    await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
+    const byExclusion = conflict.getByTestId("tag-review-resolve-exclude");
+    await expect(byExclusion).toContainText(/but not descriptions containing/i);
+    await byExclusion.click();
+    await expect(byExclusion).toHaveAttribute("aria-pressed", "true");
+    const restricted = page.waitForResponse(
+      (res) =>
+        ["POST", "PUT"].includes(res.request().method()) &&
+        /\/tagging-rules\/rules(\/\d+)?$/.test(res.url()),
+    );
+    await queue.getByRole("button", { name: /Apply/ }).click();
+    // The backend accepts it: the filters themselves now rule out an overlap.
+    expect((await restricted).ok()).toBeTruthy();
+    const rulesWithSplit = JSON.stringify(
+      await (await request.get(`${API_BASE}/tagging-rules/rules`, demo)).json(),
+    );
+    expect(rulesWithSplit).toContain("RAANANA");
+    expect(rulesWithSplit).toMatch(/"field":\s*"description",\s*"operator":\s*"not_contains"/);
 
     // --- Closing returns to the table, whose banner shows the new count ---
     await page.keyboard.press("Escape");
@@ -89,5 +153,86 @@ test.describe("tag review queue", () => {
     await expect(page.getByTestId("uncategorized-banner")).toContainText(
       /\d+ transactions? to categorize/,
     );
+  });
+
+  test("a conflict settled by an amount split narrows both rules", async ({ page, request }) => {
+    await resetDemoData();
+    const rules = async (): Promise<{ category: string; tag: string; conditions: unknown }[]> =>
+      (await request.get(`${API_BASE}/tagging-rules/rules`, demo)).json();
+    const gymBefore = (await rules()).find((rule) => rule.tag === "Gym");
+    expect(JSON.stringify(gymBefore)).not.toContain('"amount"');
+
+    await page.goto("/transactions?untagged=1&review=1");
+    const queue = page.getByTestId("tag-review-queue");
+    const currentCard = queue.getByTestId("tag-review-current");
+    await expect(currentCard).toBeVisible({ timeout: 45_000 });
+    for (let i = 0; i < 20 && !(await currentCard.innerText()).includes("CASTRO"); i += 1) {
+      await page.keyboard.press("s");
+    }
+    await expect(currentCard).toContainText("CASTRO");
+
+    // "SHI" (faSHIon) is also in the gym's "memberSHIp" charges, which are
+    // all larger than this one — so the amount tells the two rules apart.
+    await queue.getByRole("checkbox").check();
+    await queue.getByTestId("tag-review-match").fill("SHI");
+    await queue.getByRole("button", { name: "Select Category" }).click();
+    await page.getByRole("option", { name: /Shopping/ }).click();
+    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await page.getByRole("listbox").getByRole("option").first().click();
+    const conflict = queue.getByTestId("tag-review-conflict");
+    await expect(conflict).toContainText("Health / Gym");
+    const byAmount = conflict.getByTestId("tag-review-resolve-amount");
+    await expect(byAmount).toContainText("Health / Gym");
+    await byAmount.click();
+
+    const saves: number[] = [];
+    page.on("response", (res) => {
+      if (res.request().method() !== "GET" && /\/tagging-rules\/rules(\/\d+)?$/.test(res.url())) {
+        saves.push(res.status());
+      }
+    });
+    await queue.getByRole("button", { name: /Apply/ }).click();
+    // Two writes, both accepted: the gym rule narrowed, then the new rule.
+    await expect.poll(() => saves).toEqual([200, 200]);
+
+    const after = await rules();
+    const gym = JSON.stringify(after.find((rule) => rule.tag === "Gym"));
+    expect(gym).toContain("HOLMES PLACE");
+    expect(gym).toMatch(/"field":\s*"amount"/);
+    const shopping = JSON.stringify(after.filter((rule) => rule.category === "Shopping"));
+    expect(shopping).toContain("SHI");
+    expect(shopping).toMatch(/"field":\s*"amount"/);
+  });
+
+  test("a row two rules disagree about offers both rules' tags", async ({ page }) => {
+    // Rules that overlap today are refused on save, so the second rule is
+    // added to the list the browser reads: the state a later scrape leaves.
+    await page.route("**/api/tagging-rules/rules", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const rules = await response.json();
+      rules.push({
+        id: 9001,
+        name: "Deals",
+        category: "Shopping",
+        tag: "Online",
+        conditions: { type: "CONDITION", field: "description", operator: "contains", value: "DEAL" },
+      });
+      await route.fulfill({ response, json: rules });
+    });
+
+    await page.goto("/transactions?untagged=1&review=1");
+    const queue = page.getByTestId("tag-review-queue");
+    const currentCard = queue.getByTestId("tag-review-current");
+    await expect(currentCard).toBeVisible({ timeout: 45_000 });
+    for (let i = 0; i < 20 && !(await currentCard.innerText()).includes("SHUFERSAL DEAL"); i += 1) {
+      await page.keyboard.press("s");
+    }
+    await expect(currentCard).toContainText("SHUFERSAL DEAL");
+
+    await expect(queue.getByTestId("tag-review-rules-disagree")).toContainText("2 of your rules");
+    const offered = queue.getByTestId("tag-review-suggestion");
+    await expect(offered.nth(0)).toContainText("Groceries");
+    await expect(offered.nth(1)).toContainText("Online");
   });
 });

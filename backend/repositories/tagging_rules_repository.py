@@ -1,4 +1,4 @@
-"""Tagging rules repository (auto-tagging rules applied in creation order)."""
+"""Tagging rules repository (auto-tagging rules, listed in creation order)."""
 
 from typing import Any
 
@@ -30,9 +30,8 @@ class TaggingRulesRepository:
         -------
         pd.DataFrame
             DataFrame with columns id, name, conditions, category, tag,
-            created_at, updated_at, in creation order (``id`` ascending) —
-            the order rules are applied in, so the first match wins
-            deterministically. Returns an empty DataFrame with those columns
+            created_at, updated_at, in creation order (``id`` ascending).
+            Returns an empty DataFrame with those columns
             if no rules exist.
         """
         query = select(TaggingRule).order_by(TaggingRule.id)

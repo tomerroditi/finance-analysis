@@ -145,6 +145,56 @@ class TestTaggingRulesService:
                 _condition("amount", "lt", -10), "Entertainment", "Fun"
             )
 
+    def test_rules_proven_apart_by_their_filters_never_conflict(
+        self, service, setup_transactions
+    ):
+        """Complementary amount ranges cannot both hold, whatever the data.
+
+        Both rules use the text of the one GitHub charge; split by amount on
+        both sides they are provably apart, so neither blocks the other and
+        neither is listed as a possible overlap.
+        """
+        below = {
+            "type": "AND",
+            "subconditions": [_contains("GitHub"), _condition("amount", "lt", -20)],
+        }
+        above = {
+            "type": "AND",
+            "subconditions": [_contains("GitHub"), _condition("amount", "gte", -20)],
+        }
+        service.add_rule("Big", below, "Software", "Dev")
+
+        service.check_conflicts(above, "Software", "Small")
+        assert service.possible_overlaps(above, "Software", "Small") == []
+
+    def test_possible_overlaps_lists_rules_only_the_future_could_collide_with(
+        self, service, setup_transactions
+    ):
+        """Two ``contains`` rules share no charge today but could tomorrow.
+
+        Saving is allowed — no current transaction matches both — and the
+        other rule is reported so it can be tightened. A rule assigning the
+        same pair is never reported.
+        """
+        service.add_rule("AWS Rule", _contains("AWS"), "Cloud", "Hosting")
+
+        service.check_conflicts(_contains("GitHub"), "Software", "Dev")
+        overlaps = service.possible_overlaps(_contains("GitHub"), "Software", "Dev")
+        assert [(o["name"], o["category"], o["tag"]) for o in overlaps] == [
+            ("AWS Rule", "Cloud", "Hosting")
+        ]
+        assert service.possible_overlaps(_contains("GitHub"), "Cloud", "Hosting") == []
+
+        # Excluding the other rule's text makes the pair provably apart.
+        apart = {
+            "type": "AND",
+            "subconditions": [
+                _contains("GitHub"),
+                _condition("description", "not_contains", "AWS"),
+            ],
+        }
+        assert service.possible_overlaps(apart, "Software", "Dev") == []
+
     def test_check_conflicts_same_tag_allowed(self, service, setup_transactions):
         """Test overlapping rule with SAME tag is allowed."""
         service.add_rule("Rule A", _contains("GitHub"), "Software", "Dev")
@@ -268,11 +318,28 @@ class TestOperatorSemantics:
             ("ends_with", "SHOP", {"Coffee Shop", "coffee shop"}),
             ("equals", "coffee shop", {"coffee shop"}),
             ("contains", "סופר", {"סופר פארם"}),
+            ("not_contains", "COFFEE", {"Supermarket", "סופר פארם", "Gas"}),
+            (
+                "not_equals",
+                "coffee shop",
+                {"Coffee Shop", "Supermarket", "סופר פארם", "Gas"},
+            ),
         ],
-        ids=["contains", "starts_with", "ends_with", "equals", "contains-hebrew"],
+        ids=[
+            "contains",
+            "starts_with",
+            "ends_with",
+            "equals",
+            "contains-hebrew",
+            "not_contains",
+            "not_equals",
+        ],
     )
     def test_text_operator_case_sensitivity(self, service, operator, value, expected):
         """LIKE-backed operators ignore ASCII case; ``equals`` is exact.
+
+        The negations follow their positives: ``not_contains`` ignores case,
+        ``not_equals`` is exact.
 
         Hebrew has no case, so a Hebrew ``contains`` is a plain substring
         match.
@@ -434,7 +501,7 @@ class TestApplySingleRule:
 
 
 class TestApplyRulesPrecedence:
-    """``apply_rules`` runs rules in creation order and the first match wins."""
+    """``apply_rules`` lets no rule outrank another: a contested row is left alone."""
 
     @pytest.fixture
     def service(self, db_session):
@@ -446,37 +513,53 @@ class TestApplyRulesPrecedence:
         db_session.add(TaggingRule(name=name, conditions=conditions, category=category, tag=tag))
         db_session.commit()
 
-    def test_overwrite_first_rule_wins_not_last(self, service, db_session):
-        """With overwrite=True two overlapping rules resolve to the FIRST one.
+    def test_contested_row_is_tagged_by_no_rule(self, service, db_session):
+        """Two rules that disagree about a row leave it untagged, in both modes.
 
-        Each rule used to re-tag whatever the previous one had just set, so
-        the last rule silently won.
+        The older rule used to win; which rule is older says nothing about
+        which tag is right, so the row waits for the user instead.
         """
         _cc(db_session, "p1", "Uber Eats Delivery")
+        _cc(db_session, "p1-plain", "Uber Ride")
         self._insert_rule(db_session, "Uber", _contains("Uber"), "Transport", "Rides")
         self._insert_rule(db_session, "Eats", _contains("Eats"), "Food", "Delivery")
 
-        count = service.apply_rules(overwrite=True)
+        assert service.apply_rules() == 1
+        assert service.apply_rules(overwrite=True) == 0
 
-        assert count == 1
-        row = _cc_row(db_session, "p1")
-        assert (row.category, row.tag) == ("Transport", "Rides")
+        assert _cc_row(db_session, "p1").category is None
+        plain = _cc_row(db_session, "p1-plain")
+        assert (plain.category, plain.tag) == ("Transport", "Rides")
 
-    def test_a_rule_owns_rows_it_already_agrees_with(self, service, db_session):
-        """A no-op match still claims the row, so a later rule cannot steal it.
-
-        The first rule had nothing to write (the row already carried its
-        pair), so it did not register the row as claimed and the second
-        overlapping rule re-tagged it — making a *second* overwrite pass
-        produce a different answer from the first.
-        """
-        _cc(db_session, "p2", "Uber Eats Delivery", category="Transport", tag="Rides")
+    def test_contested_row_keeps_the_tag_it_carries(self, service, db_session):
+        """overwrite=True does not reset a row the rules disagree about."""
+        _cc(db_session, "p2", "Uber Eats Delivery", category="Shopping", tag="Online")
         self._insert_rule(db_session, "Uber", _contains("Uber"), "Transport", "Rides")
         self._insert_rule(db_session, "Eats", _contains("Eats"), "Food", "Delivery")
 
         assert service.apply_rules(overwrite=True) == 0
         row = _cc_row(db_session, "p2")
-        assert (row.category, row.tag) == ("Transport", "Rides")
+        assert (row.category, row.tag) == ("Shopping", "Online")
+
+    def test_rules_that_agree_do_not_contest_a_row(self, service, db_session):
+        """Two matching rules assigning the same pair still tag the row."""
+        _cc(db_session, "p3", "Uber Eats Delivery")
+        self._insert_rule(db_session, "Uber", _contains("Uber"), "Food", "Delivery")
+        self._insert_rule(db_session, "Eats", _contains("Eats"), "Food", "Delivery")
+
+        assert service.apply_rules() == 1
+        row = _cc_row(db_session, "p3")
+        assert (row.category, row.tag) == ("Food", "Delivery")
+
+    def test_single_rule_apply_skips_contested_rows(self, service, db_session):
+        """Applying one rule on its own leaves a row another rule disputes."""
+        _cc(db_session, "p4", "Uber Eats Delivery")
+        self._insert_rule(db_session, "Uber", _contains("Uber"), "Transport", "Rides")
+        self._insert_rule(db_session, "Eats", _contains("Eats"), "Food", "Delivery")
+        first_id = int(service.get_all_rules().iloc[0]["id"])
+
+        assert service.apply_rule_by_id(first_id, overwrite=True) == 0
+        assert _cc_row(db_session, "p4").category is None
 
     def test_overwrite_resets_manually_tagged_rows(self, service, db_session):
         """overwrite=True re-tags hand-tagged rows too — pinned on purpose.
@@ -501,19 +584,18 @@ class TestApplyRulesPrecedence:
         row = _cc_row(db_session, "m2")
         assert (row.category, row.tag) == ("Shopping", "Online")
 
-    def test_later_overlap_is_won_by_the_older_rule(self, service, db_session):
+    def test_later_overlap_is_left_for_the_user(self, service, db_session):
         """Two rules that did not overlap at creation may both match a later
-        transaction; the older rule (lower id) wins deterministically."""
+        transaction; neither tags it."""
         _cc(db_session, "old-1", "Uber Ride")
         _cc(db_session, "old-2", "Wolt Eats")
         service.add_rule("Uber", _contains("Uber"), "Transport", "Rides")
         service.add_rule("Eats", _contains("Eats"), "Food", "Delivery")
 
         _cc(db_session, "new", "Uber Eats Delivery")
-        assert service.apply_rules() == 1
+        assert service.apply_rules() == 0
 
-        row = _cc_row(db_session, "new")
-        assert (row.category, row.tag) == ("Transport", "Rides")
+        assert _cc_row(db_session, "new").category is None
 
     def test_broken_rule_is_skipped_by_apply(self, service, db_session, caplog):
         """A rule whose stored conditions are not JSON tags nothing and is logged."""

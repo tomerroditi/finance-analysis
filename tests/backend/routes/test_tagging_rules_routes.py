@@ -179,7 +179,15 @@ class TestTaggingRulesRoutes:
             },
         )
         assert response.status_code == 200
-        assert response.json()["status"] == "valid"
+        body = response.json()
+        assert body["status"] == "valid"
+        # Nothing matches both today, but a plain ``contains`` could come to
+        # share a description with the seeded rules assigning other pairs.
+        assert body["possible_overlaps"]
+        assert all(
+            (rule["category"], rule["tag"]) != ("Food", "Groceries")
+            for rule in body["possible_overlaps"]
+        )
 
     def test_validate_rule_reports_an_overlap(
         self, test_client, seed_tagging_rules, seed_untagged_transactions

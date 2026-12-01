@@ -34,7 +34,9 @@ const FIELDS = [
 const OPERATORS: Record<string, { value: string; labelKey: string }[]> = {
     text: [
         { value: "contains", labelKey: "contains" },
+        { value: "not_contains", labelKey: "notContains" },
         { value: "equals", labelKey: "equals" },
+        { value: "not_equals", labelKey: "notEquals" },
         { value: "starts_with", labelKey: "startsWith" },
         { value: "ends_with", labelKey: "endsWith" },
     ],

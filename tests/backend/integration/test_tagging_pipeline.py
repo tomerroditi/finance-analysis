@@ -51,13 +51,12 @@ def _patch_categories_cache(sample_categories_yaml, monkeypatch):
 class TestTaggingPipeline:
     """Integration tests for the tagging rules pipeline end-to-end."""
 
-    def test_creation_order_decides_a_later_overlap(
+    def test_a_later_overlap_is_left_untagged(
         self, db_session, seed_untagged_transactions
     ):
-        """The older of two rules claims a transaction that matches both.
+        """A transaction two disagreeing rules match is tagged by neither.
 
-        Rules carry no priority: they run in creation order (``id`` ASC) and
-        the first match wins. Two rules can only ever both match a
+        Rules carry no priority. Two rules can only ever both match a
         transaction that arrived *after* they were created — an overlap that
         exists at creation time is refused by conflict detection — so this
         seeds the overlapping transaction last.
@@ -72,8 +71,7 @@ class TestTaggingPipeline:
             category="Food",
             tag="Groceries",
         )
-        # Newer rule, narrower — and therefore the one a user would expect to
-        # win. It does not: age beats specificity.
+        # Newer rule, narrower.
         service.add_rule(
             name="Shufersal Online Specific",
             conditions=_make_conditions("description", "contains", "SHUFERSAL ONLINE"),
@@ -95,20 +93,13 @@ class TestTaggingPipeline:
         )
         db_session.commit()
 
-        assert service.apply_rules() == 1
+        assert service.apply_rules() == 0
+        assert service.apply_rules(overwrite=True) == 0
 
         row = _get_transaction_by_id(
             db_session, "credit_card_transactions", "cc_shufersal"
         )
-        assert (row["category"], row["tag"]) == ("Food", "Groceries")
-
-        # ...and re-running with overwrite=True does not hand it to the
-        # younger rule either — first match still wins in both modes.
-        service.apply_rules(overwrite=True)
-        row = _get_transaction_by_id(
-            db_session, "credit_card_transactions", "cc_shufersal"
-        )
-        assert (row["category"], row["tag"]) == ("Food", "Groceries")
+        assert row["category"] is None
 
     def test_rule_does_not_overwrite_existing_tags(
         self, db_session, seed_untagged_transactions, seed_base_transactions

@@ -20,7 +20,7 @@ const content: DataFlowContent = {
     scraper: { title: "Scraper Framework", desc: "BrowserScraper (Playwright) & ApiScraper (httpx). Login, 2FA, stealth, data fetch." },
     adapter: { title: "ScraperAdapter", desc: "Result \u2192 DataFrame. Generates unique_id, normalizes fields, triggers pipeline." },
     "api-routes": { title: "API Routes", desc: "One router per feature area under /api. Host allowlist, bearer token for non-loopback, same-origin guard on writes." },
-    "auto-tag": { title: "Auto-Tagging", desc: "Recursive AND/OR rule engine. Creation order, first match wins. CC bill matching." },
+    "auto-tag": { title: "Auto-Tagging", desc: "Recursive AND/OR rule engine. No rule outranks another. CC bill matching." },
     "balance-recalc": { title: "Balance Recalculation", desc: "After each scrape, takes the balance the bank reports (or re-adds transactions when it reports none)." },
     "prior-wealth": { title: "Prior Wealth", desc: "Bridges pre-tracking capital. entered_balance \u2212 sum(transactions). Injected as synthetic rows." },
     "kh-sync": { title: "Keren Hishtalmut Sync", desc: "Scraped insurance policies become type=hishtalmut investments with scraped snapshots." },
@@ -140,7 +140,7 @@ const content: DataFlowContent = {
     "auto-tag": {
       title: "Auto-Tagging Engine", tag: "Rules Engine",
       sections: [
-        { heading: "How It Works", items: ["Rules evaluated in creation order \u2014 first match wins; overlapping rules are rejected on save", "Conditions are recursive AND/OR trees", "Fields: description, account_name, provider, amount", "Operators: contains, equals, starts_with, gt, lt, between"] },
+        { heading: "How It Works", items: ["No rule outranks another: overlapping rules are rejected on save, and a later charge that rules disagree about stays untagged for you to decide", "Conditions are recursive AND/OR trees", "Fields: description, account_name, provider, amount", "Operators: contains, equals, starts_with, gt, lt, between"] },
         { heading: "CC Bill Matching", text: "Matches bank debit amounts to CC monthly totals (shifted +1 month, \u00b10.01 tolerance). Tags as Credit Cards category." },
         { heading: "Conflict Detection", text: "Checks for overlapping rules assigning different tags before creating." },
       ],
@@ -518,7 +518,7 @@ const content: DataFlowContent = {
       desc: "Categorize once and forget it. Custom rules quietly tag every new transaction the moment it arrives.",
       highlights: [
         "Build rules from description, account, amount, or any combination",
-        "Creation order \u2014 first match wins, conflicts are flagged before you save",
+        "No ranking \u2014 conflicts are flagged before you save, and a charge rules disagree about waits for you",
         "Manual override anytime, single transaction or in bulk",
       ],
     },

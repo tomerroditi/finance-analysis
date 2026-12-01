@@ -23,6 +23,7 @@ from backend.repositories.tagging_rule_match_repository import (
 from backend.repositories.tagging_rules_repository import TaggingRulesRepository
 from backend.repositories.transactions import TransactionsRepository, TxRef
 from backend.services.refund_tag_alignment import RefundTagAlignmentService
+from backend.services.tagging_rule_overlap import can_overlap
 from backend.services.tagging_service import CategoriesTagsService
 from backend.services.transactions_service import TransactionsService
 
@@ -34,7 +35,14 @@ TEXT_CONDITION_FIELDS: list[str] = [
     "service",
 ]
 NUMERIC_CONDITION_FIELDS: list[str] = ["amount"]
-VALID_TEXT_OPERATORS: list[str] = ["contains", "equals", "starts_with", "ends_with"]
+VALID_TEXT_OPERATORS: list[str] = [
+    "contains",
+    "not_contains",
+    "equals",
+    "not_equals",
+    "starts_with",
+    "ends_with",
+]
 VALID_NUMERIC_OPERATORS: list[str] = ["gt", "lt", "gte", "lte", "equals", "between"]
 # ``service`` is not a column: it selects which transaction table(s) a rule
 # runs against, so it only makes sense with ``equals`` and one of these values.
@@ -53,11 +61,11 @@ class TaggingRulesService:
     ``bank_transactions`` tables. Conflict detection prevents overlapping rules
     that would assign different category/tag pairs to the same transactions.
 
-    Rules have no priority: they are evaluated in creation order (``id``
-    ascending) and the first rule that matches a transaction wins. Overlaps
-    are blocked at creation time by ``check_conflicts``, so ordering only
-    matters for transactions that arrive later and happen to match several
-    rules.
+    Rules have no priority and no rule outranks another. Overlaps that exist
+    when a rule is saved are refused by ``check_conflicts``; a transaction
+    that arrives later and matches rules assigning *different* pairs is
+    *contested* and no rule tags it — it stays as it is (untagged, for a new
+    row) so the user decides, with those rules offered as suggestions.
 
     Parameters
     ----------
@@ -294,7 +302,11 @@ class TaggingRulesService:
             "category": new_category,
             "tag": new_tag,
         }
-        return len(self._apply_single_rule_returning_ids(rule_dict, previous=previous))
+        return len(
+            self._apply_single_rule_returning_ids(
+                rule_dict, previous=previous, claimed=self._contested()
+            )
+        )
 
     def delete_rule(self, rule_id: int) -> bool:
         """
@@ -324,16 +336,18 @@ class TaggingRulesService:
         """
         Apply all tagging rules to matching transactions.
 
-        Rules are applied in creation order (``id`` ascending) and the first
-        rule to claim a transaction wins: a transaction tagged by an earlier
-        rule in this run is skipped by every later rule, in both modes.
+        A transaction matched by rules that assign different pairs is
+        *contested*: no rule writes it, in either mode, so it keeps whatever
+        it carries and an untagged one waits for the user. Every other
+        matching transaction has one answer, whatever order the rules run in.
         Rules whose stored conditions cannot be parsed are skipped and logged.
 
         Parameters
         ----------
         overwrite : bool, optional
             When ``True``, every transaction matching a rule is (re)tagged
-            with that rule's category/tag, whatever it carried before — the
+            with that rule's category/tag (contested ones excepted),
+            whatever it carried before — the
             tables keep no record of whether a tag was set by a rule or by
             hand, so ``overwrite`` means "reset every matching transaction to
             what the rules say". Default is ``False`` (only untagged rows).
@@ -345,12 +359,9 @@ class TaggingRulesService:
         """
         rules = self.rules_repo.get_all_rules().to_dict(orient="records")
 
-        # ``claimed`` is every pair some rule *matched* — a rule owns a
-        # transaction even when it had nothing to change about it, otherwise a
-        # later overlapping rule would steal the rows the first rule already
-        # agrees with. ``modified`` is the subset actually written, which is
-        # what the caller counts.
-        claimed: set[tuple[str, int]] = set()
+        # Seeding ``claimed`` with the contested rows makes every rule skip
+        # them; what is left has a single answer.
+        claimed = self._contested(rules)
         modified: set[tuple[str, int]] = set()
         for rule in rules:
             modified |= self._apply_single_rule_returning_ids(
@@ -391,7 +402,9 @@ class TaggingRulesService:
             "tag": rule.tag,
         }
         return len(
-            self._apply_single_rule_returning_ids(rule_dict, overwrite=overwrite)
+            self._apply_single_rule_returning_ids(
+                rule_dict, overwrite=overwrite, claimed=self._contested()
+            )
         )
 
     def preview_rule(
@@ -553,9 +566,14 @@ class TaggingRulesService:
         """
         Reject a rule that overlaps an existing rule assigning a different pair.
 
-        Two rules overlap when at least one current transaction matches both.
-        Overlap with a rule assigning the same category/tag is harmless and
-        allowed; stored rules whose conditions cannot be parsed are ignored.
+        The filters decide first: two rules whose conditions cannot both hold
+        for any transaction (``can_overlap``) never conflict. Rules that can
+        overlap are refused only when at least one current transaction
+        matches both — otherwise nearly every pair of ``description contains``
+        rules would be a conflict — and are reported by
+        ``possible_overlaps`` instead. Overlap with a rule assigning the same
+        category/tag is harmless and allowed; stored rules whose conditions
+        cannot be parsed are ignored.
 
         Parameters
         ----------
@@ -599,6 +617,8 @@ class TaggingRulesService:
             rule_conds = self._stored_conditions(rule)
             if rule_conds is None:
                 continue
+            if not can_overlap(conditions, rule_conds):
+                continue
 
             r_tables = self._get_tables_names_for_conditions(rule_conds)
 
@@ -615,6 +635,58 @@ class TaggingRulesService:
                         f"Conflict detected: This rule matches transactions that are also matched by existing rule '{rule['name']}' "
                         f"which assigns a different tag ('{rule['category']} - {rule['tag']}')."
                     )
+
+    def possible_overlaps(
+        self,
+        conditions: dict[str, Any],
+        category: str,
+        tag: str,
+        exclude_rule_id: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        List the rules a rule could come to overlap on a future transaction.
+
+        These are the rules assigning a different category/tag whose filters
+        are not provably apart from ``conditions``. A rule in this list that
+        also shares a current transaction is a conflict and is refused by
+        ``check_conflicts``; the rest are saved, and reported so the user can
+        tighten either rule before a charge lands in both.
+
+        Parameters
+        ----------
+        conditions : dict
+            Condition tree of the new (or edited) rule.
+        category : str
+            Category the rule assigns.
+        tag : str
+            Tag the rule assigns.
+        exclude_rule_id : int, optional
+            Rule to leave out of the comparison — the rule being edited.
+
+        Returns
+        -------
+        list of dict
+            ``{"id", "name", "category", "tag"}`` per rule that could overlap.
+        """
+        conditions = self._normalize_conditions(conditions)
+        overlaps: list[dict[str, Any]] = []
+        for rule in self.rules_repo.get_all_rules().to_dict(orient="records"):
+            if exclude_rule_id and rule["id"] == exclude_rule_id:
+                continue
+            if rule["category"] == category and rule["tag"] == tag:
+                continue
+            rule_conds = self._stored_conditions(rule)
+            if rule_conds is None or not can_overlap(conditions, rule_conds):
+                continue
+            overlaps.append(
+                {
+                    "id": int(rule["id"]),
+                    "name": rule["name"],
+                    "category": rule["category"],
+                    "tag": rule["tag"],
+                }
+            )
+        return overlaps
 
     def _stored_conditions(self, rule: dict[str, Any]) -> dict[str, Any] | None:
         """
@@ -649,6 +721,38 @@ class TaggingRulesService:
             )
             return None
 
+    def _contested(
+        self, rules: list[dict[str, Any]] | None = None
+    ) -> set[tuple[str, int]]:
+        """
+        Find the transactions matched by rules that assign different pairs.
+
+        Parameters
+        ----------
+        rules : list of dict, optional
+            Rule dicts to compare; every stored rule when omitted.
+
+        Returns
+        -------
+        set of (str, int)
+            ``(table, unique_id)`` of each transaction no rule may tag,
+            because at least two matching rules disagree about it.
+        """
+        if rules is None:
+            rules = self.rules_repo.get_all_rules().to_dict(orient="records")
+        answers: dict[tuple[str, int], tuple[str, str]] = {}
+        contested: set[tuple[str, int]] = set()
+        for rule in rules:
+            conditions = self._stored_conditions(rule)
+            if conditions is None:
+                continue
+            pair = (rule["category"], rule["tag"])
+            for table in self._get_tables_names_for_conditions(conditions):
+                for uid in self.match_repo.match_ids(table, conditions):
+                    if answers.setdefault((table, uid), pair) != pair:
+                        contested.add((table, uid))
+        return contested
+
     def _apply_single_rule_returning_ids(
         self,
         rule: dict[str, Any],
@@ -667,11 +771,9 @@ class TaggingRulesService:
             When ``True``, matching rows are re-tagged whatever they carry;
             otherwise only untagged rows (``category IS NULL``) are touched.
         claimed : set of (str, int), optional
-            In/out. Pairs already claimed by an earlier rule in the same run
-            are skipped, and every pair this rule matches is added — matched,
-            not merely written, so a rule owns the rows it already agrees with
-            and a later overlapping rule cannot steal them. The first matching
-            rule therefore wins regardless of mode.
+            In/out. Pairs in it are skipped — callers seed it with the
+            contested transactions (see ``_contested``) — and every pair this
+            rule matches is added.
         previous : (str, str), optional
             The rule's former ``(category, tag)``. Rows still carrying it and
             matching the conditions are moved to the new pair even when

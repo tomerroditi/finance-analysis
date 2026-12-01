@@ -9,8 +9,8 @@ from backend.models.base import Base, TimestampMixin
 class TaggingRule(Base, TimestampMixin):
     """ORM model for an automated tagging rule with recursive conditions.
 
-    Rules run in creation order (``id`` ascending) and the first match wins;
-    there is no priority column.
+    There is no priority column: a transaction matched by rules that disagree
+    is tagged by none of them and left for the user.
 
     Attributes
     ----------
@@ -20,8 +20,8 @@ class TaggingRule(Base, TimestampMixin):
         JSON condition tree. Branch nodes combine children with ``AND`` /
         ``OR``; leaf nodes (``type == "CONDITION"``) compare a transaction
         ``field`` against ``value`` with an ``operator`` (``contains``,
-        ``equals``, ``starts_with``, ``ends_with``, ``gt``, ``lt``, ``gte``,
-        ``lte``, ``between``). The ``service`` pseudo-field restricts which
+        ``not_contains``, ``equals``, ``not_equals``, ``starts_with``,
+        ``ends_with``, ``gt``, ``lt``, ``gte``, ``lte``, ``between``). The ``service`` pseudo-field restricts which
         transaction tables the rule scans.
     category : str
         Category assigned to matching transactions.
