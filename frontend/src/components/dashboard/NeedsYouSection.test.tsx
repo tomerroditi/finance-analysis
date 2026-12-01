@@ -101,7 +101,7 @@ describe("NeedsYouSection", () => {
     expect(within(uncategorized).getByText("7")).toBeInTheDocument();
     expect(within(uncategorized).getByRole("link")).toHaveAttribute(
       "href",
-      "/transactions?untagged=1",
+      "/transactions?untagged=1&review=1",
     );
 
     const recurring = await screen.findByTestId("needs-you-recurring");

@@ -1,0 +1,419 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, Wand2 } from "lucide-react";
+import { taggingApi, transactionsApi, type TaggingRule } from "../../services/api";
+import type { Transaction } from "../../types/transaction";
+import { Modal } from "../common/Modal";
+import { SelectDropdown } from "../common/SelectDropdown";
+import { useCategories } from "../../hooks/useCategories";
+import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
+import { useTaggingRules } from "../../hooks/useTaggingRules";
+import { useNotify } from "../../context/DialogContext";
+import { patchBudgetForRetag, widenForCascade, UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
+import { patchTransactionLists } from "../../writePlans";
+import { qkPrefix } from "../../services/queryKeys";
+import type { RefreshPlan } from "../../queryInvalidation";
+import { appendDescriptionConditions, findMatchingRule, isRuleApplicable } from "../../utils/taggingRuleEval";
+import { formatCurrency } from "../../utils/numberFormatting";
+import { formatDate } from "../../utils/dateFormatting";
+import { suggestTags, type TagSuggestion } from "./tagSuggestions";
+
+interface TagReviewQueueProps {
+  isOpen: boolean;
+  onClose: () => void;
+  /** Every transaction on the page — the queue is its untagged rows, and the tagged ones feed the suggestions. */
+  transactions: Transaction[];
+  categoryIcons?: Record<string, string>;
+}
+
+/** Saving a rule applies it at once, so every tag-fed read refreshes, the rule list first. */
+const RULE_SAVE_PLAN: { refresh: RefreshPlan } = {
+  refresh: {
+    first: [qkPrefix.taggingRules],
+    skip: UNCHANGED_BY_RETAG.filter((key) => key[0] !== qkPrefix.taggingRules[0]),
+  },
+};
+
+const keyOf = (tx: Transaction) => `${tx.source ?? ""}:${tx.unique_id ?? tx.id ?? ""}`;
+const isUntagged = (tx: Transaction) => !tx.category || tx.category === "Uncategorized";
+const describe = (tx: Transaction) => (tx.description ?? tx.desc ?? "").trim();
+
+/**
+ * Categorize untagged transactions one at a time.
+ *
+ * The queue is a snapshot of the untagged rows taken when the dialog opens,
+ * so tagging one (which takes it out of the live list at once) moves on to
+ * the next instead of reshuffling what is on screen. Each transaction shows
+ * the pair of any auto-tagging rule that already matches it, then the pairs
+ * the same merchant was tagged with before — `1`–`4` apply one
+ * outright — beside the full category/tag pickers; `Enter` applies what is
+ * picked, `S` skips. "Always tag … like this" saves the choice as an
+ * auto-tagging rule (growing the rule that already owns the pair, since only
+ * one rule per category/tag is allowed), which also tags the merchant's other
+ * waiting transactions.
+ */
+export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }: TagReviewQueueProps) {
+  const { t, i18n } = useTranslation();
+  const isRtl = i18n.dir() === "rtl";
+  const queryClient = useQueryClient();
+  const notify = useNotify();
+  const { data: categories } = useCategories({ enabled: isOpen });
+  const { data: rules } = useTaggingRules();
+  const { createCategory, createTag } = useCategoryTagCreate();
+
+  const [queue, setQueue] = useState<string[]>([]);
+  const [index, setIndex] = useState(0);
+  const [taggedCount, setTaggedCount] = useState(0);
+  const [category, setCategory] = useState("");
+  const [tag, setTag] = useState("");
+  const [always, setAlways] = useState(false);
+  const [wasOpen, setWasOpen] = useState(false);
+
+  // Snapshot the queue as the dialog opens (state adjusted during render,
+  // not in an effect, so the first paint already has it).
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setQueue(transactions.filter(isUntagged).map(keyOf));
+      setIndex(0);
+      setTaggedCount(0);
+      setCategory("");
+      setTag("");
+      setAlways(false);
+    }
+  }
+
+  const byKey = useMemo(() => new Map(transactions.map((tx) => [keyOf(tx), tx])), [transactions]);
+
+  // The current row: the first from `index` on that is still untagged — a
+  // rule saved for one merchant tags its other rows behind the queue's back.
+  const position = useMemo(() => {
+    for (let i = index; i < queue.length; i += 1) {
+      const tx = byKey.get(queue[i]);
+      if (tx && isUntagged(tx)) return i;
+    }
+    return queue.length;
+  }, [index, queue, byKey]);
+  const current = position < queue.length ? byKey.get(queue[position]) : undefined;
+
+  // A rule that already matches the row is the strongest suggestion there
+  // is — rules only tag rows when applied, so a matching row can still be
+  // waiting. It leads the list; the merchant's history follows.
+  const matchingRule = useMemo(
+    () => (current && isRuleApplicable(current) ? findMatchingRule(rules ?? [], current) : undefined),
+    [current, rules],
+  );
+  const suggestions = useMemo<TagSuggestion[]>(() => {
+    if (!current) return [];
+    const fromHistory = suggestTags(current, transactions);
+    if (!matchingRule) return fromHistory;
+    const fromRule = { category: matchingRule.category, tag: matchingRule.tag, count: 0 };
+    return [
+      fromRule,
+      ...fromHistory.filter((s) => s.category !== fromRule.category || s.tag !== fromRule.tag),
+    ].slice(0, 4);
+  }, [current, transactions, matchingRule]);
+
+  const tagMutation = useMutation({
+    mutationFn: ({ tx, category, tag }: { tx: Transaction; category: string; tag: string }) =>
+      transactionsApi.updateTag(String(tx.unique_id ?? tx.id), category, tag, tx.source || ""),
+    onMutate: ({ tx, category, tag }) => {
+      const edit = { source: tx.source || "", unique_id: tx.unique_id ?? tx.id ?? "", category, tag };
+      const budget = patchBudgetForRetag(queryClient, [edit]);
+      const restoreLists = patchTransactionLists(queryClient, [edit]);
+      return {
+        refresh: budget.refresh,
+        restore: () => {
+          budget.restore();
+          restoreLists();
+        },
+      };
+    },
+    onError: (_error, _vars, context) => context?.restore(),
+    onSuccess: (res, _vars, context) =>
+      widenForCascade(context?.refresh, res.data.refunds_retagged),
+  });
+
+  const ruleMutation = useMutation({
+    meta: { reportsOwnError: true },
+    mutationFn: async ({ description, category, tag, owner }: {
+      description: string;
+      category: string;
+      tag: string;
+      owner: TaggingRule | undefined;
+    }): Promise<void> => {
+      if (owner) {
+        const { conditions } = appendDescriptionConditions(owner.conditions, [description]);
+        await taggingApi.updateRule(owner.id, { ...owner, conditions });
+        return;
+      }
+      await taggingApi.createRule({
+        name: `${category} - ${tag}`,
+        category,
+        tag,
+        conditions: {
+          type: "OR",
+          subconditions: [
+            { type: "CONDITION", field: "description", operator: "contains", value: description },
+          ],
+        },
+      });
+    },
+    onMutate: () => RULE_SAVE_PLAN,
+    onError: (err: unknown) => {
+      const detail = (err as { response?: { data?: { detail?: string } } }).response?.data?.detail;
+      notify.error(detail || t("transactions.review.ruleFailed"));
+    },
+  });
+
+  const canMakeRule =
+    !!current && isRuleApplicable(current) && describe(current) !== "" && !matchingRule;
+
+  const advance = useCallback(() => {
+    setIndex(position + 1);
+    setCategory("");
+    setTag("");
+  }, [position]);
+
+  const apply = useCallback(
+    (pickedCategory: string, pickedTag: string) => {
+      if (!current || !pickedCategory || !pickedTag) return;
+      tagMutation.mutate({ tx: current, category: pickedCategory, tag: pickedTag });
+      if (always && canMakeRule) {
+        const owner = (rules ?? [])
+          .filter((r) => r.category === pickedCategory && r.tag === pickedTag)
+          .sort((a, b) => a.id - b.id)[0];
+        ruleMutation.mutate({
+          description: describe(current),
+          category: pickedCategory,
+          tag: pickedTag,
+          owner,
+        });
+      }
+      setTaggedCount((n) => n + 1);
+      advance();
+    },
+    [current, always, canMakeRule, rules, tagMutation, ruleMutation, advance],
+  );
+
+  const back = useCallback(() => {
+    setIndex(Math.max(0, position - 1));
+    setCategory("");
+    setTag("");
+  }, [position]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      // An open picker owns its own keys, Escape included.
+      if (target?.closest("input, textarea, select, [role='listbox'], [contenteditable='true']")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (!current) return;
+      const digit = Number(e.key);
+      if (digit >= 1 && digit <= suggestions.length) {
+        e.preventDefault();
+        apply(suggestions[digit - 1].category, suggestions[digit - 1].tag);
+      } else if (e.key === "Enter" && category && tag) {
+        e.preventDefault();
+        apply(category, tag);
+      } else if (e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        advance();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isOpen, current, suggestions, category, tag, apply, advance, onClose]);
+
+  const categoryOptions = Object.keys(categories ?? {}).map((name) => ({
+    value: name,
+    label: `${categoryIcons?.[name] ? `${categoryIcons[name]} ` : ""}${name}`,
+  }));
+  const tagOptions = (categories?.[category] ?? []).map((name: string) => ({ value: name, label: name }));
+
+  const Back = isRtl ? ChevronRight : ChevronLeft;
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title={t("transactions.review.title")} maxWidth="lg">
+      <div data-testid="tag-review-queue" className="space-y-4 p-4 sm:p-6">
+        {!current ? (
+          <div className="flex flex-col items-center gap-3 py-8 text-center">
+            <CheckCircle2 size={40} className="text-emerald-400" />
+            <p className="text-lg font-bold">{t("transactions.review.doneTitle")}</p>
+            <p className="text-sm text-[var(--text-muted)]">
+              {t("transactions.review.doneSummary", { tagged: taggedCount, total: queue.length })}
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-2 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
+            >
+              {t("common.done")}
+            </button>
+          </div>
+        ) : (
+          <>
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span data-testid="tag-review-progress">
+                  {t("transactions.review.progress", { current: position + 1, total: queue.length })}
+                </span>
+                <span>{t("transactions.review.taggedSoFar", { count: taggedCount })}</span>
+              </div>
+              <div className="h-1 overflow-hidden rounded-full bg-[var(--surface-light)]">
+                <div
+                  className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-200"
+                  style={{ width: `${(position / queue.length) * 100}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              data-testid="tag-review-current"
+              className="rounded-xl border border-[var(--surface-light)] bg-[var(--background)]/50 p-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <p dir="auto" className="min-w-0 break-words text-lg font-bold">
+                  {describe(current) || t("transactions.review.noDescription")}
+                </p>
+                <p
+                  dir="ltr"
+                  className={`shrink-0 text-lg font-bold tabular-nums ${current.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}
+                >
+                  {formatCurrency(current.amount)}
+                </p>
+              </div>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                <span dir="ltr">{formatDate(current.date)}</span>
+                {current.account_name && (
+                  <>
+                    {" · "}
+                    <span dir="auto">{current.account_name}</span>
+                  </>
+                )}
+              </p>
+            </div>
+
+            {suggestions.length > 0 && (
+              <div>
+                <p className="mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                  {t(matchingRule ? "transactions.review.suggestionsRule" : "transactions.review.suggestions")}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestions.map((s, i) => (
+                    <button
+                      key={`${s.category}/${s.tag}`}
+                      type="button"
+                      data-testid="tag-review-suggestion"
+                      onClick={() => apply(s.category, s.tag)}
+                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20"
+                    >
+                      <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-[10px] font-bold md:inline">
+                        {i + 1}
+                      </kbd>
+                      <span dir="auto">
+                        {categoryIcons?.[s.category] ? `${categoryIcons[s.category]} ` : ""}
+                        {s.category}
+                        {s.tag ? ` / ${s.tag}` : ""}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                {suggestions.length > 0
+                  ? t("transactions.review.orPick")
+                  : t("transactions.review.pick")}
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <SelectDropdown
+                  options={categoryOptions}
+                  value={category}
+                  onChange={(value) => {
+                    setCategory(value);
+                    setTag("");
+                  }}
+                  placeholder={t("modals.transactionForm.selectCategory")}
+                  onCreateNew={async (name) => {
+                    setCategory(await createCategory(name));
+                    setTag("");
+                  }}
+                />
+                <SelectDropdown
+                  options={tagOptions}
+                  value={tag}
+                  onChange={setTag}
+                  placeholder={t("modals.transactionForm.selectTag")}
+                  disabled={!category}
+                  onCreateNew={async (name) => setTag(await createTag(category, name))}
+                />
+              </div>
+            </div>
+
+            {canMakeRule && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--surface-light)] px-3 py-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={always}
+                  onChange={(e) => setAlways(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--primary)]"
+                />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <Wand2 size={14} className="shrink-0 text-violet-400" />
+                    {t("transactions.review.always")}
+                  </span>
+                  <span className="block text-xs text-[var(--text-muted)]">
+                    {t("transactions.review.alwaysHint")}{" "}
+                    <span dir="auto" className="font-medium text-[var(--text-default)]">
+                      {describe(current)}
+                    </span>
+                  </span>
+                </span>
+              </label>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={back}
+                disabled={position === 0}
+                className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] disabled:opacity-40"
+              >
+                <Back size={16} /> {t("common.back")}
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={advance}
+                  className="rounded-lg px-4 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)]"
+                >
+                  {t("transactions.review.skip")}
+                  <kbd className="ms-1.5 hidden rounded border border-[var(--surface-light)] px-1 text-[10px] md:inline">S</kbd>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => apply(category, tag)}
+                  disabled={!category || !tag}
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-40"
+                >
+                  <Check size={16} /> {t("transactions.review.apply")}
+                  <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-[10px] md:inline">↵</kbd>
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

@@ -2,13 +2,14 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { transactionsApi, cashBalancesApi, type PendingRefund, type RefundLink } from "../services/api";
+import { transactionsApi, cashBalancesApi, taggingApi, type PendingRefund, type RefundLink } from "../services/api";
+import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { useAppStore } from "../stores/appStore";
 import { TransactionsTable } from "../components/TransactionsTable";
 import RefundsView from "../components/transactions/RefundsView";
 import { pendingRefundsApi } from "../services/api";
-import { Plus, Trash2, DollarSign, X } from "lucide-react";
+import { Plus, Trash2, DollarSign, X, ListChecks } from "lucide-react";
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
@@ -280,6 +281,9 @@ export function Transactions() {
     () => searchParams.get("untagged") === "1",
   );
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
+  // `?review=1` opens the one-at-a-time tagging queue — the dashboard's
+  // "to categorize" row lands here.
+  const [reviewOpen, setReviewOpen] = useState(() => searchParams.get("review") === "1");
   const qk = useQueryKeys();
   const { isDemoMode } = useDemoMode();
 
@@ -344,6 +348,15 @@ export function Transactions() {
     });
     return map;
   }, [pendingRefunds]);
+
+  const uncategorizedCount =
+    transactions?.filter((tx) => !tx.category || tx.category === "Uncategorized").length ?? 0;
+
+  const { data: categoryIcons } = useQuery({
+    queryKey: qk.tagging.icons(),
+    queryFn: () => taggingApi.getIcons().then((res) => res.data),
+    enabled: reviewOpen,
+  });
 
   const services = [
     { value: "all", label: t("common.all") },
@@ -420,19 +433,28 @@ export function Transactions() {
           ) : (
             <>
               {selectedService === "cash" && <CashBalancesCard queryClient={queryClient} />}
-              {(() => {
-                const uncategorizedCount = transactions?.filter(
-                  (t: { category?: string }) => !t.category || t.category === "Uncategorized"
-                ).length ?? 0;
-                return uncategorizedCount > 0 && (
-                  <button
-                    onClick={() => setFilterOnlyUntagged(true)}
-                    className="w-full bg-amber-500/10 border border-amber-500/30 rounded-lg px-4 py-2.5 text-sm text-amber-400 hover:bg-amber-500/20 transition-colors text-start mb-4"
-                  >
-                    <strong>{t("transactions.uncategorizedCount", { count: uncategorizedCount })}</strong> — {t("transactions.clickToFilter")}
-                  </button>
-                );
-              })()}
+              {uncategorizedCount > 0 && (
+                <div
+                  data-testid="uncategorized-banner"
+                  className="mb-4 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-400"
+                >
+                  <strong>{t("transactions.uncategorizedCount", { count: uncategorizedCount })}</strong>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setFilterOnlyUntagged(true)}
+                      className="rounded-lg px-3 py-1.5 font-medium transition-colors hover:bg-amber-500/20"
+                    >
+                      {t("transactions.review.showInTable")}
+                    </button>
+                    <button
+                      onClick={() => setReviewOpen(true)}
+                      className="flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 font-semibold transition-colors hover:bg-amber-500/30"
+                    >
+                      <ListChecks size={16} /> {t("transactions.review.start")}
+                    </button>
+                  </div>
+                </div>
+              )}
               <TransactionsTable
                 transactions={transactions || []}
                 showSelection
@@ -459,6 +481,13 @@ export function Transactions() {
           )}
         </div>
       </div>
+
+      <TagReviewQueue
+        isOpen={reviewOpen && !!transactions}
+        onClose={() => setReviewOpen(false)}
+        transactions={transactions ?? []}
+        categoryIcons={categoryIcons}
+      />
 
       <TransactionFormModal
         isOpen={isCreateModalOpen}

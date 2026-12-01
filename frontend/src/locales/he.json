@@ -1,5 +1,6 @@
 {
   "common": {
+    "done": "סיום",
     "save": "שמור",
     "cancel": "ביטול",
     "delete": "מחק",
@@ -510,6 +511,29 @@
     }
   },
   "transactions": {
+    "uncategorizedCount_one": "תנועה אחת לתיוג",
+    "uncategorizedCount_two": "{{count}} תנועות לתיוג",
+    "uncategorizedCount_many": "{{count}} תנועות לתיוג",
+    "uncategorizedCount_other": "{{count}} תנועות לתיוג",
+    "review": {
+      "title": "תיוג תנועות",
+      "progress": "{{current}} מתוך {{total}}",
+      "taggedSoFar": "{{count}} תויגו",
+      "suggestionsRule": "הצעות לפי הכללים והתיוגים הקודמים שלך",
+      "suggestions": "כך תייגת את בית העסק הזה בעבר",
+      "orPick": "או לבחור אחרת",
+      "pick": "בחירת קטגוריה",
+      "always": "לתייג תמיד את בית העסק הזה כך",
+      "alwaysHint": "שומר כלל תיוג אוטומטי לתיאורים שמכילים",
+      "skip": "דילוג",
+      "apply": "החלה",
+      "noDescription": "ללא תיאור",
+      "doneTitle": "הכול מתויג",
+      "doneSummary": "{{tagged}} מתוך {{total}} תויגו בסבב הזה.",
+      "ruleFailed": "התנועה תויגה, אך הכלל לא נשמר",
+      "start": "מעבר אחת־אחת",
+      "showInTable": "הצגה בטבלה"
+    },
     "title": "תנועות",
     "subtitle": "צפה ונהל את התנועות שלך",
     "table": {
@@ -628,8 +652,6 @@
     "currentBalance": "יתרה נוכחית",
     "addEnvelope": "הוסף מעטפה",
     "confirmDeleteEnvelope": "למחוק מעטפת מזומן \"{{name}}\"?",
-    "uncategorizedCount": "תנועות ללא קטגוריה",
-    "clickToFilter": "לחץ לסינון",
     "addTransaction": "הוסף תנועה",
     "noMatchingTransactions": "אין תנועות תואמות.",
     "noTransactionsFound": "לא נמצאו תנועות.",

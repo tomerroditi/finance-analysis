@@ -89,7 +89,7 @@ export function NeedsYouSection() {
         count: untagged,
         label: t("dashboard.needsYou.uncategorized"),
         detail: t("dashboard.needsYou.uncategorizedDetail"),
-        to: "/transactions?untagged=1",
+        to: "/transactions?untagged=1&review=1",
       });
     }
 

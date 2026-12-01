@@ -1,5 +1,6 @@
 {
   "common": {
+    "done": "Done",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
@@ -504,6 +505,27 @@
     }
   },
   "transactions": {
+    "uncategorizedCount_one": "{{count}} transaction to categorize",
+    "uncategorizedCount_other": "{{count}} transactions to categorize",
+    "review": {
+      "title": "Categorize transactions",
+      "progress": "{{current}} of {{total}}",
+      "taggedSoFar": "{{count}} categorized",
+      "suggestionsRule": "Suggested by your rules and earlier tags",
+      "suggestions": "You tagged this merchant before",
+      "orPick": "Or pick another",
+      "pick": "Pick a category",
+      "always": "Always tag this merchant like this",
+      "alwaysHint": "Saves an auto-tagging rule for descriptions containing",
+      "skip": "Skip",
+      "apply": "Apply",
+      "noDescription": "No description",
+      "doneTitle": "All caught up",
+      "doneSummary": "{{tagged}} of {{total}} categorized in this pass.",
+      "ruleFailed": "Tagged, but the rule could not be saved",
+      "start": "Review one by one",
+      "showInTable": "Show in table"
+    },
     "title": "Transactions",
     "subtitle": "View and manage your transactions",
     "table": {
@@ -622,8 +644,6 @@
     "currentBalance": "Current Balance",
     "addEnvelope": "Add Envelope",
     "confirmDeleteEnvelope": "Delete cash envelope \"{{name}}\"?",
-    "uncategorizedCount": "uncategorized transactions",
-    "clickToFilter": "click to filter",
     "addTransaction": "Add Transaction",
     "noMatchingTransactions": "No matching transactions.",
     "noTransactionsFound": "No transactions found.",
