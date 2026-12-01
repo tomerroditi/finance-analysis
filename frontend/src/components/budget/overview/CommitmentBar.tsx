@@ -168,9 +168,15 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
     });
   }
 
-  const legend = hideFreeInLegend
-    ? segments.filter((segment) => segment.key !== "free")
-    : segments;
+  // With no confirmed recurring charge the fixed pair is 0 ₪ twice — a row of
+  // zeros that reads as broken. The legend then names only what has a value
+  // (the hero's nudge says how to fill the rest in).
+  const noFixedSplit = fixedCount === 0 && chargesDue.length === 0 && fixed === 0 && committed === 0;
+  const legend = segments.filter(
+    (segment) =>
+      !(hideFreeInLegend && segment.key === "free") &&
+      !(noFixedSplit && (segment.key === "fixed" || segment.key === "committed")),
+  );
 
   return (
     <div data-testid="budget-commitment-bar">

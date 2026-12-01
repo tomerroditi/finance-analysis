@@ -322,8 +322,8 @@ test.describe("Budget", () => {
       await expect(page.getByTestId(`commitment-segment-${key}`).first()).toBeAttached();
     }
     // Both fixed parts are named as one pair: what was charged, what is still to come.
-    await expect(bar.getByText("Fixed, charged")).toBeVisible();
-    await expect(bar.getByText("Fixed, committed")).toBeVisible();
+    await expect(bar.getByText("Bills paid")).toBeVisible();
+    await expect(bar.getByText("Bills still due")).toBeVisible();
 
     // --- One answer leads the page, and the legend does not repeat it ---
     await expect(page.getByTestId("overview-headline")).toHaveText(/₪/);
