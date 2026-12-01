@@ -80,6 +80,10 @@
     "stepProgressLabel": "Onboarding progress"
   },
   "sidebar": {
+    "sectionToday": "Today",
+    "sectionSpending": "Spending",
+    "sectionWealth": "Wealth",
+    "sectionSetup": "Setup",
     "logo": "Finance",
     "dashboard": "Dashboard",
     "transactions": "Transactions",

@@ -22,7 +22,7 @@ export function Layout() {
       <main
         className={`transition-all duration-300 ${
           sidebarOpen ? "md:ms-64" : "md:ms-20"
-        } ms-0 pt-10 md:pt-0`}
+        } ms-0 pt-10 pb-14 md:pt-0 md:pb-0`}
       >
         <div className="p-1.5">
           <DemoSandboxNotice />

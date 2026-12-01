@@ -10,6 +10,7 @@
   --surface-base: #1e293b;
   --surface-light: #334155;
   --text: #f8fafc;
+  --text-default: var(--text);
   --text-muted: #94a3b8;
   --danger: #ef4444;
   --warning: #f59e0b;
@@ -76,6 +77,14 @@ button, [role="button"], nav {
     opacity: 0.85;
     transition: transform 0.05s, opacity 0.05s;
   }
+}
+
+/* A scrolling strip with no visible scrollbar (tab rows on phones). */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Custom scrollbar */

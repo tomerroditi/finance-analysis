@@ -80,6 +80,10 @@
     "stepProgressLabel": "התקדמות הכוונה ראשונית"
   },
   "sidebar": {
+    "sectionToday": "היום",
+    "sectionSpending": "הוצאות",
+    "sectionWealth": "הון",
+    "sectionSetup": "הגדרה",
     "logo": "פיננסים",
     "dashboard": "לוח בקרה",
     "transactions": "תנועות",
