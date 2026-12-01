@@ -169,7 +169,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
     const modal = page.getByRole("dialog");
     const typeButton = modal.getByRole("button", { name: "Keren Hishtalmut" });
     await expect(typeButton).toBeVisible();
-    await expect(modal.getByText("Set by the scraped policy")).toBeVisible();
+    await expect(modal.getByText("Set by the synced policy")).toBeVisible();
 
     // Clicking the locked trigger must not open the option list — the
     // component disables it via a JS guard rather than the HTML `disabled`

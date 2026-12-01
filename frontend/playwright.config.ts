@@ -77,6 +77,7 @@ const READ_ONLY_SPECS = [
   "**/dashboard-insights-strip.spec.ts",
   "**/dashboard-lazy-cards.spec.ts",
   "**/dashboard-mobile-kpis.spec.ts",
+  "**/command-palette.spec.ts",
   "**/data-flow.spec.ts",
   "**/flows/demo-mode-isolation.spec.ts",
   "**/income-expenses-touch.spec.ts",

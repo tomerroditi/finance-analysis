@@ -32,6 +32,9 @@ interface Props {
   /** Swap a row with its neighbour; only reorderable sections offer it. */
   onMoveRow?: (section: SectionSpec, row: number, to: number) => void;
   links?: TrackedLinks;
+  /** Show only the section's title (and its row count); the page owns which are open. */
+  collapsed?: boolean;
+  onToggle?: (key: string) => void;
 }
 
 const inputClass =
@@ -184,6 +187,8 @@ export function ScenarioSection({
   onRemoveRow,
   onMoveRow,
   links,
+  collapsed = false,
+  onToggle,
 }: Props) {
   const { t } = useTranslation();
   if (section.visibleWhen && !holds(section.visibleWhen, fields)) return null;
@@ -197,18 +202,32 @@ export function ScenarioSection({
       className="space-y-3 p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]"
       data-testid={`fire-section-${section.key}`}
     >
-      <div>
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 text-start"
+        aria-expanded={!collapsed}
+        data-testid={`fire-toggle-${section.key}`}
+        onClick={() => onToggle?.(section.key)}
+      >
         <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
           {t(section.titleKey)}
         </h3>
-        {hintKey && (
-          <p className="text-xs text-[var(--text-muted)] mt-1" data-testid={`fire-hint-${section.key}`}>
-            {t(hintKey)}
-          </p>
-        )}
-      </div>
+        <span className="flex shrink-0 items-center gap-2 text-xs text-[var(--text-muted)]">
+          {collapsed && repeatable && (
+            <span dir="ltr" className="rounded-full bg-[var(--surface-light)] px-2 py-0.5 tabular-nums">
+              {rowCount}
+            </span>
+          )}
+          {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+        </span>
+      </button>
+      {!collapsed && hintKey && (
+        <p className="text-xs text-[var(--text-muted)]" data-testid={`fire-hint-${section.key}`}>
+          {t(hintKey)}
+        </p>
+      )}
 
-      {!repeatable && (
+      {!collapsed && !repeatable && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {section.fields
             .filter((field) => field.kind !== "hidden" && isFieldVisible(field, fields))
@@ -226,7 +245,7 @@ export function ScenarioSection({
         </div>
       )}
 
-      {repeatable && (
+      {!collapsed && repeatable && (
         <div className="space-y-3">
           {Array.from({ length: rowCount }, (_, index) => index + 1).map((row) => (
             <div

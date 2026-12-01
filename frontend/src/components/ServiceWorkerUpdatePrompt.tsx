@@ -51,7 +51,7 @@ export function ServiceWorkerUpdatePrompt() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 inset-x-4 md:inset-x-auto md:end-6 md:bottom-6 z-50 flex justify-center md:justify-end pointer-events-none"
+      className="fixed bottom-[4.5rem] inset-x-4 md:inset-x-auto md:end-6 md:bottom-6 z-50 flex justify-center md:justify-end pointer-events-none"
     >
       <div className="pointer-events-auto w-full md:w-auto md:max-w-sm flex items-start gap-3 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]/95 backdrop-blur-xl shadow-2xl p-4">
         <div className="shrink-0 mt-0.5 text-[var(--primary)]">

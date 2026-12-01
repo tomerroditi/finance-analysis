@@ -5,9 +5,11 @@ interface AppState {
   sidebarOpen: boolean;
   toggleSidebar: () => void;
 
-  // Mobile sidebar overlay
-  mobileSidebarOpen: boolean;
-  setMobileSidebarOpen: (open: boolean) => void;
+  // Overlays opened from more than one place (navigation, command palette)
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  paletteOpen: boolean;
+  setPaletteOpen: (open: boolean) => void;
 
   // Selected filters
   selectedYear: number;
@@ -27,9 +29,10 @@ export const useAppStore = create<AppState>((set) => ({
   sidebarOpen: true,
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 
-  // Mobile sidebar
-  mobileSidebarOpen: false,
-  setMobileSidebarOpen: (open) => set({ mobileSidebarOpen: open }),
+  settingsOpen: false,
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+  paletteOpen: false,
+  setPaletteOpen: (open) => set({ paletteOpen: open }),
 
   // Filters - default to current month/year
   selectedYear: new Date().getFullYear(),

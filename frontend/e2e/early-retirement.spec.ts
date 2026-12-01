@@ -30,6 +30,15 @@ test.describe("Early retirement plan", () => {
     await expect(sections.first()).toBeVisible();
     // The partner's pension appears only once a partner is included.
     await expect(sections).toHaveCount(12);
+    // Only the sections that set the question start open; the account detail
+    // is folded, each showing how many rows it holds.
+    await expect(page.getByTestId("fire-toggle-problem")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("fire-toggle-keren")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("fire-toggle-keren")).toContainText("3");
+    await expect(page.locator('[data-testid^="fire-row-keren-"]')).toHaveCount(0);
+    await page.getByTestId("fire-toggle-keren").click();
+    await expect(page.locator('[data-testid^="fire-row-keren-"]')).toHaveCount(3);
+    await page.getByTestId("fire-toggle-all").click();
     await expect(page.locator('[data-testid="fire-row-portfolio-1"]')).toBeVisible();
     await expect(page.locator('[data-testid^="fire-row-keren-"]')).toHaveCount(3);
     await expect(page.locator('[data-testid^="fire-row-loan-"]')).toHaveCount(3);
@@ -168,6 +177,7 @@ test.describe("Early retirement plan", () => {
     page,
   }) => {
     await navigateTo(page, "/early-retirement");
+    await page.getByTestId("fire-toggle-all").click();
     const cash = page
       .locator('[data-testid="fire-section-cash"]')
       .getByRole("spinbutton")
@@ -208,6 +218,11 @@ test.describe("Early retirement plan", () => {
         await page.addInitScript((l) => localStorage.setItem("language", l), lang);
         await navigateTo(page, "/early-retirement");
         await expect(page.getByTestId("fire-verdict")).toBeVisible({ timeout: 60_000 });
+        // The folded sections stay open across the reload into the second
+        // language, so open them only when they are closed.
+        if ((await page.getByTestId("fire-toggle-cash").getAttribute("aria-expanded")) === "false") {
+          await page.getByTestId("fire-toggle-all").tap();
+        }
         // Closed help panels used to keep their full width in layout, so every
         // icon near the end edge pushed the page wider than the screen.
         expect(await overflow(), `${lang}: closed help`).toBe(0);

@@ -124,7 +124,7 @@ test.describe("Scraping state survives navigation", () => {
     const card = cardFor(page);
     await expect(card).toBeVisible();
 
-    await card.getByTitle(/Scrape This Source|שלוף מקור זה/).click();
+    await card.getByTitle(/Sync This Source|שלוף מקור זה/).click();
     await expect(card.getByPlaceholder(/Code|קוד/)).toBeVisible({
       timeout: 10_000,
     });
@@ -148,7 +148,7 @@ test.describe("Scraping state survives navigation", () => {
       timeout: 10_000,
     });
     await expect(
-      cardFor(page).getByTitle(/Abort Scraping|הפסק שליפה/),
+      cardFor(page).getByTitle(/Stop Sync|הפסק שליפה/),
     ).toBeVisible();
   });
 
@@ -188,9 +188,9 @@ test.describe("Scraping state survives navigation", () => {
 
     await navigateTo(page, "/data-sources");
     await expect(cardFor(page)).toBeVisible();
-    await cardFor(page).getByTitle(/Scrape This Source|שלוף מקור זה/).click();
+    await cardFor(page).getByTitle(/Sync This Source|שלוף מקור זה/).click();
     await expect(
-      cardFor(page).getByTitle(/Abort Scraping|הפסק שליפה/),
+      cardFor(page).getByTitle(/Stop Sync|הפסק שליפה/),
     ).toBeVisible({ timeout: 10_000 });
 
     // Leave in-app, then let the scrape fail while the page is unmounted.

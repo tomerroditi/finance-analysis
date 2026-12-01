@@ -2,37 +2,109 @@ import { test, expect } from "@playwright/test";
 import { enableDemoMode } from "./helpers";
 
 /**
- * On mobile, the utility entries from the desktop sidebar footer — Budget
- * Alerts, Settings and Data Flow — live only in the top bar. The menu drawer
- * holds page links alone.
+ * On a phone the app is four sections — Today, Spending, Wealth, Setup — one
+ * bottom tab each. The top bar lists the current section's pages and holds
+ * the utilities (Budget Alerts, Settings); there is no menu drawer.
  */
-test.describe("mobile top bar", () => {
+test.describe("mobile navigation", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
 
-  test("utilities sit in the top bar, not the menu drawer", async ({ page }) => {
+  test("bottom tabs switch sections, the top bar lists the section's pages", async ({ page }) => {
     await page.goto("/");
 
     const topBar = page.getByTestId("mobile-top-bar");
+    const tabBar = page.getByTestId("mobile-tab-bar");
     await expect(topBar).toBeVisible();
     await expect(topBar.getByRole("button", { name: "Settings" })).toBeVisible();
     await expect(topBar.getByRole("button", { name: /Budget Alerts/i })).toBeVisible();
-    const dataFlowLink = topBar.getByRole("link", { name: "Data Flow" });
-    await expect(dataFlowLink).toBeVisible();
+    // The dashboard is a one-page section: no page tabs in the top bar.
+    await expect(page.getByTestId("mobile-section-tabs")).toHaveCount(0);
+    await expect(tabBar.getByRole("link", { name: /Today/ })).toHaveAttribute("aria-current", "page");
 
-    await topBar.getByTestId("mobile-menu-button").click();
-    const drawer = page.getByTestId("mobile-menu-drawer");
-    await expect(drawer.getByRole("link", { name: "Transactions" })).toBeVisible();
-    await expect(drawer.getByText("Settings", { exact: true })).toHaveCount(0);
-    await expect(drawer.getByText("Budget Alerts", { exact: true })).toHaveCount(0);
-    await expect(drawer.getByText("Data Flow", { exact: true })).toHaveCount(0);
-    await drawer.getByRole("button").first().click();
-    await expect(drawer).toHaveCount(0);
+    await tabBar.getByRole("link", { name: /Spending/ }).click();
+    await expect(page).toHaveURL(/\/transactions$/);
+    const sectionTabs = page.getByTestId("mobile-section-tabs");
+    await expect(sectionTabs.getByRole("link")).toHaveText(["Transactions", "Budget", "Categories"]);
 
-    await dataFlowLink.click();
+    // On a phone the transactions are a two-line list, not a table that has
+    // to be scrolled sideways to reach the amount; search narrows it.
+    await expect(page.getByTestId("recent-tx-date").first()).toBeVisible({ timeout: 45_000 });
+    await expect(page.locator("table")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Search descriptions..." }).fill("zzz-no-such-merchant");
+    await expect(page.getByTestId("recent-tx-date")).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Search descriptions..." }).fill("");
+    await expect(page.getByTestId("recent-tx-date").first()).toBeVisible();
+
+    // The table's filters work here too. Amounts are matched by size,
+    // whatever their sign, and a toggle picks expenses or income.
+    const filtersToggle = page.getByTestId("phone-filters-toggle");
+    await filtersToggle.click();
+    await page.getByPlaceholder("Min").fill("200");
+    await page.getByPlaceholder("Max").fill("400");
+    await expect(filtersToggle).toContainText("2");
+    const shown = page.getByTestId("phone-filter-count");
+    await expect(shown).toHaveText(/Showing \d+ of \d+/);
+    const counts = async () => (await shown.textContent())!.match(/\d+/g)!.map(Number);
+    const [inRange, total] = await counts();
+    expect(inRange).toBeGreaterThan(0);
+    expect(inRange).toBeLessThan(total);
+    const listedAmounts = () =>
+      page
+        .locator('[data-testid="recent-tx-date"] ~ div span[dir="ltr"]')
+        .evaluateAll((els) =>
+          els.slice(0, 8).map((el) => Number(el.textContent!.replace(/[^\d.-]/g, ""))),
+        );
+
+    const direction = page.getByTestId("filter-direction");
+    await direction.getByRole("button", { name: "Expenses" }).click();
+    await expect(filtersToggle).toContainText("3");
+    const [expensesInRange] = await counts();
+    const expenses = await listedAmounts();
+    expect(expenses.length).toBeGreaterThan(0);
+    for (const amount of expenses) {
+      expect(amount).toBeLessThanOrEqual(-200);
+      expect(amount).toBeGreaterThanOrEqual(-401);
+    }
+
+    // Income of the same size is the rest of the range, and never negative.
+    await direction.getByRole("button", { name: "Income" }).click();
+    const [incomeInRange] = await counts();
+    expect(expensesInRange + incomeInRange).toBe(inRange);
+    for (const amount of await listedAmounts()) expect(amount).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Clear All Filters" }).click();
+    await expect(shown).toHaveCount(0);
+    await filtersToggle.click();
+
+    await sectionTabs.getByRole("link", { name: "Budget" }).click();
+    await expect(page).toHaveURL(/\/budget$/);
+    await expect(tabBar.getByRole("link", { name: /Spending/ })).toHaveAttribute("aria-current", "page");
+
+    await tabBar.getByRole("link", { name: /Wealth/ }).click();
+    await expect(page).toHaveURL(/\/investments$/);
+    await expect(sectionTabs.getByRole("link")).toHaveText([
+      "Investments",
+      "Pension Savings",
+      "Liabilities",
+      "Early Retirement",
+    ]);
+
+    await tabBar.getByRole("link", { name: /Setup/ }).click();
+    await expect(page).toHaveURL(/\/data-sources$/);
+    await sectionTabs.getByRole("link", { name: "Data Flow" }).click();
     await expect(page).toHaveURL(/\/data-flow$/);
+
+    // The tab bar never covers the end of a page: the content clears it.
+    const overlap = await page.evaluate(() => {
+      window.scrollTo(0, document.body.scrollHeight);
+      const bar = document.querySelector('[data-testid="mobile-tab-bar"]')!.getBoundingClientRect();
+      const main = document.querySelector("main")!;
+      const content = main.firstElementChild!.getBoundingClientRect();
+      return content.bottom - bar.top;
+    });
+    expect(overlap).toBeLessThanOrEqual(2);
   });
 });

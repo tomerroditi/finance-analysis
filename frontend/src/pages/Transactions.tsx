@@ -2,13 +2,18 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { transactionsApi, cashBalancesApi, type PendingRefund, type RefundLink } from "../services/api";
+import { transactionsApi, cashBalancesApi, taggingApi, type PendingRefund, type RefundLink } from "../services/api";
+import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { useAppStore } from "../stores/appStore";
 import { TransactionsTable } from "../components/TransactionsTable";
 import RefundsView from "../components/transactions/RefundsView";
 import { pendingRefundsApi } from "../services/api";
-import { Plus, Trash2, DollarSign, X } from "lucide-react";
+import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
+import { FilterPanel } from "../components/transactions/FilterPanel";
+import { useTransactionFilters } from "../hooks/useTransactionFilters";
+import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
@@ -266,6 +271,8 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
   );
 }
 
+const EMPTY_ROWS: Transaction[] = [];
+
 export function Transactions() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -280,6 +287,10 @@ export function Transactions() {
     () => searchParams.get("untagged") === "1",
   );
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
+  // `?review=1` opens the one-at-a-time tagging queue — the dashboard's
+  // "to categorize" row lands here.
+  const [reviewOpen, setReviewOpen] = useState(() => searchParams.get("review") === "1");
+  const isPhone = useMediaQuery("(max-width: 767px)");
   const qk = useQueryKeys();
   const { isDemoMode } = useDemoMode();
 
@@ -344,6 +355,39 @@ export function Transactions() {
     });
     return map;
   }, [pendingRefunds]);
+
+  const uncategorizedCount =
+    transactions?.filter((tx) => !tx.category || tx.category === "Uncategorized").length ?? 0;
+
+  const { data: categoryIcons } = useQuery({
+    queryKey: qk.tagging.icons(),
+    queryFn: () => taggingApi.getIcons().then((res) => res.data),
+    enabled: reviewOpen || isPhone,
+  });
+
+  // A phone gets the dashboard's feed instead of the table: a row there is
+  // two lines with its actions under a tap, where the table's seven columns
+  // need sideways scrolling to reach the amount.
+  // `?q=` opens the page already searched — the command palette's merchant
+  // results land here.
+  const urlSearch = searchParams.get("q") ?? "";
+  // The phone list filters through the same hook as the table, so a filter
+  // means the same thing on both: text over description, category, tag and
+  // account, plus the amount, date, account, category and tag filters.
+  const {
+    filters: phoneFilters,
+    filteredTransactions: phoneRows,
+    options: phoneFilterOptions,
+    activeFilterCount: phoneFilterCount,
+    updateFilters: updatePhoneFilters,
+    resetFilters: resetPhoneFilters,
+  } = useTransactionFilters(transactions ?? EMPTY_ROWS);
+  const [phoneFiltersOpen, setPhoneFiltersOpen] = useState(false);
+  const [seenUrlSearch, setSeenUrlSearch] = useState<string | null>(null);
+  if (seenUrlSearch !== urlSearch) {
+    setSeenUrlSearch(urlSearch);
+    if (urlSearch || seenUrlSearch !== null) updatePhoneFilters({ filterText: urlSearch });
+  }
 
   const services = [
     { value: "all", label: t("common.all") },
@@ -420,45 +464,147 @@ export function Transactions() {
           ) : (
             <>
               {selectedService === "cash" && <CashBalancesCard queryClient={queryClient} />}
-              {(() => {
-                const uncategorizedCount = transactions?.filter(
-                  (t: { category?: string }) => !t.category || t.category === "Uncategorized"
-                ).length ?? 0;
-                return uncategorizedCount > 0 && (
-                  <button
-                    onClick={() => setFilterOnlyUntagged(true)}
-                    className="w-full bg-amber-500/10 border border-amber-500/30 rounded-lg px-4 py-2.5 text-sm text-amber-400 hover:bg-amber-500/20 transition-colors text-start mb-4"
-                  >
-                    <strong>{t("transactions.uncategorizedCount", { count: uncategorizedCount })}</strong> — {t("transactions.clickToFilter")}
-                  </button>
-                );
-              })()}
-              <TransactionsTable
-                transactions={transactions || []}
-                showSelection
-                showBulkActions
-                showActions
-                showDelete
-                showFilter
-                showSplitParentsFilter
-                showWithoutRuleFilter
-                includeSplitParents={includeSplitParents}
-                onIncludeSplitParentsChange={setIncludeSplitParents}
-                rowsPerPage={100}
-                rowsPerPageOptions={[10, 50, 100, 500, 1000]}
-                pendingRefundsMap={pendingRefundsMap}
-                refundLinksMap={refundLinksMap}
-                onlyUntagged={filterOnlyUntagged}
-                onAddTransaction={
-                  (selectedService === "cash" || selectedService === "manual_investments")
-                    ? () => setIsCreateModalOpen(true)
-                    : undefined
-                }
-              />
+              {uncategorizedCount > 0 && (
+                <div
+                  data-testid="uncategorized-banner"
+                  className="mb-4 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-400"
+                >
+                  <strong>{t("transactions.uncategorizedCount", { count: uncategorizedCount })}</strong>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setFilterOnlyUntagged(true)}
+                      className="rounded-lg px-3 py-1.5 font-medium transition-colors hover:bg-amber-500/20"
+                    >
+                      {t("transactions.review.showOnly")}
+                    </button>
+                    <button
+                      onClick={() => setReviewOpen(true)}
+                      className="flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 font-semibold transition-colors hover:bg-amber-500/30"
+                    >
+                      <ListChecks size={16} /> {t("transactions.review.start")}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {isPhone ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <label className="relative block min-w-0 flex-1">
+                      <Search
+                        size={14}
+                        className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+                      />
+                      <input
+                        type="text"
+                        inputMode="search"
+                        enterKeyHint="search"
+                        autoComplete="off"
+                        value={phoneFilters.filterText}
+                        onChange={(e) => updatePhoneFilters({ filterText: e.target.value })}
+                        placeholder={t("transactions.filters.search")}
+                        aria-label={t("transactions.filters.search")}
+                        className="w-full rounded-lg border border-[var(--surface-light)] bg-[var(--background)] py-1.5 pe-3 ps-8 text-sm outline-none focus:border-[var(--primary)]"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="phone-filters-toggle"
+                      aria-expanded={phoneFiltersOpen}
+                      onClick={() => setPhoneFiltersOpen((open) => !open)}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                        phoneFiltersOpen || phoneFilterCount > 0
+                          ? "border-[var(--primary)]/50 bg-[var(--primary)]/10 text-[var(--primary)]"
+                          : "border-[var(--surface-light)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      <SlidersHorizontal size={14} />
+                      {t("transactions.filters.title")}
+                      {phoneFilterCount > 0 && (
+                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-white">
+                          {phoneFilterCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                  {phoneFiltersOpen && (
+                    <FilterPanel
+                      compact
+                      filters={phoneFilters}
+                      options={phoneFilterOptions}
+                      onFilterChange={updatePhoneFilters}
+                      onReset={resetPhoneFilters}
+                      activeFilterCount={phoneFilterCount}
+                    />
+                  )}
+                  {(phoneFilters.filterText || phoneFilterCount > 0) && (
+                    <p data-testid="phone-filter-count" className="px-1 text-xs text-[var(--text-muted)]">
+                      {t("transactions.filters.showingCount", {
+                        shown: phoneRows.length,
+                        total: transactions?.length ?? 0,
+                      })}
+                    </p>
+                  )}
+                <RecentTransactionsFeed
+                  embedded
+                  fullPage
+                  transactions={phoneRows}
+                  categoryIcons={categoryIcons}
+                  isLoading={false}
+                  pendingRefundsMap={pendingRefundsMap}
+                  refundLinksMap={refundLinksMap}
+                  initialOnlyUntagged={filterOnlyUntagged}
+                  key={filterOnlyUntagged ? "untagged" : "all"}
+                  filterExtras={
+                    <>
+                      {(selectedService === "cash" || selectedService === "manual_investments") && (
+                        <button
+                          type="button"
+                          onClick={() => setIsCreateModalOpen(true)}
+                          className="flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-semibold text-white"
+                        >
+                          <Plus size={14} /> {t("common.add")}
+                        </button>
+                      )}
+                    </>
+                  }
+                />
+                </div>
+              ) : (
+                <TransactionsTable
+                  transactions={transactions || []}
+                  showSelection
+                  showBulkActions
+                  showActions
+                  showDelete
+                  showFilter
+                  showSplitParentsFilter
+                  showWithoutRuleFilter
+                  includeSplitParents={includeSplitParents}
+                  onIncludeSplitParentsChange={setIncludeSplitParents}
+                  rowsPerPage={100}
+                  rowsPerPageOptions={[10, 50, 100, 500, 1000]}
+                  pendingRefundsMap={pendingRefundsMap}
+                  refundLinksMap={refundLinksMap}
+                  onlyUntagged={filterOnlyUntagged}
+                  searchText={urlSearch}
+                  onAddTransaction={
+                    (selectedService === "cash" || selectedService === "manual_investments")
+                      ? () => setIsCreateModalOpen(true)
+                      : undefined
+                  }
+                />
+              )}
             </>
           )}
         </div>
       </div>
+
+      <TagReviewQueue
+        isOpen={reviewOpen && !!transactions}
+        onClose={() => setReviewOpen(false)}
+        transactions={transactions ?? []}
+        categoryIcons={categoryIcons}
+      />
 
       <TransactionFormModal
         isOpen={isCreateModalOpen}

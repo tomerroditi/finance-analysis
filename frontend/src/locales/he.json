@@ -1,5 +1,6 @@
 {
   "common": {
+    "done": "סיום",
     "save": "שמור",
     "cancel": "ביטול",
     "delete": "מחק",
@@ -79,7 +80,27 @@
     "skipForNow": "דלג לעת עתה",
     "stepProgressLabel": "התקדמות הכוונה ראשונית"
   },
+  "commandPalette": {
+    "title": "חיפוש ופקודות",
+    "open": "חיפוש",
+    "searchPlaceholder": "חיפוש עמודים, פעולות, בתי עסק...",
+    "pages": "עמודים",
+    "actions": "פעולות",
+    "merchants": "בתי עסק",
+    "noResults": "אין תוצאות",
+    "reviewUntagged": "תיוג תנועות לא מתויגות",
+    "reviewRecurring": "בדיקת חיובים חוזרים",
+    "openRefunds": "פתיחת החזרים",
+    "transactionCount_one": "תנועה אחת",
+    "transactionCount_two": "{{count}} תנועות",
+    "transactionCount_many": "{{count}} תנועות",
+    "transactionCount_other": "{{count}} תנועות"
+  },
   "sidebar": {
+    "sectionToday": "היום",
+    "sectionSpending": "הוצאות",
+    "sectionWealth": "הון",
+    "sectionSetup": "הגדרה",
     "logo": "פיננסים",
     "dashboard": "לוח בקרה",
     "transactions": "תנועות",
@@ -93,6 +114,9 @@
     "dataFlow": "זרימת מידע"
   },
   "settings": {
+    "theme": "ערכת צבעים",
+    "themeDark": "כהה",
+    "themeLight": "בהירה",
     "title": "הגדרות",
     "language": "שפה",
     "english": "English",
@@ -135,6 +159,19 @@
     "beta": "בטא"
   },
   "dashboard": {
+    "needsYou": {
+      "title": "מחכה לך",
+      "subtitle": "החלטות שממתינות, כל אחת במרחק לחיצה",
+      "uncategorized": "תנועות לתיוג",
+      "uncategorizedDetail": "לא נספרות באף תקציב עד שיתויגו",
+      "recurring": "חיובים חוזרים לבדיקה",
+      "recurringDetail": "בחודש, עדיין לא נספרים כקבועים",
+      "budgets": "תקציבים קרובים לתקרה או מעליה",
+      "refunds": "החזרים שעדיין מגיעים לך",
+      "refundsDetail": "צפויים לחזור",
+      "sources": "חשבונות לא מעודכנים",
+      "sourcesDetail": "לא סונכרנו מעל שבוע"
+    },
     "title": "לוח בקרה",
     "subtitle": "תמונת המצב הפיננסית שלך במבט אחד",
     "totalIncome": "סה\"כ הכנסות",
@@ -493,6 +530,29 @@
     }
   },
   "transactions": {
+    "uncategorizedCount_one": "תנועה אחת לתיוג",
+    "uncategorizedCount_two": "{{count}} תנועות לתיוג",
+    "uncategorizedCount_many": "{{count}} תנועות לתיוג",
+    "uncategorizedCount_other": "{{count}} תנועות לתיוג",
+    "review": {
+      "title": "תיוג תנועות",
+      "progress": "{{current}} מתוך {{total}}",
+      "taggedSoFar": "{{count}} תויגו",
+      "suggestionsRule": "הצעות לפי הכללים והתיוגים הקודמים שלך",
+      "suggestions": "כך תייגת את בית העסק הזה בעבר",
+      "orPick": "או לבחור אחרת",
+      "pick": "בחירת קטגוריה",
+      "always": "לתייג תמיד את בית העסק הזה כך",
+      "alwaysHint": "שומר כלל תיוג אוטומטי לתיאורים שמכילים",
+      "skip": "דילוג",
+      "apply": "החלה",
+      "noDescription": "ללא תיאור",
+      "doneTitle": "הכול מתויג",
+      "doneSummary": "{{tagged}} מתוך {{total}} תויגו בסבב הזה.",
+      "ruleFailed": "התנועה תויגה, אך הכלל לא נשמר",
+      "start": "מעבר אחת־אחת",
+      "showOnly": "להציג רק אותן"
+    },
     "title": "תנועות",
     "subtitle": "צפה ונהל את התנועות שלך",
     "table": {
@@ -510,6 +570,11 @@
       "refundNetted": "קוזז מול הרכישה"
     },
     "filters": {
+      "direction": "הוצאות או הכנסות",
+      "direction_all": "הכול",
+      "direction_expense": "הוצאות",
+      "direction_income": "הכנסות",
+      "showingCount": "מוצגות {{shown}} מתוך {{total}}",
       "title": "מסננים",
       "search": "חיפוש בתיאורים...",
       "category": "קטגוריה",
@@ -611,8 +676,6 @@
     "currentBalance": "יתרה נוכחית",
     "addEnvelope": "הוסף מעטפה",
     "confirmDeleteEnvelope": "למחוק מעטפת מזומן \"{{name}}\"?",
-    "uncategorizedCount": "תנועות ללא קטגוריה",
-    "clickToFilter": "לחץ לסינון",
     "addTransaction": "הוסף תנועה",
     "noMatchingTransactions": "אין תנועות תואמות.",
     "noTransactionsFound": "לא נמצאו תנועות.",
@@ -903,8 +966,8 @@
       "closedUnder": "נסגר מתחת לתקציב",
       "dayToDay": "שוטף",
       "expectedBackCount": "{{count}} צפויים לחזור",
-      "fixedCharged": "קבוע, חויב",
-      "fixedCommitted": "קבוע, צפוי לחיוב",
+      "fixedCharged": "חיובים קבועים ששולמו",
+      "fixedCommitted": "חיובים קבועים שעוד צפויים",
       "freeAfterCommitments": "{{amount}} פנויים אחרי התחייבויות",
       "freeToSpend": "פנוי להוצאה",
       "headingOver": "בדרך לחרוג",
@@ -932,7 +995,7 @@
       "tab": "סקירה",
       "unbudgetedSpend": "הוצאה לא מתוקצבת",
       "underBudget": "{{amount}} מתחת לתקציב",
-      "variableSpent": "משתנה, הוצא",
+      "variableSpent": "הוצאות שוטפות",
       "verdictClosed": "ב{{amount}}, ב-{{over}} מתוך {{total}} כללים.",
       "verdictLive": "צפי {{amount}}, {{delta}}.",
       "whereItStands": "איפה החודש עומד",
@@ -2088,6 +2151,10 @@
       "years": "{{years}} שנים"
     },
     "plan": {
+      "assumptions": "הנחות",
+      "assumptionsHint": "מה שעליו בנויה התשובה למעלה. פתחו סעיף כדי לשנות אותו.",
+      "expandAll": "פתיחת הכול",
+      "collapseAll": "סגירת הכול",
       "subtitle": "התוכנית מולאה מהחשבונות שבמעקב. ערכים המסומנים בקישור עוקבים אחרי הנתונים שלך ומתעדכנים איתם; הקלדה עליהם הופכת אותם לשלך.",
       "save": "שמירת תוכנית",
       "saving": "שומר…",

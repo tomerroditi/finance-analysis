@@ -85,7 +85,7 @@ test.describe("Dashboard bank-balance update chip", () => {
     await expect(page.getByText("Fresh Checking")).toBeVisible();
     await expect(page.getByText("Stale Savings")).toBeVisible();
     const staleChip = page.getByRole("button", {
-      name: /scrape first to set balance/i,
+      name: /sync first to set balance/i,
     });
     await expect(staleChip).toBeVisible();
     await expect(staleChip).toBeDisabled();

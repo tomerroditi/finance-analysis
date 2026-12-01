@@ -32,6 +32,17 @@ test.describe("Dashboard", () => {
     await expect(page.getByText(/Net Worth/i).first()).toBeVisible();
     await expect(page.getByText(/Bank Balance/i).first()).toBeVisible();
 
+    // --- Needs you: the waiting decisions sit right under the KPIs, each a
+    // link to where it is made ---
+    const needsYou = page.getByTestId("needs-you");
+    await expect(needsYou).toBeVisible({ timeout: 45_000 });
+    await expect(
+      needsYou.getByTestId("needs-you-recurring").getByRole("link"),
+    ).toHaveAttribute("href", "/?card=recurring");
+    await expect(
+      needsYou.getByTestId("needs-you-refunds").getByRole("button"),
+    ).toBeVisible();
+
     // Chart containers render (Recharts renders into div.recharts-wrapper).
     // Every Recharts chart on the dashboard now sits below the fold and
     // mounts lazily — the card that used to draw one eagerly was "Income by

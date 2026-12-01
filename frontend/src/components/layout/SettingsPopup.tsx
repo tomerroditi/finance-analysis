@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Moon, Sun, X } from "lucide-react";
 import { useDemoMode } from "../../context/DemoModeContext";
 import { useBudgetAlertSettings } from "../../hooks/useBudgetAlertSettings";
 import { useConfirm, useNotify } from "../../context/DialogContext";
+import { useTheme } from "../../hooks/useTheme";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { backupApi, testingApi } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
@@ -39,6 +40,7 @@ export function SettingsPopup({
     setEnabled: setAlertsEnabled,
     setThreshold: setAlertsThreshold,
   } = useBudgetAlertSettings();
+  const { theme, setTheme } = useTheme();
   const confirm = useConfirm();
   const notify = useNotify();
   const queryClient = useQueryClient();
@@ -205,6 +207,31 @@ export function SettingsPopup({
             >
               עברית
             </span>
+          </div>
+        </div>
+
+        {/* Theme */}
+        <div>
+          <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+            {t("settings.theme")}
+          </label>
+          <div className="flex bg-[var(--surface-light)] rounded-lg p-1" data-testid="theme-toggle">
+            {(["dark", "light"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={theme === option}
+                onClick={() => setTheme(option)}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors ${
+                  theme === option
+                    ? "bg-[var(--primary)] text-white shadow-sm"
+                    : "text-[var(--text-muted)]"
+                }`}
+              >
+                {option === "dark" ? <Moon size={14} /> : <Sun size={14} />}
+                {t(option === "dark" ? "settings.themeDark" : "settings.themeLight")}
+              </button>
+            ))}
           </div>
         </div>
 

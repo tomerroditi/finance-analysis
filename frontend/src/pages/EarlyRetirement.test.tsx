@@ -5,8 +5,14 @@ import { renderWithProviders } from "../test-utils";
 import { server } from "../mocks/server";
 import { mockFireProjection } from "../mocks/handlers";
 import { EarlyRetirement } from "./EarlyRetirement";
+import { SECTIONS } from "../components/fire/schema";
 
+/** Render the page with every section unfolded, as a user who opened them all. */
 async function renderPage() {
+  window.localStorage.setItem(
+    "fa.fire.openSections",
+    JSON.stringify(SECTIONS.map((section) => section.key)),
+  );
   renderWithProviders(<EarlyRetirement />);
   await screen.findByTestId("fire-row-portfolio-1");
 }
@@ -17,6 +23,19 @@ function cashInput() {
 }
 
 describe("EarlyRetirement", () => {
+  it("starts with the account detail folded, and remembers what was opened", async () => {
+    window.localStorage.removeItem("fa.fire.openSections");
+    renderWithProviders(<EarlyRetirement />);
+    const toggle = await screen.findByTestId("fire-toggle-portfolio");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("fire-row-portfolio-1")).toBeNull();
+    expect(screen.getByTestId("fire-toggle-problem")).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(toggle);
+    expect(await screen.findByTestId("fire-row-portfolio-1")).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("fa.fire.openSections")!)).toContain("portfolio");
+  });
+
   it("fills the form from the plan and shows the saved projection", async () => {
     await renderPage();
     const row = screen.getByTestId("fire-row-portfolio-1");

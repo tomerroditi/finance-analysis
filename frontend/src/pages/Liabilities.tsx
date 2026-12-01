@@ -644,7 +644,7 @@ export function Liabilities() {
                       dataKey="__total"
                       name={t("liabilities.totalDebt")}
                       type="monotone"
-                      stroke="#f8fafc"
+                      stroke="var(--text)"
                       strokeWidth={3}
                       dot={false}
                       connectNulls
@@ -671,7 +671,7 @@ export function Liabilities() {
                 showLegend
                 labelMode="percent"
                 centerLabel={
-                  <span className="text-base font-semibold text-[#f8fafc]">
+                  <span className="text-base font-semibold text-[var(--text)]">
                     {formatCurrency(totalDebt)}
                   </span>
                 }
