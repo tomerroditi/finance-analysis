@@ -17,7 +17,7 @@ import { Skeleton } from "../common/Skeleton";
 import { ForwardArrow } from "../common/ForwardArrow";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useBudgetTrend } from "../../hooks/useBudgetTrend";
-import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
+import { monthMayStillChange, useBudgetFreshness } from "../../hooks/useBudgetFreshness";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { useIsAnyScraping } from "../../stores/scrapingStore";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
@@ -145,19 +145,16 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const isCurrentMonth =
     year === today.getFullYear() && month === today.getMonth() + 1;
 
-  // Same gate the Monthly tab applies: a month can only be short of data if it
-  // ends on or after the oldest sync. As the landing tab, the Overview has to
-  // carry this warning — it was the first thing the page said before, and
-  // moving the landing tab must not quietly drop it.
+  // As the landing tab, the Overview has to carry the freshness warning — it
+  // was the first thing the page said before, and moving the landing tab must
+  // not quietly drop it.
   const viewedIndex = year * 12 + (month - 1);
   const currentIndex = today.getFullYear() * 12 + today.getMonth();
-  const monthEnd = new Date(year, month, 0, 23, 59, 59, 999).getTime();
-  const monthCouldBeIncomplete =
-    viewedIndex <= currentIndex &&
-    (isCurrentMonth ||
-      (freshness.oldestSyncDate !== null &&
-        monthEnd >= new Date(freshness.oldestSyncDate).getTime()));
-  const showFreshness = freshness.hasScrapableAccounts && monthCouldBeIncomplete;
+  const showFreshness = monthMayStillChange(freshness, year, month, today);
+  // A past month is closed only once every account has synced past its end;
+  // until then transactions can still land in it, and the freshness chip says
+  // which days are missing.
+  const isSettled = viewedIndex < currentIndex && !showFreshness;
 
   const step = (delta: number) => {
     const next = new Date(year, month - 1 + delta);
@@ -192,7 +189,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
         }}
         todayTitle={t("budget.currentMonth")}
       />
-      {viewedIndex < currentIndex && (
+      {isSettled && (
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium text-[var(--text-muted)] bg-[var(--surface-light)]/40 ${BAR_CONTROL}`}
         >
@@ -317,7 +314,9 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
                   ? t("budget.overview.whereItStands")
                   : status.kind === "notStarted"
                     ? t("budget.overview.notStartedYet", { month: monthLabel })
-                    : t("budget.overview.howItClosed", { month: monthLabel })}
+                    : isSettled
+                      ? t("budget.overview.howItClosed", { month: monthLabel })
+                      : t("budget.overview.soFarNotFinal", { month: monthLabel })}
               </p>
               <p className="flex items-baseline gap-2 flex-wrap">
                 <span

@@ -11,6 +11,7 @@ import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
 import { CommitmentBar } from "../../budget/overview/CommitmentBar";
 import { percentOf, rankRules } from "../../budget/overview/ruleMath";
 import { budgetLink } from "../../../utils/budgetNavigation";
+import { monthMayStillChange, useBudgetFreshness } from "../../../hooks/useBudgetFreshness";
 import { ForwardArrow } from "../../common/ForwardArrow";
 
 /** How many long rules fit the card before it outgrows the dashboard slot. */
@@ -55,6 +56,9 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
     placeholderData: keepPreviousData,
   });
 
+  const freshness = useBudgetFreshness();
+  const notFinal = monthMayStillChange(freshness, year, month);
+
   const monthName = formatMonthYear(new Date(year, month - 1));
   const shortMonth = new Date(year, month - 1).toLocaleString(
     isRtl ? "he-IL" : "en-US",
@@ -94,6 +98,11 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
             <>
               <Clock size={12} />
               {t("dashboard.daysRemaining", { count: overview.days_left })}
+            </>
+          ) : notFinal ? (
+            <>
+              <Clock size={12} />
+              {t("budget.overview.notFinal")}
             </>
           ) : (
             <>
@@ -209,8 +218,8 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
               ? t("budget.overview.headingOver")
               : t("budget.overview.headingUnder")
             : delta < 0
-              ? t("budget.overview.closedOver")
-              : t("budget.overview.closedUnder")}
+              ? t(notFinal ? "budget.overview.soFarOver" : "budget.overview.closedOver")
+              : t(notFinal ? "budget.overview.soFarUnder" : "budget.overview.closedUnder")}
         </span>{" "}
         &mdash;{" "}
         {t("budget.overview.verdictLive", {

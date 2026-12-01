@@ -54,9 +54,13 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
   const isRtl = i18n.language === "he";
 
   return (
-    <div className="flex flex-1 md:flex-none items-center gap-1 md:gap-2 min-w-0">
+    /* Below `md:` the stepper keeps room for the longest month name and lets
+       its neighbours (Closed, the freshness chip) wrap to the next line;
+       with `min-w-0` it gave them its room instead and shrank the month to
+       its first letter. */
+    <div className="flex flex-1 md:flex-none items-center gap-1 md:gap-2 md:min-w-0">
       <div
-        className={`flex flex-1 md:flex-none items-center min-w-0 rounded-xl border border-[var(--surface-light)] bg-[var(--surface-light)]/30 ${BAR_CONTROL}`}
+        className={`flex flex-1 md:flex-none items-center min-w-[12.5rem] md:min-w-0 rounded-xl border border-[var(--surface-light)] bg-[var(--surface-light)]/30 ${BAR_CONTROL}`}
       >
         <button
           onClick={onPrev}
