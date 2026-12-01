@@ -9,6 +9,8 @@ import {
   Landmark,
   Sunset,
   Workflow,
+  Scale,
+  Settings,
   Sun,
   Gem,
   SlidersHorizontal,
@@ -55,6 +57,7 @@ export const NAV_SECTIONS: NavSection[] = [
     id: "wealth",
     icon: Gem,
     items: [
+      { path: "/wealth", icon: Scale, key: "wealthOverview" },
       { path: "/investments", icon: TrendingUp, key: "investments" },
       { path: "/insurances", icon: PiggyBank, key: "insurance" },
       { path: "/liabilities", icon: Landmark, key: "liabilities" },
@@ -67,6 +70,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { path: "/data-sources", icon: Database, key: "dataSources" },
       { path: "/data-flow", icon: Workflow, key: "dataFlow" },
+      { path: "/settings", icon: Settings, key: "settings" },
     ],
   },
 ];

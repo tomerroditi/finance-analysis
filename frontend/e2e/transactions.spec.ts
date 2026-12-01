@@ -62,16 +62,39 @@ test.describe("Transactions", () => {
     expect(cellBox).not.toBeNull();
     expect(cellBox!.width).toBeGreaterThan(110);
 
-    // --- Eraser alignment: every row renders exactly one eraser button so
-    // the action column lines up regardless of whether the row is tagged.
-    // (The disabled-when-untagged behavior is verified deterministically in
-    // the per-row eraser test below.)
+    // --- Row actions: every row ends in one "More actions" button, and the
+    // occasional actions sit behind it with their names — not as a strip of
+    // look-alike icons. Escape closes the menu.
     await page.waitForLoadState("networkidle");
     const rowCount = await rows.count();
-    const erasers = page.locator(
-      'table tbody button[aria-label="Clear category and tag"]',
-    );
-    await expect(erasers).toHaveCount(rowCount);
+    await expect(
+      page.locator('table tbody button[aria-label="More actions"]'),
+    ).toHaveCount(rowCount);
+    await expect(
+      page.locator('table tbody button[aria-label="Clear category and tag"]'),
+    ).toHaveCount(0);
+    await rows.first().getByRole("button", { name: "More actions" }).click();
+    const rowMenu = page.getByTestId("row-actions-menu");
+    await expect(rowMenu.getByRole("menuitem")).toHaveText([
+      "Clear category and tag",
+      "Split transaction",
+      /savings goal/i,
+    ]);
+    // The menu's rounded panel clips and its inner block scrolls: a scrollbar
+    // on the rounded element itself would be painted over its corners.
+    const menuBox = await rowMenu.evaluate((panel) => {
+      const body = panel.firstElementChild as HTMLElement;
+      return {
+        panelOverflow: getComputedStyle(panel).overflowY,
+        bodyOverflow: getComputedStyle(body).overflowY,
+        bodyOverhang: body.getBoundingClientRect().right - panel.getBoundingClientRect().right,
+      };
+    });
+    expect(menuBox.panelOverflow).toBe("hidden");
+    expect(menuBox.bodyOverflow).toBe("auto");
+    expect(menuBox.bodyOverhang).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+    await expect(rowMenu).toHaveCount(0);
 
     // --- Service tabs narrow the one cached list, never download another ---
     const listRequests: string[] = [];
@@ -127,35 +150,23 @@ test.describe("Transactions", () => {
     const rows = page.locator("table tbody tr");
     await expect(rows.first()).toBeVisible({ timeout: 10_000 });
 
-    // The eraser button renders on every row but is disabled for rows with no
-    // category/tag (so the action column stays aligned). Find the first
-    // *enabled* eraser — that's a row with a category or tag.
-    const clearButton = page
-      .locator(
-        'table tbody button[aria-label="Clear category and tag"]:enabled',
-      )
-      .first();
-    await expect(clearButton).toBeVisible({ timeout: 10_000 });
-
-    // Capture the data-testid of the ancestor row so we can re-locate it after
-    // the query invalidation triggers a re-render.
-    const row = clearButton.locator("xpath=ancestor::tr[1]");
+    // A row with a tag shows it as "<category> / <tag>" in its category badge.
+    const row = rows.filter({ has: page.locator('td span[title*=" / "]') }).first();
+    await expect(row).toBeVisible({ timeout: 10_000 });
     const rowTestId = await row.getAttribute("data-testid");
     expect(rowTestId).toBeTruthy();
 
-    // Click the eraser button.
-    await clearButton.click();
+    // Clear lives in the row's "More actions" menu.
+    await row.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Clear category and tag" }).click();
 
-    // The global MutationCache.onSuccess debounced invalidator fires ~200 ms
-    // after the mutation succeeds, then React Query refetches the transactions.
-    // Wait for the network to settle so the re-render completes.
-
-    // Re-locate the same row by its stable data-testid. The eraser is still
-    // present (kept for alignment) but now disabled — the category and tag
-    // were cleared, so `disabled={... || !hasTagging}` evaluates true.
+    // The same row, re-located by its stable data-testid, now has nothing to
+    // clear: its badge reads "-" and the menu entry is disabled.
     const updatedRow = page.locator(`[data-testid="${rowTestId}"]`);
+    await expect(updatedRow.locator('td span[title="-"]')).toBeVisible();
+    await updatedRow.getByRole("button", { name: "More actions" }).click();
     await expect(
-      updatedRow.locator('button[aria-label="Clear category and tag"]'),
+      page.getByRole("menuitem", { name: "Clear category and tag" }),
     ).toBeDisabled();
   });
 
@@ -204,16 +215,11 @@ test.describe("Transactions", () => {
     const rows = page.locator("table tbody tr");
     await expect(rows.first()).toBeVisible({ timeout: 10_000 });
 
-    // Find rows whose per-row eraser is *enabled* — these are the rows with
-    // a category or tag assigned (the button renders on every row but is
-    // disabled when untagged). We need at least two such rows.
+    // Rows with a tag show it as "<category> / <tag>" in the category badge.
+    // We need at least two such rows.
     const candidateRows = page
       .locator("table tbody tr")
-      .filter({
-        has: page.locator(
-          'button[aria-label="Clear category and tag"]:enabled',
-        ),
-      });
+      .filter({ has: page.locator('td span[title*=" / "]') });
 
     const firstRow = candidateRows.nth(0);
     const secondRow = candidateRows.nth(1);
@@ -236,7 +242,7 @@ test.describe("Transactions", () => {
 
     // BulkActionsBar appears as a fixed div at the bottom. The bulk eraser
     // button lives inside that bar — outside the <table> — and shares the
-    // same aria-label ("Clear category and tag") as the per-row erasers.
+    // aria-label "Clear category and tag".
     // We target it by scoping to the bar's container div (identified by its
     // unique fixed-position styling class).
     const bulkBar = page
@@ -258,18 +264,13 @@ test.describe("Transactions", () => {
     // after the mutation succeeds, then React Query refetches the transactions.
     // Wait for the network to settle so the re-render completes.
 
-    // Both rows now have a disabled per-row eraser — the category and tag have
-    // been cleared, so the button stays (for alignment) but `disabled` is true.
+    // Both rows' badges now read "-": the category and tag were cleared.
     await expect(
-      page
-        .locator(`[data-testid="${firstRowId}"]`)
-        .locator('button[aria-label="Clear category and tag"]'),
-    ).toBeDisabled();
+      page.locator(`[data-testid="${firstRowId}"]`).locator('td span[title="-"]'),
+    ).toBeVisible();
     await expect(
-      page
-        .locator(`[data-testid="${secondRowId}"]`)
-        .locator('button[aria-label="Clear category and tag"]'),
-    ).toBeDisabled();
+      page.locator(`[data-testid="${secondRowId}"]`).locator('td span[title="-"]'),
+    ).toBeVisible();
   });
 
   test("bulk-edit category dropdown does not scroll when hovering visible options", async ({

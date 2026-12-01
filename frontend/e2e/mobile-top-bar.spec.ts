@@ -4,7 +4,8 @@ import { enableDemoMode } from "./helpers";
 /**
  * On a phone the app is four sections — Today, Spending, Wealth, Setup — one
  * bottom tab each. The top bar lists the current section's pages and holds
- * the utilities (Budget Alerts, Settings); there is no menu drawer.
+ * the utilities (Search, Budget Alerts); Settings is a page of Setup. There
+ * is no menu drawer.
  */
 test.describe("mobile navigation", () => {
   test.use({ viewport: { width: 390, height: 844 } });
@@ -19,7 +20,7 @@ test.describe("mobile navigation", () => {
     const topBar = page.getByTestId("mobile-top-bar");
     const tabBar = page.getByTestId("mobile-tab-bar");
     await expect(topBar).toBeVisible();
-    await expect(topBar.getByRole("button", { name: "Settings" })).toBeVisible();
+    await expect(topBar.getByRole("button", { name: "Search" })).toBeVisible();
     await expect(topBar.getByRole("button", { name: /Budget Alerts/i })).toBeVisible();
     // The dashboard is a one-page section: no page tabs in the top bar.
     await expect(page.getByTestId("mobile-section-tabs")).toHaveCount(0);
@@ -84,16 +85,26 @@ test.describe("mobile navigation", () => {
     await expect(tabBar.getByRole("link", { name: /Spending/ })).toHaveAttribute("aria-current", "page");
 
     await tabBar.getByRole("link", { name: /Wealth/ }).click();
-    await expect(page).toHaveURL(/\/investments$/);
+    await expect(page).toHaveURL(/\/wealth$/);
     await expect(sectionTabs.getByRole("link")).toHaveText([
+      "Overview",
       "Investments",
       "Pension Savings",
       "Liabilities",
       "Early Retirement",
     ]);
 
+    // The Wealth overview puts what is owned and owed side by side, each
+    // figure a way into its page.
+    const summary = page.getByTestId("wealth-summary");
+    await expect(summary.getByTestId("wealth-net-worth")).toContainText("₪", { timeout: 45_000 });
+    await expect(summary.getByTestId("wealth-pension")).toContainText(/\d+ polic/);
+    await summary.getByTestId("wealth-debt").click();
+    await expect(page).toHaveURL(/\/liabilities$/);
+
     await tabBar.getByRole("link", { name: /Setup/ }).click();
     await expect(page).toHaveURL(/\/data-sources$/);
+    await expect(sectionTabs.getByRole("link")).toHaveText(["Data Sources", "Data Flow", "Settings"]);
     await sectionTabs.getByRole("link", { name: "Data Flow" }).click();
     await expect(page).toHaveURL(/\/data-flow$/);
 

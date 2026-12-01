@@ -98,8 +98,8 @@ test.describe("logical inset utilities", () => {
   test("sidebar footer spans the sidebar without overlapping the nav, and the settings toggle knob travels, in both directions", async ({
     page,
   }) => {
-    // One cold navigation covers both directions: the settings popup's own
-    // language control flips the app live, with no reload.
+    // One cold load covers both directions: the Settings page's language
+    // control flips the app live, with no reload.
     await navigateTo(page, "/");
     await expect(page.locator("aside")).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
@@ -114,7 +114,8 @@ test.describe("logical inset utilities", () => {
     expect(ltrWidths).not.toBeNull();
     expect(ltrWidths!.footer).toBeGreaterThan(ltrWidths!.aside - 4);
 
-    await page.locator("aside").getByRole("button", { name: "Settings" }).click();
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-alerts")).toBeVisible();
 
     // --- Toggle knob travels between states (LTR) ---
     // Budget Alerts defaults to on and persists to localStorage only, so
@@ -142,9 +143,6 @@ test.describe("logical inset utilities", () => {
     await page.getByText("עברית", { exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
-    // --- …and is mirrored in RTL, so it still points the reading way ---
-    await expect.poll(() => viewAllArrowScaleX(page)).toBe(-1);
-
     const rtlOff = await settledKnobOffset(page, "התראות תקציב");
     await page
       .locator("label")
@@ -161,7 +159,11 @@ test.describe("logical inset utilities", () => {
     expect(rtlOn!).toBeLessThan(rtlOff!);
 
     // --- Sidebar footer still spans the sidebar in RTL ---
-    await page.keyboard.press("Escape");
+    await page.locator('aside a[href="/"]').click();
+
+    // --- …and "View All" is mirrored in RTL, so it still points the reading way ---
+    await expect.poll(() => viewAllArrowScaleX(page), { timeout: 30_000 }).toBe(-1);
+
     const rtlWidths = await sidebarWidths(page);
     expect(rtlWidths).not.toBeNull();
     expect(rtlWidths!.footer).toBeGreaterThan(rtlWidths!.aside - 4);

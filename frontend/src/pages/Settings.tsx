@@ -1,25 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Moon, Sun, X } from "lucide-react";
-import { useDemoMode } from "../../context/DemoModeContext";
-import { useBudgetAlertSettings } from "../../hooks/useBudgetAlertSettings";
-import { useConfirm, useNotify } from "../../context/DialogContext";
-import { useTheme } from "../../hooks/useTheme";
-import { useScrollLock } from "../../hooks/useScrollLock";
-import { backupApi, testingApi } from "../../services/api";
-import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { qkPrefix } from "../../services/queryKeys";
-import { AboutPanel } from "../settings/AboutPanel";
-import { UninstallSection } from "../settings/UninstallSection";
-import { DashboardLayoutManager } from "../settings/DashboardLayoutManager";
-import { LoadingSpinner } from "../common/LoadingSpinner";
-import { PendingButton } from "../common/PendingButton";
+import { Moon, Sun } from "lucide-react";
+import { useDemoMode } from "../context/DemoModeContext";
+import { useBudgetAlertSettings } from "../hooks/useBudgetAlertSettings";
+import { useConfirm, useNotify } from "../context/DialogContext";
+import { useTheme } from "../hooks/useTheme";
+import { useScrollCap } from "../hooks/useScrollCap";
+import { backupApi, testingApi } from "../services/api";
+import { useQueryKeys } from "../hooks/useQueryKeys";
+import { qkPrefix } from "../services/queryKeys";
+import { AboutPanel } from "../components/settings/AboutPanel";
+import { UninstallSection } from "../components/settings/UninstallSection";
+import { DashboardLayoutManager } from "../components/settings/DashboardLayoutManager";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
+import { PendingButton } from "../components/common/PendingButton";
 
-interface SettingsPopupProps {
-  isOpen: boolean;
-  onClose: () => void;
-}
+const CARD =
+  "rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-5";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -27,12 +25,15 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function SettingsPopup({
-  isOpen,
-  onClose,
-}: SettingsPopupProps) {
+/**
+ * The Settings page: how the app looks and speaks (language, theme), Demo
+ * Mode, budget alerts, backups and the app's version on one side; which
+ * dashboard cards show, and in what order, on the other. It is a page of the
+ * Setup section rather than a popup, so it has room, a URL and a place in the
+ * navigation like everything else there.
+ */
+export function Settings() {
   const { t, i18n } = useTranslation();
-  const popupRef = useRef<HTMLDivElement>(null);
   const { isDemoMode, toggleDemoMode } = useDemoMode();
   const {
     enabled: alertsEnabled,
@@ -46,25 +47,13 @@ export function SettingsPopup({
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   const [restoringFile, setRestoringFile] = useState<string | null>(null);
-  const [tab, setTab] = useState<"general" | "dashboard">("general");
-  useScrollLock(isOpen);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
 
   const { data: backups = [], isPending: isBackupsLoading } = useQuery({
     queryKey: qk.backups.list(),
     queryFn: () => backupApi.list().then((res) => res.data),
-    enabled: isOpen,
   });
+
+  const [backupListRef, backupsCapped] = useScrollCap(192, backups.length);
 
   const createBackupMutation = useMutation({
     mutationFn: () => backupApi.create(),
@@ -82,8 +71,6 @@ export function SettingsPopup({
     },
     onError: () => notify.error(t("settings.resetDemoDataFailed")),
   });
-
-  if (!isOpen) return null;
 
   const changeLanguage = (lng: string) => {
     i18n.changeLanguage(lng);
@@ -127,57 +114,12 @@ export function SettingsPopup({
   };
 
   return (
-    <div
-      className="modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={popupRef}
-        className="w-full max-w-[calc(100vw-2rem)] sm:max-w-96 bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col"
-      >
-        {/* Header — title + tabs stay pinned while the body scrolls */}
-        <div className="px-4 sm:px-6 pt-4 sm:pt-6 shrink-0">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-base font-bold text-[var(--text-default)]">
-            {t("settings.title")}
-          </h2>
-          <button
-            onClick={onClose}
-            aria-label={t("common.close")}
-            className="p-2 -me-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-default)] hover:bg-[var(--surface-light)] transition-colors"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Tab bar */}
-        <div className="flex bg-[var(--surface-light)] p-1 rounded-xl gap-1 mb-5">
-          {([
-            { key: "general" as const, label: t("settings.tabGeneral") },
-            { key: "dashboard" as const, label: t("settings.tabDashboard") },
-          ]).map(({ key, label }) => (
-            <button
-              key={key}
-              onClick={() => setTab(key)}
-              className={`flex-1 text-center px-3 py-1.5 rounded-lg text-sm font-bold transition-all ${
-                tab === key
-                  ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 pb-4 sm:pb-6">
-        {tab === "dashboard" && <DashboardLayoutManager />}
-
-        {tab === "general" && (
-        <div className="space-y-5">
+    <div className="space-y-1.5 animate-in fade-in duration-300">
+      <h1 className="px-1 text-xl font-semibold">{t("settings.title")}</h1>
+      <div className="grid grid-cols-1 items-start gap-1.5 lg:grid-cols-2">
+        <div className="space-y-1.5">
+          <section data-testid="settings-appearance" className={CARD}>
+          <div className="space-y-5">
         {/* Language Toggle */}
         <div>
           <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
@@ -234,7 +176,9 @@ export function SettingsPopup({
             ))}
           </div>
         </div>
-
+          </div>
+          </section>
+          <section data-testid="settings-demo" className={CARD}>
         {/* Demo Mode Toggle */}
         <div>
           <div
@@ -269,7 +213,8 @@ export function SettingsPopup({
             </PendingButton>
           )}
         </div>
-
+          </section>
+          <section data-testid="settings-alerts" className={CARD}>
         {/* Budget Alerts */}
         <div className="space-y-3">
           <div
@@ -323,7 +268,8 @@ export function SettingsPopup({
             </>
           )}
         </div>
-
+          </section>
+          <section data-testid="settings-backup" className={CARD}>
         {/* Database Backup */}
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -348,7 +294,10 @@ export function SettingsPopup({
               {t("settings.noBackups")}
             </p>
           ) : (
-            <div className="space-y-1.5 max-h-48 overflow-y-auto">
+            <div
+              ref={backupListRef}
+              className={`space-y-1.5 ${backupsCapped ? "max-h-48 overflow-y-auto" : ""}`}
+            >
               {backups.map((b) => (
                 <div
                   key={b.filename}
@@ -384,15 +333,18 @@ export function SettingsPopup({
             </div>
           )}
         </div>
-
-        {/* About / Updates */}
-        <AboutPanel />
-
-        {/* macOS-only Uninstall section (hidden on Windows/Linux) */}
-        <UninstallSection />
+          </section>
+          <section data-testid="settings-about" className={CARD}>
+            <AboutPanel />
+          </section>
+          <UninstallSection />
         </div>
-        )}
-        </div>
+        <section data-testid="settings-dashboard" className={CARD}>
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {t("settings.tabDashboard")}
+          </h2>
+          <DashboardLayoutManager />
+        </section>
       </div>
     </div>
   );

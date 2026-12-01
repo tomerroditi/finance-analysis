@@ -45,11 +45,12 @@ test.describe("command palette", () => {
     await expect(page.getByPlaceholder("Search descriptions...")).toHaveValue(/NETFLIX/i);
     await expect(page.locator("tbody tr").first()).toContainText(/NETFLIX/i);
 
-    // --- The palette's Settings action opens Settings, where the theme
-    // switches at once and survives a reload ---
+    // --- The palette reaches the Settings page, where the theme switches
+    // at once and survives a reload ---
     await page.keyboard.press("Control+k");
     await input.fill("settings");
     await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/settings$/);
     const themeToggle = page.getByTestId("theme-toggle");
     await expect(themeToggle).toBeVisible();
     const background = () =>

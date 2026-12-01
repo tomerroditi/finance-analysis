@@ -96,7 +96,25 @@
     "transactionCount_many": "{{count}} תנועות",
     "transactionCount_other": "{{count}} תנועות"
   },
+  "wealth": {
+    "netWorth": "שווי נקי",
+    "netWorthHint": "בנק, מזומן והשקעות",
+    "sinceLastMonth": "מאז החודש שעבר",
+    "investmentsHint": "השווי הנוכחי של מה שברשותך",
+    "pensionHint_one": "פוליסה אחת",
+    "pensionHint_two": "{{count}} פוליסות",
+    "pensionHint_many": "{{count}} פוליסות",
+    "pensionHint_other": "{{count}} פוליסות",
+    "debt": "חוב",
+    "debtHint_one": "הלוואה פתוחה אחת",
+    "debtHint_two": "{{count}} הלוואות פתוחות",
+    "debtHint_many": "{{count}} הלוואות פתוחות",
+    "debtHint_other": "{{count}} הלוואות פתוחות",
+    "retirementHint": "מתי החסכונות יוכלו לשאת אותך, ומה יקרב את זה"
+  },
   "sidebar": {
+    "wealthOverview": "סקירה",
+    "settings": "הגדרות",
     "sectionToday": "היום",
     "sectionSpending": "הוצאות",
     "sectionWealth": "הון",

@@ -12,12 +12,14 @@ export const ROUTE_CHUNKS = {
   "/transactions": () => import("./pages/Transactions"),
   "/budget": () => import("./pages/Budget"),
   "/categories": () => import("./pages/Categories"),
+  "/wealth": () => import("./pages/Wealth"),
   "/investments": () => import("./pages/Investments"),
   "/liabilities": () => import("./pages/Liabilities"),
   "/insurances": () => import("./pages/Insurances"),
   "/data-sources": () => import("./pages/DataSources"),
   "/early-retirement": () => import("./pages/EarlyRetirement"),
   "/data-flow": () => import("./pages/DataFlow"),
+  "/settings": () => import("./pages/Settings"),
   "/onboarding": () => import("./pages/Onboarding"),
 } as const;
 

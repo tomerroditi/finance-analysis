@@ -45,14 +45,8 @@ test.describe("Demo Mode toggle flow", () => {
 
     await gotoAndWait(page, "/data-sources");
 
-    // Two settings buttons exist (sidebar + mobile top bar); click the one
-    // visible at the current viewport.
-    const openSettings = () =>
-      page
-        .locator("button:has(svg.lucide-settings)")
-        .filter({ visible: true })
-        .first()
-        .click();
+    // Settings is a page of the Setup section.
+    const openSettings = () => page.locator('aside a[href="/settings"]').click();
 
     await openSettings();
 
@@ -68,7 +62,7 @@ test.describe("Demo Mode toggle flow", () => {
     const toggleRow = page.getByText(/^Demo Mode$/);
     await toggleRow.waitFor();
     await toggleRow.click();
-    await page.keyboard.press("Escape");
+    await page.locator('aside a[href="/data-sources"]').click();
 
     // The click set localStorage to "1" at runtime, but the `page` still
     // carries the init script `beforeEach` registered to force it back to
@@ -105,8 +99,7 @@ test.describe("Demo Mode toggle flow", () => {
     expect(status.demo_mode).toBe(true);
 
     await test.step("resetting demo data confirms, POSTs /demo/reset, and the UI recovers", async () => {
-      // Reopen Settings — the earlier Escape closed it, and DemoModeContext's
-      // query reset + the reload above would have unmounted it anyway.
+      // Back to Settings, where the reset control now shows.
       await openSettings();
 
       const resetButton = page.getByRole("button", { name: "Reset demo data" });
@@ -149,11 +142,13 @@ test.describe("Demo Mode toggle flow", () => {
         .filter({ hasText: "Demo data reset successfully" });
       await expect(successToast).toBeVisible();
       await expect(confirmDialog).toBeHidden();
+      await expect(resetButton).toBeVisible();
+      await expect(resetButton).toBeEnabled();
+      await page.locator('aside a[href="/data-sources"]').click();
+      await expect(page.getByRole("heading", { level: 3 }).first()).toBeVisible();
       await expect(
         page.getByRole("heading", { name: /no accounts connected/i }),
       ).toBeHidden();
-      await expect(resetButton).toBeVisible();
-      await expect(resetButton).toBeEnabled();
     });
   });
 });

@@ -38,13 +38,13 @@ test.describe("Split transaction modal stable keys", () => {
     const rows = page.locator("table tbody tr");
     await expect(rows.first()).toBeVisible({ timeout: 30_000 });
 
-    // The split action button carries title="Split transaction"
-    // (t("tooltips.splitTransaction")). Open the modal for the first row.
-    const splitButton = page
-      .locator('table tbody button[title="Split transaction"]')
-      .first();
-    await expect(splitButton).toBeVisible({ timeout: 10_000 });
-    await splitButton.click();
+    // Split lives in the row's "More actions" menu.
+    await page
+      .locator("table tbody tr")
+      .first()
+      .getByRole("button", { name: "More actions" })
+      .click();
+    await page.getByRole("menuitem", { name: "Split transaction" }).click();
 
     // Modal heading confirms it opened.
     await expect(
@@ -101,12 +101,13 @@ test.describe("Split transaction modal stable keys", () => {
       timeout: 30_000,
     });
 
-    // Clicking the row's split icon opens the Split Transaction dialog.
-    const splitButton = page
-      .locator('table tbody button[title="Split transaction"]')
-      .first();
-    await expect(splitButton).toBeVisible({ timeout: 10_000 });
-    await splitButton.click();
+    // Split lives in the row's "More actions" menu.
+    await page
+      .locator("table tbody tr")
+      .first()
+      .getByRole("button", { name: "More actions" })
+      .click();
+    await page.getByRole("menuitem", { name: "Split transaction" }).click();
 
     const dialog = page.getByRole("dialog", { name: /split transaction/i });
     await expect(dialog).toBeVisible();

@@ -49,15 +49,12 @@ test.describe("Dashboard early-retirement card", () => {
     });
     await expect(page.locator('[data-card-id="retirement"]')).toHaveCount(0);
 
-    await page
-      .getByRole("button", { name: /^Settings$/ })
-      .first()
-      .click();
-    await page.getByRole("button", { name: /^Dashboard$/ }).click();
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // Early Retirement sits under Hidden cards, with no Beta pill (opt-in,
     // not experimental). Scope the lookup to the Hidden-cards section — the
-    // sidebar behind the popup carries the same "Early Retirement" label.
+    // sidebar carries the same "Early Retirement" label.
     await expect(page.getByText("Hidden cards", { exact: true })).toBeVisible();
     const hiddenSection = page
       .getByText("Hidden cards", { exact: true })
@@ -70,7 +67,7 @@ test.describe("Dashboard early-retirement card", () => {
 
     // Opting in shows it on the dashboard.
     await retirementRow.getByRole("button", { name: /Show card/i }).click();
-    await page.keyboard.press("Escape");
+    await page.locator('aside a[href="/"]').click();
 
     const card = page.locator('[data-card-id="retirement"]');
     await expect(card).toBeVisible({ timeout: 30_000 });

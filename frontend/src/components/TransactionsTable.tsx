@@ -36,6 +36,7 @@ import {
 } from "../services/api";
 import { formatDate } from "../utils/dateFormatting";
 import { humanizeProvider } from "../utils/textFormatting";
+import { RowActionsMenu, ROW_MENU_ITEM } from "./transactions/RowActionsMenu";
 import { useTransactionFilters } from "../hooks/useTransactionFilters";
 import { usePendingRows } from "../hooks/usePendingRows";
 import { useScrollLock } from "../hooks/useScrollLock";
@@ -1154,34 +1155,6 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                         >
                           <Pencil size={14} />
                         </button>
-                        {(() => {
-                          const hasTagging = !!(tx.category || tx.tag);
-                          return (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                clearCategoryTagMutation.mutate({
-                                  uniqueId: String(tx.unique_id ?? tx.id),
-                                  source: tx.source || "",
-                                });
-                              }}
-                              className="p-1.5 rounded-md hover:bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)] disabled:cursor-not-allowed"
-                              disabled={clearingTagging.isPending(getTransactionId(tx)) || !hasTagging}
-                              title={t("transactions.bulk.clearCategoryTag")}
-                              aria-label={t("transactions.bulk.clearCategoryTag")}
-                            >
-                              <Eraser size={14} />
-                            </button>
-                          );
-                        })()}
-                        <button
-                          className="p-1.5 rounded-md hover:bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-colors"
-                          title={t("tooltips.splitTransaction")}
-                          onClick={() => setSplittingTransaction(tx)}
-                        >
-                          <Split size={14} />
-                        </button>
-                        <GoalLinkAction transaction={tx} />
                         {/* Pending refund actions */}
                         {tx.amount < 0 &&
                           (() => {
@@ -1398,15 +1371,58 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                               </>
                             );
                           })()}
-                        {showDelete && isManual && (
-                          <button
-                            className="p-1.5 rounded-md hover:bg-red-500/10 text-red-400/70 hover:text-red-400 transition-colors"
-                            title={t("tooltips.delete")}
-                            onClick={() => handleDelete(tx)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
+                        <RowActionsMenu>
+                          {(close) => (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={ROW_MENU_ITEM}
+                                disabled={
+                                  clearingTagging.isPending(getTransactionId(tx)) ||
+                                  !(tx.category || tx.tag)
+                                }
+                                onClick={() => {
+                                  close();
+                                  clearCategoryTagMutation.mutate({
+                                    uniqueId: String(tx.unique_id ?? tx.id),
+                                    source: tx.source || "",
+                                  });
+                                }}
+                              >
+                                <Eraser size={15} className="shrink-0 text-[var(--text-muted)]" />
+                                {t("transactions.bulk.clearCategoryTag")}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={ROW_MENU_ITEM}
+                                onClick={() => {
+                                  close();
+                                  setSplittingTransaction(tx);
+                                }}
+                              >
+                                <Split size={15} className="shrink-0 text-[var(--text-muted)]" />
+                                {t("tooltips.splitTransaction")}
+                              </button>
+                              <GoalLinkAction transaction={tx} variant="menu" />
+                              {showDelete && isManual && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className={`${ROW_MENU_ITEM} text-red-400`}
+                                  onClick={() => {
+                                    close();
+                                    handleDelete(tx);
+                                  }}
+                                >
+                                  <Trash2 size={15} className="shrink-0" />
+                                  {t("tooltips.delete")}
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </RowActionsMenu>
                       </div>
                     </td>
                   )}

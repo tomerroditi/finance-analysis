@@ -26,8 +26,8 @@ import { describe, it, expect } from "vitest";
  *       <div className="flex-1 min-h-0 overflow-y-auto p-4">…</div>
  *     </div>
  *
- * The behavioural half of this guard lives in `e2e/dashboard-layout.spec.ts`,
- * which reads the Settings popup's geometry in a real browser.
+ * The behavioural half of this guard lives in `e2e/transactions.spec.ts`,
+ * which reads the row-actions menu's geometry in a real browser.
  *
  * Source is read through `import.meta.glob` rather than `node:fs` because
  * `tsconfig.app.json` is browser-only — a `node:fs` import here fails

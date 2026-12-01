@@ -135,6 +135,14 @@ const ROUTE_PREFETCH: Record<string, RoutePrefetch> = {
     );
     warm(qc, k.tagging.rules(), () => taggingApi.getRules().then((r) => r.data));
   },
+  "/wealth": (qc, { isDemoMode }) => {
+    const k = makeQueryKeys(isDemoMode);
+    warm(qc, k.analytics.netWorthOverTime(), () =>
+      analyticsApi.getNetWorthOverTime().then((r) => r.data),
+    );
+    warm(qc, k.insurance.accounts(), () => insuranceAccountsApi.getAll().then((r) => r.data));
+    warm(qc, k.liabilities.list(true), () => liabilitiesApi.getAll(true).then((r) => r.data));
+  },
   "/investments": (qc, { isDemoMode }) => {
     const k = makeQueryKeys(isDemoMode);
     warm(qc, k.investments.list(true), () =>
