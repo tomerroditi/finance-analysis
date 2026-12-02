@@ -424,7 +424,13 @@ export function Transactions() {
           </div>
         </div>
 
-        <div className="bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] overflow-hidden p-2 md:p-4">
+        <div
+          className={
+            selectedService === "refunds"
+              ? "pt-1.5"
+              : "bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] overflow-hidden p-2 md:p-4"
+          }
+        >
           {selectedService === "refunds" ? (
             <RefundsView />
           ) : isLoading ? (

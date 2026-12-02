@@ -33,6 +33,20 @@ export function formatShortDate(date: string | Date): string {
 }
 
 /**
+ * A short date that names its year only when it is not this one: "30 Jan"
+ * for a date this year, the full dd/MM/yyyy otherwise — so an old row in a
+ * list of recent ones cannot be mistaken for last week's.
+ * @param date - Date string (ISO format) or Date object
+ * @returns Formatted date string
+ */
+export function formatRecentDate(date: string | Date): string {
+  const dateObj = typeof date === "string" ? new Date(date) : date;
+  return dateObj.getFullYear() === new Date().getFullYear()
+    ? formatShortDate(dateObj)
+    : formatDate(dateObj);
+}
+
+/**
  * Format a date with month and year (e.g., "January 2026")
  * @param date - Date string (ISO format) or Date object
  * @returns Formatted date string with full month name and year

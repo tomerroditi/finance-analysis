@@ -58,4 +58,20 @@ test.describe("Loading states", () => {
     });
     await expect(card.getByTestId("loading-spinner")).toHaveCount(0);
   });
+
+  test("the refunds view shows a spinner, not 'no refunds', while loading", async ({
+    page,
+  }) => {
+    const release = await holdRequests(page, "**/api/pending-refunds/");
+    await navigateTo(page, "/transactions");
+
+    await page.getByRole("button", { name: /Refunds/ }).click();
+    await expect(page.getByTestId("loading-spinner")).toBeVisible();
+    await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
+
+    release();
+    await expect(page.getByTestId("refunds-summary")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("loading-spinner")).toHaveCount(0);
+    await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
+  });
 });
