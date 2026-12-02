@@ -1,3 +1,9 @@
+## v2.12.0 (2026-12-02)
+
+### Feat
+
+- **refunds**: dismiss leftover refund money that is not a refund (#458)
+
 ## v2.11.0 (2026-12-02)
 
 ### Feat

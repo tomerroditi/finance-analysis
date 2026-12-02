@@ -43,6 +43,14 @@ class UpdatePendingRefundRequest(ApiRequestModel):
     notes: str | None = None
 
 
+class LeftoverDismissalRequest(ApiRequestModel):
+    """Request to dismiss, or offer again, a refund source's unlinked remainder."""
+
+    refund_source: str
+    refund_transaction_id: int
+    dismissed: bool
+
+
 @router.post("/")
 def create_pending_refund(
     request: CreatePendingRefundRequest,
@@ -112,6 +120,20 @@ def get_refund_sources(
     """
     service = PendingRefundsService(db)
     return service.get_refund_sources()
+
+
+@router.put("/refund-sources/dismissed")
+def set_refund_source_leftover_dismissed(
+    request: LeftoverDismissalRequest,
+    db: Session = Depends(get_database),
+) -> dict[str, Any]:
+    """Dismiss, or offer again, the unlinked remainder of a refund source."""
+    service = PendingRefundsService(db)
+    return service.set_leftover_dismissed(
+        refund_source=request.refund_source,
+        refund_transaction_id=request.refund_transaction_id,
+        dismissed=request.dismissed,
+    )
 
 
 @router.get("/tag-mismatches")

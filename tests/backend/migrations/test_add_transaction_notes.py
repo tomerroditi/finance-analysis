@@ -97,9 +97,9 @@ def _upgrade(tmp_path, monkeypatch, *, with_source_notes: bool = True) -> sa.Eng
             )
     monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
     cfg = _config(url)
-    command.stamp(cfg, "b2d4f6a8c0e1")
+    command.stamp(cfg, "d7c9e1a3b5f2")
     command.upgrade(cfg, "c4e6a8b0d2f3")
-    command.stamp(cfg, "b2d4f6a8c0e1")
+    command.stamp(cfg, "d7c9e1a3b5f2")
     command.upgrade(cfg, "c4e6a8b0d2f3")
     return engine
 
@@ -153,7 +153,7 @@ class TestAddTransactionNotes:
         """Downgrading leaves the transaction tables as they were."""
         engine = _upgrade(tmp_path, monkeypatch)
         try:
-            command.downgrade(_config(str(engine.url)), "b2d4f6a8c0e1")
+            command.downgrade(_config(str(engine.url)), "d7c9e1a3b5f2")
             inspector = sa.inspect(engine)
             for table in _TRANSACTION_TABLES:
                 columns = {c["name"] for c in inspector.get_columns(table)}

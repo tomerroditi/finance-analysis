@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.models.pending_refund import (
     PendingRefund,
+    RefundLeftoverDismissal,
     RefundLink,
 )
 from backend.repositories._sql import chunked
@@ -251,6 +252,65 @@ class PendingRefundsRepository:
             pending.notes = notes or None
             self.db.commit()
 
+    def get_leftover_dismissals(self) -> set[tuple[str, int]]:
+        """
+        Get every refund source whose unlinked remainder was dismissed.
+
+        Returns
+        -------
+        set[tuple[str, int]]
+            ``(refund_source, refund_transaction_id)`` of each dismissal.
+        """
+        rows = self.db.execute(
+            select(
+                RefundLeftoverDismissal.refund_source,
+                RefundLeftoverDismissal.refund_transaction_id,
+            )
+        ).all()
+        return {(source, int(txn_id)) for source, txn_id in rows}
+
+    def set_leftover_dismissed(
+        self, refund_source: str, refund_transaction_id: int, dismissed: bool
+    ) -> None:
+        """
+        Record or withdraw the dismissal of a refund source's remainder.
+
+        Idempotent either way: dismissing twice keeps one row, and restoring
+        a remainder that was never dismissed does nothing.
+
+        Parameters
+        ----------
+        refund_source : str
+            Canonical table where the transaction lives.
+        refund_transaction_id : int
+            unique_id of the transaction.
+        dismissed : bool
+            True to dismiss the remainder, False to offer it again.
+        """
+        existing = (
+            self.db.execute(
+                select(RefundLeftoverDismissal)
+                .where(RefundLeftoverDismissal.refund_source == refund_source)
+                .where(
+                    RefundLeftoverDismissal.refund_transaction_id
+                    == refund_transaction_id
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if dismissed and not existing:
+            self.db.add(
+                RefundLeftoverDismissal(
+                    refund_source=refund_source,
+                    refund_transaction_id=refund_transaction_id,
+                )
+            )
+        elif not dismissed:
+            for record in existing:
+                self.db.delete(record)
+        self.db.commit()
+
     def update_status(self, pending_id: int, status: str) -> None:
         """
         Update the status of a pending refund.
@@ -294,7 +354,9 @@ class PendingRefundsRepository:
         Purge every refund record tied to a deleted transaction.
 
         Removes pending refunds sourced from the transaction (plus their
-        links) and links that used it as the refund source. Left behind, these rows are silently re-adopted by
+        links), links that used it as the refund source, and any leftover
+        dismissal attached to it. Left behind, these rows are silently
+        re-adopted by
         the next transaction that reuses the rowid — ``unique_id`` is a
         per-table auto-increment and SQLite recycles ids.
 
@@ -322,6 +384,12 @@ class PendingRefundsRepository:
                 delete(RefundLink).where(
                     RefundLink.refund_transaction_id.in_(chunk),
                     RefundLink.refund_source.in_(source_tables),
+                )
+            )
+            self.db.execute(
+                delete(RefundLeftoverDismissal).where(
+                    RefundLeftoverDismissal.refund_transaction_id.in_(chunk),
+                    RefundLeftoverDismissal.refund_source.in_(source_tables),
                 )
             )
         self.db.commit()

@@ -3,7 +3,9 @@ import {
   Ban,
   CheckCircle2,
   ChevronDown,
+  CircleSlash,
   Clock,
+  Contrast,
   CornerDownLeft,
   Link2,
   Lock,
@@ -82,7 +84,7 @@ export function RefundCard({
     </span>
   ) : (
     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-light)]/60 text-[var(--text-muted)]">
-      <Lock size={16} />
+      {refunded > 0 ? <Contrast size={17} /> : <CircleSlash size={17} />}
     </span>
   );
 
@@ -137,7 +139,12 @@ export function RefundCard({
               {formatCurrency(refunded)}
             </span>
             <span className="block text-[11px] text-[var(--text-muted)]">
-              {t("transactions.refunds.closedShortBy", { amount: formatCurrency(remaining) })}
+              {refunded > 0
+                ? t("transactions.refunds.partlyRefunded")
+                : t("transactions.refunds.notRefunded")}
+            </span>
+            <span className="block text-[11px] text-[var(--text-muted)]">
+              {t("transactions.refunds.neverCame", { amount: formatCurrency(remaining) })}
             </span>
           </>
         )}

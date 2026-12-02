@@ -50,6 +50,40 @@ class PendingRefund(Base, TimestampMixin):
     )
 
 
+class RefundLeftoverDismissal(Base, TimestampMixin):
+    """
+    A refund source transaction whose unlinked remainder is not refund money.
+
+    A transaction linked to a refund for only part of its amount leaves a
+    remainder that might pay back another purchase — or might be the rest of
+    a salary or a reimbursement that was never a refund at all. A row here
+    records the second answer, so the Refunds view stops offering that
+    remainder for linking. An absent row means it is still offered.
+
+    Attributes
+    ----------
+    refund_source : str
+        Canonical table where the transaction lives (e.g. 'bank_transactions').
+    refund_transaction_id : int
+        unique_id of the refund transaction within that table.
+    """
+
+    __tablename__ = Tables.REFUND_LEFTOVER_DISMISSALS.value
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    refund_source = Column(String, nullable=False)
+    refund_transaction_id = Column(Integer, nullable=False)
+
+    # One verdict per (source table, transaction).
+    __table_args__ = (
+        UniqueConstraint(
+            "refund_source",
+            "refund_transaction_id",
+            name="uq_refund_leftover_dismissal",
+        ),
+    )
+
+
 class RefundLink(Base, TimestampMixin):
     """
     Links pending refunds to actual refund transactions.

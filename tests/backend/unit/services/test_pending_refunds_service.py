@@ -832,6 +832,83 @@ class TestRefundNotes:
         assert [link["note"] for link in links] == ["Insurance claim payout"]
 
 
+class TestLeftoverDismissal:
+    """Tests for dismissing a refund source's unlinked remainder."""
+
+    def test_dismiss_is_canonical_and_idempotent(self, db_session):
+        """Dismissing twice, under either source spelling, keeps one verdict."""
+        service = PendingRefundsService(db_session)
+
+        result = service.set_leftover_dismissed("banks", 42, True)
+        assert result == {
+            "refund_source": "bank_transactions",
+            "refund_transaction_id": 42,
+            "leftover_dismissed": True,
+        }
+        service.set_leftover_dismissed("bank_transactions", 42, True)
+
+        assert service.repo.get_leftover_dismissals() == {("bank_transactions", 42)}
+
+    def test_restore_offers_the_remainder_again(self, db_session):
+        """Restoring removes the verdict; restoring an unknown one is harmless."""
+        service = PendingRefundsService(db_session)
+        service.set_leftover_dismissed("banks", 42, True)
+
+        result = service.set_leftover_dismissed("banks", 42, False)
+        assert result["leftover_dismissed"] is False
+        service.set_leftover_dismissed("banks", 7, False)
+
+        assert service.repo.get_leftover_dismissals() == set()
+
+    def test_same_id_in_another_table_is_a_different_remainder(self, db_session):
+        """A verdict on bank #5 says nothing about credit-card #5."""
+        service = PendingRefundsService(db_session)
+        service.set_leftover_dismissed("banks", 5, True)
+
+        assert ("credit_card_transactions", 5) not in service.repo.get_leftover_dismissals()
+
+    def test_unknown_source_is_refused(self, db_session):
+        """A source naming no transaction table is a validation error."""
+        with pytest.raises(ValidationException):
+            PendingRefundsService(db_session).set_leftover_dismissed("nowhere", 1, True)
+
+    def test_refund_sources_carry_the_verdict(
+        self, links_predating_tag_alignment, db_session, seed_base_transactions
+    ):
+        """get_refund_sources flags a dismissed remainder and leaves amounts alone."""
+        expense = db_session.query(BankTransaction).filter(
+            BankTransaction.amount < 0
+        ).first()
+        refund_txn = BankTransaction(
+            id="test-refund-leftover",
+            date="2024-01-22",
+            provider="hapoalim",
+            account_name="Main Account",
+            description="Salary with a reimbursement inside",
+            amount=900.0,
+            category="Salary",
+            tag="",
+            source="bank_transactions",
+            type="normal",
+            status="completed",
+        )
+        db_session.add(refund_txn)
+        db_session.flush()
+
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund(
+            "transaction", expense.unique_id, "banks", 60.0,
+        )
+        service.link_refund(pending["id"], refund_txn.unique_id, "bank_transactions", 60.0)
+        assert service.get_refund_sources()[0]["leftover_dismissed"] is False
+
+        service.set_leftover_dismissed("bank_transactions", refund_txn.unique_id, True)
+
+        source = service.get_refund_sources()[0]
+        assert source["leftover_dismissed"] is True
+        assert source["available"] == 840.0
+
+
 class TestActivePendingIdentifiers:
     """Tests for get_active_pending_identifiers source-table pairing."""
 

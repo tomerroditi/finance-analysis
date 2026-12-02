@@ -295,7 +295,7 @@ const content: DataFlowContent = {
     "meta-tables": {
       title: "טבלאות מטא-דאטה", tag: "הגדרות",
       sections: [
-        { heading: "טבלאות", items: ["categories — שם, תגיות (JSON), אייקון", "tagging_rules — שם, תנאים (JSON רקורסיבי), קטגוריה, תגית", "budget_rules — סכום, קטגוריה, תגיות (מופרדות בנקודה-פסיק), period_type, is_closed", "investments + insurance_accounts — סוג, שיעורים, עמלות, מטא-דאטה של פוליסה", "liabilities + liability_transactions — קרן, ריבית, תקופה, תשלומים שנוצרו", "pending_refunds, refund_links", "interest_rates — היסטוריית ריבית בנק ישראל", "scraping_history — סימון ההצלחה האחרונה לכל חשבון", "fire_scenarios — תוכנית הפרישה המוקדמת השמורה, בטופס של המחשבון עצמו", "retirement_goal — התוכנית של המחשבון הקודם, נקראת פעם אחת כדי לזרוע את הראשונה"] },
+        { heading: "טבלאות", items: ["categories — שם, תגיות (JSON), אייקון", "tagging_rules — שם, תנאים (JSON רקורסיבי), קטגוריה, תגית", "budget_rules — סכום, קטגוריה, תגיות (מופרדות בנקודה-פסיק), period_type, is_closed", "investments + insurance_accounts — סוג, שיעורים, עמלות, מטא-דאטה של פוליסה", "liabilities + liability_transactions — קרן, ריבית, תקופה, תשלומים שנוצרו", "pending_refunds, refund_links, refund_leftover_dismissals", "interest_rates — היסטוריית ריבית בנק ישראל", "scraping_history — סימון ההצלחה האחרונה לכל חשבון", "fire_scenarios — תוכנית הפרישה המוקדמת השמורה, בטופס של המחשבון עצמו", "retirement_goal — התוכנית של המחשבון הקודם, נקראת פעם אחת כדי לזרוע את הראשונה"] },
         { heading: "סוגי התקציב מפורשים", text: "budget_rules.period_type מבדיל בין כלל חודשי, שנתי ופרויקט כעמודה — ולא לפי ניחוש מאילו שדות במקרה ריקים." },
       ],
     },

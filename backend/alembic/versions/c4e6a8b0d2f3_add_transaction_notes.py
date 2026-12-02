@@ -19,7 +19,7 @@ Downgrade drops the columns and restores nothing; the previous code
 recreates an empty ``refund_source_notes`` on startup.
 
 Revision ID: c4e6a8b0d2f3
-Revises: b2d4f6a8c0e1
+Revises: d7c9e1a3b5f2
 Create Date: 2026-12-02
 """
 
@@ -29,7 +29,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c4e6a8b0d2f3"
-down_revision: str | Sequence[str] | None = "b2d4f6a8c0e1"
+down_revision: str | Sequence[str] | None = "d7c9e1a3b5f2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
