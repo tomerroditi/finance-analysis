@@ -1,3 +1,9 @@
+## v2.10.5 (2026-12-02)
+
+### Fix
+
+- **transactions**: make the review queue's Back and Skip look pressable (#455)
+
 ## v2.10.4 (2026-12-01)
 
 ### Fix
