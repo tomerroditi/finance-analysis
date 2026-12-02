@@ -35,10 +35,17 @@ test.describe("tag review queue", () => {
     const progress = page.getByTestId("tag-review-progress");
     await expect(progress).toHaveText(`1 of ${before.count}`, { timeout: 45_000 });
 
-    // --- Skip: nothing is written, the queue moves on ---
+    // --- Skip / Back: nothing is written, the queue moves both ways ---
+    // The first row has nowhere to go back to, so Back is hidden, not dimmed.
+    const back = queue.getByRole("button", { name: "Back" });
+    await expect(back).toBeHidden();
+    await queue.getByRole("button", { name: /^Skip/ }).click();
+    await expect(progress).toHaveText(`2 of ${before.count}`);
+    await back.click();
+    await expect(progress).toHaveText(`1 of ${before.count}`);
     await page.keyboard.press("s");
     await expect(progress).toHaveText(`2 of ${before.count}`);
-    await queue.getByRole("button", { name: "Back" }).click();
+    await back.click();
     await expect(progress).toHaveText(`1 of ${before.count}`);
 
     // --- A suggestion's number key applies it outright ---
