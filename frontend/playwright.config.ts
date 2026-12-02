@@ -104,6 +104,18 @@ const chromiumUse = {
     : {}),
 };
 
+// `E2E_MEDIA=1` records every test of the two spec projects (not demo
+// setup/teardown) as a video and a final screenshot — what the PR-media
+// workflow (`.github/workflows/pr-media.yml`) attaches to a PR. Off by
+// default: recording costs CPU on every run that doesn't need it.
+const mediaUse =
+  process.env.E2E_MEDIA === "1"
+    ? {
+        video: { mode: "on" as const, size: { width: 1280, height: 720 } },
+        screenshot: "on" as const,
+      }
+    : {};
+
 export default defineConfig({
   testDir: "./e2e",
   // Always reset demo mode after a run — interrupted runs otherwise leave a
@@ -158,7 +170,7 @@ export default defineConfig({
       testMatch: READ_ONLY_SPECS,
       dependencies: ["demo-setup"],
       fullyParallel: true,
-      use: chromiumUse,
+      use: { ...chromiumUse, ...mediaUse },
     },
     {
       name: "mutating",
@@ -172,7 +184,7 @@ export default defineConfig({
       // beforeAll, so they can interleave within a shard safely.
       dependencies: ["demo-setup"],
       fullyParallel: false,
-      use: chromiumUse,
+      use: { ...chromiumUse, ...mediaUse },
     },
   ],
 });
