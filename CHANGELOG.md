@@ -1,3 +1,15 @@
+## v2.10.6 (2026-12-02)
+
+### Fix
+
+- **navigation**: make the back button walk the app on Android and desktop (#456)
+
+## v2.10.5 (2026-12-02)
+
+### Fix
+
+- **transactions**: make the review queue's Back and Skip look pressable (#455)
+
 ## v2.10.4 (2026-12-01)
 
 ### Fix

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 import { X, Save, Loader2, AlertTriangle, Info } from "lucide-react";
 import { taggingApi } from "../../services/api";
 import type { TaggingRule, ConditionNode } from "../../services/api";
@@ -69,6 +70,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     const isRtl = i18n.language === "he";
     const qk = useQueryKeys();
     useScrollLock(isOpen);
+    useBackToClose(isOpen, onClose);
     const { createCategory, createTag } = useCategoryTagCreate();
 
     // Form state

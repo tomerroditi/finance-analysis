@@ -710,7 +710,9 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                 type="button"
                 onClick={back}
                 disabled={position === 0}
-                className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] disabled:opacity-40"
+                className={`flex items-center gap-1 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/40 px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-light)] active:bg-[var(--surface-light)]/80 ${
+                  position === 0 ? "invisible" : ""
+                }`}
               >
                 <Back size={16} /> {t("common.back")}
               </button>
@@ -718,7 +720,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                 <button
                   type="button"
                   onClick={advance}
-                  className="rounded-lg px-4 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)]"
+                  className="rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/40 px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-light)] active:bg-[var(--surface-light)]/80"
                 >
                   {t("transactions.review.skip")}
                   <kbd className="ms-1.5 hidden rounded border border-[var(--surface-light)] px-1 text-[10px] md:inline">S</kbd>

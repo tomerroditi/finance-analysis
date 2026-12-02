@@ -7,6 +7,7 @@ import { humanizeProvider, humanizeService } from "../../utils/textFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatRecentDate } from "../../utils/dateFormatting";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 import type { Transaction } from "../../types/transaction";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { linkErrorDetail, useLinkRefund } from "../../hooks/useLinkRefund";
@@ -67,6 +68,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
 }) => {
   const { t } = useTranslation();
   useScrollLock(isOpen);
+  useBackToClose(isOpen, onClose);
   const qk = useQueryKeys();
   const [selectedPendingId, setSelectedPendingId] = useState<number | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);

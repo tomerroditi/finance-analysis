@@ -19,6 +19,7 @@ import { RuleEditorModal } from "../transactions/RuleEditorModal";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { useConfirm } from "../../context/DialogContext";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 import { qkPrefix } from "../../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import { PendingButton } from "../common/PendingButton";
@@ -73,6 +74,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     const queryClient = useQueryClient();
     const confirm = useConfirm();
     useScrollLock(isOpen);
+    useBackToClose(isOpen, onClose);
 
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);

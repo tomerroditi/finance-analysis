@@ -7,6 +7,7 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
 import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 
 interface BudgetAlertsPopupProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
     data?.month,
   );
   useScrollLock(isOpen);
+  useBackToClose(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;

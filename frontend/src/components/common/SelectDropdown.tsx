@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, Check, Search, Plus, X } from "lucide-react";
 import { isTouchDevice } from "../../utils/chartStyle";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
+import { useBackToClose } from "../../hooks/useBackToClose";
 
 interface SelectDropdownOption {
   label: string;
@@ -77,6 +78,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     maxWidth: panelMaxWidth,
     alignTo: panelAlignTo,
   });
+  // On a phone the panel is most of the screen: Back closes it, not the page.
+  useBackToClose(isOpen && !disabled, () => setIsOpen(false));
   const fullLabels = !!panelAlignTo;
 
    

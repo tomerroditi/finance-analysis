@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, X, Check, CheckCheck, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
+import { useBackToClose } from "../../hooks/useBackToClose";
 import { isTouchDevice } from "../../utils/chartStyle";
 
 /** Tallest the panel grows. */
@@ -46,6 +47,8 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     setIsOpen(false);
     setSearch("");
   }, []);
+  // On a phone the panel is most of the screen: Back closes it, not the page.
+  useBackToClose(isOpen, closeDropdown);
 
   // Typing straight away is the point on a desktop. On a phone it would pop
   // the keyboard on every open, shoving the screen around before the user

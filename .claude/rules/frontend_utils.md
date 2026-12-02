@@ -54,6 +54,7 @@ Custom React hooks for shared data fetching and stateful logic.
 | `useCategoryTagCreate()` | Category/tag creation mutation logic | N/A (mutation) |
 | `useScraping()` | Scraping progress state machine | N/A (state) |
 | `useScrollLock(isOpen)` | Body scroll prevention for modals | N/A (side effect) |
+| `useBackToClose(isOpen, onClose)` | Back closes the open overlay instead of leaving the page; call it beside `useScrollLock` (`frontend_navigation.md`) | N/A (history entry) |
 | `useScrollCap(capPx, contentKey?, slackPx?)` | Height cap that only becomes a scroll region once it hides about a row — an always-on cap swallows the page's scroll (`frontend_pitfalls.md`) | N/A (measurement) |
 | `usePendingRows()` | Per-row pending state for a list's shared mutation | N/A (local state) |
 | `useAnchoredPanel(anchorRef, open, opts)` | Positions a fixed dropdown panel off its trigger against the *visible* viewport (on-screen keyboard included); picks its direction once per open and only shrinks after, so a keyboard never flips the panel away from the finger. Used by `SelectDropdown` and `MultiSelect` | N/A (measurement) |

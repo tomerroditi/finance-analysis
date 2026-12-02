@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { consumeNavigationIntent } from "../utils/navigationIntents";
 import { useTranslation } from "react-i18next";
 import { transactionsApi, cashBalancesApi, taggingApi, type PendingRefund, type RefundLink } from "../services/api";
 import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
@@ -280,16 +281,26 @@ export function Transactions() {
   const { selectedService, setSelectedService } = useAppStore();
   const [includeSplitParents, setIncludeSplitParents] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  // `?untagged=1` opens the page already narrowed — the budget Overview's
-  // "uncategorized" row lands here.
+  // `?untagged=1` narrows the page — the budget Overview's "uncategorized"
+  // row lands here — and `?review=1` opens the one-at-a-time tagging queue
+  // (the dashboard's "to categorize" row, the command palette). Both are read
+  // whenever the entry changes, not only at mount: the palette links here
+  // while the page may already be open, and nothing remounts it then. The
+  // filter is state and is re-applied on every visit to its entry; the queue
+  // is an action and opens once per entry, so coming Back to this entry from
+  // another page does not reopen a queue the user already closed.
   const [searchParams] = useSearchParams();
-  const [filterOnlyUntagged, setFilterOnlyUntagged] = useState(
-    () => searchParams.get("untagged") === "1",
-  );
+  const { key: entryKey } = useLocation();
+  const wantsUntagged = searchParams.get("untagged") === "1";
+  const wantsReview = searchParams.get("review") === "1";
+  const [filterOnlyUntagged, setFilterOnlyUntagged] = useState(wantsUntagged);
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
-  // `?review=1` opens the one-at-a-time tagging queue — the dashboard's
-  // "to categorize" row lands here.
-  const [reviewOpen, setReviewOpen] = useState(() => searchParams.get("review") === "1");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (wantsUntagged) setFilterOnlyUntagged(true);
+    if (wantsReview && consumeNavigationIntent(entryKey, "review")) setReviewOpen(true);
+  }, [entryKey, wantsUntagged, wantsReview]);
   const isPhone = useMediaQuery("(max-width: 767px)");
   const qk = useQueryKeys();
   const { isDemoMode } = useDemoMode();
