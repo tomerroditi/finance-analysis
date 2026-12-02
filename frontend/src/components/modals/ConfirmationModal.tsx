@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, AlertTriangle } from "lucide-react";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 
 interface ConfirmationModalProps {
     isOpen: boolean;
@@ -29,6 +30,7 @@ export function ConfirmationModal({
     const resolvedCancelLabel = cancelLabel ?? t("common.cancel");
     const [isVisible, setIsVisible] = useState(false);
     useScrollLock(isOpen);
+    useBackToClose(isOpen, onClose);
 
 
     useEffect(() => {

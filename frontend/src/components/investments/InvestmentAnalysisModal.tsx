@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 import {
   X,
   Wallet,
@@ -141,6 +142,7 @@ export function InvestmentAnalysisModal({
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   useScrollLock(true);
+  useBackToClose(true, onClose);
 
   const [editingSnapshotId, setEditingSnapshotId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<{ date: string; balance: string }>({

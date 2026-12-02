@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useScrollLock } from "../hooks/useScrollLock";
+import { useBackToClose } from "../hooks/useBackToClose";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -179,6 +180,7 @@ function ConfirmDialog({
   const { t } = useTranslation();
   const isOpen = state !== null;
   useScrollLock(isOpen);
+  useBackToClose(isOpen, () => onClose(false));
 
   // Close on Escape
   useEffect(() => {

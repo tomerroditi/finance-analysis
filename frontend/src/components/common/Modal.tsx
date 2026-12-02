@@ -3,6 +3,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 
 interface ModalProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ export function Modal({
   const { t } = useTranslation();
   const generatedId = useId();
   useScrollLock(isOpen);
+  useBackToClose(isOpen, onClose);
 
   if (!isOpen) return null;
 

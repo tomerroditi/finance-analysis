@@ -59,7 +59,8 @@ import { Modal } from "../common/Modal";
 ```
 - `maxWidth` options: `"sm"` | `"md"` | `"lg"` | `"xl"` | `"2xl"` | `"3xl"` | `"4xl"`
 - Use `zIndex="z-[60]"` for modals that open on top of other modals
-- Modal handles: backdrop, close button, `aria-modal`, `aria-labelledby`, `useScrollLock`, unique `useId()`
+- Modal handles: backdrop, close button, `aria-modal`, `aria-labelledby`, `useScrollLock`, `useBackToClose` (Back closes it), unique `useId()`
+- A hand-rolled overlay must call `useBackToClose(open, close)` itself — see `frontend_navigation.md`
 
 ### Data Fetching with Custom Hooks
 Use shared hooks instead of inline `useQuery` calls for commonly fetched data:

@@ -1,0 +1,112 @@
+---
+paths:
+  - "frontend/src/**/*.{ts,tsx}"
+  - "frontend/e2e/**/*.ts"
+---
+
+# Frontend Navigation — the Back Button Walks the App
+
+The phone's back gesture and the browser's Back button must take the user one
+step back through what *they* did — not skip a dialog, not ignore a tab
+change, not reopen something they closed. Every rule below comes from a bug
+that shipped:
+
+- Back on a phone with a dialog open (the add-account wizard, a rule editor,
+  the command palette) left the page under it, and the half-filled form went
+  with it — no overlay registered with history at all.
+- The command palette's "Budget · Yearly" while the Budget page was open, and
+  "Categorize untagged" while Transactions was open, changed the URL and
+  nothing else: both pages copied the query string into `useState` at mount.
+- The budget Overview's rows open a month in the Monthly tab with `replace`,
+  so Back from the drill-down left the Budget page instead of returning to
+  the row.
+- Back to `/transactions?review=1` from another page reopened the tagging
+  queue the user had already finished with.
+- Finishing or skipping onboarding *pushed* `/`, so Back from the dashboard
+  walked into the wizard again.
+
+## 1. Every overlay closes on Back — `useBackToClose`
+
+```tsx
+useScrollLock(isOpen);
+useBackToClose(isOpen, onClose);   // beside it, before any early return
+```
+
+`hooks/useBackToClose.ts`. While the overlay is open it owns one history
+entry (same URL; the router's `key`/`idx` copied, so React Router sees the
+same location and nothing remounts). Back pops that entry and calls
+`onClose`; closing in the app (✕, Escape, Save) rewinds it, so the next Back
+is not a dead press. Nested overlays stack: each Back closes the topmost.
+
+- **`<Modal>` already does it**, and so do `SelectDropdown` and `MultiSelect`
+  (their panels are most of a phone screen). Use them and you are done.
+- **A hand-rolled overlay** — anything with `useScrollLock`, a full-width
+  bottom sheet, a full-screen panel — calls it itself. `onClose` must fully
+  close it (reset a wizard, not just hide it); the latest `onClose` is used,
+  so an inline arrow is fine.
+- **One flag per overlay, not per step.** A wizard whose steps live in one
+  dialog passes the dialog's open flag; switching steps must not push.
+- **Small anchored popovers** (an info tooltip, a row's actions menu) are
+  optional: they are not screens and Escape/click-outside already close them.
+- **Navigating from inside an overlay** (a palette result, a link in a dialog)
+  needs nothing special: close it and `navigate` as usual. The hook sees the
+  router's new entry on top and leaves it alone; Back later skips the
+  overlay's orphaned entry.
+- **Never `history.pushState` / `history.back()` by hand** for UI state. The
+  hook keeps a positional stack that a stray push or pop would desynchronise;
+  use it, or the router.
+
+## 2. URL state is derived, never read once
+
+The query string is state the user can reach by a link *or by Back*, and
+neither remounts the page. So:
+
+```tsx
+// WRONG — frozen at mount; a same-page link or Back changes only the URL
+const [tab, setTab] = useState(() => searchParams.get("tab") ?? "overview");
+
+// CORRECT — read on every render; the setter writes the URL
+const tab = parseBudgetEntry(searchParams).tab;
+const selectTab = (next: BudgetTabId) => setSearchParams({ tab: next }, { replace: true });
+```
+
+- A child that reads its starting value **once, at mount** (a month stepper's
+  `initialMonth`) is keyed by the history entry — `key={location.key}` — so a
+  new entry mounts it afresh (`pages/Budget.tsx`).
+- Where local state must stay (it is edited in place), re-apply the URL when
+  the entry changes: an effect on `location.key` (`pages/Transactions.tsx`).
+
+## 3. A one-shot link action runs once per entry
+
+A param that names a **place or a filter** (`?tab=`, `?untagged=1`, `?q=`,
+`?card=`) is state: re-apply it on every visit to its entry, so Back restores
+it. A param that **does** something — opens a dialog (`?review=1`) — runs once
+per history entry: `consumeNavigationIntent(location.key, "review")`
+(`utils/navigationIntents.ts`). Returning to that entry from another page
+must not redo it; a reload is a fresh visit and does.
+
+## 4. Push for a step, replace for a swap
+
+| Move | History |
+|---|---|
+| A link to another page, a drill-down (Overview row → its month, "view projects", a card's "open in Budget") | **push** — Back returns to where the user tapped |
+| Switching between the tabs of one tab strip | **replace** — Back leaves the page rather than replaying every tab glanced at (Material's guidance for tabs) |
+| A redirect, finishing a flow the user must not re-enter (onboarding, `/fire-calculator` → `/early-retirement`) | **replace** |
+| Typing into a filter or search box | **replace** (or no URL at all) — one keystroke is not a step |
+| A `Link` to the location already shown | nothing to do: React Router replaces it itself |
+
+`navigate(-1)` as an in-app "back" control is wrong: the previous entry may
+be another site or nothing. Link to the parent page instead.
+
+## Guards
+
+- `src/backButton.test.ts` — source scan: a file that calls `useScrollLock`
+  calls `useBackToClose` as many times; no `useState` is seeded from
+  `searchParams`.
+- `src/hooks/useBackToClose.test.tsx` — the history model against a fake
+  session history whose traversals land asynchronously, as a browser's do.
+- `e2e/back-button.spec.ts` — Back closes the palette and leaves the page;
+  a palette link moves the open Budget page and Back moves it back; a tab
+  click replaces; the tagging queue closes on Back and stays closed when
+  returned to; on a phone, Back closes a dropdown before the page. Drive Back
+  with `page.goBack()`.

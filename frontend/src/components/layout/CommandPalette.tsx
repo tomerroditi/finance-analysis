@@ -17,6 +17,7 @@ import {
 import { transactionsApi } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 import { useAppStore } from "../../stores/appStore";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { isTouchDevice } from "../../utils/chartStyle";
@@ -69,6 +70,7 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useScrollLock(isOpen);
+  useBackToClose(isOpen, () => setOpen(false));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

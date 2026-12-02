@@ -4,6 +4,7 @@ import { Maximize2, Minus, Plus, X } from "lucide-react";
 import { useDataFlowData } from "./useDataFlowData";
 import type { DetailData } from "./dataFlowData";
 import { ForwardArrow } from "../common/ForwardArrow";
+import { useBackToClose } from "../../hooks/useBackToClose";
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 1.5;
@@ -232,6 +233,8 @@ export function DataFlowDiagram() {
   };
 
   const detail: DetailData | null = activeNode ? details[activeNode] ?? null : null;
+  // The detail sheet covers the bottom of a phone; Back closes it.
+  useBackToClose(detail !== null, () => setActiveNode(null));
 
   return (
     <div className="flex flex-col gap-1.5">

@@ -81,7 +81,7 @@ describe("Onboarding wizard", () => {
         name: /Go to Data Sources/i,
       });
       await user.click(finish);
-      expect(navigateMock).toHaveBeenCalledWith("/data-sources");
+      expect(navigateMock).toHaveBeenCalledWith("/data-sources", { replace: true });
     });
 
     it("demo path flips Demo Mode on and finishes to dashboard", async () => {
@@ -98,7 +98,7 @@ describe("Onboarding wizard", () => {
         name: /Go to dashboard/i,
       });
       await user.click(finish);
-      expect(navigateMock).toHaveBeenCalledWith("/");
+      expect(navigateMock).toHaveBeenCalledWith("/", { replace: true });
     });
   });
 
@@ -214,7 +214,7 @@ describe("Onboarding wizard", () => {
       const user = userEvent.setup();
       renderWithProviders(<Onboarding />);
       await user.click(screen.getByRole("button", { name: /Skip for now/i }));
-      expect(navigateMock).toHaveBeenCalledWith("/");
+      expect(navigateMock).toHaveBeenCalledWith("/", { replace: true });
     });
 
     it("remains visible on the path step", async () => {
