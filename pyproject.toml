@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "finance-analysis"
-version = "2.10.6"
+version = "2.11.0"
 description = ""
 authors = ["Author Name <tomerroditi1@gmail.com>"]
 readme = "README.md"

@@ -1,3 +1,9 @@
+## v2.11.0 (2026-12-02)
+
+### Feat
+
+- **refunds**: rework the Refunds view into a to-do list with one-click matching (#457)
+
 ## v2.10.6 (2026-12-02)
 
 ### Fix
