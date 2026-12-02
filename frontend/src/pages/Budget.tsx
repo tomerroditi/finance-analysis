@@ -1,6 +1,6 @@
-import React, { useState } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { Layers, Calendar, CalendarRange, Gauge } from "lucide-react";
 import { OverviewBudgetView } from "../components/budget/OverviewBudgetView";
 import { MonthlyBudgetView } from "../components/budget/MonthlyBudgetView";
@@ -8,54 +8,53 @@ import { YearlyBudgetView } from "../components/budget/YearlyBudgetView";
 import { ProjectBudgetView } from "../components/budget/ProjectBudgetView";
 import {
   parseBudgetEntry,
-  type BudgetEntry,
   type BudgetLinkParams,
   type BudgetTabId,
 } from "../utils/budgetNavigation";
 
 /**
- * The page owns only the tab state. Each view renders the shared command bar
- * itself (with these tabs passed in), because the period control next to the
- * tabs is per-view — a month stepper, a year stepper, or a project picker.
+ * The page owns only the tab state, and the URL owns the page: `?tab=` (plus
+ * the period or project a link opened it on) is read on every render, so a
+ * link that lands here while the page is already open (the command palette's
+ * budget tabs, a dashboard card) and the Back button both move the page.
+ * Each view renders the shared command bar itself (with these tabs passed
+ * in), because the period control next to the tabs is per-view — a month
+ * stepper, a year stepper, or a project picker.
  *
- * The opening tab — and the period or project it opens on — comes from the
- * query string, so the dashboard budget card can link into the tab the user
- * was already looking at. That intent is read once, at mount: from then on the
- * views own their cursors, and clicking a tab here only rewrites `?tab=`.
+ * Views read their cursor once, at mount, so the active view is keyed by the
+ * history entry: a new entry mounts it afresh on that entry's period.
+ *
+ * Two kinds of move, two kinds of history (`frontend_navigation.md`):
+ * - clicking a tab *replaces* the entry — the tab strip is one place, and
+ *   Back leaves the page rather than walking every tab the user glanced at;
+ * - following a row into another tab (`openTab`: an Overview row opening its
+ *   month, "view projects") *pushes* one, so Back returns to the row.
  */
 export const Budget: React.FC = () => {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [entry, setEntry] = useState(() => parseBudgetEntry(searchParams));
-  const [activeTab, setActiveTab] = useState<BudgetTabId>(entry.tab);
+  const { key: entryKey } = useLocation();
+  const entry = parseBudgetEntry(searchParams);
+  const activeTab = entry.tab;
 
   const selectTab = (tab: BudgetTabId) => {
-    setActiveTab(tab);
-    // `replace`: switching tabs is not a navigation the back button should
-    // have to walk through, but the URL still names where you are.
+    if (tab === activeTab) return;
     setSearchParams({ tab }, { replace: true });
   };
 
   /**
    * Open another tab on a named period or project — the Overview's rows lead
-   * to the rule they describe. Each view reads its cursor once, at mount, and
-   * switching tabs mounts the target afresh, so the intent travels the same
-   * way a deep link's does.
+   * to the rule they describe. The intent travels in the URL the same way a
+   * deep link's does, on a new history entry.
    */
   const openTab = (tab: BudgetTabId, params: BudgetLinkParams = {}) => {
-    setEntry({ tab, ...params, project: params.project ?? undefined });
-    setActiveTab(tab);
     const search: Record<string, string> = { tab };
     if (params.year !== undefined) search.year = String(params.year);
     if (params.month !== undefined) search.month = String(params.month);
     if (params.project) search.project = params.project;
-    setSearchParams(search, { replace: true });
+    setSearchParams(search);
     window.scrollTo({ top: 0 });
   };
-
-  /** A period param only applies to the tab it arrived for. */
-  const entryFor = (tab: BudgetTabId): Partial<BudgetEntry> =>
-    entry.tab === tab ? entry : {};
 
   // `shrink-0` + `whitespace-nowrap`: on mobile the tabs keep their natural
   // width and the bar scrolls, instead of the widest tab forcing the page
@@ -109,25 +108,27 @@ export const Budget: React.FC = () => {
       <div className="min-h-[600px]">
         {activeTab === "overview" && (
           <OverviewBudgetView
+            key={entryKey}
             tabs={tabs}
             onOpenTab={openTab}
-            initialYear={entryFor("overview").year}
-            initialMonth={entryFor("overview").month}
+            initialYear={entry.year}
+            initialMonth={entry.month}
           />
         )}
         {activeTab === "monthly" && (
           <MonthlyBudgetView
+            key={entryKey}
             tabs={tabs}
-            onViewProjects={() => selectTab("projects")}
-            initialYear={entryFor("monthly").year}
-            initialMonth={entryFor("monthly").month}
+            onViewProjects={() => openTab("projects")}
+            initialYear={entry.year}
+            initialMonth={entry.month}
           />
         )}
         {activeTab === "yearly" && (
-          <YearlyBudgetView tabs={tabs} initialYear={entryFor("yearly").year} />
+          <YearlyBudgetView key={entryKey} tabs={tabs} initialYear={entry.year} />
         )}
         {activeTab === "projects" && (
-          <ProjectBudgetView tabs={tabs} initialProject={entryFor("projects").project} />
+          <ProjectBudgetView key={entryKey} tabs={tabs} initialProject={entry.project} />
         )}
       </div>
     </div>

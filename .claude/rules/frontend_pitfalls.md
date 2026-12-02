@@ -274,6 +274,15 @@ transactions.map((tx) => (
 ))
 ```
 
+## The Back Button
+
+Back (Android's gesture, the browser's button) walks what the user did. Every
+overlay calls `useBackToClose` beside `useScrollLock`; never seed `useState`
+from `searchParams` (a same-page link and Back change the URL without
+remounting); a link that opens a dialog runs once per history entry;
+drill-downs push, tab switches and redirects replace. Full rules and the bugs
+behind them: `frontend_navigation.md`.
+
 ## Modal Stacking
 
 When a modal opens another modal (e.g., transaction edit → split transaction), the inner modal needs a higher z-index:

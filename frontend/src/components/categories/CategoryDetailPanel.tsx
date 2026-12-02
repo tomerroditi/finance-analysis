@@ -6,6 +6,7 @@ import { taggingApi } from "../../services/api";
 import { Modal } from "../common/Modal";
 import { IconPickerModal } from "./IconPickerModal";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { PROTECTED_CATEGORIES, PROTECTED_TAGS } from "./constants";
 import { qkPrefix } from "../../services/queryKeys";
@@ -69,6 +70,7 @@ export function CategoryDetailPanel({
   const deleteReasonId = useId();
 
   useScrollLock(true);
+  useBackToClose(true, onClose);
 
   const [isAddTagOpen, setIsAddTagOpen] = useState(false);
   const [isRelocateOpen, setIsRelocateOpen] = useState<string | null>(null);

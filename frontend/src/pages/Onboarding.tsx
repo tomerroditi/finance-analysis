@@ -47,12 +47,10 @@ export function Onboarding() {
     }
   };
 
+  // `replace`: the wizard is done once left, so Back from the app must not
+  // walk into it again (the gate already replaced "/" with it on the way in).
   const handleFinish = () => {
-    if (chosenPath === "real") {
-      navigate("/data-sources");
-    } else {
-      navigate("/");
-    }
+    navigate(chosenPath === "real" ? "/data-sources" : "/", { replace: true });
   };
 
   return (
@@ -79,7 +77,7 @@ export function Onboarding() {
         <p className="mt-6 text-center text-xs text-[var(--text-muted)]">
           <button
             type="button"
-            onClick={() => navigate("/")}
+            onClick={() => navigate("/", { replace: true })}
             className="underline underline-offset-2 hover:text-[var(--text)]"
           >
             {t("onboarding.skipForNow")}

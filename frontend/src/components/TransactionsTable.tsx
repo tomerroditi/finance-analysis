@@ -40,6 +40,7 @@ import { RowActionsMenu, ROW_MENU_ITEM } from "./transactions/RowActionsMenu";
 import { useTransactionFilters } from "../hooks/useTransactionFilters";
 import { usePendingRows } from "../hooks/usePendingRows";
 import { useScrollLock } from "../hooks/useScrollLock";
+import { useBackToClose } from "../hooks/useBackToClose";
 import { FilterPanel } from "./transactions/FilterPanel";
 import { Pagination } from "./transactions/Pagination";
 import { BulkActionsBar, type BulkEditData } from "./transactions/BulkActionsBar";
@@ -294,6 +295,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   const [deletingTransaction, setDeletingTransaction] =
     useState<Transaction | null>(null);
   useScrollLock(!!deletingTransaction);
+  useBackToClose(!!deletingTransaction, () => setDeletingTransaction(null));
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
 
