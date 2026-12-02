@@ -11,7 +11,8 @@ import { resetBackToCloseForTests, useBackToClose } from "./useBackToClose";
 class FakeHistory {
   entries: unknown[] = [{ idx: 0, key: "home", usr: null }];
   index = 0;
-  private queue: number[] = [];
+  /** Target entries, fixed when `go` is called — as Chrome resolves them. */
+  private queue: unknown[] = [];
 
   get state() {
     return this.entries[this.index];
@@ -24,7 +25,9 @@ class FakeHistory {
   };
 
   go = (delta: number) => {
-    this.queue.push(delta);
+    const target = this.index + delta;
+    if (target < 0 || target >= this.entries.length) return;
+    this.queue.push(this.entries[target]);
   };
 
   back = () => this.go(-1);
@@ -43,9 +46,9 @@ class FakeHistory {
 
   flush() {
     while (this.queue.length) {
-      const delta = this.queue.shift()!;
-      const target = Math.min(this.entries.length - 1, Math.max(0, this.index + delta));
-      if (target === this.index) continue;
+      const target = this.entries.indexOf(this.queue.shift());
+      // An entry a later push cut off is gone; the traversal does nothing.
+      if (target === -1 || target === this.index) continue;
       this.index = target;
       act(() => {
         window.dispatchEvent(new PopStateEvent("popstate", { state: this.state }));
@@ -152,6 +155,21 @@ describe("useBackToClose", () => {
     // Back lands on the orphaned overlay entry and keeps going to the page.
     fake.userBack();
     expect(fake.index).toBe(0);
+    expect(fake.state).toMatchObject({ key: "home" });
+  });
+
+  it("an overlay opened while the last one's entry is still rewinding stays open", () => {
+    render(<Overlays />);
+    act(() => api.setOuter(true));
+    // One dialog gives way to another before the browser lands the rewind.
+    act(() => api.setOuter(false));
+    act(() => api.setInner(true));
+    fake.flush();
+    expect(api.inner).toBe(true);
+    expect(fake.state).toMatchObject({ fadOverlay: 1 });
+
+    fake.userBack();
+    expect(api.inner).toBe(false);
     expect(fake.state).toMatchObject({ key: "home" });
   });
 

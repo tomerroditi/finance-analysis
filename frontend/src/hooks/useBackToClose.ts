@@ -32,8 +32,16 @@ interface OverlayEntry {
 }
 
 const stack: OverlayEntry[] = [];
-/** Where history will stand once the traversal we started lands. */
-let pendingDepth: number | null = null;
+/**
+ * A rewind we started has not landed yet. Browsers resolve `history.go` to a
+ * target entry when it is called and land it later, so an entry pushed in
+ * between would be traversed straight past — closing an overlay and opening
+ * the next one in the same breath (a dialog that gives way to another) closed
+ * the new one. Until the rewind lands, history is left alone; `sync` then
+ * catches up with whatever the stack became meanwhile.
+ */
+let rewinding = false;
+let rewindTimer: ReturnType<typeof setTimeout> | undefined;
 let last = { idx: null as number | null, depth: 0 };
 let listening = false;
 
@@ -51,8 +59,42 @@ function remember(state: unknown) {
   last = { idx: stateIdx(state), depth: stateDepth(state) };
 }
 
+/**
+ * Bring history in line with the stack: one overlay entry per open overlay.
+ *
+ * A depth of 0 with overlays gone means the router pushed a page on top (the
+ * overlay navigated): nothing to rewind, and going back would undo the
+ * navigation. Its orphaned entry is skipped by `onPopState` later.
+ */
+function sync() {
+  if (rewinding) return;
+  const depth = stateDepth(window.history.state);
+  if (depth > stack.length) {
+    rewinding = true;
+    // A traversal that never reports back must not freeze the overlays.
+    rewindTimer = setTimeout(() => {
+      rewinding = false;
+      sync();
+    }, 1000);
+    window.history.go(stack.length - depth);
+    return;
+  }
+  for (let next = depth + 1; next <= stack.length; next++) {
+    const state = { ...(window.history.state ?? {}), [DEPTH_KEY]: next };
+    window.history.pushState(state, "");
+  }
+  remember(window.history.state);
+}
+
 function onPopState(event: PopStateEvent) {
-  pendingDepth = null;
+  if (rewinding) {
+    rewinding = false;
+    clearTimeout(rewindTimer);
+    remember(event.state);
+    sync();
+    return;
+  }
+
   const depth = stateDepth(event.state);
   const idx = stateIdx(event.state);
 
@@ -85,10 +127,7 @@ function ensureListening() {
 function open(entry: OverlayEntry) {
   ensureListening();
   stack.push(entry);
-  const state = { ...(window.history.state ?? {}), [DEPTH_KEY]: stack.length };
-  window.history.pushState(state, "");
-  pendingDepth = null;
-  remember(state);
+  sync();
 }
 
 function release(entry: OverlayEntry) {
@@ -96,16 +135,7 @@ function release(entry: OverlayEntry) {
   // Already gone: Back closed it, so its entry is popped already.
   if (index === -1) return;
   stack.splice(index, 1);
-
-  const current = pendingDepth ?? stateDepth(window.history.state);
-  // Only rewind our own entries. A depth of 0 here means the router pushed a
-  // page on top (the overlay navigated), and going back would undo that.
-  if (current > stack.length && stateDepth(window.history.state) > 0) {
-    pendingDepth = stack.length;
-    window.history.go(stack.length - current);
-  } else {
-    remember(window.history.state);
-  }
+  sync();
 }
 
 /**
@@ -132,7 +162,8 @@ export function useBackToClose(isOpen: boolean, onClose: () => void) {
 /** Test-only: forget every open overlay and stop listening. */
 export function resetBackToCloseForTests() {
   stack.length = 0;
-  pendingDepth = null;
+  rewinding = false;
+  clearTimeout(rewindTimer);
   last = { idx: null, depth: 0 };
   if (listening) window.removeEventListener("popstate", onPopState);
   listening = false;

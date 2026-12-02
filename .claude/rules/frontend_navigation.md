@@ -52,6 +52,13 @@ is not a dead press. Nested overlays stack: each Back closes the topmost.
   needs nothing special: close it and `navigate` as usual. The hook sees the
   router's new entry on top and leaves it alone; Back later skips the
   overlay's orphaned entry.
+- **History moves are asynchronous, and a browser fixes a traversal's target
+  when it is called.** Closing one overlay and opening the next in the same
+  breath (a dialog giving way to another, or React StrictMode's
+  mount → unmount → mount in dev) used to push the new entry while the old
+  one's rewind was still in flight, and the rewind then closed the new
+  overlay. The hook holds every push until its own rewind lands. Any history
+  code must assume the same.
 - **Never `history.pushState` / `history.back()` by hand** for UI state. The
   hook keeps a positional stack that a stray push or pop would desynchronise;
   use it, or the router.
