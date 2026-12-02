@@ -29,6 +29,8 @@ The workflow records:
    (paths relative to `frontend/`; one marker or several).
 
 `<!-- pr-media: none -->` skips the run. Editing the body re-runs it.
+A marker counts only **on a line of its own**; one quoted inline (in
+backticks, mid-sentence) is ignored, so the body can talk about markers.
 
 UI patches already have to add or extend an e2e spec (CLAUDE.md → "UI
 Testing"), so (1) usually covers it. Name a spec in the body when the flow

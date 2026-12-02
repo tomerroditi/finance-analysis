@@ -54,7 +54,9 @@ jobs:
           SPEC = re.compile(r"^e2e/[\w./-]+\.spec\.ts$")
           body = os.environ.get("PR_BODY") or ""
           named = []
-          for block in re.findall(r"<!--\s*pr-media:(.*?)-->", body, re.S):
+          # Only a marker on its own line counts, so a body that merely
+          # mentions one (`<!-- pr-media: none -->` in backticks) doesn't opt out.
+          for block in re.findall(r"^[ \t]*<!--\s*pr-media:(.*?)-->[ \t]*$", body, re.S | re.M):
               named += block.split()
           if "none" in named:
               specs = []
