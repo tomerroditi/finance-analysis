@@ -142,8 +142,8 @@ def delete_credential(
       account's prior wealth) and the scrape history are all kept, so
       reconnecting resumes where it left off.
     - ``delete_data=true`` — additionally delete the account's transactions
-      along with their splits, pending refunds, refund links, source notes
-      and budget month overrides, plus the bank balance and scrape history.
+      along with their splits, pending refunds, refund links and budget
+      month overrides, plus the bank balance and scrape history.
       Reconnecting then starts with a fresh one-year backfill.
 
     Previously the balance row was dropped unconditionally while the

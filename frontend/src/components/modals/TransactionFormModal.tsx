@@ -13,6 +13,8 @@ import { useNotify } from "../../context/DialogContext";
 import { parseAmountInput } from "../../utils/numberFormatting";
 import { todayISO } from "../../utils/dateFormatting";
 import { PendingButton } from "../common/PendingButton";
+import { NoteField } from "../transactions/NoteField";
+import { NOTE_MAX_LENGTH, cleanNote } from "../../utils/transactionNote";
 
 export type { Transaction };
 
@@ -54,6 +56,7 @@ export function TransactionFormModal({
         category: string;
         tag: string;
         account_name: string;
+        note: string;
     }>({
         date: todayISO(),
         description: "",
@@ -61,6 +64,7 @@ export function TransactionFormModal({
         category: "",
         tag: "",
         account_name: "", // Required for creation
+        note: "",
     });
 
     const [transactionType, setTransactionType] = useState<"expense" | "income">("expense");
@@ -77,6 +81,7 @@ export function TransactionFormModal({
                 category: transaction.category || "",
                 tag: transaction.tag || "",
                 account_name: transaction.account_name || "",
+                note: transaction.note || "",
             });
             setTransactionType(transaction.amount >= 0 ? "income" : "expense");
         } else if (isOpen) {
@@ -88,6 +93,7 @@ export function TransactionFormModal({
                 category: "",
                 tag: "",
                 account_name: "",
+                note: "",
             });
             setTransactionType("expense");
         }
@@ -144,6 +150,7 @@ export function TransactionFormModal({
                 uniqueId: transaction.unique_id || "",
                 data: {
                     ...formData,
+                    note: cleanNote(formData.note),
                     amount: isManual ? finalAmount : transaction.amount, // Only update amount if manual, else keep original
                     source: transaction.source, // Backend needs source for routing updates
                 },
@@ -156,6 +163,7 @@ export function TransactionFormModal({
             saveMutation.mutate({
                 data: {
                     ...formData,
+                    note: cleanNote(formData.note),
                     amount: finalAmount,
                     service: service, // "cash" or "manual_investments"
                     provider: "MANUAL",
@@ -338,6 +346,11 @@ export function TransactionFormModal({
                         </div>
                     </div>
 
+                    <NoteField
+                        value={formData.note}
+                        onChange={(value) => setFormData({ ...formData, note: value })}
+                    />
+
                     <div className="flex gap-3 mt-8">
                         <button
                             type="button"
@@ -349,6 +362,7 @@ export function TransactionFormModal({
                         <PendingButton
                             pending={saveMutation.isPending}
                             type="submit"
+                            disabled={cleanNote(formData.note).length > NOTE_MAX_LENGTH}
                             className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
                         >
                             {isEditMode ? t("modals.transactionForm.saveChanges") : t("modals.transactionForm.createTransaction")}

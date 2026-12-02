@@ -77,6 +77,16 @@ describe("useTransactionFilters", () => {
       act(() => result.current.updateFilters({ filterText: "SALARY" }));
       expect(result.current.filteredTransactions).toHaveLength(1);
     });
+
+    it("finds a transaction by its note", () => {
+      const noted = [
+        ...sampleTransactions,
+        { ...sampleTransactions[0], unique_id: "noted", note: "Dana's birthday gift" },
+      ];
+      const { result } = renderHook(() => useTransactionFilters(noted));
+      act(() => result.current.updateFilters({ filterText: "birthday" }));
+      expect(result.current.filteredTransactions.map((tx) => tx.unique_id)).toEqual(["noted"]);
+    });
   });
 
   describe("onlyUntagged filter", () => {

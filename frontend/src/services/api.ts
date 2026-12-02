@@ -974,6 +974,8 @@ export interface RefundLink {
   account_name?: string;
   provider?: string;
   transaction_amount?: number;
+  /** The refund transaction's own note. */
+  note?: string | null;
 }
 
 export interface RefundSourceAllocation {
@@ -1047,15 +1049,6 @@ export const pendingRefundsApi = {
     api.patch<{ id: number; notes: string | null }>(`/pending-refunds/${id}`, {
       notes,
     }),
-  setSourceNote: (data: {
-    refund_source: string;
-    refund_transaction_id: number;
-    note: string;
-  }) =>
-    api.put<{ refund_source: string; refund_transaction_id: number; note: string | null }>(
-      "/pending-refunds/refund-sources/note",
-      data,
-    ),
 };
 
 export interface BudgetMonthOverride {

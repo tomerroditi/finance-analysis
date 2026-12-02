@@ -30,11 +30,17 @@ class TransactionCreate(ApiRequestModel):
     account_number: str | None = None
     category: str | None = None
     tag: str | None = None
+    note: str | None = None
     service: str  # 'cash' or 'manual_investments'
 
 
 class TransactionUpdate(ApiRequestModel):
-    """Partial update of a transaction; ``source`` selects the table."""
+    """Partial update of a transaction; ``source`` selects the table.
+
+    A field left out (or ``null``) is not touched. ``note`` is the user's own
+    one-line note on the transaction — at most 100 characters, and an empty
+    string clears it.
+    """
 
     date: str | None = None
     account_name: str | None = None
@@ -43,6 +49,7 @@ class TransactionUpdate(ApiRequestModel):
     category: str | None = None
     tag: str | None = None
     provider: str | None = None
+    note: str | None = None
     source: str
 
 
@@ -128,7 +135,7 @@ def update_transaction(
     The set of editable fields depends on the transaction source: scraped
     transactions (bank, credit_card) allow only category/tag edits, while
     manual entries (cash, manual_investments) allow description and amount
-    edits as well.
+    edits as well. A note can be written on any of them.
 
     Parameters
     ----------

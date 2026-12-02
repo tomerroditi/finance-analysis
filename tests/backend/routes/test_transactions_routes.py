@@ -99,6 +99,70 @@ class TestTransactionsRoutes:
         ).json()
         assert (persisted["category"], persisted["tag"]) == ("Entertainment", "Movies")
 
+    def test_note_round_trips_and_clears(self, test_client, seed_base_transactions):
+        """PUT with only a note writes it; the list serves it; "" clears it."""
+        tx = test_client.get("/api/transactions/?service=credit_cards").json()[0]
+        uid = tx["unique_id"]
+        assert tx["note"] is None
+
+        response = test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "Team lunch, expensed", "source": "credit_card_transactions"},
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "success"
+
+        listed = {
+            t["unique_id"]: t
+            for t in test_client.get("/api/transactions/?service=credit_cards").json()
+        }
+        assert listed[uid]["note"] == "Team lunch, expensed"
+        assert (listed[uid]["category"], listed[uid]["tag"]) == (
+            tx["category"],
+            tx["tag"],
+        )
+
+        test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "", "source": "credit_card_transactions"},
+        )
+        persisted = test_client.get(
+            f"/api/transactions/{uid}", params={"source": "credit_card_transactions"}
+        ).json()
+        assert persisted["note"] is None
+
+    def test_note_over_the_limit_is_a_400(self, test_client, seed_base_transactions):
+        """A note longer than 100 characters is refused, not truncated."""
+        uid = test_client.get("/api/transactions/?service=credit_cards").json()[0][
+            "unique_id"
+        ]
+
+        response = test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "x" * 101, "source": "credit_card_transactions"},
+        )
+
+        assert response.status_code == 400
+
+    def test_create_cash_transaction_with_a_note(self, test_client):
+        """POST /api/transactions stores the note it is given."""
+        payload = {
+            "date": "2024-06-01",
+            "description": "Noted cash purchase",
+            "amount": -50.0,
+            "account_name": "Wallet",
+            "service": "cash",
+            "note": "tip for the movers",
+        }
+        assert test_client.post("/api/transactions/", json=payload).status_code == 200
+
+        created = [
+            t
+            for t in test_client.get("/api/transactions/?service=cash").json()
+            if t["description"] == "Noted cash purchase"
+        ]
+        assert [t["note"] for t in created] == ["tip for the movers"]
+
     def test_update_cash_transaction_account_name(self, test_client):
         """PUT /api/transactions/{id} updates cash transaction account_name."""
         # Create a cash transaction first

@@ -1187,7 +1187,6 @@ class TestDeleteAccountData:
             "transaction", a_refund_src, "bank_transactions", 30.0
         )
         refunds.link_refund(a_pending["id"], a_refund_link, "bank_transactions", 30.0)
-        refunds.set_source_note("bank_transactions", a_refund_link, "store credit")
         refunds.mark_as_pending_refund("split", a_slice, "bank_transactions", 10.0)
         b_pending = refunds.mark_as_pending_refund(
             "transaction", b_refund, "bank_transactions", 20.0
@@ -1209,7 +1208,7 @@ class TestDeleteAccountData:
 
     @pytest.mark.parametrize("service_name", ["banks", "bank_transactions"])
     def test_only_account_a_and_its_dependents_are_gone(self, db_session, service_name):
-        """Account A's rows, splits, refunds, links, notes and overrides go; B's stay."""
+        """Account A's rows, splits, refunds, links and overrides go; B's stay."""
         seeded = self._seed_two_accounts(db_session)
         refunds = PendingRefundsService(db_session)
         overrides = BudgetMonthOverrideService(db_session)
@@ -1228,7 +1227,6 @@ class TestDeleteAccountData:
         pending = refunds.get_all_pending()
         assert [p["id"] for p in pending] == [seeded["b_pending_id"]]
         assert refunds.repo.get_all_links().empty
-        assert refunds.repo.get_all_source_notes().empty
 
         assert [(o["source_type"], o["source_id"]) for o in overrides.get_all()] == [
             ("transaction", seeded["b_kept"])
@@ -1251,6 +1249,146 @@ class TestDeleteAccountData:
 
         assert result == {"transactions_deleted": 0}
         assert db_session.query(BankTransaction).count() == 1
+
+
+class TestTransactionNotes:
+    """A transaction carries one short note of the user's own."""
+
+    def test_note_is_written_on_a_scraped_transaction(self, db_session):
+        """A bank row, whose other fields are read-only, still takes a note."""
+        uid = _add_bank(db_session, "noted", -100.0)
+        service = TransactionsService(db_session)
+
+        result = service.update_transaction(
+            uid, "banks", {"note": "Dana's birthday", "description": "ignored"}
+        )
+
+        assert result == {"updated": True, "refunds_retagged": 0}
+        row = db_session.get(BankTransaction, uid)
+        assert row.note == "Dana's birthday"
+        assert row.description == "noted"
+        assert (row.category, row.tag) == ("Food", "Groceries")
+
+    def test_note_is_listed_with_the_transaction(self, db_session):
+        """The transactions list and the analysis frame both carry the note."""
+        uid = _add_bank(db_session, "noted", -100.0, note="Paid back in cash")
+        _add_bank(db_session, "plain", -5.0)
+        service = TransactionsService(db_session)
+
+        listed = service.get_transactions_list().set_index("unique_id")
+        assert listed.loc[uid, "note"] == "Paid back in cash"
+        assert pd.isna(listed["note"].drop(uid)).all()
+        analysis = service.get_data_for_analysis().set_index("id")
+        assert analysis.loc["noted", "note"] == "Paid back in cash"
+
+    def test_note_is_trimmed_to_one_line(self, db_session):
+        """Line breaks and runs of spaces collapse; the edges are trimmed."""
+        uid = _add_bank(db_session, "noted", -100.0)
+        service = TransactionsService(db_session)
+
+        service.update_transaction(
+            uid, "bank_transactions", {"note": "  gift\n for   Dana \t"}
+        )
+
+        assert db_session.get(BankTransaction, uid).note == "gift for Dana"
+
+    @pytest.mark.parametrize("empty", ["", "   ", "\n"])
+    def test_empty_note_clears_it(self, db_session, empty):
+        """An empty note removes the stored one rather than storing blanks."""
+        uid = _add_bank(db_session, "noted", -100.0, note="old")
+        service = TransactionsService(db_session)
+
+        service.update_transaction(uid, "bank_transactions", {"note": empty})
+
+        assert db_session.get(BankTransaction, uid).note is None
+
+    def test_note_left_out_is_untouched(self, db_session):
+        """A retag that names no note keeps the note that is there."""
+        uid = _add_bank(db_session, "noted", -100.0, note="keep me")
+        service = TransactionsService(db_session)
+
+        service.update_transaction(
+            uid, "bank_transactions", {"category": "Transport", "tag": "Fuel"}
+        )
+        service.bulk_tag_transactions([uid], "bank_transactions", "Food", "Coffee")
+
+        assert db_session.get(BankTransaction, uid).note == "keep me"
+
+    def test_note_at_the_limit_is_stored_and_one_past_it_is_refused(self, db_session):
+        """100 characters fit; 101 are a validation error and change nothing."""
+        uid = _add_bank(db_session, "noted", -100.0, note="before")
+        service = TransactionsService(db_session)
+
+        service.update_transaction(uid, "bank_transactions", {"note": "x" * 100})
+        assert db_session.get(BankTransaction, uid).note == "x" * 100
+
+        with pytest.raises(ValidationException, match="at most 100"):
+            service.update_transaction(uid, "bank_transactions", {"note": "x" * 101})
+        assert db_session.get(BankTransaction, uid).note == "x" * 100
+
+    def test_the_limit_counts_what_is_stored(self, db_session):
+        """Padding that is trimmed away does not count against the limit."""
+        uid = _add_bank(db_session, "noted", -100.0)
+        service = TransactionsService(db_session)
+
+        service.update_transaction(
+            uid, "bank_transactions", {"note": "  " + "x" * 100 + "  "}
+        )
+
+        assert db_session.get(BankTransaction, uid).note == "x" * 100
+
+    def test_split_parts_carry_their_transaction_note(self, db_session):
+        """A note is on the transaction, so every part it is split into shows it."""
+        uid = _add_bank(db_session, "noted", -100.0, note="Costco run")
+        service = TransactionsService(db_session)
+        service.split_transaction(
+            uid,
+            "bank_transactions",
+            [
+                {"amount": -60.0, "category": "Food", "tag": "Groceries"},
+                {"amount": -40.0, "category": "Home", "tag": "Supplies"},
+            ],
+        )
+
+        parts = service.get_transactions_list()
+        assert parts["note"].tolist() == ["Costco run", "Costco run"]
+
+        service.update_transaction(uid, "bank_transactions", {"note": "Costco, shared"})
+        parts = service.get_transactions_list()
+        assert parts["note"].tolist() == ["Costco, shared", "Costco, shared"]
+
+        service.revert_split(uid, "bank_transactions")
+        assert service.get_transactions_list()["note"].tolist() == ["Costco, shared"]
+
+    def test_manual_transaction_is_created_with_a_note(self, db_session):
+        """A cash entry can be noted as it is written down."""
+        TransactionsService(db_session).create_transaction(
+            {
+                "date": date(2024, 2, 10),
+                "description": "Market",
+                "amount": -40.0,
+                "account_name": "Wallet",
+                "note": "  farmers'  market ",
+            },
+            "cash",
+        )
+
+        row = db_session.query(CashTransaction).filter_by(description="Market").one()
+        assert row.note == "farmers' market"
+
+    def test_note_on_a_missing_transaction_is_not_found(self, db_session):
+        """A note for a row that does not exist is a 404, not a silent no-op."""
+        with pytest.raises(EntityNotFoundException):
+            TransactionsService(db_session).update_transaction(
+                999, "bank_transactions", {"note": "nobody home"}
+            )
+
+    def test_empty_database_lists_a_note_column(self, db_session):
+        """With no rows at all the list still has a ``note`` column to read."""
+        service = TransactionsService(db_session)
+
+        assert "note" in service.get_transactions_list().columns
+        assert "note" in service.get_data_for_analysis().columns
 
 
 class TestServiceNameSpellings:

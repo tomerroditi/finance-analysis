@@ -47,6 +47,7 @@ class ManualTransactionDTO:
     account_number: str | None = None
     category: str | None = None
     tag: str | None = None
+    note: str | None = None
 
 
 T_service = Literal[
@@ -420,6 +421,7 @@ class ServiceRepository:
                 amount=transaction.amount,
                 category=transaction.category,
                 tag=transaction.tag,
+                note=transaction.note,
                 id=new_id,
                 source=self.table,
             )

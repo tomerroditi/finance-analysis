@@ -31,6 +31,7 @@ from backend.errors import (
     ForbiddenException,
     ValidationException,
 )
+from backend.models.transaction import NOTE_MAX_LENGTH
 from backend.repositories.bank_balance_repository import BankBalanceRepository
 from backend.repositories.investments_repository import InvestmentsRepository
 from backend.repositories.transactions import (
@@ -51,6 +52,9 @@ from backend.utils.session_cache import session_cache_get, session_cache_set
 # ignoring the all-NA side, but warns that it will stop doing so. Pinning every
 # synthesised column to the same dtype keeps the frames uniform.
 SPLIT_ID_DTYPE = "float64"
+
+#: On a split part, the ``unique_id`` of the transaction it was cut from.
+PARENT_UNIQUE_ID = "parent_unique_id"
 
 #: Audit timestamps the transactions list leaves out (no client reads them).
 _UNLISTED_COLUMNS = ("created_at", "updated_at")
@@ -89,6 +93,8 @@ class TransactionsService:
         TransactionsTableFields.UNIQUE_ID.value,
         TransactionsTableFields.SOURCE.value,
         TransactionsTableFields.SPLIT_ID.value,
+        TransactionsTableFields.NOTE.value,
+        PARENT_UNIQUE_ID,
     ]
 
     def __init__(self, db: Session) -> None:
@@ -499,6 +505,38 @@ class TransactionsService:
                 f"Invalid date '{value}': expected YYYY-MM-DD"
             ) from None
 
+    @staticmethod
+    def _clean_note(value: str | None) -> str | None:
+        """Normalise a user-typed note to what is stored.
+
+        A note is one line: runs of whitespace (line breaks included) collapse
+        to a single space, so it reads the same in a table cell, a feed row
+        and a search box.
+
+        Parameters
+        ----------
+        value : str or None
+            The note as typed.
+
+        Returns
+        -------
+        str or None
+            The trimmed note, or ``None`` when nothing is left — an empty
+            note clears the stored one.
+
+        Raises
+        ------
+        ValidationException
+            If the note is longer than ``NOTE_MAX_LENGTH`` characters.
+        """
+        cleaned = " ".join((value or "").split())
+        if len(cleaned) > NOTE_MAX_LENGTH:
+            raise ValidationException(
+                f"A note can be at most {NOTE_MAX_LENGTH} characters; "
+                f"got {len(cleaned)}"
+            )
+        return cleaned or None
+
     def create_transaction(self, data: dict[str, Any], service: str) -> None:
         """
         Create a new manual transaction with validation and normalization.
@@ -507,14 +545,15 @@ class TransactionsService:
         ----------
         data : dict
             Transaction data including date, description, amount, account_name,
-            and optional provider, account_number, category, tag.
+            and optional provider, account_number, category, tag, note.
         service : str
             The service type: 'cash' or 'manual_investments'.
 
         Raises
         ------
         ValidationException
-            If service is not 'cash' or 'manual_investments'.
+            If service is not 'cash' or 'manual_investments', or the note is
+            too long.
         RuntimeError
             If the transaction could not be created.
         """
@@ -534,6 +573,7 @@ class TransactionsService:
             account_number=data.get("account_number"),
             category=self._normalize_empty_string(data.get("category")),
             tag=self._normalize_empty_string(data.get("tag")),
+            note=self._clean_note(data.get("note")),
         )
         with self.write_effects.track(service) as touched:
             touched.include(tx.account_name, tx.category, tx.tag)
@@ -548,7 +588,8 @@ class TransactionsService:
         Manual sources (cash, manual investments) may edit date/account_name/
         description/amount (and provider — forced to "CASH" for cash rows);
         scraped sources may only edit category/tag. Empty category/tag strings
-        are normalised to ``None``.
+        are normalised to ``None``. The note is the user's own on every
+        source; an empty one clears it.
 
         Parameters
         ----------
@@ -565,7 +606,8 @@ class TransactionsService:
         Raises
         ------
         ValidationException
-            If a manual source's ``date`` is not ``YYYY-MM-DD``.
+            If a manual source's ``date`` is not ``YYYY-MM-DD``, or the note
+            is too long.
         """
         is_manual = source in [
             Tables.CASH.value,
@@ -592,6 +634,8 @@ class TransactionsService:
             )
         if updates.get("tag") is not None:
             filtered_updates["tag"] = self._normalize_empty_string(updates["tag"])
+        if updates.get("note") is not None:
+            filtered_updates["note"] = self._clean_note(updates["note"])
         return filtered_updates
 
     def update_transaction(
@@ -603,7 +647,8 @@ class TransactionsService:
         Manual sources (``cash``, ``manual_investment_transactions``) may edit
         ``description``, ``amount``, ``provider``, ``date``, and
         ``account_name`` in addition to ``category`` and ``tag``. Scraped
-        sources can only update ``category`` and ``tag``. When
+        sources can only update ``category`` and ``tag``. Every source accepts
+        a ``note`` (an empty string clears it). When
         ``account_name`` changes on a cash transaction, balances are
         recalculated for both the old and new account. Empty strings in
         category/tag are normalised to ``None``. A new category or tag carries
@@ -617,7 +662,8 @@ class TransactionsService:
             Source table name (e.g. ``"cash"``, ``"credit_card_transactions"``).
         updates : dict
             Fields to update. Recognised keys: ``description``, ``amount``,
-            ``provider``, ``date``, ``account_name``, ``category``, ``tag``.
+            ``provider``, ``date``, ``account_name``, ``category``, ``tag``,
+            ``note``.
 
         Returns
         -------
@@ -629,8 +675,8 @@ class TransactionsService:
         Raises
         ------
         ValidationException
-            If ``source`` is unknown, ``unique_id`` is not an integer, or a
-            manual date is malformed.
+            If ``source`` is unknown, ``unique_id`` is not an integer, a
+            manual date is malformed, or the note is too long.
         EntityNotFoundException
             If no transaction with ``unique_id`` exists in ``source``.
         """
@@ -723,8 +769,8 @@ class TransactionsService:
         """
         Remove every record that pointed at now-deleted transactions.
 
-        Splits, pending refunds (and their links), refund-source notes and
-        budget month overrides all reference a transaction by
+        Splits, pending refunds (and their links) and budget month overrides
+        all reference a transaction by
         ``(source_table, unique_id)``. ``unique_id`` is a per-table
         auto-increment and SQLite reuses rowids, so an orphan left behind is
         not merely dead data — the next transaction created in that table
@@ -821,8 +867,8 @@ class TransactionsService:
         """Delete every transaction for one account, plus its dependent records.
 
         Used when the user removes a connected account and chooses to discard
-        its history. Splits, pending refunds, refund links, source notes and
-        budget month overrides are purged alongside the transactions — leaving
+        its history. Splits, pending refunds, refund links and budget month
+        overrides are purged alongside the transactions — leaving
         them behind would orphan them onto whichever transaction next reuses
         the rowid.
 
@@ -1112,12 +1158,17 @@ class TransactionsService:
             TransactionsTableFields.SOURCE.value,
             TransactionsTableFields.SPLIT_ID.value,
             TransactionsTableFields.TYPE.value,
+            TransactionsTableFields.NOTE.value,
+            PARENT_UNIQUE_ID,
         ]
 
-        # The repository only synthesises `split_id` when split children are
-        # present; give every frame the column so callers can key on it.
-        if TransactionsTableFields.SPLIT_ID.value not in df.columns:
-            df[TransactionsTableFields.SPLIT_ID.value] = _empty_split_id(df.index)
+        # The repository only synthesises `split_id` and `parent_unique_id`
+        # when split children are present; give every frame the columns so
+        # callers can key on them. A note sits on the whole transaction, so a
+        # view listing a split part needs the parent's id to write one.
+        for column in (TransactionsTableFields.SPLIT_ID.value, PARENT_UNIQUE_ID):
+            if column not in df.columns:
+                df[column] = _empty_split_id(df.index)
 
         return (
             df[analysis_cols].reset_index(drop=True)

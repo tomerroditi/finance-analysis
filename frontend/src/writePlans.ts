@@ -12,6 +12,7 @@ import {
   type SplitPart,
 } from "./components/budget/budgetOptimistic";
 import type { RefreshPlan } from "./queryInvalidation";
+import type { NoteTarget } from "./utils/transactionNote";
 
 /**
  * Reads a transaction-row write (create, edit, delete) cannot change: the
@@ -99,6 +100,77 @@ export function patchTransactionLists(client: QueryClient, edits: readonly RowEd
     return changed ? next : old;
   });
   return restore;
+}
+
+/** Whether a cached object is a transaction row (or one of its split parts) the note is on. */
+function carriesNoteOf(value: Record<string, unknown>, target: NoteTarget): boolean {
+  if (value.refund_source === target.source) {
+    return String(value.refund_transaction_id ?? "") === target.unique_id;
+  }
+  if (value.source !== target.source) return false;
+  const isPart = value.split_id != null || value.type === "split_child";
+  const id = isPart ? value.parent_unique_id : (value.unique_id ?? value.id);
+  return id != null && String(id) === target.unique_id;
+}
+
+/** `value` with the note set on every matching row inside it; itself when nothing matched. */
+function withNote<T>(value: T, target: NoteTarget, note: string | null): T {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const patched = withNote(item, target, note);
+      if (patched !== item) changed = true;
+      return patched;
+    });
+    return changed ? (next as T) : value;
+  }
+  if (value === null || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  let next: Record<string, unknown> | null = null;
+  for (const [key, child] of Object.entries(record)) {
+    const patched = withNote(child, target, note);
+    if (patched !== child) (next ??= { ...record })[key] = patched;
+  }
+  if (carriesNoteOf(record, target) && (record.note ?? null) !== note) {
+    (next ??= { ...record }).note = note;
+  }
+  return (next ?? record) as T;
+}
+
+/** Every cache that lists transaction rows: the lists, the budget pools, the refund views. */
+const NOTE_BEARING: readonly QueryKey[] = [
+  qkPrefix.transactionsList,
+  qkPrefix.budget,
+  qkPrefix.pendingRefunds,
+];
+
+/**
+ * Show a note on every cached copy of its transaction, now.
+ *
+ * The same transaction is listed in many shapes — a row in a transaction
+ * list, in a budget pool, in a project's or a year's rows; each part of a
+ * split; the money behind a refund link. Rather than know every shape, this
+ * walks each cached payload and sets the note wherever the row appears.
+ *
+ * @param client - The app's query client.
+ * @param target - The transaction the note is on ({@link noteTarget}).
+ * @param note - The note being written; empty clears it.
+ * @returns A function that puts every cache back, for a failed write.
+ */
+export function patchTransactionNote(
+  client: QueryClient,
+  target: NoteTarget,
+  note: string,
+): () => void {
+  const before = NOTE_BEARING.flatMap((queryKey) => client.getQueriesData({ queryKey }));
+  const value = note || null;
+  for (const [key, data] of before) {
+    const next = withNote(data, target, value);
+    if (next !== data) client.setQueryData(key, next);
+  }
+  return () => {
+    for (const [key, data] of before) client.setQueryData(key, data);
+  };
 }
 
 /**

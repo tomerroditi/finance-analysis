@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import React, { Fragment, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
@@ -21,6 +21,7 @@ import {
   CalendarMinus,
   CalendarPlus,
   CalendarClock,
+  StickyNote,
 } from "lucide-react";
 import { SplitTransactionModal } from "./modals/SplitTransactionModal";
 import { LinkRefundModal } from "./modals/LinkRefundModal";
@@ -46,6 +47,8 @@ import { Pagination } from "./transactions/Pagination";
 import { BulkActionsBar, type BulkEditData } from "./transactions/BulkActionsBar";
 import { GoalLinkAction } from "./transactions/GoalLinkAction";
 import { SplitPartBadge } from "./transactions/SplitPartBadge";
+import { NoteLine } from "./transactions/TransactionNote";
+import { TransactionNoteModal } from "./modals/TransactionNoteModal";
 import { isSplitPart } from "../utils/splitParts";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
 import { useCategories } from "../hooks/useCategories";
@@ -298,6 +301,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   useBackToClose(!!deletingTransaction, () => setDeletingTransaction(null));
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
+  const [notingTransaction, setNotingTransaction] = useState<Transaction | null>(null);
 
   // Bulk actions state
   const [bulkEditData, setBulkEditData] = useState<BulkEditData>({
@@ -788,6 +792,8 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   // Sort icon component
   // Calculate column count for empty state
   const columnCount = visibleColumns.size + (showSelection ? 1 : 0) + (showActions ? 1 : 0);
+  // A row's note line starts under the description and runs to the row's end.
+  const noteColSpan = columnCount - (showSelection ? 1 : 0) - (visibleColumns.has("date") ? 1 : 0);
 
 
   return (
@@ -1046,10 +1052,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                 tx.source?.includes("manual_investment");
 
               return (
+                <Fragment key={id || idx}>
                 <tr
-                  key={id || idx}
                   data-testid={`transaction-row-${id || idx}`}
-                  className={`hover:bg-[var(--surface-light)]/50 transition-colors ${isSelected ? "bg-[var(--primary)]/5" : ""} ${showSelection ? "cursor-pointer" : ""}`}
+                  className={`peer hover:bg-[var(--surface-light)]/50 transition-colors ${tx.note ? "border-b-0 has-[+tr:hover]:bg-[var(--surface-light)]/50" : ""} ${isSelected ? "bg-[var(--primary)]/5" : ""} ${showSelection ? "cursor-pointer" : ""}`}
                   onClick={(e) => {
                     if (!showSelection) return;
                     const target = e.target as HTMLElement;
@@ -1079,9 +1085,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   {visibleColumns.has("description") && (
                     <td
                       className={`px-4 ${compact ? "py-2" : "py-3"} text-center text-[var(--text-default)] font-medium overflow-hidden`}
-                      title={getDescription(tx)}
                     >
-                      <div className="truncate" dir="auto">{getDescription(tx)}</div>
+                      <div className="truncate" dir="auto" title={getDescription(tx)}>
+                        {getDescription(tx)}
+                      </div>
                     </td>
                   )}
                   {visibleColumns.has("category") && (
@@ -1407,6 +1414,18 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                                 <Split size={15} className="shrink-0 text-[var(--text-muted)]" />
                                 {t("tooltips.splitTransaction")}
                               </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={ROW_MENU_ITEM}
+                                onClick={() => {
+                                  close();
+                                  setNotingTransaction(tx);
+                                }}
+                              >
+                                <StickyNote size={15} className="shrink-0 text-[var(--text-muted)]" />
+                                {tx.note ? t("transactions.note.edit") : t("transactions.note.add")}
+                              </button>
                               <GoalLinkAction transaction={tx} variant="menu" />
                               {showDelete && isManual && (
                                 <button
@@ -1429,6 +1448,37 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                     </td>
                   )}
                 </tr>
+                {/* The note gets a line of its own under the description,
+                    which is too narrow to show one in full: a short note sits
+                    centred under it like the cell above, a long one runs on
+                    across the (empty) cells after it. */}
+                {!!tx.note && (
+                  <tr
+                    data-testid="transaction-note-row"
+                    className={`transition-colors hover:bg-[var(--surface-light)]/50 peer-hover:bg-[var(--surface-light)]/50 ${isSelected ? "bg-[var(--primary)]/5" : ""}`}
+                  >
+                    {showSelection && <td className="hidden md:table-cell" />}
+                    {visibleColumns.has("date") && <td />}
+                    <td
+                      colSpan={visibleColumns.has("description") ? 1 : noteColSpan}
+                      className="whitespace-nowrap px-4 pb-2 pt-0 text-center text-xs leading-4"
+                    >
+                      <button
+                        type="button"
+                        data-testid="tx-note-button"
+                        onClick={() => setNotingTransaction(tx)}
+                        aria-label={t("transactions.note.editNamed", { note: tx.note })}
+                        className="-mt-1.5 inline-flex max-w-[52rem] rounded align-top text-start transition-colors hover:text-[var(--text-default)]"
+                      >
+                        <NoteLine note={tx.note} className="text-xs" />
+                      </button>
+                    </td>
+                    {visibleColumns.has("description") && noteColSpan > 1 && (
+                      <td colSpan={noteColSpan - 1} />
+                    )}
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
             {sortedTransactions.length === 0 && (
@@ -1517,6 +1567,13 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
           }}
         />
       )}
+      {notingTransaction && (
+        <TransactionNoteModal
+          transaction={notingTransaction}
+          onClose={() => setNotingTransaction(null)}
+        />
+      )}
+
       {editingTransaction && (
         <TransactionEditorModal
           transaction={{
@@ -1532,6 +1589,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
             tag: editingTransaction.tag,
             account_name: editingTransaction.account_name,
             provider: editingTransaction.provider,
+            note: editingTransaction.note,
           }}
           onClose={() => setEditingTransaction(null)}
           onSuccess={() => {

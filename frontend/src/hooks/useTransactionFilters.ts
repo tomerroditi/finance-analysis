@@ -140,7 +140,8 @@ export function useTransactionFilters(
           (tx.category ?? "").toLowerCase().includes(lower) ||
           (tx.tag ?? "").toLowerCase().includes(lower) ||
           (tx.provider ?? "").toLowerCase().includes(lower) ||
-          (tx.account_name ?? "").toLowerCase().includes(lower),
+          (tx.account_name ?? "").toLowerCase().includes(lower) ||
+          (tx.note ?? "").toLowerCase().includes(lower),
       );
     }
 

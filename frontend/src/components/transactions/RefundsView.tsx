@@ -17,6 +17,7 @@ import { RefundTagMismatchNotice } from "./RefundTagMismatchNotice";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useLinkRefund } from "../../hooks/useLinkRefund";
+import { useTransactionNote } from "../../hooks/useTransactionNote";
 import { useAppStore } from "../../stores/appStore";
 import { qkPrefix } from "../../services/queryKeys";
 import {
@@ -115,6 +116,7 @@ const RefundsView: React.FC = () => {
 
   // A note is shown at once and reaches nothing but the refund lists.
   const notesOnly = { only: [qkPrefix.pendingRefunds] };
+  const saveTransactionNote = useTransactionNote();
   const notesMutation = useMutation({
     mutationFn: (params: { id: number; notes: string }) =>
       pendingRefundsApi.updateNotes(params.id, params.notes),
@@ -123,26 +125,6 @@ const RefundsView: React.FC = () => {
       const before = queryClient.getQueryData<PendingRefund[]>(key);
       queryClient.setQueryData<PendingRefund[]>(key, (old) =>
         old?.map((r) => (r.id === id ? { ...r, notes: notes || undefined } : r)),
-      );
-      return { refresh: notesOnly, restore: () => queryClient.setQueryData(key, before) };
-    },
-    onError: (_error, _params, context) => context?.restore(),
-  });
-  const sourceNoteMutation = useMutation({
-    mutationFn: (params: {
-      refund_source: string;
-      refund_transaction_id: number;
-      note: string;
-    }) => pendingRefundsApi.setSourceNote(params),
-    onMutate: ({ refund_source, refund_transaction_id, note }) => {
-      const key = qk.pendingRefunds.sources();
-      const before = queryClient.getQueryData<RefundSource[]>(key);
-      queryClient.setQueryData<RefundSource[]>(key, (old) =>
-        old?.map((s) =>
-          s.refund_source === refund_source && s.refund_transaction_id === refund_transaction_id
-            ? { ...s, note: note || null }
-            : s,
-        ),
       );
       return { refresh: notesOnly, restore: () => queryClient.setQueryData(key, before) };
     },
@@ -464,11 +446,10 @@ const RefundsView: React.FC = () => {
                   onUnlink={handleUnlink}
                   onSaveNote={(note) => notesMutation.mutate({ id: refund.id, notes: note })}
                   onSaveSourceNote={(link, note) =>
-                    sourceNoteMutation.mutate({
-                      refund_source: link.refund_source,
-                      refund_transaction_id: link.refund_transaction_id,
+                    saveTransactionNote(
+                      { source: link.refund_source, unique_id: String(link.refund_transaction_id) },
                       note,
-                    })
+                    )
                   }
                 />
               ))}

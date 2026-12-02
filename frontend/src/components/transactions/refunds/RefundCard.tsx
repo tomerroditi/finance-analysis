@@ -16,7 +16,8 @@ import { daysSince, formatRecentDate } from "../../../utils/dateFormatting";
 import { formatCurrency } from "../../../utils/numberFormatting";
 import { humanizeProvider, humanizeService } from "../../../utils/textFormatting";
 import { RowActionsMenu, ROW_MENU_ITEM } from "../RowActionsMenu";
-import { InlineNote } from "./InlineNote";
+import { InlineNote } from "../InlineNote";
+import { NOTE_MAX_LENGTH } from "../../../utils/transactionNote";
 import { isOpenRefund, remainingOf, sourceKey, type RefundMatch } from "./refundMatching";
 
 /** After this long, a refund that has not arrived is worth chasing. */
@@ -254,15 +255,17 @@ export function RefundCard({
                           )}
                           <span
                             className={`min-w-0 flex-1 ${
-                              source?.note
+                              (source?.note ?? link.note)
                                 ? ""
                                 : "transition-opacity md:opacity-0 md:focus-within:opacity-100 md:group-hover/line:opacity-100"
                             }`}
                           >
                             <InlineNote
                               variant="line"
-                              value={source?.note}
+                              value={source?.note ?? link.note}
                               onSave={(note) => onSaveSourceNote(link, note)}
+                              maxLength={NOTE_MAX_LENGTH}
+                              ariaLabel={t("transactions.note.aria")}
                             />
                           </span>
                         </div>

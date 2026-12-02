@@ -43,14 +43,6 @@ class UpdatePendingRefundRequest(ApiRequestModel):
     notes: str | None = None
 
 
-class SourceNoteRequest(ApiRequestModel):
-    """Request to set or clear the note on a refund source transaction."""
-
-    refund_source: str
-    refund_transaction_id: int
-    note: str | None = None
-
-
 @router.post("/")
 def create_pending_refund(
     request: CreatePendingRefundRequest,
@@ -120,20 +112,6 @@ def get_refund_sources(
     """
     service = PendingRefundsService(db)
     return service.get_refund_sources()
-
-
-@router.put("/refund-sources/note")
-def set_refund_source_note(
-    request: SourceNoteRequest,
-    db: Session = Depends(get_database),
-) -> dict[str, Any]:
-    """Set or clear the user note on a refund source transaction."""
-    service = PendingRefundsService(db)
-    return service.set_source_note(
-        refund_source=request.refund_source,
-        refund_transaction_id=request.refund_transaction_id,
-        note=request.note,
-    )
 
 
 @router.get("/tag-mismatches")
