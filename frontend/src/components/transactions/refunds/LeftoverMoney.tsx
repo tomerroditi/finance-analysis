@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Coins } from "lucide-react";
+import { ChevronDown, Coins, RotateCcw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { RefundSource } from "../../../services/api";
 import { formatRecentDate } from "../../../utils/dateFormatting";
@@ -12,6 +12,10 @@ interface LeftoverMoneyProps {
   onLink: (source: RefundSource) => void;
   onSetDismissed: (sources: RefundSource[], dismissed: boolean) => void;
 }
+
+/** A quiet action still has to read as something to press: a border and a fill. */
+const SECONDARY_BUTTON =
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/30 font-medium text-[var(--text-default)] transition-colors hover:bg-[var(--surface-light)]/60";
 
 /**
  * Refund money no purchase has claimed: the unlinked remainder of incoming
@@ -87,8 +91,9 @@ export function LeftoverMoney({ leftovers, onLink, onSetDismissed }: LeftoverMon
               <button
                 type="button"
                 onClick={() => onSetDismissed([source], false)}
-                className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)]/60 hover:text-[var(--text-default)]"
+                className={`${SECONDARY_BUTTON} shrink-0 px-3 py-2 text-sm`}
               >
+                <RotateCcw size={14} className="shrink-0" />
                 {t("transactions.refunds.leftover.restore")}
               </button>
             </li>
@@ -124,8 +129,9 @@ export function LeftoverMoney({ leftovers, onLink, onSetDismissed }: LeftoverMon
           <button
             type="button"
             onClick={() => onSetDismissed(active, true)}
-            className="-my-1 shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)]/50 hover:text-[var(--text-default)]"
+            className={`${SECONDARY_BUTTON} -my-1 shrink-0 px-2.5 py-1.5 text-xs`}
           >
+            <X size={13} className="shrink-0" />
             {t("transactions.refunds.leftover.dismissAll")}
           </button>
         )}
@@ -141,19 +147,20 @@ export function LeftoverMoney({ leftovers, onLink, onSetDismissed }: LeftoverMon
             className="flex flex-col gap-2 rounded-xl bg-[var(--surface)] p-3 sm:flex-row sm:items-center"
           >
             {details(source, false)}
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onLink(source)}
-                className="flex-1 rounded-lg bg-blue-500/15 px-3.5 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-500/25 sm:flex-none"
+                className="flex-1 whitespace-nowrap rounded-lg border border-blue-500/30 bg-blue-500/15 px-3.5 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-500/25 sm:flex-none"
               >
                 {t("transactions.refunds.leftover.link")}
               </button>
               <button
                 type="button"
                 onClick={() => onSetDismissed([source], true)}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)]/60 hover:text-[var(--text-default)]"
+                className={`${SECONDARY_BUTTON} flex-1 px-3 py-2 text-sm sm:flex-none`}
               >
+                <X size={14} className="shrink-0" />
                 {t("transactions.refunds.leftover.dismiss")}
               </button>
             </div>
