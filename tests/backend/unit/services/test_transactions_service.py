@@ -1099,6 +1099,18 @@ class TestDeletePurgesDependentRecords:
 
         assert PendingRefundsService(db_session).get_all_pending() == []
 
+    def test_leftover_dismissal_is_removed(self, db_session):
+        """A dismissed refund remainder does not survive its transaction."""
+        unique_id = _add_cash(db_session)
+        refunds = PendingRefundsService(db_session)
+        refunds.set_leftover_dismissed("cash", unique_id, True)
+
+        TransactionsService(db_session).delete_transaction(
+            unique_id, "cash_transactions"
+        )
+
+        assert refunds.repo.get_leftover_dismissals() == set()
+
     def test_budget_month_override_is_removed(self, db_session):
         """A budget month override does not survive its transaction."""
         unique_id = _add_cash(db_session)

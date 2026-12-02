@@ -997,6 +997,8 @@ export interface RefundSource {
   total_allocated: number;
   available: number | null;
   note?: string | null;
+  /** The user said the unlinked remainder is not refund money: stop offering it. */
+  leftover_dismissed?: boolean;
   allocations: RefundSourceAllocation[];
 }
 
@@ -1056,6 +1058,16 @@ export const pendingRefundsApi = {
       "/pending-refunds/refund-sources/note",
       data,
     ),
+  setLeftoverDismissed: (data: {
+    refund_source: string;
+    refund_transaction_id: number;
+    dismissed: boolean;
+  }) =>
+    api.put<{
+      refund_source: string;
+      refund_transaction_id: number;
+      leftover_dismissed: boolean;
+    }>("/pending-refunds/refund-sources/dismissed", data),
 };
 
 export interface BudgetMonthOverride {

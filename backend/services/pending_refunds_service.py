@@ -480,6 +480,47 @@ class PendingRefundsService:
             "note": cleaned or None,
         }
 
+    def set_leftover_dismissed(
+        self, refund_source: str, refund_transaction_id: int, dismissed: bool
+    ) -> dict[str, Any]:
+        """
+        Dismiss, or offer again, the unlinked remainder of a refund source.
+
+        A transaction linked for only part of its amount leaves a remainder
+        the Refunds view offers for linking to another purchase. Dismissing
+        says the remainder is not refund money (the rest of a salary, a
+        reimbursement). It changes nothing but that offer: the transaction
+        stays linkable by hand and no amount moves.
+
+        Parameters
+        ----------
+        refund_source : str
+            Table or service name where the transaction lives (normalized to
+            the canonical table name before storing).
+        refund_transaction_id : int
+            unique_id of the refund transaction.
+        dismissed : bool
+            True to dismiss the remainder, False to offer it again.
+
+        Returns
+        -------
+        dict
+            ``{"refund_source", "refund_transaction_id", "leftover_dismissed"}``
+            with the stored (canonicalized) values.
+
+        Raises
+        ------
+        ValidationException
+            If ``refund_source`` is not a known transaction table.
+        """
+        ref = TxRef.parse(refund_source, refund_transaction_id)
+        self.repo.set_leftover_dismissed(ref.table, ref.unique_id, dismissed)
+        return {
+            "refund_source": ref.table,
+            "refund_transaction_id": ref.unique_id,
+            "leftover_dismissed": dismissed,
+        }
+
     def cancel_pending_refund(self, pending_refund_id: int) -> None:
         """
         Cancel a pending refund (remove pending status).
@@ -652,7 +693,9 @@ class PendingRefundsService:
             ``date``, ``account_name``, ``provider``, ``transaction_amount``
             (None when the transaction can't be resolved),
             ``total_allocated``, ``available`` (None when unresolvable),
-            ``note`` (user note on the source, None when absent) and
+            ``note`` (user note on the source, None when absent),
+            ``leftover_dismissed`` (True when the user said the unlinked
+            remainder is not refund money) and
             ``allocations`` — a list of ``{link_id, pending_refund_id,
             amount, pending_description, pending_status, pending_date,
             expected_amount}``.
@@ -669,6 +712,8 @@ class PendingRefundsService:
                         int(row["refund_transaction_id"]),
                     )
                 ] = row["note"]
+
+        dismissed = self.repo.get_leftover_dismissals()
 
         sources: dict[tuple[str, int], dict[str, Any]] = {}
         for p in pendings:
@@ -689,6 +734,7 @@ class PendingRefundsService:
                         "transaction_amount": link.get("transaction_amount"),
                         "total_allocated": 0.0,
                         "note": notes_map.get(key),
+                        "leftover_dismissed": key in dismissed,
                         "allocations": [],
                     },
                 )

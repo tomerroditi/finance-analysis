@@ -803,7 +803,6 @@
       "tabHistory": "היסטוריה",
       "stillOwed": "עדיין חסר",
       "refundedInFull": "הוחזר במלואו",
-      "closedShortBy": "נסגר · {{amount}} לא הגיעו",
       "cameBackOf": "חזרו {{refunded}} מתוך {{expected}}",
       "nothingBackYet": "עדיין לא חזר כלום",
       "waitingSinceToday": "מהיום",
@@ -821,6 +820,9 @@
       "linkedSettled": "{{name}} הוחזר במלואו — עבר להיסטוריה",
       "linkedPartial": "{{amount}} קושרו אל {{name}}",
       "editNote": "עריכת הערה",
+      "partlyRefunded": "הוחזר חלקית",
+      "notRefunded": "לא הוחזר",
+      "neverCame": "{{amount}} לא הגיעו",
       "suggestion": {
         "title": "ייתכן שזה ההחזר שלכם",
         "link": "קשר {{amount}}",
@@ -840,9 +842,18 @@
       },
       "leftover": {
         "title": "כספי החזר שלא שויכו לרכישה",
-        "hint": "תנועות אלה קושרו רק על חלק מהסכום שלהן. אם היתרה מחזירה רכישה אחרת, קשרו גם אותה.",
+        "hint": "תנועות אלה קושרו רק על חלק מהסכום שלהן. אם היתרה מחזירה רכישה אחרת, קשרו גם אותה. אם היא מעולם לא הייתה החזר, הסירו אותה.",
         "ofTotal": "נותרו מתוך {{amount}}",
-        "link": "קשר לרכישה"
+        "link": "קשר לרכישה",
+        "dismiss": "לא החזר",
+        "dismissAll": "הסר הכול",
+        "restore": "שחזר",
+        "dismissedCount_one": "יתרה אחת הוסרה כי אינה החזר",
+        "dismissedCount_two": "{{count}} יתרות הוסרו כי אינן החזר",
+        "dismissedCount_many": "{{count}} יתרות הוסרו כי אינן החזר",
+        "dismissedCount_other": "{{count}} יתרות הוסרו כי אינן החזר",
+        "showDismissed": "הצג",
+        "hideDismissed": "הסתר"
       },
       "tagMismatch": {
         "chip_one": "החזר מקושר אחד מתויג אחרת מהרכישה שלו",

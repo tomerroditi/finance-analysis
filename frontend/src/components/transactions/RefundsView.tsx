@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, Coins, PartyPopper, Search } from "lucide-react";
+import { ArrowLeftRight, PartyPopper, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatCurrency } from "../../utils/numberFormatting";
 import {
@@ -11,7 +11,6 @@ import {
   type RefundSource,
 } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
-import { formatRecentDate } from "../../utils/dateFormatting";
 import { LinkRefundModal } from "../modals/LinkRefundModal";
 import { RefundTagMismatchNotice } from "./RefundTagMismatchNotice";
 import { useConfirm, useNotify } from "../../context/DialogContext";
@@ -26,6 +25,7 @@ import {
   patchRefundLink,
 } from "../../writePlans";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LeftoverMoney } from "./refunds/LeftoverMoney";
 import { RefundCard } from "./refunds/RefundCard";
 import {
   EPS,
@@ -145,6 +145,31 @@ const RefundsView: React.FC = () => {
         ),
       );
       return { refresh: notesOnly, restore: () => queryClient.setQueryData(key, before) };
+    },
+    onError: (_error, _params, context) => context?.restore(),
+  });
+
+  // Whether a part-linked transaction's remainder is still offered for
+  // linking. Only that one flag is patched and put back, so a burst
+  // ("Dismiss all") cannot have one write's undo take the others with it.
+  const leftoverMutation = useMutation({
+    mutationFn: (params: {
+      refund_source: string;
+      refund_transaction_id: number;
+      dismissed: boolean;
+    }) => pendingRefundsApi.setLeftoverDismissed(params),
+    onMutate: ({ refund_source, refund_transaction_id, dismissed }) => {
+      const key = qk.pendingRefunds.sources();
+      const setFlag = (value: boolean) =>
+        queryClient.setQueryData<RefundSource[]>(key, (old) =>
+          old?.map((s) =>
+            s.refund_source === refund_source && s.refund_transaction_id === refund_transaction_id
+              ? { ...s, leftover_dismissed: value }
+              : s,
+          ),
+        );
+      setFlag(dismissed);
+      return { refresh: notesOnly, restore: () => setFlag(!dismissed) };
     },
     onError: (_error, _params, context) => context?.restore(),
   });
@@ -348,58 +373,19 @@ const RefundsView: React.FC = () => {
 
           <RefundTagMismatchNotice refunds={refunds} />
 
-          {/* ── Refund money no purchase has claimed yet ── */}
-          {leftovers.length > 0 && (
-            <section
-              aria-label={t("transactions.refunds.leftover.title")}
-              className="w-full rounded-2xl border border-blue-500/40 bg-blue-500/10 p-4"
-            >
-              <p className="flex items-center gap-2 text-sm font-semibold text-[var(--text-default)]">
-                <Coins size={16} className="shrink-0 text-blue-400" />
-                {t("transactions.refunds.leftover.title")}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                {t("transactions.refunds.leftover.hint")}
-              </p>
-              <ul className="mt-3 space-y-2">
-                {leftovers.map((source) => (
-                  <li
-                    key={sourceKey(source.refund_source, source.refund_transaction_id)}
-                    data-testid="refund-leftover-item"
-                    className="flex flex-col gap-2 rounded-xl bg-[var(--surface)] p-3 sm:flex-row sm:items-center"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-baseline gap-2 text-sm">
-                        <span className="shrink-0 font-semibold text-blue-400">
-                          {formatCurrency(source.available ?? 0)}
-                        </span>
-                        <span className="truncate text-[var(--text-default)]" dir="auto">
-                          {source.description || t("transactions.refunds.refundTransaction")}
-                        </span>
-                      </p>
-                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                        {[
-                          t("transactions.refunds.leftover.ofTotal", {
-                            amount: formatCurrency(source.transaction_amount ?? source.total_allocated),
-                          }),
-                          source.date ? formatRecentDate(source.date) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setLinkingSource(source)}
-                      className="shrink-0 rounded-lg bg-blue-500/15 px-3.5 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-500/25"
-                    >
-                      {t("transactions.refunds.leftover.link")}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <LeftoverMoney
+            leftovers={leftovers}
+            onLink={setLinkingSource}
+            onSetDismissed={(sources, dismissed) =>
+              sources.forEach((source) =>
+                leftoverMutation.mutate({
+                  refund_source: source.refund_source,
+                  refund_transaction_id: source.refund_transaction_id,
+                  dismissed,
+                }),
+              )
+            }
+          />
 
           {/* ── Waiting / History, and search ── */}
           <div className="flex w-full flex-col gap-2 rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] p-1.5 sm:flex-row sm:items-center">

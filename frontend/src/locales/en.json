@@ -775,7 +775,6 @@
       "tabHistory": "History",
       "stillOwed": "still owed",
       "refundedInFull": "refunded in full",
-      "closedShortBy": "closed · {{amount}} never came",
       "cameBackOf": "{{refunded}} of {{expected}} came back",
       "nothingBackYet": "Nothing back yet",
       "waitingSinceToday": "Since today",
@@ -789,6 +788,9 @@
       "linkedSettled": "{{name}} is fully refunded — moved to History",
       "linkedPartial": "Linked {{amount}} to {{name}}",
       "editNote": "Edit note",
+      "partlyRefunded": "partly refunded",
+      "notRefunded": "not refunded",
+      "neverCame": "{{amount}} never came",
       "suggestion": {
         "title": "This may be your refund",
         "link": "Link {{amount}}",
@@ -808,9 +810,16 @@
       },
       "leftover": {
         "title": "Refund money not matched to a purchase",
-        "hint": "These transactions were linked for only part of their amount. If the rest pays back another purchase, link it too.",
+        "hint": "These transactions were linked for only part of their amount. If the rest pays back another purchase, link it too. If it was never a refund, dismiss it.",
         "ofTotal": "left of {{amount}}",
-        "link": "Link to a purchase"
+        "link": "Link to a purchase",
+        "dismiss": "Not a refund",
+        "dismissAll": "Dismiss all",
+        "restore": "Restore",
+        "dismissedCount_one": "1 leftover amount dismissed as not a refund",
+        "dismissedCount_other": "{{count}} leftover amounts dismissed as not refunds",
+        "showDismissed": "Show",
+        "hideDismissed": "Hide"
       },
       "tagMismatch": {
         "chip_one": "1 linked refund is tagged differently from its purchase",
