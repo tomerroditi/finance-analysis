@@ -14,7 +14,8 @@ import { API_BASE, enableDemoMode, navigateTo } from "./helpers";
  *    the money itself (PUT). A refund retagged after linking surfaces as the
  *    "tagged differently" notice, fixed from its preview.
  * 2. Everything else a card offers: money linked for only part of its amount
- *    is listed for linking to another purchase, the link dialog folds pay and
+ *    is listed for linking to another purchase — or dismissed as not a refund
+ *    and restored — the link dialog folds pay and
  *    transfers away and keeps the amount beside its button, and closing a
  *    refund lives in the card's labelled menu.
  *
@@ -309,6 +310,37 @@ test.describe("Refunds view", () => {
       .getByTestId("refund-leftover-item")
       .filter({ hasText: descOf(income1) })
       .first();
+    await expect(leftover).toBeVisible();
+
+    // --- "Not a refund" folds it away at once; the verdict can be undone ---
+    const dismissal = (dismissed: boolean) =>
+      page.waitForResponse(
+        (r) =>
+          r.url().includes("/pending-refunds/refund-sources/dismissed") &&
+          r.request().method() === "PUT" &&
+          r.request().postDataJSON().dismissed === dismissed,
+      );
+    const [dismissResp] = await Promise.all([
+      dismissal(true),
+      leftover.getByRole("button", { name: "Not a refund" }).click(),
+    ]);
+    expect(dismissResp.ok()).toBeTruthy();
+    const dismissedToggle = page.getByRole("button", {
+      name: /1 leftover amount dismissed as not a refund/,
+    });
+    await expect(dismissedToggle).toBeVisible();
+    await expect(page.getByTestId("refund-leftover-item")).toHaveCount(0);
+    await dismissedToggle.click();
+    const [restoreResp] = await Promise.all([
+      dismissal(false),
+      page
+        .getByTestId("refund-leftover-dismissed")
+        .filter({ hasText: descOf(income1) })
+        .getByRole("button", { name: "Restore" })
+        .click(),
+    ]);
+    expect(restoreResp.ok()).toBeTruthy();
+
     await leftover.getByRole("button", { name: "Link to a purchase" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Pick the purchase this money pays back.")).toBeVisible();
@@ -356,6 +388,7 @@ test.describe("Refunds view", () => {
       page
         .getByTestId("refund-row")
         .filter({ hasText: name })
+        .filter({ hasText: /(partly|not) refunded/ })
         .filter({ hasText: "never came" })
         .first(),
     ).toBeVisible();
