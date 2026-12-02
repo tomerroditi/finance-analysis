@@ -15,6 +15,8 @@ interface RowActionsMenuProps {
    * does not call it — the dialog lives as long as the menu does.
    */
   children: (close: () => void) => ReactNode;
+  /** A roomier trigger, for a card that is tapped rather than a dense table row. */
+  size?: "row" | "card";
 }
 
 /**
@@ -28,7 +30,7 @@ interface RowActionsMenuProps {
  * transform on it would become the containing block of a dialog an entry
  * opens inside it, shrinking that dialog to the menu's footprint.
  */
-export function RowActionsMenu({ children }: RowActionsMenuProps) {
+export function RowActionsMenu({ children, size = "row" }: RowActionsMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -71,13 +73,13 @@ export function RowActionsMenu({ children }: RowActionsMenuProps) {
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className={`p-1.5 rounded-md transition-colors ${
+        className={`${size === "card" ? "p-2.5 rounded-lg" : "p-1.5 rounded-md"} transition-colors ${
           open
             ? "bg-[var(--surface-light)] text-[var(--text-default)]"
             : "text-[var(--text-muted)] hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
         }`}
       >
-        <MoreHorizontal size={14} />
+        <MoreHorizontal size={size === "card" ? 18 : 14} />
       </button>
       {open &&
         createPortal(

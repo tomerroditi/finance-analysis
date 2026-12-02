@@ -80,18 +80,26 @@ export const RefundTagMismatchNotice: React.FC<{ refunds: PendingRefund[] | unde
     <>
       <div
         data-testid="refund-tag-mismatch-chip"
-        className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/10 ps-2.5 pe-1 py-0.5 text-[11px] text-amber-300"
+        className="flex w-full items-center gap-2.5 rounded-2xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-300"
       >
-        <Tags size={12} className="shrink-0" />
-        <button className="hover:underline" onClick={() => setPreviewOpen(true)}>
+        <Tags size={16} className="shrink-0" />
+        <span className="min-w-0 flex-1">
           {t("transactions.refunds.tagMismatch.chip", { count: mismatches.length })}
+        </span>
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          className="shrink-0 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-amber-500/30"
+        >
+          {t("transactions.refunds.tagMismatch.review")}
         </button>
         <button
+          type="button"
           onClick={dismiss}
           aria-label={t("transactions.refunds.tagMismatch.dismiss")}
-          className="p-0.5 rounded-full hover:bg-amber-500/20"
+          className="shrink-0 rounded-lg p-2 transition-colors hover:bg-amber-500/20"
         >
-          <X size={12} />
+          <X size={14} />
         </button>
       </div>
       <Modal

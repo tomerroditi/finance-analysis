@@ -147,6 +147,28 @@ class TestPairPortPropagation:
 
             shutil.rmtree(pair.user_dir, ignore_errors=True)
 
+    def test_backend_trusts_its_own_frontend_origin(self, monkeypatch):
+        """The shard's backend allowlists the port its page is served from.
+
+        The CSRF guard refuses a browser write from an origin it does not
+        know, and its default is Vite's :5173 — so a shard on :5273 had every
+        write through the UI answered 403 until its origin was passed along.
+        """
+        monkeypatch.setattr(runner, "port_is_free", lambda port: True)
+        alloc = runner.PortAllocator(8100, 5273)
+        pair = runner.Pair(1)
+        try:
+            pair.assign_ports(alloc)
+            assert pair.browser_origins.split(",") == [
+                "http://localhost:5274",
+                "http://127.0.0.1:5274",
+            ]
+            assert pair.base_url in pair.browser_origins.split(",")
+        finally:
+            import shutil
+
+            shutil.rmtree(pair.user_dir, ignore_errors=True)
+
 
 class TestEnvPortBase:
     """Env overrides, and the bad values they must not honour."""

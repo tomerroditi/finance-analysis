@@ -463,6 +463,19 @@ class Pair:
     def base_url(self) -> str:
         return f"http://localhost:{self.frontend_port}"
 
+    @property
+    def browser_origins(self) -> str:
+        """This pair's frontend origins, as the backend's ``CORS_ORIGINS``.
+
+        The backend refuses a browser write whose ``Origin`` it does not know
+        (the CSRF guard), and out of the box it knows only Vite's default
+        :5173. A shard's page is served from its own allocated port, so
+        without this every write a spec makes through the UI answers 403.
+        """
+        return ",".join(
+            f"http://{host}:{self.frontend_port}" for host in ("localhost", "127.0.0.1")
+        )
+
     def _spawn(self, argv: list[str], cwd: Path, env: dict, log_path: Path) -> subprocess.Popen:
         handle = open(log_path, "w")
         self._log_handles.append(handle)
@@ -480,7 +493,11 @@ class Pair:
         self.backend = self._spawn(
             uvicorn_argv(self.backend_port),
             REPO_ROOT,
-            {**os.environ, "FAD_USER_DIR": self.user_dir},
+            {
+                **os.environ,
+                "FAD_USER_DIR": self.user_dir,
+                "CORS_ORIGINS": self.browser_origins,
+            },
             self.backend_log,
         )
 

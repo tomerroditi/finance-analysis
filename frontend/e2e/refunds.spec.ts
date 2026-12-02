@@ -2,23 +2,24 @@ import { test, expect, request as playwrightRequest } from "@playwright/test";
 import { API_BASE, enableDemoMode, navigateTo } from "./helpers";
 
 /**
- * Redesigned Refunds experience — dense two-pane layout.
+ * The Refunds view — a to-do list of the money still owed back.
  *
- * Covers, in one journey:
- * - toolbar KPIs (owed back / received / unallocated)
- * - request rows with expandable link lines showing the ALLOCATED amount
- *   plus the "of <transaction amount>" hint (enrichment regression guard)
- * - inline note editing on a request (PATCH) and on a refund source (PUT)
- * - the link dialog's SUGGESTED section (exact amount match pinned on top)
- *   and linking through it — reusing the multi-link model
- * - the sources rail: allocation chips, free-amount chip
- * - linking across tags: the dialog asks to move the refund under the
- *   purchase's tag before it links, and a link whose refund was retagged
- *   afterwards surfaces as the "tagged differently" chip, fixed from its
- *   preview
+ * Two journeys:
+ * 1. A waiting refund carries the incoming transaction that looks like its
+ *    money ("This may be your refund") and links it in one click — asking
+ *    first when the link would move the refund under the purchase's tag, and
+ *    answering before the server does (the write is held). History keeps what
+ *    is done: the linked lines with the "of <transaction amount>" hint
+ *    (enrichment regression guard), the request note (PATCH) and the note on
+ *    the money itself (PUT). A refund retagged after linking surfaces as the
+ *    "tagged differently" notice, fixed from its preview.
+ * 2. Everything else a card offers: money linked for only part of its amount
+ *    is listed for linking to another purchase, the link dialog folds pay and
+ *    transfers away and keeps the amount beside its button, and closing a
+ *    refund lives in the card's labelled menu.
  *
- * Mutating spec: seeds its own pending refunds via the API in beforeAll and
- * relies on the demo-DB re-copy on the next demo-mode enable for cleanup.
+ * Mutating spec: seeds its own pending refunds via the API in beforeAll, on a
+ * freshly reset demo database.
  *
  * The beforeAll seeding uses its own `request.newContext()` (declaring the
  * `X-FAD-Demo` header itself) rather than the built-in `request` fixture —
@@ -39,7 +40,7 @@ interface ApiTxn {
 
 const descOf = (t: ApiTxn) => t.description ?? t.desc ?? "";
 
-test.describe("Refunds redesign", () => {
+test.describe("Refunds view", () => {
   let expense1: ApiTxn;
   let expense2: ApiTxn;
   let income1: ApiTxn; // shared source funding p1, with leftover
@@ -174,29 +175,67 @@ test.describe("Refunds redesign", () => {
     await enableDemoMode(page);
   });
 
-  test("KPIs, dense rows, inline notes, suggested source linking, sources rail", async ({
+  test("a waiting refund links its suggested money in one click; History keeps what is done", async ({
     page,
   }) => {
     await navigateTo(page, "/transactions");
     await page.getByRole("button", { name: /Refunds/ }).click();
 
-    // --- toolbar KPIs ---
-    await expect(
-      page.getByText("Expected Back", { exact: false }),
-    ).toBeVisible();
-    await expect(page.getByText("Received Back")).toBeVisible();
-    await expect(page.getByText("Unallocated Refund Money")).toBeVisible();
+    // --- what is owed, and how much of it is back ---
+    const summary = page.getByTestId("refunds-summary");
+    await expect(summary.getByText("Still owed to you")).toBeVisible();
+    await expect(summary.getByText("Came back so far")).toBeVisible();
 
-    // --- request row for p1: expand, allocated amount + "of <txn>" hint ---
+    // --- p2 waits, with the transfer of exactly its amount on the card ---
     const search = page.getByPlaceholder(/Search refunds/);
+    await search.fill(descOf(expense2));
+    const row2 = page.getByTestId("refund-row").first();
+    await expect(row2.getByTestId("remaining-cell")).toContainText("still owed");
+    const suggestion = row2.getByTestId("refund-suggestion");
+    await expect(suggestion).toContainText("same amount");
+
+    // --- one click links it; held, so the answer on screen is the client's ---
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/pending-refunds/${p2Id}/link`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await suggestion.getByRole("button", { name: /^Link / }).click();
+    // The transfer is tagged apart from expense2: linking asks to move it first.
+    await expect(
+      page.getByText("Move the refund under the purchase's tag?"),
+    ).toBeVisible();
+    const linkResponse = page.waitForResponse(
+      (r) =>
+        r.url().includes(`/pending-refunds/${p2Id}/link`) &&
+        r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Move and link" }).click();
+    const inHistory = page.getByRole("button", { name: "1 match in History" });
+    await expect(inHistory).toBeVisible();
+    await expect(page.getByTestId("refund-row")).toHaveCount(0);
+    release();
+    const linkResp = await linkResponse;
+    expect(linkResp.ok()).toBeTruthy();
+    const linked = linkResp.request().postDataJSON();
+    expect(linked.retag).toBe(true);
+    expect(linked.amount).toBe(Math.round(income2.amount * 100) / 100);
+    await expect(page.getByText(/is fully refunded — moved to History/)).toBeVisible();
+
+    await inHistory.click();
+    await expect(
+      page.getByTestId("refund-row").first().getByTestId("remaining-cell"),
+    ).toContainText("refunded in full");
+
+    // --- p1 in History: the allocated amount + "of <txn>" hint ---
     await search.fill(descOf(expense1));
     const row1 = page.getByTestId("refund-row").first();
-    await expect(row1).toBeVisible();
     await row1.getByRole("button").first().click(); // expand
-    await expect(row1.getByText(/^of\s/).first()).toBeVisible();
+    const received = row1.getByTestId("refund-received").first();
+    await expect(received.getByText(/^of\s/)).toBeVisible();
 
-    // --- inline note on the request (PATCH) ---
-    await row1.hover();
+    // --- the request's own note (PATCH) ---
     await row1.getByTestId("inline-note").first().click();
     const noteInput = row1.getByPlaceholder(/Add a short note/);
     await noteInput.fill("e2e recall note");
@@ -209,61 +248,12 @@ test.describe("Refunds redesign", () => {
       noteInput.press("Enter"),
     ]);
     expect(patchResp.ok()).toBeTruthy();
-    await expect(row1.getByText('"e2e recall note"')).toBeVisible();
+    await expect(row1.getByText("e2e recall note")).toBeVisible();
 
-    // --- link p2 through the SUGGESTED candidate ---
-    await search.fill(descOf(expense2));
-    const row2 = page.getByTestId("refund-row").first();
-    await expect(row2).toBeVisible();
-    // Remaining is shown out of the expected total ("100 / 221 left")
-    await expect(row2.getByTestId("remaining-cell")).toContainText("/");
-    await row2.getByRole("button", { name: "Link", exact: true }).click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(/^★?\s*Suggested/).first()).toBeVisible();
-    const suggested = dialog
-      .getByTestId("suggested-candidate")
-      .filter({ hasText: descOf(income2) })
-      .first();
-    await expect(suggested).toBeVisible();
-    await expect(suggested.getByText("Suggested · amount match")).toBeVisible();
-    await suggested.click();
-
-    const expectedDefault = String(Math.round(income2.amount * 100) / 100);
-    await expect(dialog.locator('input[type="number"]')).toHaveValue(
-      expectedDefault,
-    );
-
-    // income2 is tagged apart from expense2: linking asks to move it first.
-    await dialog.getByRole("button", { name: "Link Refund", exact: true }).click();
-    await expect(
-      page.getByText("Move the refund under the purchase's tag?"),
-    ).toBeVisible();
-    const [linkResp] = await Promise.all([
-      page.waitForResponse(
-        (r) =>
-          r.url().includes(`/pending-refunds/${p2Id}/link`) &&
-          r.request().method() === "POST",
-      ),
-      page.getByRole("button", { name: "Move and link" }).click(),
-    ]);
-    expect(linkResp.ok()).toBeTruthy();
-    expect(linkResp.request().postDataJSON().retag).toBe(true);
-    await expect(row2.getByText("settled")).toBeVisible();
-
-    // --- sources rail: income1 shows free chip; add a source note (PUT) ---
-    await search.fill("");
-    const srcItem = page
-      .getByTestId("refund-source-item")
-      .filter({ hasText: descOf(income1) })
-      .first();
-    await expect(srcItem).toBeVisible();
-    await expect(srcItem.getByText(/free → link it/).first()).toBeVisible();
-
-    await srcItem.hover();
-    await srcItem.getByTestId("inline-note").first().click();
-    const srcNoteInput = srcItem.getByPlaceholder(/Add a short note/);
+    // --- a note on the money that came back (PUT) ---
+    await received.hover();
+    await received.getByTestId("inline-note").click();
+    const srcNoteInput = received.getByPlaceholder(/Add a short note/);
     await srcNoteInput.fill("shared source note");
     const [putResp] = await Promise.all([
       page.waitForResponse(
@@ -274,22 +264,22 @@ test.describe("Refunds redesign", () => {
       srcNoteInput.press("Enter"),
     ]);
     expect(putResp.ok()).toBeTruthy();
-    await expect(srcItem.getByText('"shared source note"')).toBeVisible();
+    await expect(received.getByText("shared source note")).toBeVisible();
 
     // --- a refund retagged after linking shows up as a mismatch; fix all ---
     const retag = await page.request.put(
-      `${API_BASE}/transactions/${income2.unique_id}`,
+      `${API_BASE}/transactions/${linked.refund_transaction_id}`,
       {
         headers: { "X-FAD-Demo": "1" },
-        data: { source: income2.source, category: "Other Income" },
+        data: { source: linked.refund_source, category: "Other Income" },
       },
     );
     expect(retag.ok()).toBeTruthy();
     await page.reload();
     await page.getByRole("button", { name: /Refunds/ }).click();
-    const chip = page.getByTestId("refund-tag-mismatch-chip");
-    await expect(chip).toContainText("tagged differently");
-    await chip.getByRole("button").first().click();
+    const notice = page.getByTestId("refund-tag-mismatch-chip");
+    await expect(notice).toContainText("tagged differently");
+    await notice.getByRole("button", { name: "Review" }).click();
     const preview = page.getByRole("dialog", {
       name: "Refunds tagged apart from their purchase",
     });
@@ -305,6 +295,69 @@ test.describe("Refunds redesign", () => {
       preview.getByRole("button", { name: /^Fix \d+ refunds?$/ }).click(),
     ]);
     expect(fixResp.ok()).toBeTruthy();
-    await expect(chip).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+  });
+
+  test("leftover refund money, the link dialog, and closing from the card's menu", async ({
+    page,
+  }) => {
+    await navigateTo(page, "/transactions");
+    await page.getByRole("button", { name: /Refunds/ }).click();
+
+    // --- income1 was linked for 7 of its amount: the rest is offered ---
+    const leftover = page
+      .getByTestId("refund-leftover-item")
+      .filter({ hasText: descOf(income1) })
+      .first();
+    await leftover.getByRole("button", { name: "Link to a purchase" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Pick the purchase this money pays back.")).toBeVisible();
+    await expect(
+      dialog.getByTestId("candidate").or(dialog.getByTestId("suggested-candidate")).first(),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    // --- a card with no suggestion opens the pick list ---
+    const row = page
+      .getByTestId("refund-row")
+      .filter({ has: page.getByRole("button", { name: "Link a refund" }) })
+      .first();
+    const name = (await row.getAttribute("aria-label"))!;
+    await row.getByRole("button", { name: "Link a refund" }).click();
+    await expect(
+      dialog.getByText("Pick the incoming transaction that paid this back."),
+    ).toBeVisible();
+    // Pay and own transfers are folded away until asked for.
+    await expect(
+      dialog.getByRole("button", { name: /^Show \d+ more — salary/ }),
+    ).toBeVisible();
+    await dialog.getByTestId("candidate").first().click();
+    // The amount sits in the footer, in view beside the button it feeds.
+    const amount = dialog.getByLabel(/Amount to link/);
+    await expect(amount).toBeInViewport();
+    expect(Number(await amount.inputValue())).toBeGreaterThan(0);
+    await expect(dialog.getByRole("button", { name: "Link Refund" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    // --- closing lives in the labelled menu, and says what it does ---
+    await row.getByRole("button", { name: "More actions" }).click();
+    const closeItem = page.getByRole("menuitem", { name: /Close refund/ });
+    await expect(closeItem).toContainText("as spent");
+    await closeItem.click();
+    const [closeResp] = await Promise.all([
+      page.waitForResponse(
+        (r) => /\/pending-refunds\/\d+\/close$/.test(r.url()) && r.request().method() === "POST",
+      ),
+      page.getByRole("alertdialog").getByRole("button", { name: "Close refund" }).click(),
+    ]);
+    expect(closeResp.ok()).toBeTruthy();
+    await page.getByRole("button", { name: /^History/ }).click();
+    await expect(
+      page
+        .getByTestId("refund-row")
+        .filter({ hasText: name })
+        .filter({ hasText: "never came" })
+        .first(),
+    ).toBeVisible();
   });
 });

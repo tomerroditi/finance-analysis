@@ -966,6 +966,8 @@ export interface RefundLink {
   refund_transaction_id: number;
   refund_source: string;
   amount: number;
+  /** The split part of the refund transaction this link is pinned to, if any. */
+  refund_split_id?: number | null;
   // Enriched fields
   date?: string;
   description?: string;
