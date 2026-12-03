@@ -108,13 +108,20 @@ const chromiumUse = {
 // setup/teardown) as a video and a final screenshot — what the PR-media
 // workflow (`.github/workflows/pr-media.yml`) attaches to a PR. Off by
 // default: recording costs CPU on every run that doesn't need it.
-const mediaUse =
-  process.env.E2E_MEDIA === "1"
-    ? {
-        video: { mode: "on" as const, size: { width: 1280, height: 720 } },
-        screenshot: "on" as const,
-      }
-    : {};
+// A test runs far faster than a person can follow, so a recorded run also
+// pauses `slowMo` ms (`E2E_SLOWMO`, default 1000) before every action — a
+// click, a fill, a navigation — and gets three times the usual timeout.
+const recording = process.env.E2E_MEDIA === "1";
+const mediaUse = recording
+  ? {
+      video: { mode: "on" as const, size: { width: 1280, height: 720 } },
+      screenshot: "on" as const,
+      launchOptions: {
+        ...chromiumUse.launchOptions,
+        slowMo: Number(process.env.E2E_SLOWMO ?? 1000),
+      },
+    }
+  : {};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -129,7 +136,7 @@ export default defineConfig({
   // overrides `--workers` per phase (parallel read-only, serial mutating).
   workers: 1,
   reporter: "html",
-  timeout: 120_000,
+  timeout: recording ? 360_000 : 120_000,
   expect: {
     // The dashboard fires ~30 React Query requests in parallel on cold
     // load. The browser caps HTTP/1.1 to 6 concurrent connections to one
