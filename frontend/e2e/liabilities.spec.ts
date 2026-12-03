@@ -11,7 +11,6 @@ test.describe("Liabilities", () => {
     await enableDemoMode(page);
   });
 
-  // (pr-media trial: revert before merge)
   // One navigation covers the page smoke, the debt chart section, and the
   // Recharts hydration guard (formerly a separate charts-render.spec.ts case).
   test("loads the liabilities page with the debt-over-time chart", async ({

@@ -38,6 +38,11 @@ you changed is driven by a spec you didn't need to edit.
 
 ## Make the recording worth watching
 
+- A recorded run pauses 1 s before every action (`slowMo`, `E2E_SLOWMO` to
+  change it) so a viewer can follow each click and keystroke. Only actions are
+  slowed. A test that just opens a page and asserts is still a 2-second clip,
+  so for that kind of change the screenshot is what reviewers look at, and the
+  spec that shows a flow should *do* the flow.
 - The final screenshot is taken when the test **ends**, so finish a journey
   block on the changed screen rather than navigating away afterwards.
 - A journey test records everything it does. That is fine; say in the body
