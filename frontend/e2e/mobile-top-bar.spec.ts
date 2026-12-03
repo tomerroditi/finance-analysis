@@ -99,6 +99,14 @@ test.describe("mobile navigation", () => {
     const summary = page.getByTestId("wealth-summary");
     await expect(summary.getByTestId("wealth-net-worth")).toContainText("₪", { timeout: 45_000 });
     await expect(summary.getByTestId("wealth-pension")).toContainText(/\d+ polic/);
+
+    // The net-worth history draws on a phone. Recharts sizes to 100% of its
+    // box, so the card needs a definite height below `md`: with only a
+    // min-height the box grew but the chart inside it measured zero.
+    const netWorthChart = page.getByTestId("net-worth-chart");
+    await expect(netWorthChart.locator(".recharts-line")).toHaveCount(3);
+    await expect(netWorthChart.locator(".recharts-line-curve").first()).toHaveAttribute("d", /\d/);
+
     await summary.getByTestId("wealth-debt").click();
     await expect(page).toHaveURL(/\/liabilities$/);
 
