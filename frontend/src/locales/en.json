@@ -825,7 +825,7 @@
         "hint": "These transactions were linked for only part of their amount. If the rest pays back another purchase, link it too. If it was never a refund, dismiss it.",
         "ofTotal": "left of {{amount}}",
         "link": "Link to a purchase",
-        "dismiss": "Not a refund",
+        "dismiss": "Dismiss — not a refund",
         "dismissAll": "Dismiss all",
         "restore": "Restore",
         "dismissedCount_one": "1 leftover amount dismissed as not a refund",

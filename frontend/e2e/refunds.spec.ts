@@ -317,7 +317,7 @@ test.describe("Refunds view", () => {
       .first();
     await expect(leftover).toBeVisible();
 
-    // --- "Not a refund" folds it away at once; the verdict can be undone ---
+    // --- dismissing it folds it away at once; the verdict can be undone ---
     const dismissal = (dismissed: boolean) =>
       page.waitForResponse(
         (r) =>
@@ -327,7 +327,7 @@ test.describe("Refunds view", () => {
       );
     const [dismissResp] = await Promise.all([
       dismissal(true),
-      leftover.getByRole("button", { name: "Not a refund" }).click(),
+      leftover.getByRole("button", { name: "Dismiss — not a refund" }).click(),
     ]);
     expect(dismissResp.ok()).toBeTruthy();
     const dismissedToggle = page.getByRole("button", {
