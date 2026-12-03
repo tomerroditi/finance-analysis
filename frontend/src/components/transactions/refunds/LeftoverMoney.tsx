@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Coins, RotateCcw, X } from "lucide-react";
+import { ChevronDown, Coins, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { RefundSource } from "../../../services/api";
 import { formatRecentDate } from "../../../utils/dateFormatting";
@@ -131,7 +131,6 @@ export function LeftoverMoney({ leftovers, onLink, onSetDismissed }: LeftoverMon
             onClick={() => onSetDismissed(active, true)}
             className={`${SECONDARY_BUTTON} -my-1 shrink-0 px-2.5 py-1.5 text-xs`}
           >
-            <X size={13} className="shrink-0" />
             {t("transactions.refunds.leftover.dismissAll")}
           </button>
         )}
@@ -160,7 +159,6 @@ export function LeftoverMoney({ leftovers, onLink, onSetDismissed }: LeftoverMon
                 onClick={() => onSetDismissed([source], true)}
                 className={`${SECONDARY_BUTTON} flex-1 px-3 py-2 text-sm sm:flex-none`}
               >
-                <X size={14} className="shrink-0" />
                 {t("transactions.refunds.leftover.dismiss")}
               </button>
             </div>
