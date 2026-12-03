@@ -1,3 +1,9 @@
+## v2.13.2 (2026-12-03)
+
+### Fix
+
+- **wealth**: draw the net-worth chart on phones (#463)
+
 ## v2.13.1 (2026-12-03)
 
 ### Fix
