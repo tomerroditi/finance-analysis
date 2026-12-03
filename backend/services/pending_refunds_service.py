@@ -446,40 +446,6 @@ class PendingRefundsService:
         self.repo.update_notes(pending_refund_id, cleaned)
         return {"id": pending_refund_id, "notes": cleaned}
 
-    def set_source_note(
-        self, refund_source: str, refund_transaction_id: int, note: str | None
-    ) -> dict[str, Any]:
-        """
-        Create, update, or clear the note on a refund source transaction.
-
-        Parameters
-        ----------
-        refund_source : str
-            Table or service name where the transaction lives (normalized to
-            the canonical table name before storing).
-        refund_transaction_id : int
-            unique_id of the refund transaction.
-        note : str or None
-            Note text; None or empty deletes the note.
-
-        Returns
-        -------
-        dict
-            ``{"refund_source", "refund_transaction_id", "note"}`` with the
-            stored (canonicalized) values.
-        """
-        canonical = canonical_table(refund_source)
-        cleaned = (note or "").strip()
-        if cleaned:
-            self.repo.upsert_source_note(canonical, refund_transaction_id, cleaned)
-        else:
-            self.repo.delete_source_note(canonical, refund_transaction_id)
-        return {
-            "refund_source": canonical,
-            "refund_transaction_id": refund_transaction_id,
-            "note": cleaned or None,
-        }
-
     def set_leftover_dismissed(
         self, refund_source: str, refund_transaction_id: int, dismissed: bool
     ) -> dict[str, Any]:
@@ -662,6 +628,7 @@ class PendingRefundsService:
                             "account_name": tx.account_name,
                             "provider": tx.provider,
                             "transaction_amount": tx.amount,
+                            "note": tx.note,
                             "original_currency": "ILS",
                         }
                 except Exception:
@@ -693,7 +660,7 @@ class PendingRefundsService:
             ``date``, ``account_name``, ``provider``, ``transaction_amount``
             (None when the transaction can't be resolved),
             ``total_allocated``, ``available`` (None when unresolvable),
-            ``note`` (user note on the source, None when absent),
+            ``note`` (the transaction's own note, None when absent),
             ``leftover_dismissed`` (True when the user said the unlinked
             remainder is not refund money) and
             ``allocations`` — a list of ``{link_id, pending_refund_id,
@@ -701,17 +668,6 @@ class PendingRefundsService:
             expected_amount}``.
         """
         pendings = self.get_all_pending()
-
-        notes_df = self.repo.get_all_source_notes()
-        notes_map: dict[tuple[str, int], str] = {}
-        if not notes_df.empty:
-            for _, row in notes_df.iterrows():
-                notes_map[
-                    (
-                        canonical_table(row["refund_source"]),
-                        int(row["refund_transaction_id"]),
-                    )
-                ] = row["note"]
 
         dismissed = self.repo.get_leftover_dismissals()
 
@@ -733,7 +689,7 @@ class PendingRefundsService:
                         "provider": link.get("provider"),
                         "transaction_amount": link.get("transaction_amount"),
                         "total_allocated": 0.0,
-                        "note": notes_map.get(key),
+                        "note": link.get("note"),
                         "leftover_dismissed": key in dismissed,
                         "allocations": [],
                     },

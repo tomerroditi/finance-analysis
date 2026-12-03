@@ -10,6 +10,7 @@ from backend.models.transaction import (
 )
 from backend.repositories.pending_refunds_repository import PendingRefundsRepository
 from backend.services.pending_refunds_service import PendingRefundsService
+from backend.services.transactions_service import TransactionsService
 
 
 @pytest.fixture
@@ -794,27 +795,8 @@ class TestRefundNotes:
         with pytest.raises(EntityNotFoundException):
             service.update_notes(9999, "note")
 
-    def test_source_note_upsert_and_clear(self, db_session):
-        """Source notes upsert on the canonical source and clear on empty."""
-        service = PendingRefundsService(db_session)
-
-        result = service.set_source_note("banks", 42, "Gett support credit")
-        assert result["note"] == "Gett support credit"
-        assert result["refund_source"] == "bank_transactions"
-
-        # Update through the table-name variant hits the same record
-        service.set_source_note("bank_transactions", 42, "Updated note")
-        notes = service.repo.get_all_source_notes()
-        assert len(notes) == 1
-        assert notes.iloc[0]["note"] == "Updated note"
-
-        # Empty note deletes the record
-        result = service.set_source_note("banks", 42, "")
-        assert result["note"] is None
-        assert service.repo.get_all_source_notes().empty
-
     def test_refund_sources_include_note(self, links_predating_tag_alignment, db_session, seed_base_transactions):
-        """get_refund_sources surfaces the stored note per source."""
+        """get_refund_sources carries each source transaction's own note."""
         expense = db_session.query(BankTransaction).filter(
             BankTransaction.amount < 0
         ).first()
@@ -839,11 +821,15 @@ class TestRefundNotes:
             "transaction", expense.unique_id, "banks", 60.0,
         )
         service.link_refund(pending["id"], refund_txn.unique_id, "bank_transactions", 60.0)
-        service.set_source_note("bank_transactions", refund_txn.unique_id, "Insurance claim payout")
+        TransactionsService(db_session).update_transaction(
+            refund_txn.unique_id, "bank_transactions", {"note": "Insurance claim payout"}
+        )
 
         sources = service.get_refund_sources()
         assert len(sources) == 1
         assert sources[0]["note"] == "Insurance claim payout"
+        links = service.get_all_pending()[0]["links"]
+        assert [link["note"] for link in links] == ["Insurance claim payout"]
 
 
 class TestLeftoverDismissal:

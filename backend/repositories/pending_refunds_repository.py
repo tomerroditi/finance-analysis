@@ -8,7 +8,6 @@ from backend.models.pending_refund import (
     PendingRefund,
     RefundLeftoverDismissal,
     RefundLink,
-    RefundSourceNote,
 )
 from backend.repositories._sql import chunked
 
@@ -253,97 +252,6 @@ class PendingRefundsRepository:
             pending.notes = notes or None
             self.db.commit()
 
-    def get_source_note(
-        self, refund_source: str, refund_transaction_id: int
-    ) -> RefundSourceNote | None:
-        """
-        Get the note record for a refund source transaction.
-
-        Parameters
-        ----------
-        refund_source : str
-            Canonical table where the transaction lives.
-        refund_transaction_id : int
-            unique_id of the transaction.
-
-        Returns
-        -------
-        RefundSourceNote or None
-            The note record if one exists.
-        """
-        stmt = (
-            select(RefundSourceNote)
-            .where(RefundSourceNote.refund_source == refund_source)
-            .where(RefundSourceNote.refund_transaction_id == refund_transaction_id)
-            .order_by(RefundSourceNote.id.asc())
-        )
-        # Lowest id wins rather than raising — see the note in
-        # BudgetMonthOverrideRepository.get_for_source.
-        return self.db.execute(stmt).scalars().first()
-
-    def get_all_source_notes(self) -> pd.DataFrame:
-        """
-        Get every refund source note.
-
-        Returns
-        -------
-        pd.DataFrame
-            All source note records; empty when none exist.
-        """
-        return pd.read_sql(select(RefundSourceNote), self.db.bind)
-
-    def upsert_source_note(
-        self, refund_source: str, refund_transaction_id: int, note: str
-    ) -> RefundSourceNote:
-        """
-        Create or update the note for a refund source transaction.
-
-        Parameters
-        ----------
-        refund_source : str
-            Canonical table where the transaction lives.
-        refund_transaction_id : int
-            unique_id of the transaction.
-        note : str
-            The note text.
-
-        Returns
-        -------
-        RefundSourceNote
-            The created or updated record.
-        """
-        record = self.get_source_note(refund_source, refund_transaction_id)
-        if record:
-            record.note = note
-        else:
-            record = RefundSourceNote(
-                refund_source=refund_source,
-                refund_transaction_id=refund_transaction_id,
-                note=note,
-            )
-            self.db.add(record)
-        self.db.commit()
-        self.db.refresh(record)
-        return record
-
-    def delete_source_note(
-        self, refund_source: str, refund_transaction_id: int
-    ) -> None:
-        """
-        Delete the note for a refund source transaction, if present.
-
-        Parameters
-        ----------
-        refund_source : str
-            Canonical table where the transaction lives.
-        refund_transaction_id : int
-            unique_id of the transaction.
-        """
-        record = self.get_source_note(refund_source, refund_transaction_id)
-        if record:
-            self.db.delete(record)
-            self.db.commit()
-
     def get_leftover_dismissals(self) -> set[tuple[str, int]]:
         """
         Get every refund source whose unlinked remainder was dismissed.
@@ -446,8 +354,9 @@ class PendingRefundsRepository:
         Purge every refund record tied to a deleted transaction.
 
         Removes pending refunds sourced from the transaction (plus their
-        links), links that used it as the refund source, and any note or
-        leftover dismissal attached to it. Left behind, these rows are silently re-adopted by
+        links), links that used it as the refund source, and any leftover
+        dismissal attached to it. Left behind, these rows are silently
+        re-adopted by
         the next transaction that reuses the rowid — ``unique_id`` is a
         per-table auto-increment and SQLite recycles ids.
 
@@ -475,12 +384,6 @@ class PendingRefundsRepository:
                 delete(RefundLink).where(
                     RefundLink.refund_transaction_id.in_(chunk),
                     RefundLink.refund_source.in_(source_tables),
-                )
-            )
-            self.db.execute(
-                delete(RefundSourceNote).where(
-                    RefundSourceNote.refund_transaction_id.in_(chunk),
-                    RefundSourceNote.refund_source.in_(source_tables),
                 )
             )
             self.db.execute(

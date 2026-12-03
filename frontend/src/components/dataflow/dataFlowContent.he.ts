@@ -265,7 +265,7 @@ const content: DataFlowContent = {
       title: "טבלאות תנועות", tag: "5 טבלאות",
       sections: [
         { heading: "טבלאות", items: ["bank_transactions — חיובים, הפקדות, חיובי אשראי, העברות", "credit_card_transactions — רכישות אשראי מפורטות", "cash_transactions — הזנות מזומן ידניות", "manual_investment_transactions — הפקדות/משיכות", "insurance_transactions — פנסיה/חיסכון (+ memo)"] },
-        { heading: "סכמה אחידה", items: ["unique_id (PK), id, date, amount, description", "provider, account_name, account_number", "category, tag, source, type, status"] },
+        { heading: "סכמה אחידה", items: ["unique_id (PK), id, date, amount, description", "provider, account_name, account_number", "category, tag, source, type, status", "note — הערה של המשתמש בשורה אחת (עד 100 תווים), סקרייפר לעולם לא כותב אותה"] },
         { heading: "unique_id הוא לכל טבלה", text: "לכל טבלה מונה אוטומטי משלה — בנק #5 ואשראי #5 הן תנועות שונות. מידע ממוזג או חוצה-טבלאות ממופתח תמיד בצמד (source, unique_id), ולעולם לא במזהה לבדו." },
       ],
     },
@@ -295,7 +295,7 @@ const content: DataFlowContent = {
     "meta-tables": {
       title: "טבלאות מטא-דאטה", tag: "הגדרות",
       sections: [
-        { heading: "טבלאות", items: ["categories — שם, תגיות (JSON), אייקון", "tagging_rules — שם, תנאים (JSON רקורסיבי), קטגוריה, תגית", "budget_rules — סכום, קטגוריה, תגיות (מופרדות בנקודה-פסיק), period_type, is_closed", "investments + insurance_accounts — סוג, שיעורים, עמלות, מטא-דאטה של פוליסה", "liabilities + liability_transactions — קרן, ריבית, תקופה, תשלומים שנוצרו", "pending_refunds, refund_links, refund_source_notes, refund_leftover_dismissals", "interest_rates — היסטוריית ריבית בנק ישראל", "scraping_history — סימון ההצלחה האחרונה לכל חשבון", "fire_scenarios — תוכנית הפרישה המוקדמת השמורה, בטופס של המחשבון עצמו", "retirement_goal — התוכנית של המחשבון הקודם, נקראת פעם אחת כדי לזרוע את הראשונה"] },
+        { heading: "טבלאות", items: ["categories — שם, תגיות (JSON), אייקון", "tagging_rules — שם, תנאים (JSON רקורסיבי), קטגוריה, תגית", "budget_rules — סכום, קטגוריה, תגיות (מופרדות בנקודה-פסיק), period_type, is_closed", "investments + insurance_accounts — סוג, שיעורים, עמלות, מטא-דאטה של פוליסה", "liabilities + liability_transactions — קרן, ריבית, תקופה, תשלומים שנוצרו", "pending_refunds, refund_links, refund_leftover_dismissals", "interest_rates — היסטוריית ריבית בנק ישראל", "scraping_history — סימון ההצלחה האחרונה לכל חשבון", "fire_scenarios — תוכנית הפרישה המוקדמת השמורה, בטופס של המחשבון עצמו", "retirement_goal — התוכנית של המחשבון הקודם, נקראת פעם אחת כדי לזרוע את הראשונה"] },
         { heading: "סוגי התקציב מפורשים", text: "budget_rules.period_type מבדיל בין כלל חודשי, שנתי ופרויקט כעמודה — ולא לפי ניחוש מאילו שדות במקרה ריקים." },
       ],
     },

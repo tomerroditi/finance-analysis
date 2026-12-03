@@ -24,6 +24,7 @@ import {
   CalendarMinus,
   CalendarPlus,
   CalendarClock,
+  StickyNote,
 } from "lucide-react";
 import {
   transactionsApi,
@@ -41,6 +42,7 @@ import { RuleQuickAction } from "../transactions/RuleQuickAction";
 import { compareFeedRows } from "./feedOrder";
 import { GoalLinkAction } from "../transactions/GoalLinkAction";
 import { RecentTransactionDetails } from "./RecentTransactionDetails";
+import { NoteLine, TransactionNote } from "../transactions/TransactionNote";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
@@ -65,6 +67,7 @@ import {
   type MonthMove,
 } from "../../writePlans";
 import type { Transaction } from "../../types/transaction";
+import { noteTarget } from "../../utils/transactionNote";
 import { Skeleton } from "../common/Skeleton";
 import { useTranslation } from "react-i18next";
 import { formatShortDate } from "../../utils/dateFormatting";
@@ -172,6 +175,7 @@ export function RecentTransactionsFeed({
   const [stagedTag, setStagedTag] = useState<string>("");
   const [actionsTxKey, setActionsTxKey] = useState<string | null>(null);
   const [detailsTxKey, setDetailsTxKey] = useState<string | null>(null);
+  const [noteTxKey, setNoteTxKey] = useState<string | null>(null);
   const [splittingTransaction, setSplittingTransaction] = useState<Transaction | null>(null);
   const [linkingTransaction, setLinkingTransaction] = useState<Transaction | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
@@ -197,6 +201,7 @@ export function RecentTransactionsFeed({
   const collapseRow = (txKey: string) => {
     setActionsTxKey((current) => (current === txKey ? null : current));
     setDetailsTxKey((current) => (current === txKey ? null : current));
+    setNoteTxKey((current) => (current === txKey ? null : current));
     if (editingTxKey === txKey) closeEditor();
   };
 
@@ -210,6 +215,7 @@ export function RecentTransactionsFeed({
     // follows whichever bar is open rather than lingering under a closed one.
     setActionsTxKey(txKey);
     setDetailsTxKey(null);
+    setNoteTxKey(null);
   };
 
   const commitEdit = (tx: Transaction) => {
@@ -708,6 +714,7 @@ export function RecentTransactionsFeed({
                 const isEditing = editingTxKey === txKey;
                 const actionsOpen = actionsTxKey === txKey;
                 const detailsOpen = detailsTxKey === txKey;
+                const noteOpen = noteTxKey === txKey;
                 const hasTagging = !!(tx.category || tx.tag);
                 const manual = isManualSource(tx);
                 const mapKey = mapKeyOf(tx);
@@ -772,6 +779,8 @@ export function RecentTransactionsFeed({
                             {tx.category}{tx.tag ? ` / ${tx.tag}` : ""}
                           </p>
                         )}
+                        {/* One line at rest; the open row shows it in full. */}
+                        {!!tx.note && !actionsOpen && <NoteLine note={tx.note} className="mt-0.5 text-[11px]" />}
                       </div>
                       {/* Quick actions — hidden on small mobile, visible on sm+.
                           Everything else lives behind the "more" toggle. */}
@@ -890,6 +899,22 @@ export function RecentTransactionsFeed({
                         data-testid="recent-tx-actions"
                         className="flex flex-wrap items-center gap-1 mx-2 mb-1 p-1.5 rounded-lg bg-[var(--surface-light)]/40 border border-[var(--surface-light)] animate-in fade-in slide-in-from-top-1 duration-150"
                       >
+                        {/* The note is the panel's first line, edge to edge
+                            with the actions under it; without one, "Note" is
+                            one of those actions. */}
+                        {(!!tx.note || noteOpen) && (
+                          <div
+                            data-testid="recent-tx-note"
+                            className="basis-full border-b border-[var(--surface-light)] pb-1"
+                          >
+                            <TransactionNote
+                              transaction={tx}
+                              variant="panel"
+                              startEditing={noteOpen}
+                              onDone={() => setNoteTxKey(null)}
+                            />
+                          </div>
+                        )}
                         <button
                           className={`${ACTION_BUTTON_CLASS} ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
                           onClick={(e) => { e.stopPropagation(); if (isEditing) closeEditor(); else openEditor(tx); }}
@@ -1025,6 +1050,20 @@ export function RecentTransactionsFeed({
                           <Info size={13} className="shrink-0" />
                           {t("common.details")}
                         </button>
+                        {!tx.note && !noteOpen && !!noteTarget(tx) && (
+                          <button
+                            className={`${ACTION_BUTTON_CLASS} text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]`}
+                            title={t("transactions.note.add")}
+                            aria-label={t("transactions.note.add")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setNoteTxKey(txKey);
+                            }}
+                          >
+                            <StickyNote size={13} className="shrink-0" />
+                            {t("transactions.note.label")}
+                          </button>
+                        )}
                         {manual && (
                           <>
                             <button

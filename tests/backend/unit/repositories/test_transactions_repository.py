@@ -549,6 +549,34 @@ class TestPendingReconciliation:
         assert rows[0].category == "Food"
         assert rows[0].tag == "Coffee"
 
+    def test_still_pending_row_keeps_its_note(self, db_session):
+        """A re-reported pending row keeps the user's note, tagged or not."""
+        from backend.models.transaction import BankTransaction
+
+        self._add_bank_row(db_session, status="pending", note="Split with Dana")
+        repo = TransactionsRepository(db_session)
+
+        df = self._scraped_df([{"status": "pending"}])
+        repo.add_scraped_transactions(df, "bank_transactions", scrape_start_date="2026-06-01")
+
+        rows = db_session.query(BankTransaction).all()
+        assert len(rows) == 1
+        assert rows[0].note == "Split with Dana"
+        assert rows[0].category is None
+
+    def test_scraped_rows_arrive_without_a_note(self, db_session):
+        """A scrape never writes a note: new rows store NULL, not NaN."""
+        from backend.models.transaction import BankTransaction
+
+        self._add_bank_row(db_session, status="pending", note="Split with Dana")
+        repo = TransactionsRepository(db_session)
+
+        df = self._scraped_df([{"status": "pending"}, {"id": "txn-2", "amount": -7.0}])
+        repo.add_scraped_transactions(df, "bank_transactions", scrape_start_date="2026-06-01")
+
+        notes = {r.id: r.note for r in db_session.query(BankTransaction).all()}
+        assert notes == {"txn-1": "Split with Dana", "txn-2": None}
+
     def test_pending_outside_window_untouched(self, db_session):
         """Pending rows older than the scraped window are not purged."""
         from backend.models.transaction import BankTransaction

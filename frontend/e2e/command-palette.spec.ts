@@ -42,7 +42,7 @@ test.describe("command palette", () => {
     await expect(merchant).toContainText(/\d+ transactions?/);
     await merchant.click();
     await expect(page).toHaveURL(/\/transactions\?q=NETFLIX/i);
-    await expect(page.getByPlaceholder("Search descriptions...")).toHaveValue(/NETFLIX/i);
+    await expect(page.getByPlaceholder("Search descriptions and notes...")).toHaveValue(/NETFLIX/i);
     await expect(page.locator("tbody tr").first()).toContainText(/NETFLIX/i);
 
     // --- The palette reaches the Settings page, where the theme switches

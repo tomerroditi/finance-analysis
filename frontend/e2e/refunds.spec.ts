@@ -251,7 +251,7 @@ test.describe("Refunds view", () => {
     expect(patchResp.ok()).toBeTruthy();
     await expect(row1.getByText("e2e recall note")).toBeVisible();
 
-    // --- a note on the money that came back (PUT) ---
+    // --- a note on the money that came back: that transaction's own note ---
     await received.hover();
     await received.getByTestId("inline-note").click();
     const srcNoteInput = received.getByPlaceholder(/Add a short note/);
@@ -259,13 +259,18 @@ test.describe("Refunds view", () => {
     const [putResp] = await Promise.all([
       page.waitForResponse(
         (r) =>
-          r.url().includes("/pending-refunds/refund-sources/note") &&
+          r.url().endsWith(`/transactions/${income1.unique_id}`) &&
           r.request().method() === "PUT",
       ),
       srcNoteInput.press("Enter"),
     ]);
     expect(putResp.ok()).toBeTruthy();
     await expect(received.getByText("shared source note")).toBeVisible();
+    const noted = await page.request.get(`${API_BASE}/transactions/${income1.unique_id}`, {
+      headers: { "X-FAD-Demo": "1" },
+      params: { source: income1.source },
+    });
+    expect(((await noted.json()) as { note: string | null }).note).toBe("shared source note");
 
     // --- a refund retagged after linking shows up as a mismatch; fix all ---
     const retag = await page.request.put(

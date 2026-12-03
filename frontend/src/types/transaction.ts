@@ -24,6 +24,11 @@ export interface Transaction {
   parent_category?: string | null;
   parent_tag?: string | null;
   parent_amount?: number | null;
+  /**
+   * The user's own one-line note. It belongs to the whole transaction, so
+   * every part of a split carries its parent's.
+   */
+  note?: string | null;
   /** Budget views only: what a refund-netted row counts for in its pool. */
   net_amount?: number | null;
 }

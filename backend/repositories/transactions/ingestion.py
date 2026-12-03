@@ -61,8 +61,8 @@ class IngestionMixin:
         double-counting the spend. The scrape is authoritative for its window:
         stale pending rows are deleted, still-pending transactions are
         re-reported by the scrape and re-inserted, and any user-assigned
-        category/tag is carried over by composite key. Split parents and rows
-        referenced by pending refunds are never purged.
+        category/tag and note is carried over by composite key. Split parents
+        and rows referenced by pending refunds are never purged.
         """
         if table_name not in self.tables:
             raise ValueError(f"table_name should be one of {self.tables}")
@@ -86,13 +86,16 @@ class IngestionMixin:
         dedup_columns = repo.unique_columns
 
         if carried_tags is not None and not carried_tags.empty:
+            # A scraper never reports a note, so the column is usually absent.
+            if "note" not in df.columns:
+                df["note"] = None
             df = df.merge(
                 carried_tags,
                 on=self.unique_columns,
                 how="left",
                 suffixes=("", "_carried"),
             )
-            for col in ("category", "tag"):
+            for col in ("category", "tag", "note"):
                 carried_col = f"{col}_carried"
                 df[col] = df[col].fillna(df[carried_col])
                 df = df.drop(columns=carried_col)
@@ -133,6 +136,7 @@ class IngestionMixin:
                 "source": row.get("source", repo.table),
                 "type": row.get("type", "normal"),
                 "status": row.get("status", "completed"),
+                "note": row.get("note") if pd.notna(row.get("note")) else None,
             }
             for col in extra_columns:
                 if col in row:
@@ -166,8 +170,8 @@ class IngestionMixin:
         Returns
         -------
         pd.DataFrame or None
-            Carried-over ``category``/``tag`` values keyed by the composite
-            (id, provider, date, amount) — already string-typed — or ``None``
+            Carried-over ``category``/``tag``/``note`` values keyed by the
+            composite (id, provider, date, amount) — already string-typed — or ``None``
             when nothing was purged.
         """
         required = {"date", "provider", "account_name"}
@@ -228,7 +232,7 @@ class IngestionMixin:
         for row in stale:
             if row.unique_id in refund_locked:
                 continue
-            if row.category:
+            if row.category or row.note:
                 carried.append(
                     {
                         "id": str(row.id),
@@ -237,6 +241,7 @@ class IngestionMixin:
                         "amount": str(row.amount),
                         "category": row.category,
                         "tag": row.tag,
+                        "note": row.note,
                     }
                 )
             self.db.delete(row)

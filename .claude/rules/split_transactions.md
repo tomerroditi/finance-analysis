@@ -73,6 +73,15 @@ That's why `pending_refunds` records `source_type` (`"transaction"` or
 `"split"`) and `source_id` separately. Always honor `source_type` — a refund
 linked to a split must not reduce the parent's balance again.
 
+## Notes
+
+A transaction's `note` is on the whole transaction, not on a slice: the merged
+view copies the parent's `note` onto every part, and `split_transactions` has
+no note of its own. A write addressed to a part goes to its parent — the
+frontend resolves that with `noteTarget` (`frontend/src/utils/transactionNote.ts`),
+which reads the part's `parent_unique_id`. Splitting, re-splitting and
+reverting never touch the note.
+
 ## Frontend invariants
 
 - The `SplitTransactionModal` UI must constrain the sum of slice amounts to

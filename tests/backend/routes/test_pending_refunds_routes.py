@@ -368,26 +368,6 @@ class TestRefundNotesRoutes:
         resp = test_client.patch("/api/pending-refunds/9999", json={"notes": "x"})
         assert resp.status_code == 404
 
-    def test_put_source_note(self, test_client):
-        """PUT /pending-refunds/refund-sources/note upserts and clears."""
-        resp = test_client.put("/api/pending-refunds/refund-sources/note", json={
-            "refund_source": "banks",
-            "refund_transaction_id": 7,
-            "note": "Payout for the stolen card claim",
-        })
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["note"] == "Payout for the stolen card claim"
-        assert data["refund_source"] == "bank_transactions"
-
-        resp = test_client.put("/api/pending-refunds/refund-sources/note", json={
-            "refund_source": "bank_transactions",
-            "refund_transaction_id": 7,
-            "note": "",
-        })
-        assert resp.status_code == 200
-        assert resp.json()["note"] is None
-
 
 class TestTagMismatchRoutes:
     """Links whose refund sits under another tag than the purchase."""

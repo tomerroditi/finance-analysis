@@ -8,10 +8,12 @@ import {
   patchRefundLink,
   splitInTransactionLists,
   patchTransactionLists,
+  patchTransactionNote,
   removeFromTransactionLists,
   rowsOfService,
 } from "./writePlans";
 import type { Transaction } from "./types/transaction";
+import { cleanNote, noteTarget } from "./utils/transactionNote";
 import type { PendingRefund } from "./services/api";
 import type { MonthlyAnalysis } from "./components/budget/budgetOptimistic";
 
@@ -252,5 +254,146 @@ describe("refund patches", () => {
       remaining: 0,
     });
     expect(client.getQueryData<MonthlyAnalysis>(MONTH)!.pending_refunds!.total_expected).toBe(0);
+  });
+});
+
+describe("transaction notes", () => {
+  const bank = { source: "bank_transactions", unique_id: "5" };
+  const listKey = ["transactions", "list", "all", false, false];
+  const monthKey = ["budget", "analysis", 2026, 11, false];
+  const projectKey = ["budget", "project-details", "Wedding", false, false];
+  const refundsKey = ["pending-refunds", "all", false];
+  const sourcesKey = ["pending-refunds", "sources", false];
+
+  const seeded = () => {
+    const client = new QueryClient();
+    client.setQueryData(listKey, [
+      { source: "bank_transactions", unique_id: "5", amount: -10, date: "2026-11-02" },
+      // The same id in another table is another transaction.
+      { source: "credit_card_transactions", unique_id: "5", amount: -20, date: "2026-11-02" },
+      // A part of bank #9, and a part of bank #5.
+      {
+        source: "bank_transactions",
+        unique_id: "split_1",
+        split_id: 1,
+        type: "split_child",
+        parent_unique_id: 9,
+        amount: -1,
+        date: "2026-11-03",
+      },
+      {
+        source: "bank_transactions",
+        unique_id: "split_2",
+        split_id: 2,
+        type: "split_child",
+        parent_unique_id: 5,
+        amount: -4,
+        date: "2026-11-02",
+      },
+    ]);
+    client.setQueryData(monthKey, {
+      rules: [
+        {
+          rule: { id: 1 },
+          data: [{ source: "bank_transactions", unique_id: 5, amount: -10, date: "2026-11-02" }],
+        },
+        {
+          rule: { id: 2 },
+          data: [{ source: "bank_transactions", unique_id: 6, amount: -3, date: "2026-11-02" }],
+        },
+      ],
+      uncategorized_count: 0,
+    });
+    client.setQueryData(projectKey, {
+      tags: [{ transactions: [{ source: "bank_transactions", unique_id: 5, amount: -10 }] }],
+    });
+    client.setQueryData(refundsKey, [
+      {
+        id: 1,
+        source_table: "bank_transactions",
+        source_id: 5,
+        notes: "the refund's own note",
+        links: [
+          { id: 7, refund_source: "bank_transactions", refund_transaction_id: 5, amount: 10 },
+          { id: 8, refund_source: "cash_transactions", refund_transaction_id: 5, amount: 2 },
+        ],
+      },
+    ]);
+    client.setQueryData(sourcesKey, [
+      { refund_source: "bank_transactions", refund_transaction_id: 5, note: null },
+    ]);
+    return client;
+  };
+
+  it("shows a note on every cached copy of the transaction, and only on it", () => {
+    const client = seeded();
+    patchTransactionNote(client, bank, "Dana's gift");
+
+    const list = client.getQueryData<Transaction[]>(listKey)!;
+    expect(list.map((row) => row.note)).toEqual(["Dana's gift", undefined, undefined, "Dana's gift"]);
+
+    const month = client.getQueryData<MonthlyAnalysis>(monthKey)!;
+    expect(month.rules!.map((item) => item.data?.[0].note)).toEqual(["Dana's gift", undefined]);
+
+    const project = client.getQueryData<{ tags: { transactions: Transaction[] }[] }>(projectKey)!;
+    expect(project.tags[0].transactions[0].note).toBe("Dana's gift");
+
+    const [refund] = client.getQueryData<PendingRefund[]>(refundsKey)!;
+    expect(refund.notes).toBe("the refund's own note");
+    expect(refund.links!.map((link) => link.note)).toEqual(["Dana's gift", undefined]);
+    expect(client.getQueryData<{ note: string | null }[]>(sourcesKey)![0].note).toBe("Dana's gift");
+  });
+
+  it("keeps the identity of everything it did not touch", () => {
+    const client = seeded();
+    const before = client.getQueryData<MonthlyAnalysis>(monthKey)!;
+    patchTransactionNote(client, bank, "Dana's gift");
+    const after = client.getQueryData<MonthlyAnalysis>(monthKey)!;
+
+    expect(after).not.toBe(before);
+    expect(after.rules![1]).toBe(before.rules![1]);
+
+    const untouched = client.getQueryData(monthKey);
+    patchTransactionNote(client, { source: "bank_transactions", unique_id: "404" }, "nobody");
+    expect(client.getQueryData(monthKey)).toBe(untouched);
+  });
+
+  it("clears a note with an empty one, and puts everything back on restore", () => {
+    const client = seeded();
+    const original = structuredClone(client.getQueryData(listKey));
+    const restoreWrite = patchTransactionNote(client, bank, "Dana's gift");
+    const restoreClear = patchTransactionNote(client, bank, "");
+
+    expect(client.getQueryData<Transaction[]>(listKey)![0].note).toBeNull();
+    restoreClear();
+    expect(client.getQueryData<Transaction[]>(listKey)![0].note).toBe("Dana's gift");
+    restoreWrite();
+    expect(client.getQueryData(listKey)).toEqual(original);
+  });
+
+  it("addresses a split part's note to the transaction it was cut from", () => {
+    expect(noteTarget({ source: "bank_transactions", unique_id: "5", amount: 1, date: "" })).toEqual(bank);
+    expect(
+      noteTarget({
+        source: "bank_transactions",
+        unique_id: "split_2",
+        split_id: 2,
+        type: "split_child",
+        parent_unique_id: 5,
+        amount: 1,
+        date: "",
+      }),
+    ).toEqual(bank);
+    // A part that does not say what it came from cannot be written to.
+    expect(
+      noteTarget({ source: "bank_transactions", unique_id: "split_2", split_id: 2, amount: 1, date: "" }),
+    ).toBeNull();
+    expect(noteTarget({ unique_id: "5", amount: 1, date: "" })).toBeNull();
+  });
+
+  it("cleans a note the way the backend stores it", () => {
+    expect(cleanNote("  gift\n for   Dana \t")).toBe("gift for Dana");
+    expect(cleanNote("   ")).toBe("");
+    expect(cleanNote(null)).toBe("");
   });
 });

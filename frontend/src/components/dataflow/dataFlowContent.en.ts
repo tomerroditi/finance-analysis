@@ -265,7 +265,7 @@ const content: DataFlowContent = {
       title: "Transaction Tables", tag: "5 Tables",
       sections: [
         { heading: "Tables", items: ["bank_transactions \u2014 debits, deposits, CC bills, transfers", "credit_card_transactions \u2014 itemized CC purchases", "cash_transactions \u2014 manual cash entries", "manual_investment_transactions \u2014 deposits/withdrawals", "insurance_transactions \u2014 pension/savings (+ memo)"] },
-        { heading: "Unified Schema", items: ["unique_id (PK), id, date, amount, description", "provider, account_name, account_number", "category, tag, source, type, status"] },
+        { heading: "Unified Schema", items: ["unique_id (PK), id, date, amount, description", "provider, account_name, account_number", "category, tag, source, type, status", "note \u2014 the user\u2019s own one-line note (100 characters at most), never written by a scraper"] },
         { heading: "unique_id Is Per-Table", text: "Each table has its own auto-increment \u2014 bank #5 and credit-card #5 are different transactions. Merged or cross-table data is always keyed by the pair (source, unique_id), never by the bare id." },
       ],
     },
@@ -295,7 +295,7 @@ const content: DataFlowContent = {
     "meta-tables": {
       title: "Metadata Tables", tag: "Configuration",
       sections: [
-        { heading: "Tables", items: ["categories \u2014 name, tags (JSON), icon", "tagging_rules \u2014 name, conditions (recursive JSON), category, tag", "budget_rules \u2014 amount, category, tags (semicolon-separated), period_type, is_closed", "investments + insurance_accounts \u2014 type, rates, commissions, policy metadata", "liabilities + liability_transactions \u2014 principal, rate, term, generated payments", "pending_refunds, refund_links, refund_source_notes, refund_leftover_dismissals", "interest_rates \u2014 Bank of Israel key-rate history", "scraping_history \u2014 the per-account success watermark", "fire_scenarios \u2014 the saved early-retirement plan, as the calculator\u2019s own form", "retirement_goal \u2014 the previous calculator\u2019s plan, read once to seed the first one"] },
+        { heading: "Tables", items: ["categories \u2014 name, tags (JSON), icon", "tagging_rules \u2014 name, conditions (recursive JSON), category, tag", "budget_rules \u2014 amount, category, tags (semicolon-separated), period_type, is_closed", "investments + insurance_accounts \u2014 type, rates, commissions, policy metadata", "liabilities + liability_transactions \u2014 principal, rate, term, generated payments", "pending_refunds, refund_links, refund_leftover_dismissals", "interest_rates \u2014 Bank of Israel key-rate history", "scraping_history \u2014 the per-account success watermark", "fire_scenarios \u2014 the saved early-retirement plan, as the calculator\u2019s own form", "retirement_goal \u2014 the previous calculator\u2019s plan, read once to seed the first one"] },
         { heading: "Budget Kinds Are Explicit", text: "budget_rules.period_type discriminates monthly, yearly and project rules as a column \u2014 not inferred from which fields happen to be null." },
       ],
     },

@@ -35,9 +35,9 @@ test.describe("mobile navigation", () => {
     // to be scrolled sideways to reach the amount; search narrows it.
     await expect(page.getByTestId("recent-tx-date").first()).toBeVisible({ timeout: 45_000 });
     await expect(page.locator("table")).toHaveCount(0);
-    await page.getByRole("textbox", { name: "Search descriptions..." }).fill("zzz-no-such-merchant");
+    await page.getByRole("textbox", { name: "Search descriptions and notes..." }).fill("zzz-no-such-merchant");
     await expect(page.getByTestId("recent-tx-date")).toHaveCount(0);
-    await page.getByRole("textbox", { name: "Search descriptions..." }).fill("");
+    await page.getByRole("textbox", { name: "Search descriptions and notes..." }).fill("");
     await expect(page.getByTestId("recent-tx-date").first()).toBeVisible();
 
     // The table's filters work here too. Amounts are matched by size,

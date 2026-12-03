@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { TransactionNote } from "./TransactionNote";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
 import { taggingApi, transactionsApi, type ConditionNode, type TaggingRule } from "../../services/api";
@@ -466,6 +467,10 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                   </>
                 )}
               </p>
+              {/* What it was is often worked out here, while deciding its tag. */}
+              <div className="mt-2">
+                <TransactionNote key={queue[position]} transaction={current} variant="line" />
+              </div>
             </div>
 
             {suggestions.length > 0 && (

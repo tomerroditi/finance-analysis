@@ -78,6 +78,7 @@ test.describe("Transactions", () => {
     await expect(rowMenu.getByRole("menuitem")).toHaveText([
       "Clear category and tag",
       "Split transaction",
+      "Add a note",
       /savings goal/i,
     ]);
     // The menu's rounded panel clips and its inner block scrolls: a scrollbar

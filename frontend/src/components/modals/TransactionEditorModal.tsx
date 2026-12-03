@@ -12,9 +12,12 @@ import { RuleQuickAction } from "../transactions/RuleQuickAction";
 import { parseAmountInput } from "../../utils/numberFormatting";
 import { patchBudgetForRetag, widenForCascade } from "../budget/budgetOptimistic";
 import { PendingButton } from "../common/PendingButton";
+import { NoteField } from "../transactions/NoteField";
+import { NOTE_MAX_LENGTH, cleanNote, noteTarget } from "../../utils/transactionNote";
+import { patchTransactionNote } from "../../writePlans";
 
 interface TransactionEditorModalProps {
-  transaction: { unique_id: string; source?: string; description?: string; desc?: string; amount: number; date: string; category?: string; tag?: string; account_name?: string; provider?: string };
+  transaction: { unique_id: string; source?: string; description?: string; desc?: string; amount: number; date: string; category?: string; tag?: string; account_name?: string; provider?: string; note?: string | null };
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -43,6 +46,7 @@ export function TransactionEditorModal({
     category: string;
     tag: string;
     account_name: string;
+    note: string;
   }>({
     date: transaction.date,
     description: transaction.description || transaction.desc || "",
@@ -50,7 +54,10 @@ export function TransactionEditorModal({
     category: transaction.category || "",
     tag: transaction.tag || "",
     account_name: transaction.account_name || "",
+    note: transaction.note || "",
   });
+  const note = cleanNote(formData.note);
+  const noteTooLong = note.length > NOTE_MAX_LENGTH;
 
   const { createCategory, createTag } = useCategoryTagCreate();
 
@@ -68,22 +75,39 @@ export function TransactionEditorModal({
     mutationFn: (amount: number) =>
       transactionsApi.update(transaction.unique_id, {
         ...formData,
+        note,
         amount,
         source: transaction.source,
       }),
     // A new date or amount changes the row's month or cost, which only the
-    // server can place; a plain retag moves it in the budget right away.
-    onMutate: (amount) =>
-      formData.date === transaction.date && amount === transaction.amount
-        ? patchBudgetForRetag(queryClient, [
-            {
-              source: transaction.source ?? "",
-              unique_id: transaction.unique_id,
-              category: formData.category,
-              tag: formData.tag,
-            },
-          ])
-        : undefined,
+    // server can place; a plain retag moves it in the budget right away, and
+    // a note is on every list the moment it is saved.
+    onMutate: (amount) => {
+      const target = noteTarget(transaction);
+      const restoreNote =
+        target && note !== (transaction.note ?? "")
+          ? patchTransactionNote(queryClient, target, note)
+          : undefined;
+      const retag =
+        formData.date === transaction.date && amount === transaction.amount
+          ? patchBudgetForRetag(queryClient, [
+              {
+                source: transaction.source ?? "",
+                unique_id: transaction.unique_id,
+                category: formData.category,
+                tag: formData.tag,
+              },
+            ])
+          : undefined;
+      if (!restoreNote) return retag;
+      return {
+        ...retag,
+        restore: () => {
+          retag?.restore();
+          restoreNote();
+        },
+      };
+    },
     onError: (_error, _amount, context) => {
       context?.restore();
       notify.error(t("transactions.failedUpdate"));
@@ -248,6 +272,11 @@ export function TransactionEditorModal({
             </div>
           </div>
 
+          <NoteField
+            value={formData.note}
+            onChange={(value) => setFormData({ ...formData, note: value })}
+          />
+
           <div className="flex justify-center mt-6">
             <RuleQuickAction
               transactions={[
@@ -283,6 +312,7 @@ export function TransactionEditorModal({
             <PendingButton
               pending={updateMutation.isPending}
               type="submit"
+              disabled={noteTooLong}
               className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
             >
               {t("modals.transactionForm.saveChanges")}

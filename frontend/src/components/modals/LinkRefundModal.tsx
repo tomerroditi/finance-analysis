@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { NoteLine } from "../transactions/TransactionNote";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { X, Link2, Search, Check } from "lucide-react";
@@ -154,7 +155,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
     .filter(
       ({ txn }) =>
         !query ||
-        [txn.description, txn.desc, txn.account_name, txn.provider, txn.source].some((field) =>
+        [txn.description, txn.desc, txn.note, txn.account_name, txn.provider, txn.source].some((field) =>
           field?.toLowerCase().includes(query),
         ),
     )
@@ -370,6 +371,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
                                 </>
                               )}
                             </div>
+                            {!!txn.note && <NoteLine note={txn.note} wrap className="mt-1 text-xs" />}
                           </div>
                           <div className="shrink-0 text-end">
                             <div className="font-bold text-emerald-400">{formatCurrency(txn.amount)}</div>

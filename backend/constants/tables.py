@@ -35,8 +35,6 @@ class Tables(Enum):
         Name of the table storing pending refunds.
     REFUND_LINKS : str
         Name of the table storing refund links.
-    REFUND_SOURCE_NOTES : str
-        Name of the table storing user notes on refund source transactions.
     REFUND_LEFTOVER_DISMISSALS : str
         Name of the table storing refund source transactions whose unlinked
         remainder the user said is not refund money.
@@ -83,7 +81,6 @@ class Tables(Enum):
     MANUAL_INVESTMENT_TRANSACTIONS = "manual_investment_transactions"
     PENDING_REFUNDS = "pending_refunds"
     REFUND_LINKS = "refund_links"
-    REFUND_SOURCE_NOTES = "refund_source_notes"
     REFUND_LEFTOVER_DISMISSALS = "refund_leftover_dismissals"
     BUDGET_MONTH_OVERRIDES = "budget_month_overrides"
     BANK_BALANCES = "bank_balances"
@@ -197,6 +194,7 @@ _transaction_fields = [
     ("TAG", "tag"),
     ("SOURCE", "source"),
     ("SPLIT_ID", "split_id"),
+    ("NOTE", "note"),
 ]
 
 TransactionsTableFields = _create_enum("TransactionsTableFields", _transaction_fields)
