@@ -1,3 +1,9 @@
+## v2.13.1 (2026-12-03)
+
+### Fix
+
+- **refunds**: make the leftover dismiss action read as a button (#461)
+
 ## v2.13.0 (2026-12-03)
 
 ### Feat
