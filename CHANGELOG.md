@@ -1,3 +1,9 @@
+## v2.13.0 (2026-12-03)
+
+### Feat
+
+- **transactions**: add a short note to any transaction (#460)
+
 ## v2.12.0 (2026-12-02)
 
 ### Feat
