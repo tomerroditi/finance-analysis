@@ -1,3 +1,9 @@
+## v2.14.0 (2026-12-05)
+
+### Feat
+
+- **dashboard**: add a Net KPI card to the Income & Expenses card (#464)
+
 ## v2.13.2 (2026-12-03)
 
 ### Fix
