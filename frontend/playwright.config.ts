@@ -104,25 +104,6 @@ const chromiumUse = {
     : {}),
 };
 
-// `E2E_MEDIA=1` records every test of the two spec projects (not demo
-// setup/teardown) as a video and a final screenshot — what the PR-media
-// workflow (`.github/workflows/pr-media.yml`) attaches to a PR. Off by
-// default: recording costs CPU on every run that doesn't need it.
-// A test runs far faster than a person can follow, so a recorded run also
-// pauses `slowMo` ms (`E2E_SLOWMO`, default 1000) before every action — a
-// click, a fill, a navigation — and gets three times the usual timeout.
-const recording = process.env.E2E_MEDIA === "1";
-const mediaUse = recording
-  ? {
-      video: { mode: "on" as const, size: { width: 1280, height: 720 } },
-      screenshot: "on" as const,
-      launchOptions: {
-        ...chromiumUse.launchOptions,
-        slowMo: Number(process.env.E2E_SLOWMO ?? 1000),
-      },
-    }
-  : {};
-
 export default defineConfig({
   testDir: "./e2e",
   // Always reset demo mode after a run — interrupted runs otherwise leave a
@@ -136,7 +117,7 @@ export default defineConfig({
   // overrides `--workers` per phase (parallel read-only, serial mutating).
   workers: 1,
   reporter: "html",
-  timeout: recording ? 360_000 : 120_000,
+  timeout: 120_000,
   expect: {
     // The dashboard fires ~30 React Query requests in parallel on cold
     // load. The browser caps HTTP/1.1 to 6 concurrent connections to one
@@ -177,7 +158,7 @@ export default defineConfig({
       testMatch: READ_ONLY_SPECS,
       dependencies: ["demo-setup"],
       fullyParallel: true,
-      use: { ...chromiumUse, ...mediaUse },
+      use: chromiumUse,
     },
     {
       name: "mutating",
@@ -191,7 +172,7 @@ export default defineConfig({
       // beforeAll, so they can interleave within a shard safely.
       dependencies: ["demo-setup"],
       fullyParallel: false,
-      use: { ...chromiumUse, ...mediaUse },
+      use: chromiumUse,
     },
   ],
 });
