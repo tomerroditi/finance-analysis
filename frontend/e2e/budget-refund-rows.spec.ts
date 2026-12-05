@@ -34,7 +34,13 @@ test.describe("Budget — refund-netted rows", () => {
 
   async function findInFeed(page: Page, text: string) {
     const feed = page.locator("[data-scroll-root]").filter({ visible: true }).first();
-    const row = feed.getByTestId("recent-tx-row").filter({ hasText: text });
+    // The demo has more than one BUG ELECTRONICS charge, and as the dates
+    // shift with today any of them can share a month with the refunded one:
+    // pick the row that carries a refund-netted figure, not just the name.
+    const row = feed
+      .getByTestId("recent-tx-row")
+      .filter({ hasText: text })
+      .filter({ has: page.getByTestId("tx-net-amount") });
     return (await scrollFeedUntil(feed, row)) ? row.first() : null;
   }
 
@@ -54,7 +60,12 @@ test.describe("Budget — refund-netted rows", () => {
       await ensureTotalOpen(page);
       row = await findInFeed(page, "BUG ELECTRONICS");
       if (!row) {
-        await page.locator("button .lucide-chevron-left").first().click();
+        // Wait for the month to actually change: reading the feed straight
+        // after the click searched the previous month's rows again.
+        const label = page.getByText(/^\w+ \d{4}$/).first();
+        const shown = await label.textContent();
+        await page.getByRole("button", { name: "Previous", exact: true }).first().click();
+        await expect(label).not.toHaveText(shown ?? "");
         await page.waitForLoadState("networkidle");
       }
     }

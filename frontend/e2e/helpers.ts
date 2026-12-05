@@ -172,7 +172,15 @@ export async function scrollFeedUntil(feed: Locator, row: Locator): Promise<bool
     const count = await rows.count();
     if (count === rendered) return false;
     rendered = count;
-    await feed.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    // Step back a screen before going to the bottom. A feed already scrolled
+    // to its end (a month switch keeps the scroll offset) does not move on a
+    // second scroll to the bottom, so its load-more sentinel never re-enters
+    // view and the search stopped at the rows already mounted.
+    await feed.evaluate(async (el) => {
+      el.scrollTo({ top: Math.max(0, el.scrollHeight - 2 * el.clientHeight) });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      el.scrollTo({ top: el.scrollHeight });
+    });
     await rows.nth(count).waitFor({ timeout: 2_000 }).catch(() => {});
   }
 }
