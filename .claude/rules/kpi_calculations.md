@@ -118,6 +118,11 @@ composition (the two breakdown tabs) of the same money. They therefore read
   per month (`toLedger` in `incomeExpensesScope.ts`), and every KPI folds
   those ledger rows. Nothing in the card can disagree with anything else,
   because there is only one number.
+- The third KPI card, **Net**, folds `income - |expenses|` per period — the
+  Totals ledger's own Net column — through the same averages (3/6/12 months),
+  yearly totals and all-scope per-month figure as the other two. Its trend chip
+  states the change in shekels rather than a percentage: a net hovers near
+  zero and can change sign, so a percentage of it is noise.
 - Two switches move all of it at once: **projects** (`exclude_projects`) and
   **loans** (`exclude_liabilities`, which drops loan payments from the expense
   side *and* loan receipts from the income side — dropping only the payments

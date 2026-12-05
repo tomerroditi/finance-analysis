@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { TrendingUp, TrendingDown, Scale, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { analyticsApi, type RefundMode } from "../../services/api";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
 import { useTranslation } from "react-i18next";
-import { formatCurrency, formatChange } from "../../utils/numberFormatting";
+import { formatCurrency, formatChange, formatCompactCurrency } from "../../utils/numberFormatting";
 import { CHART_COLORS, isTouchDevice } from "../../utils/chartStyle";
 import {
   allTimeKpi,
@@ -47,6 +47,7 @@ import {
 const INCOME_COLOR = "#10b981";
 const EXPENSE_COLOR = "#f43f5e";
 const EXPENSE_LIGHT = "#fda4af";
+const NET_COLOR = "#38bdf8";
 
 /** Warm→cool palette for the expense-category composition bars. */
 const CATEGORY_COLORS = [
@@ -157,15 +158,30 @@ function windowed<T extends { month: string }>(rows: T[], all: boolean, range: R
   return all ? sliceWindow(rows, range) : rows;
 }
 
-/** Mean of one ledger field over a slice of periods (0 when empty). */
-function avgOf(rows: LedgerRow[], field: "income" | "expenses"): number {
-  if (rows.length === 0) return 0;
-  return rows.reduce((total, row) => total + row[field], 0) / rows.length;
+/** A figure the KPI cards fold: either ledger field, or the net between them. */
+type KpiField = "income" | "expenses" | "net";
+
+/**
+ * A period's net, as the Totals ledger's Net column states it — so the Net
+ * KPI and the column it averages cannot disagree about a month.
+ */
+function netOf(row: LedgerRow): number {
+  return row.income - Math.abs(row.expenses);
 }
 
-/** One ledger field as the `{month, value}` series the KPI folds want. */
-function seriesOf(rows: LedgerRow[], field: "income" | "expenses") {
-  return rows.map((row) => ({ month: row.month, value: row[field] }));
+function valueOf(row: LedgerRow, field: KpiField): number {
+  return field === "net" ? netOf(row) : row[field];
+}
+
+/** Mean of one KPI field over a slice of periods (0 when empty). */
+function avgOf(rows: LedgerRow[], field: KpiField): number {
+  if (rows.length === 0) return 0;
+  return rows.reduce((total, row) => total + valueOf(row, field), 0) / rows.length;
+}
+
+/** One KPI field as the `{month, value}` series the KPI folds want. */
+function seriesOf(rows: LedgerRow[], field: KpiField) {
+  return rows.map((row) => ({ month: row.month, value: valueOf(row, field) }));
 }
 
 /**
@@ -346,6 +362,7 @@ export function IncomeExpensesCard() {
     () => yearlyKpi(seriesOf(rawLedgerRows, "expenses")),
     [rawLedgerRows],
   );
+  const yearlyNet = useMemo(() => yearlyKpi(seriesOf(rawLedgerRows, "net")), [rawLedgerRows]);
 
   const monthlySummary = (avg3: number, avg6: number, avg12: number): KpiSummary => ({
     primary: avg3,
@@ -392,8 +409,12 @@ export function IncomeExpensesCard() {
     () => allTimeKpi(seriesOf(windowed(rawLedgerRows, all, range), "expenses")),
     [rawLedgerRows, all, range],
   );
+  const allNet = useMemo(
+    () => allTimeKpi(seriesOf(windowed(rawLedgerRows, all, range), "net")),
+    [rawLedgerRows, all, range],
+  );
 
-  const rollingSummary = (field: "income" | "expenses") =>
+  const rollingSummary = (field: KpiField) =>
     monthlySummary(
       avgOf(rawLedgerRows.slice(-3), field),
       avgOf(rawLedgerRows.slice(-6), field),
@@ -409,6 +430,7 @@ export function IncomeExpensesCard() {
     : yearly
       ? yearlySummary(yearlyExpenses)
       : rollingSummary("expenses");
+  const netSummary = all ? allSummary(allNet) : yearly ? yearlySummary(yearlyNet) : rollingSummary("net");
 
   // Whichever view is on screen scrolls inside this box, and the box keeps
   // its offset when the view is swapped. Reaching a legend row means
@@ -484,7 +506,7 @@ export function IncomeExpensesCard() {
       </div>
       <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 min-h-[400px] md:h-[600px] overflow-y-auto flex flex-col">
         <div className="flex flex-col flex-1 min-h-0">
-          <KpiCards income={incomeSummary} expenses={expenseSummary} />
+          <KpiCards income={incomeSummary} expenses={expenseSummary} net={netSummary} />
           <p data-testid="card-refund-note" className="text-[11px] md:text-xs text-[var(--text-muted)] -mt-1 mb-3">
             {t("dashboard.cardRefundNote")}
           </p>
@@ -829,20 +851,30 @@ function RangeChips({
 }
 
 /**
- * The two KPI summary cards above the chart — one for income, one for expenses.
- * Compact and always side-by-side (one row at every width): the headline figure
+ * The three KPI summary cards above the chart — income, expenses, and the net
+ * between them. Compact and always side-by-side (one row at every width): the headline figure
  * leads (the 3-month average monthly, this year's total yearly), the other two
  * windows sit beneath, and a trend chip compares the headline to its baseline.
  */
-function KpiCards({ income, expenses }: { income: KpiSummary; expenses: KpiSummary }) {
+function KpiCards({ income, expenses, net }: { income: KpiSummary; expenses: KpiSummary; net: KpiSummary }) {
   const { t } = useTranslation();
   return (
-    <div className="grid grid-cols-2 gap-2 md:gap-3 mb-3">
+    <div className="grid grid-cols-3 gap-1.5 md:gap-3 mb-3">
       <KpiCard label={t("dashboard.income")} kind="income" data={income} color={INCOME_COLOR} />
       <KpiCard label={t("dashboard.expenses")} kind="expense" data={expenses} color={EXPENSE_COLOR} />
+      <KpiCard label={t("dashboard.kpiNet")} kind="net" data={net} color={NET_COLOR} />
     </div>
   );
 }
+
+type KpiKind = "income" | "expense" | "net";
+
+/** RGB triplet each KPI card tints its gradient and icon badge with. */
+const KPI_TINTS: Record<KpiKind, string> = {
+  income: "16,185,129",
+  expense: "244,63,94",
+  net: "56,189,248",
+};
 
 function KpiCard({
   label,
@@ -851,30 +883,31 @@ function KpiCard({
   color,
 }: {
   label: string;
-  kind: "income" | "expense";
+  kind: KpiKind;
   data: KpiSummary;
   color: string;
 }) {
-  const Icon = kind === "income" ? TrendingUp : TrendingDown;
-  const gradient =
-    kind === "income"
-      ? "linear-gradient(160deg, rgba(16,185,129,0.14), transparent 62%)"
-      : "linear-gradient(160deg, rgba(244,63,94,0.14), transparent 62%)";
+  const Icon = kind === "income" ? TrendingUp : kind === "expense" ? TrendingDown : Scale;
+  const tint = KPI_TINTS[kind];
+  const gradient = `linear-gradient(160deg, rgba(${tint},0.14), transparent 62%)`;
   return (
     <div
       data-testid={`kpi-${kind}`}
       className="rounded-xl border border-[var(--surface-light)] p-2.5 md:p-3.5"
       style={{ background: gradient }}
     >
-      <div className="flex items-center gap-1.5 mb-2">
+      {/* Wraps rather than truncating: three cards share a phone's row, and
+          the chip used to squeeze the label down to nothing. */}
+      <div className="flex flex-wrap items-center gap-1.5 mb-2">
         <div
           className="p-1 rounded-md flex-none"
-          style={{ background: kind === "income" ? "rgba(16,185,129,0.16)" : "rgba(244,63,94,0.16)", color }}
+          style={{ background: `rgba(${tint},0.16)`, color }}
         >
           <Icon size={13} />
         </div>
-        <span className="text-[11px] md:text-xs font-bold text-[var(--text-muted)] truncate">{label}</span>
-        <div className="flex-1" />
+        <span className="text-[11px] md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap me-auto">
+          {label}
+        </span>
         {/* An all-time total has no earlier all-time to measure against, and a
             0% chip beside it would read as "flat" rather than "not asked". */}
         {data.trendBaseline !== 0 && (
@@ -885,7 +918,13 @@ function KpiCard({
         data-testid="kpi-primary"
         className="text-lg md:text-2xl font-extrabold tabular-nums leading-none"
       >
-        {formatCurrency(data.primary)}
+        {kind === "net" ? (
+          <span className={data.primary < 0 ? "text-rose-400" : "text-emerald-400"}>
+            {formatCurrency(data.primary)}
+          </span>
+        ) : (
+          formatCurrency(data.primary)
+        )}
       </div>
       <div className="text-[10px] text-slate-500 mt-1">{data.primaryLabel}</div>
       {data.stats.length > 0 && (
@@ -904,7 +943,9 @@ function KpiCard({
 
 /**
  * Trend pill comparing a recent average to a baseline. "Good" is direction-aware:
- * rising income is good, falling expenses is good — both render green.
+ * rising income or net is good, falling expenses is good — all render green.
+ * The change is measured against the baseline's size, so a net that climbs
+ * from a deficit still reads as a rise.
  */
 function TrendChip({
   value,
@@ -914,10 +955,10 @@ function TrendChip({
 }: {
   value: number;
   baseline: number;
-  kind: "income" | "expense";
+  kind: KpiKind;
   title: string;
 }) {
-  const d = baseline ? ((value - baseline) / baseline) * 100 : 0;
+  const d = baseline ? ((value - baseline) / Math.abs(baseline)) * 100 : 0;
   const up = d >= 0.5;
   const down = d <= -0.5;
   const good = kind === "expense" ? down : up;
@@ -935,7 +976,10 @@ function TrendChip({
       className={`inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${cls}`}
     >
       <Icon size={11} strokeWidth={2.5} />
-      {Math.abs(d).toFixed(1)}%
+      {/* A net sits near zero and can change sign, so a percentage of it says
+          nothing (a ₪400 baseline turns a ₪5K swing into "1366%"); the net
+          chip states the change in shekels instead. */}
+      {kind === "net" ? formatCompactCurrency(Math.abs(value - baseline)) : `${Math.abs(d).toFixed(1)}%`}
     </span>
   );
 }

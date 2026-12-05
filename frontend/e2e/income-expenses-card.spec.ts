@@ -241,6 +241,20 @@ test.describe("Income & Expenses dashboard card", () => {
     // before ₪, so match just the grouped number.)
     await expect(income).toContainText(/\d,\d{3}/);
 
+    // The third card is the net, folded from the same rows: its 3-month
+    // average is income's less expenses' (to the shekel either side rounds).
+    const net = card.getByTestId("kpi-net");
+    await expect(net).toBeVisible();
+    await expect(net.getByText("3-mo avg")).toBeVisible();
+    await expect(net.getByText("12M", { exact: true })).toBeVisible();
+    const shekels = async (kpi: typeof net) => {
+      const text = (await kpi.getByTestId("kpi-primary").textContent()) ?? "";
+      const digits = text.replace(/[^\d-]/g, "");
+      return Number(digits);
+    };
+    const [inc, exp, nt] = await Promise.all([shekels(income), shekels(expenses), shekels(net)]);
+    expect(Math.abs(inc - Math.abs(exp) - nt)).toBeLessThanOrEqual(2);
+
     // --- Ledger caps to 12 months; pager reveals more and collapses back ---
     const initial = await rows.count();
     expect(initial).toBeLessThanOrEqual(12);
