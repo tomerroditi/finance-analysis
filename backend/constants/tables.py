@@ -67,6 +67,10 @@ class Tables(Enum):
         Name of the table storing the user's saved early-retirement plan.
     APPLIED_DATA_FIXES : str
         Name of the table recording which one-time data repairs have run.
+    SYNC_SCHEDULES : str
+        Name of the table storing each account's automatic-sync schedule.
+    PUSH_SUBSCRIPTIONS : str
+        Name of the table storing the browsers subscribed to push notifications.
     """
 
     CREDIT_CARD = "credit_card_transactions"
@@ -102,6 +106,8 @@ class Tables(Enum):
     CLEARING_HOUSE_REPORTS = "clearing_house_reports"
     FIRE_SCENARIOS = "fire_scenarios"
     APPLIED_DATA_FIXES = "applied_data_fixes"
+    SYNC_SCHEDULES = "sync_schedules"
+    PUSH_SUBSCRIPTIONS = "push_subscriptions"
 
 
 # The five transaction tables, keyed by the service name the frontend and API

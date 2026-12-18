@@ -4,6 +4,7 @@ import { Sidebar } from "./Sidebar";
 import { CommandPalette } from "./CommandPalette";
 import { DemoSandboxNotice } from "./DemoSandboxNotice";
 import { ScrapingTracker } from "../ScrapingTracker";
+import { OtpPrompt } from "../OtpPrompt";
 import { useAppStore } from "../../stores/appStore";
 
 export function Layout() {
@@ -19,6 +20,9 @@ export function Layout() {
       {/* Above the router, so scrapes keep advancing and a waiting 2FA
           prompt stays answerable no matter which page is on screen. */}
       <ScrapingTracker />
+      {/* Opened by a push notification's link: an automatic sync waiting
+          for its one-time code. */}
+      <OtpPrompt />
       <Sidebar />
       <CommandPalette />
       <main

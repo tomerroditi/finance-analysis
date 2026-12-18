@@ -190,3 +190,14 @@ export function formatMissingRange(
   if (start.getTime() > end.getTime()) return null;
   return formatDayRange(start, end);
 }
+
+/**
+ * A weekday, day, month and time — "Tue 22 Dec, 09:00" — for something
+ * scheduled within the next few weeks.
+ * @param date - Date string (local ISO) or Date object
+ * @returns Formatted date and time
+ */
+export function formatDayAndTime(date: string | Date): string {
+  const dateObj = typeof date === "string" ? new Date(date) : date;
+  return format(dateObj, "EEE d MMM, HH:mm", getLocale());
+}

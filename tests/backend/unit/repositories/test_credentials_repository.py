@@ -103,6 +103,40 @@ class TestCredentialsRepositoryRead:
         assert result["banks"]["hapoalim"]["Main Account"]["password"] == "secret123"
 
 
+class TestCredentialsRepositoryLongTermToken:
+    """The OTP long-term token is read back from the keyring with the rest."""
+
+    @pytest.fixture
+    def repo(self, db_session):
+        """A repository over a keyring that stores what it is given."""
+        store: dict[tuple[str, str], str] = {}
+        with patch("backend.utils.keyring_store.keyring") as mk:
+            mk.get_password.side_effect = lambda svc, name: store.get((svc, name))
+            mk.set_password.side_effect = lambda svc, name, v: store.__setitem__(
+                (svc, name), v
+            )
+            mk.errors = _real_keyring_errors
+            yield CredentialsRepository(db_session)
+
+    def test_get_credentials_returns_the_stored_long_term_token(self, repo):
+        """A token a scrape saved is read back, so the next login skips the SMS."""
+        repo.save_credentials(
+            "banks",
+            "onezero",
+            "Joint",
+            {"email": "a@b.c", "password": "pw", "otpLongTermToken": "TOKEN"},
+        )
+        creds = repo.get_credentials("banks", "onezero", "Joint")
+        assert creds["otpLongTermToken"] == "TOKEN"
+        assert creds["password"] == "pw"
+        assert creds["email"] == "a@b.c"
+
+    def test_get_credentials_omits_an_absent_token(self, repo):
+        """An account with no stored token gets no empty token key."""
+        repo.save_credentials("banks", "leumi", "Main", {"username": "u", "password": "pw"})
+        assert "otpLongTermToken" not in repo.get_credentials("banks", "leumi", "Main")
+
+
 # ---------------------------------------------------------------------------
 # Class 2: Write operations
 # ---------------------------------------------------------------------------

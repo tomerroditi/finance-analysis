@@ -197,7 +197,7 @@ class TestScrapingServiceStart:
         )
         create_adapter.assert_called_once_with(
             "credit_cards", "isracard", "Acc1", {"user": "test"}, expected_start, 7,
-            force_2fa=False,
+            force_2fa=False, on_otp_requested=None,
         )
         launch.assert_called_once_with(adapter)
         key = scraper_registry_key(False, "credit_cards", "isracard", "Acc1")
@@ -240,6 +240,14 @@ class TestScrapingServiceStart:
         assert "otpLongTermToken" not in creds_arg
         assert creds_arg["email"] == "e"
         assert create_adapter.call_args.kwargs["force_2fa"] is True
+
+    def test_notify_otp_hooks_the_push(
+        self, service, launch, history_repo, create_adapter, is_2fa_required
+    ):
+        """notify_otp=True hands the adapter the push hook; the default does not."""
+        history_repo.record_scrape_start.return_value = 9
+        service.start_scraping_single("banks", "onezero", "Acc", notify_otp=True)
+        assert create_adapter.call_args.kwargs["on_otp_requested"] is ss._push_otp_request
 
     def test_default_keeps_token_and_flag_false(
         self, service, launch, history_repo, create_adapter, is_2fa_required

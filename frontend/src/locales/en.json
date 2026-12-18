@@ -168,7 +168,24 @@
     "dashboardShowCard": "Show card",
     "dashboardLayoutSizeHalf": "Half width",
     "dashboardLayoutSizeFull": "Full width",
-    "beta": "Beta"
+    "beta": "Beta",
+    "notifications": {
+      "title": "Notifications",
+      "description": "Get a notification when an automatic sync needs the verification code your bank just sent — tap it and enter the code, without opening the app first.",
+      "turnOn": "Turn on notifications",
+      "turnOff": "Turn off",
+      "on": "On for this device",
+      "sendTest": "Send a test",
+      "enabled": "Notifications are on for this device.",
+      "enableFailed": "Couldn't turn notifications on. Please try again.",
+      "disableFailed": "Couldn't turn notifications off. Please try again.",
+      "testSent": "Test notification sent.",
+      "testFailed": "The test notification couldn't be delivered.",
+      "unsupported": "This browser can't receive push notifications.",
+      "needsInstall": "On iPhone and iPad, add the app to your Home Screen first (Share → Add to Home Screen), then open it from there to turn notifications on.",
+      "noWorker": "Notifications need the installed app (or a production build) — reload the page once it has finished installing.",
+      "denied": "Notifications are blocked for this site. Allow them in the browser's site settings, then come back here."
+    }
   },
   "dashboard": {
     "needsYou": {
@@ -1499,7 +1516,27 @@
       "otpLongTermToken": "OTP Long-Term Token"
     },
     "phoneLocalPlaceholder": "501234567",
-    "invalidIsraeliMobile": "Enter an Israeli mobile number: 5 followed by 8 digits (e.g. +972 501234567)."
+    "invalidIsraeliMobile": "Enter an Israeli mobile number: 5 followed by 8 digits (e.g. +972 501234567).",
+    "autoSync": {
+      "title": "Automatic sync",
+      "edit": "Change how often this account syncs by itself",
+      "frequency": "Sync this account",
+      "notBefore": "Not before",
+      "hint": "An automatic sync never starts earlier in the day than this, so a code request doesn't arrive at night. Accounts that need a code ask for it by notification (Settings → Notifications).",
+      "off": "Off",
+      "offLong": "Auto-sync off",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "biweekly": "Every 2 weeks",
+      "monthly": "Monthly",
+      "everyDays_one": "Every day",
+      "everyDays_other": "Every {{count}} days",
+      "next": "next {{when}}",
+      "dueNow": "due now",
+      "afterFirstSync": "starts after the first sync",
+      "needsReentry": "paused — re-enter details",
+      "saveFailed": "Couldn't save the schedule. Please try again."
+    }
   },
   "liabilities": {
     "fromClearingHouse": "Loan against a pension policy · synced from the Pension Clearing House",
@@ -2302,5 +2339,14 @@
       "pension": "Pension fund",
       "realestate": "Real estate"
     }
+  },
+  "otpPrompt": {
+    "title": "Verification code",
+    "body": "{{provider}} sent a code for",
+    "codeLabel": "Verification code",
+    "waitingForProvider": "Still connecting — you can type the code as soon as it arrives.",
+    "sent": "Code sent — syncing {{account}}.",
+    "expired": "This code request is no longer waiting. Start a sync from Data Sources to get a new code.",
+    "alreadySynced": "This account has already synced."
   }
 }

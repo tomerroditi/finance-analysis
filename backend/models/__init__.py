@@ -17,6 +17,7 @@ from backend.models.investment import Investment
 from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
 from backend.models.liability import Liability, LiabilityTransaction
 from backend.models.pending_refund import PendingRefund, RefundLink
+from backend.models.push_subscription import PushSubscription
 from backend.models.recurring_decision import RecurringDecision
 from backend.models.retirement_goal import RetirementGoal
 from backend.models.savings_goal import (
@@ -26,6 +27,7 @@ from backend.models.savings_goal import (
     YearlySavingsTarget,
 )
 from backend.models.scraping import ScrapingHistory
+from backend.models.sync_schedule import SyncSchedule
 from backend.models.tagging_rules import TaggingRule
 from backend.models.transaction import (
     BankTransaction,
@@ -60,6 +62,7 @@ __all__ = [
     "LiabilityTransaction",
     "ManualInvestmentTransaction",
     "PendingRefund",
+    "PushSubscription",
     "RecurringDecision",
     "RefundLink",
     "RetirementGoal",
@@ -68,6 +71,7 @@ __all__ = [
     "SavingsGoalLink",
     "ScrapingHistory",
     "SplitTransaction",
+    "SyncSchedule",
     "TaggingRule",
     "TimestampMixin",
     "YearlySavingsTarget",

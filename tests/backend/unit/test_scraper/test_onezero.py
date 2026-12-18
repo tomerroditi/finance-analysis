@@ -69,6 +69,64 @@ class TestRefreshedOtpToken:
         assert scraper.refreshed_otp_long_term_token is None
 
 
+class TestStoredTokenFallback:
+    """A rejected stored token falls back to the SMS flow once."""
+
+    def _scraper(self, on_otp: AsyncMock | None) -> OneZeroScraper:
+        """Build a scraper holding a stored token."""
+        scraper = OneZeroScraper(
+            provider="onezero",
+            credentials={
+                "email": "e",
+                "password": "p",
+                "phoneNumber": "+15551234567",
+                "otpLongTermToken": "STALE",
+            },
+            options=ScraperOptions(),
+        )
+        scraper.on_otp_request = on_otp
+        return scraper
+
+    def test_rejected_token_asks_for_a_code_and_records_the_new_token(self):
+        """The stale token fails, a code is asked for, and the new token is kept."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        presented: list[str] = []
+
+        async def open_session(token: str) -> None:
+            """Reject the stale token, accept the fresh one."""
+            presented.append(token)
+            if token == "STALE":
+                raise RuntimeError("401")
+
+        async def run():
+            with patch.object(scraper, "_open_session", new=open_session), patch.object(
+                scraper,
+                "_trigger_two_factor_auth",
+                new=AsyncMock(return_value={"success": True}),
+            ), patch.object(
+                scraper,
+                "_get_long_term_token",
+                new=AsyncMock(return_value={"success": True, "long_term_token": "FRESH"}),
+            ):
+                return await scraper.login()
+
+        assert asyncio.run(run()) == LoginResult.SUCCESS
+        assert presented == ["STALE", "FRESH"]
+        assert scraper.refreshed_otp_long_term_token == "FRESH"
+
+    def test_without_a_code_prompt_the_failure_stands(self):
+        """With no way to ask for a code, a rejected token fails the login."""
+        scraper = self._scraper(None)
+
+        async def run():
+            with patch.object(
+                scraper, "_open_session", new=AsyncMock(side_effect=RuntimeError("401"))
+            ):
+                return await scraper.login()
+
+        assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+
+
 def _make_scraper() -> OneZeroScraper:
     """Build a OneZeroScraper instance suitable for fully-mocked unit tests."""
     scraper = OneZeroScraper(

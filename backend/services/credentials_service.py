@@ -22,6 +22,7 @@ from backend.repositories.credentials_repository import (
     CredentialsRepository,
 )
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
+from backend.repositories.sync_schedule_repository import SyncScheduleRepository
 from backend.services.bank_balance_service import BankBalanceService
 from backend.utils.db_path_cache import cache_key
 from backend.utils.phone_numbers import ISRAELI_MOBILE_RE, normalize_israeli_mobile
@@ -228,6 +229,7 @@ class CredentialsService:
                 )
 
         self.repository.delete_credentials(service, provider, account)
+        SyncScheduleRepository(self.db).delete_for_account(service, provider, account)
 
         if delete_data:
             # Only wipe the watermark when the history it refers to is gone.

@@ -14,7 +14,8 @@ import {
   KeyRound,
   AlertTriangle,
 } from "lucide-react";
-import type { BankBalance, CredentialAccount } from "../../services/api";
+import type { BankBalance, CredentialAccount, SyncSchedule } from "../../services/api";
+import { AutoSyncChip } from "./AutoSyncSchedule";
 import type { ResendError, ScraperState } from "../../hooks/useScraping";
 import { ProviderLogo } from "../common/ProviderLogo";
 import { ScrapeErrorTooltip } from "../common/ScrapeErrorTooltip";
@@ -46,6 +47,9 @@ interface AccountCardProps {
   onEdit: () => void;
   /** Requests disconnection — the page opens the keep-or-delete-data modal. */
   onDelete: () => void;
+  /** The account's automatic-sync schedule, once loaded. */
+  schedule?: SyncSchedule;
+  onEditSchedule: () => void;
 }
 
 /** One connected-account row on the Data Sources page: provider identity,
@@ -71,6 +75,8 @@ export function AccountCard({
   onView,
   onEdit,
   onDelete,
+  schedule,
+  onEditSchedule,
 }: AccountCardProps) {
   const { t } = useTranslation();
   const isActive =
@@ -118,6 +124,7 @@ export function AccountCard({
           <p className="text-sm text-[var(--text-muted)] font-medium">
             {humanizeAccountType(acc.service)}
           </p>
+          <AutoSyncChip schedule={schedule} onEdit={onEditSchedule} />
           {!!acc.needs_reentry && (
             <button
               onClick={onEdit}

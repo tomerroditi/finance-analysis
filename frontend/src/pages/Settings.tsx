@@ -13,6 +13,7 @@ import { qkPrefix } from "../services/queryKeys";
 import { AboutPanel } from "../components/settings/AboutPanel";
 import { UninstallSection } from "../components/settings/UninstallSection";
 import { DashboardLayoutManager } from "../components/settings/DashboardLayoutManager";
+import { NotificationsSection } from "../components/settings/NotificationsSection";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { PendingButton } from "../components/common/PendingButton";
 
@@ -213,6 +214,9 @@ export function Settings() {
             </PendingButton>
           )}
         </div>
+          </section>
+          <section data-testid="settings-notifications" className={CARD}>
+            <NotificationsSection />
           </section>
           <section data-testid="settings-alerts" className={CARD}>
         {/* Budget Alerts */}

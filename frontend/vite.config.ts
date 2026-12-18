@@ -78,10 +78,18 @@ export default defineConfig(({ mode }) => {
           navigateFallback: "/index.html",
           navigateFallbackDenylist: [/^\/api\//, /^\/docs/, /^\/openapi/],
           cleanupOutdatedCaches: true,
+          // Push + notification-click handlers (public/push-sw.js): an
+          // automatic sync that needs a one-time code asks for it by push,
+          // and tapping the notification opens the code prompt.
+          importScripts: ["push-sw.js"],
           runtimeCaching: [
             {
               // Cacheable API GETs. Excluded:
               //   /api/scraping/*    real-time scraper state
+              //   /api/sync-schedules next automatic sync moves with
+              //                      every scrape
+              //   /api/notifications/* push subscription state is the
+              //                      browser's own, never a cached copy
               //   /api/credentials*  PII (account metadata)
               //   /api/backups       must reflect server truth
               //   /api/onboarding/*  setup-time signal — stale cache
@@ -103,6 +111,8 @@ export default defineConfig(({ mode }) => {
                 request.method === "GET" &&
                 url.pathname.startsWith("/api/") &&
                 !url.pathname.startsWith("/api/scraping/") &&
+                !url.pathname.startsWith("/api/sync-schedules") &&
+                !url.pathname.startsWith("/api/notifications/") &&
                 !url.pathname.startsWith("/api/credentials") &&
                 !url.pathname.startsWith("/api/backups") &&
                 !url.pathname.startsWith("/api/onboarding/") &&

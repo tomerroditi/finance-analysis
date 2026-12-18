@@ -202,6 +202,15 @@ class AppConfig:
         """Get the current credentials file path."""
         return self._resolve_path("FAD_CREDENTIALS_PATH", "credentials.yaml")
 
+    def get_vapid_key_path(self) -> str:
+        """Get the Web Push signing key path.
+
+        Always in the base user directory, whatever the mode: a browser's push
+        subscription is bound to one server key, so demo and real mode must
+        share it or toggling Demo Mode would orphan every subscription.
+        """
+        return os.path.join(self._base_user_dir, "vapid_private.pem")
+
     def get_categories_path(self) -> str:
         """Get the current categories file path."""
         return self._resolve_path("FAD_CATEGORIES_PATH", "categories.yaml")

@@ -1048,6 +1048,55 @@ class OneZeroScraper(ApiScraper):
         self.refreshed_otp_long_term_token = token_result["long_term_token"]
         return token_result["long_term_token"]
 
+    def _stored_token_failed(self, otp_token: str) -> bool:
+        """Return whether a failed login used a stored token an SMS could replace.
+
+        Parameters
+        ----------
+        otp_token : str
+            The token the failed login presented.
+
+        Returns
+        -------
+        bool
+            True when the token came from the stored credentials and an
+            interactive code can be asked for instead.
+        """
+        stored = self.credentials.get("otpLongTermToken")
+        return bool(stored) and otp_token == stored and self.on_otp_request is not None
+
+    async def _open_session(self, otp_token: str) -> None:
+        """Exchange the long-term token and password for a session access token.
+
+        Parameters
+        ----------
+        otp_token : str
+            The OTP long-term token.
+        """
+        logger.debug("Requesting id token")
+        id_token_response = await fetch_post(
+            f"{IDENTITY_SERVER_URL}/getIdToken",
+            {
+                "otpSmsToken": otp_token,
+                "email": self.credentials["email"],
+                "pass": self.credentials["password"],
+                "pinCode": "",
+            },
+            client=self.client,
+        )
+        id_token = _extract_result_data(id_token_response, "idToken")
+
+        logger.debug("Requesting session token")
+        session_token_response = await fetch_post(
+            f"{IDENTITY_SERVER_URL}/sessions/token",
+            {
+                "idToken": id_token,
+                "pass": self.credentials["password"],
+            },
+            client=self.client,
+        )
+        self._access_token = _extract_result_data(session_token_response, "accessToken")
+
     async def login(self) -> LoginResult:
         """Authenticate with One Zero Bank.
 
@@ -1084,33 +1133,19 @@ class OneZeroScraper(ApiScraper):
             )
 
         try:
-            logger.debug("Requesting id token")
-            id_token_response = await fetch_post(
-                f"{IDENTITY_SERVER_URL}/getIdToken",
-                {
-                    "otpSmsToken": otp_token,
-                    "email": self.credentials["email"],
-                    "pass": self.credentials["password"],
-                    "pinCode": "",
-                },
-                client=self.client,
-            )
-            id_token = _extract_result_data(id_token_response, "idToken")
-
-            logger.debug("Requesting session token")
-            session_token_response = await fetch_post(
-                f"{IDENTITY_SERVER_URL}/sessions/token",
-                {
-                    "idToken": id_token,
-                    "pass": self.credentials["password"],
-                },
-                client=self.client,
-            )
-            self._access_token = _extract_result_data(session_token_response, "accessToken")
-
+            await self._open_session(otp_token)
         except Exception as e:
-            logger.error("Login failed: %s", e)
-            return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
+            if not self._stored_token_failed(otp_token):
+                logger.error("Login failed: %s", e)
+                return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
+            # The stored long-term token was rejected (expired or revoked).
+            # Fall back to the SMS flow once rather than failing a scrape the
+            # user could finish by typing a code; the adapter saves the new one.
+            logger.info("Stored long-term token rejected; requesting a new code")
+            self.credentials = {
+                k: v for k, v in self.credentials.items() if k != "otpLongTermToken"
+            }
+            return await self.login()
 
         return LoginResult.SUCCESS
 

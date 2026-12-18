@@ -1384,6 +1384,51 @@ export interface OnboardingStatus {
   is_first_run: boolean;
 }
 
+/** One connected account's automatic-sync schedule (`GET /sync-schedules/`). */
+export interface SyncSchedule {
+  service: string;
+  provider: string;
+  account_name: string;
+  /** Days between automatic syncs; 0 = automatic sync is off. */
+  interval_days: number;
+  /** Earliest local hour (0-23) an automatic sync may start. */
+  hour: number;
+  is_default: boolean;
+  needs_reentry: boolean;
+  /** Local ISO time of the next automatic sync, or null when none is planned. */
+  next_run: string | null;
+}
+
+export const syncSchedulesApi = {
+  list: () => api.get<SyncSchedule[]>("/sync-schedules/"),
+  update: (payload: {
+    service: string;
+    provider: string;
+    account_name: string;
+    interval_days: number;
+    hour: number;
+  }) => api.put<SyncSchedule>("/sync-schedules/", payload),
+};
+
+/** Web Push: the server key, and this browser's subscription. */
+export const notificationsApi = {
+  publicKey: () =>
+    api.get<{ public_key: string }>("/notifications/vapid-public-key"),
+  subscribe: (payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    language: string;
+  }) => api.post("/notifications/subscriptions", payload),
+  unsubscribe: (endpoint: string) =>
+    api.post("/notifications/subscriptions/remove", { endpoint }),
+  status: (endpoint: string) =>
+    api.post<{ subscribed: boolean }>("/notifications/subscriptions/status", {
+      endpoint,
+    }),
+  test: (endpoint?: string) =>
+    api.post<{ delivered: number }>("/notifications/test", { endpoint }),
+};
+
 export const onboardingApi = {
   getStatus: () => api.get<OnboardingStatus>("/onboarding/status"),
 };

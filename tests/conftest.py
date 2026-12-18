@@ -14,6 +14,7 @@ Every test in the tree runs under two autouse guards defined here:
   never reach a developer's Keychain or a plaintext keyring file.
 """
 
+import os
 import sqlite3
 import threading
 from collections.abc import Generator
@@ -27,6 +28,10 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.models.base import Base
+
+# A test that enters the app lifespan must not start a background thread that
+# scrapes whatever accounts its database holds.
+os.environ.setdefault("FAD_DISABLE_SYNC_SCHEDULER", "1")
 
 
 class _MemoryKeyring(keyring.backend.KeyringBackend):
