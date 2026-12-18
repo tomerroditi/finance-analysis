@@ -1,3 +1,9 @@
+## v2.15.0 (2026-12-18)
+
+### Feat
+
+- **scraping**: per-account automatic sync with push-notification code prompts (#466)
+
 ## v2.14.0 (2026-12-05)
 
 ### Feat
