@@ -100,17 +100,23 @@ class CredentialsRepository:
             )
             return None
 
-    def _get_password(self, service: str, provider: str, account_name: str) -> str:
-        """Read an account's password from the OS keyring ("" when absent)."""
+    def _get_secret(
+        self, service: str, provider: str, account_name: str, field: str
+    ) -> str:
+        """Read one of an account's keyring fields ("" when absent)."""
         return (
             keyring_store.get_secret(
                 keyring_store.active_credentials_service(),
                 keyring_store.credential_secret_name(
-                    service, provider, account_name, "password"
+                    service, provider, account_name, field
                 ),
             )
             or ""
         )
+
+    def _get_password(self, service: str, provider: str, account_name: str) -> str:
+        """Read an account's password from the OS keyring ("" when absent)."""
+        return self._get_secret(service, provider, account_name, "password")
 
     def get_credentials(
         self, service: str, provider: str, account_name: str
@@ -129,9 +135,10 @@ class CredentialsRepository:
         Returns
         -------
         dict[str, Any]
-            Credential fields dict for the account with the password merged in
-            from the OS Keyring. The "password" key is always present; it is an
-            empty string if no password has been stored in the keyring.
+            Credential fields dict for the account with its keyring fields
+            merged in. The "password" key is always present (an empty string
+            when none is stored); "otpLongTermToken" is present only when a
+            scrape has stored one, so a provider can log in without an SMS.
 
         Raises
         ------
@@ -141,6 +148,9 @@ class CredentialsRepository:
         cred = self._find_credential(service, provider, account_name)
         result = decrypt_fields(cred.fields)
         result["password"] = self._get_password(service, provider, account_name)
+        token = self._get_secret(service, provider, account_name, "otpLongTermToken")
+        if token:
+            result["otpLongTermToken"] = token
         return result
 
     def save_credentials(

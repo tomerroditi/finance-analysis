@@ -17,6 +17,7 @@ Off when ``FAD_DISABLE_SYNC_SCHEDULER=1`` (the test suites set it).
 import logging
 import os
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from backend.database import get_db_context
@@ -25,6 +26,10 @@ from backend.scraper import is_2fa_required
 logger = logging.getLogger(__name__)
 
 TICK_SECONDS = 60
+
+# Providers that log in without a code once a scrape has stored their
+# long-term token.
+_TOKEN_PROVIDERS = {"onezero"}
 
 _stop = threading.Event()
 _thread: threading.Thread | None = None
@@ -42,8 +47,15 @@ def is_enabled() -> bool:
     return os.environ.get("FAD_DISABLE_SYNC_SCHEDULER") != "1"
 
 
+def _provider_may_ask(entry: dict[str, Any]) -> bool:
+    """Return whether an account's provider can ask for a code at all."""
+    return is_2fa_required(entry["service"], entry["provider"])
+
+
 def pick_next(
-    due: list[dict[str, Any]], live_statuses: list[str]
+    due: list[dict[str, Any]],
+    live_statuses: list[str],
+    may_ask_for_code: Callable[[dict[str, Any]], bool] = _provider_may_ask,
 ) -> dict[str, Any] | None:
     """Choose the account the queue starts next, if any.
 
@@ -53,6 +65,9 @@ def pick_next(
         Due schedule entries, most overdue first.
     live_statuses : list[str]
         The status of every scrape running now, manual ones included.
+    may_ask_for_code : Callable[[dict[str, Any]], bool], optional
+        Whether an entry's sync may stop for a code; defaults to whether its
+        provider can ask for one.
 
     Returns
     -------
@@ -69,8 +84,8 @@ def pick_next(
     """
     if any(status != "waiting_for_2fa" for status in live_statuses):
         return None
-    no_code = [e for e in due if not is_2fa_required(e["service"], e["provider"])]
-    needs_code = [e for e in due if is_2fa_required(e["service"], e["provider"])]
+    no_code = [e for e in due if not may_ask_for_code(e)]
+    needs_code = [e for e in due if may_ask_for_code(e)]
     if live_statuses:
         return no_code[0] if no_code else None
     queue = no_code + needs_code
@@ -86,6 +101,7 @@ def run_due_sync() -> int | None:
         The started scrape's ``process_id``, or ``None`` when nothing was
         started.
     """
+    from backend.repositories.credentials_repository import CredentialsRepository
     from backend.services.scraping_service import ScrapingService
     from backend.services.sync_schedule_service import SyncScheduleService
 
@@ -94,7 +110,23 @@ def run_due_sync() -> int | None:
         if not due:
             return None
         live = [str(s["status"]) for s in ScrapingService(db).get_active_scrapes()]
-        entry = pick_next(due, live)
+        repo = CredentialsRepository(db)
+
+        def may_ask_for_code(e: dict[str, Any]) -> bool:
+            """Treat a provider holding a stored long-term token as code-free."""
+            if not _provider_may_ask(e):
+                return False
+            if e["provider"] not in _TOKEN_PROVIDERS:
+                return True
+            try:
+                creds = repo.get_credentials(
+                    e["service"], e["provider"], e["account_name"]
+                )
+            except Exception:
+                return True
+            return not creds.get("otpLongTermToken")
+
+        entry = pick_next(due, live, may_ask_for_code)
         if entry is None:
             return None
         logger.info(
