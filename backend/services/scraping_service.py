@@ -188,6 +188,26 @@ def _launch_adapter(adapter: ScraperAdapter) -> None:
     )
 
 
+def _push_otp_request(adapter: ScraperAdapter) -> None:
+    """Ask subscribed browsers for the code ``adapter``'s scraper awaits.
+
+    Parameters
+    ----------
+    adapter : ScraperAdapter
+        The adapter parked on its OTP prompt.
+    """
+    from backend.services.push_notification_service import (
+        notify_otp_needed_in_background,
+    )
+
+    notify_otp_needed_in_background(
+        adapter.service_name,
+        adapter.provider_name,
+        adapter.account_name,
+        adapter.process_id,
+    )
+
+
 class ScrapingService:
     """Service for managing data scraping operations.
 
@@ -315,6 +335,7 @@ class ScrapingService:
         account: str,
         scraping_period_days: int | None = None,
         force_2fa: bool = False,
+        notify_otp: bool = False,
     ) -> int:
         """Start the scraping process for a single account as an async task.
 
@@ -348,6 +369,10 @@ class ScrapingService:
         force_2fa : bool, optional
             Ignore any stored long-term OTP token so the provider runs its
             interactive 2FA flow.
+        notify_otp : bool, optional
+            Push a notification to every subscribed browser when the provider
+            asks for a one-time code. Set for automatic syncs, which nobody is
+            watching; a sync the user started is answered on screen.
 
         Returns
         -------
@@ -404,6 +429,7 @@ class ScrapingService:
                 start_date,
                 process_id,
                 force_2fa=force_2fa,
+                on_otp_requested=_push_otp_request if notify_otp else None,
             )
 
             # Register BEFORE launching. ``run()`` executes on the scraper

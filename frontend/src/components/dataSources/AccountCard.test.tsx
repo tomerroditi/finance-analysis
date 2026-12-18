@@ -41,6 +41,7 @@ function renderCard(bal: BankBalance | undefined) {
       onView={vi.fn()}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
+      onEditSchedule={vi.fn()}
     />,
   );
 }

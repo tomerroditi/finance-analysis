@@ -10,6 +10,32 @@ import { INITIAL_2FA_COOLDOWN_SECONDS } from "./useScraping";
 /** How often the backend is asked for each live scrape's status. */
 export const POLL_INTERVAL_MS = 2000;
 
+/** How often an on-screen app asks which scrapes the server is running. */
+export const ACTIVE_REFRESH_MS = 30_000;
+
+/**
+ * Adopt every scrape the backend is running that the store does not know.
+ *
+ * Resolves `true` once the answer is in (whether or not it added anything),
+ * `false` when the request failed.
+ */
+export async function hydrateActiveScrapes(
+  isCancelled: () => boolean = () => false,
+): Promise<boolean> {
+  try {
+    const res = await scrapingApi.getActive();
+    if (!isCancelled() && res.data.length > 0) {
+      useScrapingStore.getState().hydrate(res.data);
+    }
+    return true;
+  } catch (e) {
+    // Non-fatal: the user simply sees idle cards until they act, which is
+    // exactly the pre-hydration behaviour.
+    console.error("Failed to load active scrapers:", e);
+    return false;
+  }
+}
+
 /**
  * Query-key prefixes a finished scrape invalidates.
  *
@@ -37,6 +63,7 @@ export const SCRAPE_COMPLETION_PREFIXES = [
   qkPrefix.insuranceAccounts,
   qkPrefix.bankBalances,
   qkPrefix.lastScrapes,
+  qkPrefix.syncSchedules,
   qkPrefix.savingsGoals,
   qkPrefix.categories,
   qkPrefix.investments,
@@ -138,21 +165,27 @@ export function useScrapingPoller(isDemoMode: boolean): void {
   // `_active_scrapers` registry is the source of truth for what is running;
   // without this, a reload (or a first paint on another page) shows idle
   // cards for scrapes the server is still working on.
+  //
+  // Asked again whenever the app comes back to the foreground and every
+  // ACTIVE_REFRESH_MS while it is on screen: an automatic sync starts on the
+  // server with no click in this tab, and its code prompt has to reach an
+  // app that was already open.
   useEffect(() => {
     let cancelled = false;
-    scrapingApi
-      .getActive()
-      .then((res) => {
-        if (cancelled || res.data.length === 0) return;
-        useScrapingStore.getState().hydrate(res.data);
-      })
-      .catch((e) => {
-        // Non-fatal: the user simply sees idle cards until they act, which
-        // is exactly the pre-hydration behaviour.
-        console.error("Failed to load active scrapers:", e);
-      });
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      void hydrateActiveScrapes(() => cancelled);
+    };
+    refresh();
+    const onVisible = () => refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    const interval = setInterval(refresh, ACTIVE_REFRESH_MS);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      clearInterval(interval);
     };
   }, [isDemoMode]);
 

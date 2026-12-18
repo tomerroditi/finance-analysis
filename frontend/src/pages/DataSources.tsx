@@ -22,8 +22,10 @@ import {
   credentialsApi,
   bankBalancesApi,
   scrapingApi,
+  syncSchedulesApi,
 } from "../services/api";
-import type { BankBalance, CredentialAccount } from "../services/api";
+import type { BankBalance, CredentialAccount, SyncSchedule } from "../services/api";
+import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
 
 import { useScraping } from "../hooks/useScraping";
 import { ProviderLogo } from "../components/common/ProviderLogo";
@@ -234,6 +236,15 @@ export function DataSources() {
     queryKey: qk.scraping.lastScrapes(),
     queryFn: () => scrapingApi.getLastScrapes().then((res) => res.data),
   });
+
+  // Each account's automatic sync. Refreshed whenever a scrape finishes
+  // (SCRAPE_COMPLETION_PREFIXES), since the next run counts from the last
+  // successful sync.
+  const { data: syncSchedules } = useQuery({
+    queryKey: qk.scraping.syncSchedules(),
+    queryFn: () => syncSchedulesApi.list().then((res) => res.data),
+  });
+  const [scheduleTarget, setScheduleTarget] = useState<SyncSchedule | null>(null);
 
   const [balanceModalAccount, setBalanceModalAccount] = useState<
     { provider: string; account_name: string; balance: number | null } | null
@@ -533,6 +544,21 @@ export function DataSources() {
                   onView={() => handleView(acc)}
                   onEdit={() => handleEdit(acc)}
                   onDelete={() => setDeleteTarget(acc)}
+                  schedule={syncSchedules?.find(
+                    (sch) =>
+                      sch.service === acc.service &&
+                      sch.provider === acc.provider &&
+                      sch.account_name === acc.account_name,
+                  )}
+                  onEditSchedule={() => {
+                    const sch = syncSchedules?.find(
+                      (x) =>
+                        x.service === acc.service &&
+                        x.provider === acc.provider &&
+                        x.account_name === acc.account_name,
+                    );
+                    if (sch) setScheduleTarget(sch);
+                  }}
                 />
               );
             };
@@ -906,6 +932,16 @@ export function DataSources() {
         onConfirm={(deleteData) => {
           if (deleteTarget) deleteMutation.mutate({ acc: deleteTarget, deleteData });
         }}
+      />
+
+      <SyncScheduleModal
+        key={
+          scheduleTarget
+            ? `${scheduleTarget.service}-${scheduleTarget.provider}-${scheduleTarget.account_name}`
+            : "no-schedule-target"
+        }
+        schedule={scheduleTarget}
+        onClose={() => setScheduleTarget(null)}
       />
 
       <UpdateBankBalanceModal

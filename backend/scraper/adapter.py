@@ -159,6 +159,7 @@ def create_adapter(
     start_date: date,
     process_id: int,
     force_2fa: bool = False,
+    on_otp_requested: Callable[["ScraperAdapter"], None] | None = None,
 ) -> "ScraperAdapter":
     """Create the adapter for one scrape.
 
@@ -171,6 +172,8 @@ def create_adapter(
     force_2fa : bool, optional
         When ``True``, the adapter persists a refreshed long-term token after
         a successful run (see ``ScraperAdapter._persist_refreshed_otp_token``).
+    on_otp_requested : Callable[[ScraperAdapter], None], optional
+        Called once the scraper actually parks on its OTP prompt.
 
     Returns
     -------
@@ -185,6 +188,7 @@ def create_adapter(
         start_date,
         process_id,
         force_2fa=force_2fa,
+        on_otp_requested=on_otp_requested,
     )
 
 
@@ -208,6 +212,11 @@ class ScraperAdapter:
         Oldest transaction date to fetch.
     process_id : int
         Scraping history record ID for status tracking.
+    force_2fa : bool, optional
+        Persist a refreshed long-term OTP token after a successful run.
+    on_otp_requested : Callable[[ScraperAdapter], None], optional
+        Called (inside the scrape's demo context) once the scraper actually
+        awaits an OTP — how an automatic sync asks for its code by push.
     """
 
     # Sentinel passed to set_otp_code() to abort a 2FA scrape. Must stay in
@@ -225,6 +234,7 @@ class ScraperAdapter:
         start_date: date,
         process_id: int,
         force_2fa: bool = False,
+        on_otp_requested: Callable[["ScraperAdapter"], None] | None = None,
     ) -> None:
         self.service_name = service_name
         self.provider_name = provider_name
@@ -233,6 +243,7 @@ class ScraperAdapter:
         self.start_date = start_date
         self.process_id = process_id
         self.force_2fa = force_2fa
+        self.on_otp_requested = on_otp_requested
 
         # Identity prefix on every log line this adapter emits. Includes the
         # process id because that IS the `scraping_history.id` — without it,
@@ -642,6 +653,15 @@ class ScraperAdapter:
             The OTP code entered by the user.
         """
         self._mark_waiting_for_2fa()
+        if self.on_otp_requested is not None and self._otp_code is None:
+            try:
+                self.on_otp_requested(self)
+            except Exception as exc:
+                logger.warning(
+                    "%s: OTP-request hook failed — %s",
+                    scrub(self._log_id),
+                    scrub(exc),
+                )
         if self._otp_code is None:
             await self._otp_event.wait()
         return self._otp_code

@@ -65,6 +65,11 @@ ROUTERS: tuple[RouterMount, ...] = (
     # it owns.
     RouterMount("scraping_readonly", "/api/scraping", "Scraping"),
     RouterMount("scraping", "/api/scraping", "Scraping", optional=True),
+    RouterMount(
+        "sync_schedules", "/api/sync-schedules", "Sync Schedules", optional=True
+    ),
+    # pywebpush is absent on the serverless demo, which never scrapes.
+    RouterMount("notifications", "/api/notifications", "Notifications", optional=True),
 )
 
 # Demo-mode toggling and DB reset helpers — never mounted in production

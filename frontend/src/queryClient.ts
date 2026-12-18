@@ -18,6 +18,9 @@ const NON_PERSISTABLE_KEY_PREFIXES = new Set<string>([
   // Query, so there is no "scrapingStatus"/"scraping-status" entry to
   // exclude (two such dead strings used to sit here matching nothing).
   "last-scrapes",
+  // Mirrors the SW's /api/sync-schedules exclusion: each account's next
+  // automatic sync moves whenever a sync runs.
+  "sync-schedules",
   // Hits /api/credentials/providers — mirrors the SW's /api/credentials*
   // exclusion; the key itself doesn't contain "credential" so the heuristic
   // below misses it.

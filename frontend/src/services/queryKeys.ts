@@ -53,6 +53,9 @@ export const qkPrefix = {
   credentialsAccounts: ["credentials-accounts"] as const,
   providers: ["providers"] as const,
   fire: ["fire"] as const,
+  // PWA note: excluded from IndexedDB persistence (queryClient.ts) and from
+  // the SW cache — `next_run` moves with every sync, so a stale copy lies.
+  syncSchedules: ["sync-schedules"] as const,
 } as const;
 
 export function makeQueryKeys(demo: boolean) {
@@ -113,6 +116,7 @@ export function makeQueryKeys(demo: boolean) {
     },
     scraping: {
       lastScrapes: () => ["last-scrapes", demo] as const,
+      syncSchedules: () => ["sync-schedules", demo] as const,
     },
     backups: {
       list: () => ["backups", demo] as const,
