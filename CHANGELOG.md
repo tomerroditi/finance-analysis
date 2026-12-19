@@ -1,3 +1,9 @@
+## v2.17.1 (2026-12-19)
+
+### Fix
+
+- **scraper**: report a bot-protection page as AUTOMATION_BLOCKED (#472)
+
 ## v2.17.0 (2026-12-19)
 
 ### Feat
