@@ -26,6 +26,19 @@ test.describe("mobile navigation", () => {
     await expect(page.getByTestId("mobile-section-tabs")).toHaveCount(0);
     await expect(tabBar.getByRole("link", { name: /Today/ })).toHaveAttribute("aria-current", "page");
 
+    // A tab's count sits off the icon's corner, not on top of it.
+    await expect(tabBar.getByTestId("tab-badge").first()).toBeVisible({ timeout: 45_000 });
+    const coverage = await tabBar.getByTestId("tab-badge").evaluateAll((badges) =>
+      badges.map((badge) => {
+        const icon = badge.parentElement!.querySelector("svg")!.getBoundingClientRect();
+        const b = badge.getBoundingClientRect();
+        const w = Math.max(0, Math.min(icon.right, b.right) - Math.max(icon.left, b.left));
+        const h = Math.max(0, Math.min(icon.bottom, b.bottom) - Math.max(icon.top, b.top));
+        return (w * h) / (icon.width * icon.height);
+      }),
+    );
+    for (const share of coverage) expect(share).toBeLessThan(0.15);
+
     await tabBar.getByRole("link", { name: /Spending/ }).click();
     await expect(page).toHaveURL(/\/transactions$/);
     const sectionTabs = page.getByTestId("mobile-section-tabs");

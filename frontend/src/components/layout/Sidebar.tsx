@@ -20,10 +20,23 @@ const SECTION_LABEL_KEY: Record<NavSectionId, string> = {
   setup: "sidebar.sectionSetup",
 };
 
-function Badge({ count }: { count: number | null }) {
+function Badge({
+  count,
+  variant = "sidebar",
+}: {
+  count: number | null;
+  variant?: "sidebar" | "tab";
+}) {
   if (count == null) return null;
+  const shape =
+    variant === "tab"
+      ? "top-0 start-full -translate-y-1/2 -ms-1 min-w-[16px] h-4 text-[9px] leading-none px-[3px] ring-2 ring-[var(--surface)]"
+      : "-top-1 -end-1 min-w-[18px] h-[18px] text-[10px] px-1";
   return (
-    <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-rose-500 text-white text-[10px] font-bold px-1">
+    <span
+      data-testid={variant === "tab" ? "tab-badge" : undefined}
+      className={`absolute ${shape} flex items-center justify-center rounded-full bg-rose-500 text-white font-bold tabular-nums pointer-events-none`}
+    >
       {count > 99 ? "99+" : count}
     </span>
   );
@@ -257,7 +270,7 @@ export function Sidebar() {
             >
               <span className="relative">
                 <section.icon size={20} />
-                <Badge count={sectionBadge(section.id)} />
+                <Badge count={sectionBadge(section.id)} variant="tab" />
               </span>
               {t(SECTION_LABEL_KEY[section.id])}
             </Link>
