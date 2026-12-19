@@ -15,6 +15,7 @@ even though it can't import Python state.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import shutil
@@ -37,6 +38,13 @@ CREDENTIAL_FIELDS = ("password", "secret", "otp_key", "otpLongTermToken")
 # credentials table's non-sensitive fields at rest — it must be wiped so an
 # uninstalled machine holds no leftover key material.
 SERVICE_LEVEL_KEYS = ("field-encryption-key",)
+
+# A long secret is stored as numbered part entries behind a manifest (see
+# ``_CHUNK_CHARS`` in ``backend/utils/keyring_store.py``). Duplicated here
+# for the same reason as the service names; the drift-guard test stores a
+# long value through the store and checks this module leaves none of it.
+CHUNK_MARKER = "fad-keyring-chunked:v1:"
+CHUNK_NAME_INFIX = "::chunk"
 
 
 @dataclass
@@ -103,6 +111,17 @@ def _enumerate_credential_keys_from_db(
         return []
 
 
+def _chunk_keys(keyring_module: Any, service: str, key: str) -> list[str]:
+    """Names of the part entries behind ``key``; empty for a plain value."""
+    stored = keyring_module.get_password(service, key)
+    if not isinstance(stored, str) or not stored.startswith(CHUNK_MARKER):
+        return []
+    count = stored[len(CHUNK_MARKER) :]
+    if not (count.isascii() and count.isdigit()):
+        return []
+    return [f"{key}{CHUNK_NAME_INFIX}{index}" for index in range(int(count))]
+
+
 def _delete_keyring_entries(
     triples: list[tuple[str, str, str]],
     *,
@@ -143,6 +162,9 @@ def _delete_keyring_entries(
             if dry_run:
                 continue
             try:
+                for chunk_key in _chunk_keys(keyring, service, key):
+                    with contextlib.suppress(keyring.errors.PasswordDeleteError):
+                        keyring.delete_password(service, chunk_key)
                 keyring.delete_password(service, key)
                 deleted += 1
             except keyring.errors.PasswordDeleteError:

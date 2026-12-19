@@ -60,6 +60,20 @@ SERVICE_NAMES = (PROD_SERVICE, DEMO_SERVICE)
 # it is per-machine, not per-mode.
 FIELD_ENCRYPTION_KEY_NAME = "field-encryption-key"
 
+# Windows Credential Manager refuses a credential over 2560 bytes, and
+# keyring writes UTF-16: 1280 characters, 640 outside the Basic Multilingual
+# Plane. CredWrite then fails with error 1783 ("The stub received bad data"),
+# which is what OneZero's long-term token hit after every scrape, so it was
+# never stored. A value over _CHUNK_CHARS is therefore stored as numbered
+# part entries, and the entry under its own name holds only a manifest:
+# _CHUNK_MARKER + the number of parts. 512 characters fit whatever they are
+# (2048 bytes at most). The same layout is used on every backend, so reads
+# and deletes need no platform switch. A value that itself starts with the
+# marker is always stored in parts, so a manifest is never mistaken for one.
+_CHUNK_CHARS = 512
+_CHUNK_MARKER = "fad-keyring-chunked:v1:"
+_CHUNK_NAME_INFIX = "::chunk"
+
 # Backends that either silently drop secrets or write them to plaintext
 # files. Storing a password (or the encryption key) there defeats the
 # whole point of keyring-backed storage.
@@ -141,6 +155,28 @@ def credential_secret_name(
     return f"{service}_{provider}_{account_name}_{field}"
 
 
+def _chunk_name(secret_name: str, index: int) -> str:
+    """Entry name of one part of a value stored in parts."""
+    return f"{secret_name}{_CHUNK_NAME_INFIX}{index}"
+
+
+def _chunk_count(stored: object) -> int:
+    """Count the parts an entry's value points at; 0 for a plain value."""
+    if not isinstance(stored, str) or not stored.startswith(_CHUNK_MARKER):
+        return 0
+    count = stored[len(_CHUNK_MARKER) :]
+    return int(count) if count.isascii() and count.isdigit() else 0
+
+
+def _delete_entry(service_name: str, entry_name: str) -> bool:
+    """Delete one keyring entry; False when it did not exist."""
+    try:
+        keyring.delete_password(service_name, entry_name)
+        return True
+    except keyring.errors.PasswordDeleteError:
+        return False
+
+
 def get_secret(service_name: str, secret_name: str) -> str | None:
     """Read a secret from the OS keyring.
 
@@ -148,11 +184,27 @@ def get_secret(service_name: str, secret_name: str) -> str | None:
     -------
     str or None
         The stored value, or None when no entry exists — including when
-        this environment has no keyring at all.
+        this environment has no keyring at all, and when a value stored in
+        parts has lost one of them.
     """
     if not KEYRING_AVAILABLE:
         return None
-    return keyring.get_password(service_name, secret_name)
+    stored = keyring.get_password(service_name, secret_name)
+    count = _chunk_count(stored)
+    if not count:
+        return stored
+    parts = [
+        keyring.get_password(service_name, _chunk_name(secret_name, index))
+        for index in range(count)
+    ]
+    if any(part is None for part in parts):
+        logger.warning(
+            "A keyring value stored in %d parts is missing one; "
+            "treating it as not stored",
+            count,
+        )
+        return None
+    return "".join(parts)
 
 
 def set_secret(service_name: str, secret_name: str, value: str) -> None:
@@ -160,13 +212,33 @@ def set_secret(service_name: str, secret_name: str, value: str) -> None:
 
     Validates the active backend first — writing to a null/plaintext
     backend raises instead of silently losing or leaking the secret.
+
+    A value longer than ``_CHUNK_CHARS`` is written as numbered part
+    entries with a manifest under ``secret_name`` (see ``_CHUNK_CHARS``);
+    a shorter one is a single entry, exactly as before. Parts are written
+    before the manifest that points at them, and parts a previous longer
+    value left over are deleted last.
     """
     ensure_secure_backend()
-    keyring.set_password(service_name, secret_name, value)
+    previous_count = _chunk_count(keyring.get_password(service_name, secret_name))
+    if len(value) <= _CHUNK_CHARS and not value.startswith(_CHUNK_MARKER):
+        count = 0
+        keyring.set_password(service_name, secret_name, value)
+    else:
+        chunks = [
+            value[start : start + _CHUNK_CHARS]
+            for start in range(0, len(value), _CHUNK_CHARS)
+        ]
+        count = len(chunks)
+        for index, chunk in enumerate(chunks):
+            keyring.set_password(service_name, _chunk_name(secret_name, index), chunk)
+        keyring.set_password(service_name, secret_name, f"{_CHUNK_MARKER}{count}")
+    for index in range(count, previous_count):
+        _delete_entry(service_name, _chunk_name(secret_name, index))
 
 
 def delete_secret(service_name: str, secret_name: str) -> bool:
-    """Delete a secret from the OS keyring.
+    """Delete a secret from the OS keyring, with every part of a long one.
 
     Returns
     -------
@@ -177,8 +249,7 @@ def delete_secret(service_name: str, secret_name: str) -> bool:
     """
     if not KEYRING_AVAILABLE:
         return False
-    try:
-        keyring.delete_password(service_name, secret_name)
-        return True
-    except keyring.errors.PasswordDeleteError:
-        return False
+    count = _chunk_count(keyring.get_password(service_name, secret_name))
+    for index in range(count):
+        _delete_entry(service_name, _chunk_name(secret_name, index))
+    return _delete_entry(service_name, secret_name)
