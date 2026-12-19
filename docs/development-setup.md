@@ -120,12 +120,14 @@ Open <http://localhost:5173>. Press **Ctrl+C** to stop.
   crashes or stops answering three checks in a row, so an unreachable backend comes back
   on its own within about 30 seconds.
 
-#### Windows: start it at boot, with nobody signed in
+#### Optional, Windows: start it at boot, with nobody signed in
 
-A Windows Update restart leaves the PC at the sign-in screen, and a server started from a
-terminal is gone until someone signs in and starts it again. To have Windows start it at
-every boot instead, run this once from an **elevated** PowerShell (right-click → *Run as
-administrator*), in the checkout you serve from:
+By default the server lives in the terminal you started it from. A Windows Update restart
+leaves the PC at the sign-in screen, and that server is gone until someone signs in and
+starts it again. This setup is optional and per machine: it has Windows start the server
+at every boot instead, as a background process with no terminal. Run this once from an
+**elevated** PowerShell (right-click → *Run as administrator*), in the checkout you serve
+from:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .claude\scripts\windows_autostart.ps1 install
@@ -147,9 +149,12 @@ wrapper.
   (`powercfg /change standby-timeout-ac 0` keeps it awake on AC power).
 - The server now belongs to the task, so don't also run `./start.sh prod` by hand (the
   port is taken). `Stop-ScheduledTask FinanceAnalysisProd` / `Start-ScheduledTask
-  FinanceAnalysisProd` stop and start it; output goes to
+  FinanceAnalysisProd` stop and start it.
+- There is no terminal to watch. Output goes to
   `%USERPROFILE%\.finance-analysis\logs\prod-server.log` (the previous run's is kept as
-  `.log.1`).
+  `.log.1`); follow it live with
+  `Get-Content "$env:USERPROFILE\.finance-analysis\logs\prod-server.log" -Wait -Tail 30`.
+  It still auto-updates exactly as described above.
 - Change your Windows password and the task stops starting — run `install` again.
   `... windows_autostart.ps1 uninstall` removes it.
 
@@ -202,5 +207,6 @@ Choose *GitHub.com → HTTPS → Login with a web browser*.
 | `npm run backend` fails on Windows | npm runs its scripts through cmd.exe, which can't run the bash bootstrap. Use `./start.sh` or the VS Code *Backend* task instead. |
 | Port already in use | Another run is still alive. On Windows, `taskkill /F /IM node.exe` or check `netstat -ano \| findstr :8000`. On macOS, `lsof -i :8000`. Or pick other ports: `BACKEND_PORT=8010 FRONTEND_PORT=5180 ./start.sh`. |
 | Scraper fails with "Executable doesn't exist" | Install Playwright's Chromium (step 2). |
+| `windows_autostart.ps1 install`: *"The user name or password is incorrect"* | It wants the account password, not the PIN. If you only ever sign in with a PIN or fingerprint, the PC's saved copy of your Microsoft account password is out of date: in *Settings → Accounts → Sign-in options* turn off *"only allow Windows Hello sign-in for Microsoft accounts on this device"*, sign out, sign in once with the password while online, then run `install` again. Forgotten it? Reset it at <https://account.live.com/password/reset> first. |
 
 For tests and the pre-PR checklist, see [`CLAUDE.md`](../CLAUDE.md).

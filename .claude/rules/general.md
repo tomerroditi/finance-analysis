@@ -80,4 +80,4 @@ without touching the code: `backend_services.md`, `backend_repositories.md`,
 `api_paths.md`, `testing.md`, `ci_and_release.md`, `kpi_calculations.md`,
 `savings_goals.md`, `split_transactions.md`,
 `installation_and_updates.md`, `onezero_mtls.md`, `backend_resources.md`,
-`vercel_demo.md`.
+`vercel_demo.md`, `prod_server.md`.
