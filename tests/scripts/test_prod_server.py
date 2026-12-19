@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import http.server
 import importlib.util
+import itertools
 import socket
 import subprocess
 import sys
 import threading
+import types
 from pathlib import Path
 from typing import ClassVar
 
@@ -210,6 +212,73 @@ class TestTailnetShareFromStatus:
         share, note = prod.tailnet_share_from_status(status)
         assert share is None
         assert note
+
+
+class TestWaitForTailscale:
+    """Tests for wait_for_tailscale() and its PROD_TAILSCALE_WAIT_SECONDS knob."""
+
+    @staticmethod
+    def _scripted_status(monkeypatch, states, tick_seconds=1):
+        """Answer tailscale_status() with ``states`` in turn, then the last one.
+
+        Each read of the clock moves it ``tick_seconds`` forward.
+        """
+        calls = []
+
+        def fake(_ts_bin):
+            state = states[min(len(calls), len(states) - 1)]
+            calls.append(state)
+            return {"BackendState": state}
+
+        # A stand-in clock for this module only: patching the real ``time``
+        # would move it for every other thread of the test worker.
+        ticks = itertools.count(0, tick_seconds)
+        clock = types.SimpleNamespace(
+            sleep=lambda _seconds: None, monotonic=lambda: next(ticks)
+        )
+        monkeypatch.setattr(prod, "tailscale_status", fake)
+        monkeypatch.setattr(prod, "time", clock)
+        monkeypatch.setattr(prod, "log", lambda _message: None)
+        return calls
+
+    def test_no_wait_by_default(self, monkeypatch):
+        """Verify a disconnected Tailscale is probed once when no wait is asked for."""
+        calls = self._scripted_status(monkeypatch, ["Stopped", "Running"])
+        status = prod.wait_for_tailscale("tailscale", 0)
+        assert status == {"BackendState": "Stopped"}
+        assert len(calls) == 1
+
+    def test_connected_tailscale_is_not_waited_for(self, monkeypatch):
+        """Verify an already-connected Tailscale returns at once."""
+        calls = self._scripted_status(monkeypatch, ["Running"])
+        assert prod.wait_for_tailscale("tailscale", 180)["BackendState"] == "Running"
+        assert len(calls) == 1
+
+    def test_waits_until_tailscale_connects(self, monkeypatch):
+        """Verify a boot-time start polls until Tailscale reports Running."""
+        calls = self._scripted_status(
+            monkeypatch, ["NoState", "Starting", "Starting", "Running"]
+        )
+        assert prod.wait_for_tailscale("tailscale", 180)["BackendState"] == "Running"
+        assert len(calls) == 4
+
+    def test_gives_up_when_the_wait_runs_out(self, monkeypatch):
+        """Verify a Tailscale that never connects stops being waited for."""
+        calls = self._scripted_status(monkeypatch, ["Stopped"], tick_seconds=60)
+        assert prod.wait_for_tailscale("tailscale", 180)["BackendState"] == "Stopped"
+        assert 1 < len(calls) < 6
+
+    @pytest.mark.parametrize(
+        ("environ", "expected"),
+        [({}, 0), ({"PROD_TAILSCALE_WAIT_SECONDS": "180"}, 180)],
+    )
+    def test_wait_seconds_come_from_the_environment(self, environ, expected):
+        """Verify the wait is off unless PROD_TAILSCALE_WAIT_SECONDS sets it."""
+        assert prod.tailscale_wait_seconds(environ) == expected
+
+    def test_a_malformed_wait_is_no_wait(self):
+        """Verify a non-numeric PROD_TAILSCALE_WAIT_SECONDS is ignored."""
+        assert prod.tailscale_wait_seconds({"PROD_TAILSCALE_WAIT_SECONDS": "soon"}) == 0
 
 
 class TestPullLatest:

@@ -78,6 +78,7 @@ RESTART_BACKOFF_SECONDS = 15
 HEALTH_CHECK_INTERVAL_SECONDS = 10
 HEALTH_PROBE_TIMEOUT_SECONDS = 5
 HEALTH_FAILURES_BEFORE_RESTART = 3
+TAILSCALE_WAIT_POLL_SECONDS = 2
 
 
 def log(message: str) -> None:
@@ -346,6 +347,49 @@ def serve_config_active(status_json: str) -> bool:
         return True
 
 
+def tailscale_status(ts_bin: str) -> dict:
+    """Return parsed ``tailscale status --json`` (empty when it can't be read)."""
+    probe = subprocess.run(
+        [ts_bin, "status", "--json", "--peers=false"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    try:
+        status = json.loads(probe.stdout)
+    except json.JSONDecodeError:
+        return {}
+    return status if isinstance(status, dict) else {}
+
+
+def tailscale_wait_seconds(environ: Mapping[str, str]) -> int:
+    """How long to wait for Tailscale to connect (``PROD_TAILSCALE_WAIT_SECONDS``)."""
+    raw = environ.get("PROD_TAILSCALE_WAIT_SECONDS", "")
+    return int(raw) if raw.isdigit() else 0
+
+
+def wait_for_tailscale(ts_bin: str, wait_seconds: int) -> dict:
+    """Return Tailscale's status, giving it ``wait_seconds`` to connect.
+
+    The share is decided once, before the server starts, because the tailnet
+    origin has to be in the server's environment. Started at boot, this
+    process can get there before the Tailscale service has connected, and
+    would then run without a tailnet URL until its next restart. The default
+    is no wait, so a machine with Tailscale deliberately off starts at once.
+    """
+    status = tailscale_status(ts_bin)
+    if wait_seconds <= 0 or status.get("BackendState") == "Running":
+        return status
+    log(f"Tailscale is not connected yet - waiting up to {wait_seconds}s for it.")
+    deadline = time.monotonic() + wait_seconds
+    while time.monotonic() < deadline:
+        time.sleep(TAILSCALE_WAIT_POLL_SECONDS)
+        status = tailscale_status(ts_bin)
+        if status.get("BackendState") == "Running":
+            break
+    return status
+
+
 def prepare_tailnet_share() -> tuple[str | None, TailnetShare | None]:
     """Probe Tailscale and, when sharing is possible, allow its origin.
 
@@ -359,16 +403,7 @@ def prepare_tailnet_share() -> tuple[str | None, TailnetShare | None]:
     if not ts_bin:
         log("Tailscale CLI not found - serving on this machine only.")
         return None, None
-    probe = subprocess.run(
-        [ts_bin, "status", "--json", "--peers=false"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    try:
-        status = json.loads(probe.stdout)
-    except json.JSONDecodeError:
-        status = {}
+    status = wait_for_tailscale(ts_bin, tailscale_wait_seconds(os.environ))
     share, note = tailnet_share_from_status(status)
     if share is None:
         log(f"Not sharing on the tailnet: {note}.")
