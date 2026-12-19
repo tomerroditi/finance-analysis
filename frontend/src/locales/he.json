@@ -1813,6 +1813,7 @@
       "title": "פיצול תנועה",
       "originalAmount": "סכום מקורי",
       "leftToSplit": "נותרו {{amount}} לפיצול",
+      "fillLeftover": "מלא יתרה",
       "overBy": "חריגה של {{amount}}",
       "expenseOf": "הוצאה של {{amount}}",
       "incomeOf": "הכנסה של {{amount}}",

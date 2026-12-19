@@ -17,9 +17,13 @@ export function initialHalves(total: number): [number, number] {
   return [first, roundToCents(total - first)];
 }
 
-/** What the user typed, as a size: a leading minus is dropped, junk is zero. */
-export function parseSplitAmount(text: string): number {
-  return Math.abs(parseFloat(text)) || 0;
+/**
+ * What one part must be for the split to balance: the total less every other
+ * part. Zero when the other parts already cover the total.
+ */
+export function leftoverFor(total: number, amounts: number[], index: number): number {
+  const others = amounts.reduce((sum, amount, i) => (i === index ? sum : sum + amount), 0);
+  return Math.max(0, roundToCents(total - others));
 }
 
 /** A part's size carrying the transaction's own sign, as the API stores it. */

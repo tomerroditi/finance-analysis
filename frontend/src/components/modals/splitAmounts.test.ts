@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   initialHalves,
-  parseSplitAmount,
+  leftoverFor,
   signedSplitAmount,
   splitTotal,
 } from "./splitAmounts";
@@ -19,11 +19,15 @@ describe("split dialog amounts", () => {
     expect(first + second).toBeCloseTo(99.99, 10);
   });
 
-  it("drops a typed minus sign and treats junk as zero", () => {
-    expect(parseSplitAmount("-40")).toBe(40);
-    expect(parseSplitAmount("40.25")).toBe(40.25);
-    expect(parseSplitAmount("")).toBe(0);
-    expect(parseSplitAmount("-")).toBe(0);
+  it("fills a part with what the other parts leave", () => {
+    expect(leftoverFor(341.44, [100, 170.72], 1)).toBe(241.44);
+    expect(leftoverFor(341.44, [100, 0, 41.44], 1)).toBe(200);
+    expect(leftoverFor(100, [33.33, 33.33, 0], 2)).toBe(33.34);
+  });
+
+  it("leaves nothing to fill once the other parts cover the total", () => {
+    expect(leftoverFor(100, [0, 100], 0)).toBe(0);
+    expect(leftoverFor(100, [0, 130], 0)).toBe(0);
   });
 
   it("gives every part the transaction's own sign", () => {

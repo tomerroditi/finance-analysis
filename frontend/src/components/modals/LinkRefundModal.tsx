@@ -13,6 +13,7 @@ import type { Transaction } from "../../types/transaction";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { linkErrorDetail, useLinkRefund } from "../../hooks/useLinkRefund";
 import { PendingButton } from "../common/PendingButton";
+import { NumberInput } from "../common/NumberInput";
 import {
   EPS,
   allocationsOf,
@@ -495,11 +496,11 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
                     {t("modals.linkRefund.maxAmount", { amount: formatCurrency(maxLinkAmount) })}
                   </span>
                 </label>
-                <input
+                <NumberInput
                   id="link-refund-amount"
-                  type="number"
                   value={linkAmount}
-                  onChange={(e) => setLinkAmount(Number(e.target.value))}
+                  onValueChange={setLinkAmount}
+                  allowNegative={false}
                   min={0}
                   max={maxLinkAmount}
                   step={0.01}

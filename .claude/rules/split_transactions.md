@@ -92,6 +92,10 @@ reverting never touch the note.
   are all positive; a typed minus is dropped, and the parent's sign is put
   back only when the request is built (`components/modals/splitAmounts.ts`).
   The API still stores signed slices and still accepts mixed signs.
+- Each part has a "Fill leftover" button that sets it to the total less every
+  other part (`leftoverFor`), disabled once the split balances or the other
+  parts already cover the total. The amount boxes are `<NumberInput>`s, so an
+  added part starts as an empty box rather than a "0" to type around.
 - After a split or revert, the cache keys to invalidate are
   `["transactions"]`, `["analytics"]`, and `["budget"]` (because budgets
   read split rows directly).

@@ -15,9 +15,10 @@ import {
   type SplitPart,
 } from "../budget/budgetOptimistic";
 import { UNCHANGED_BY_ROW_WRITE, splitInTransactionLists } from "../../writePlans";
+import { NumberInput } from "../common/NumberInput";
 import {
   initialHalves,
-  parseSplitAmount,
+  leftoverFor,
   signedSplitAmount,
   splitTotal,
 } from "./splitAmounts";
@@ -165,28 +166,38 @@ export function SplitTransactionModal({
 
         <div className="p-4 md:p-6 overflow-y-auto flex-1">
           <div className="space-y-4">
-            {splits.map((split, index) => (
+            {splits.map((split, index) => {
+              const leftover = leftoverFor(total, splits.map((s) => s.amount), index);
+              return (
               <div
                 key={split.id}
                 className="flex flex-col sm:flex-row gap-4 sm:items-end bg-[var(--surface-base)]/50 p-4 rounded-xl border border-[var(--surface-light)]"
               >
                 <div className="flex-1 space-y-2">
-                  <label className="block text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider ms-1">
-                    {t("common.amount")}
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider ms-1">
+                      {t("common.amount")}
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="split-fill-leftover"
+                      onClick={() => updateSplit(index, "amount", leftover)}
+                      disabled={isBalanced || leftover <= 0}
+                      className="text-[10px] font-bold text-[var(--primary)] whitespace-nowrap hover:underline disabled:opacity-30 disabled:no-underline disabled:cursor-not-allowed"
+                    >
+                      {t("modals.split.fillLeftover")}
+                    </button>
+                  </div>
                   <div className="relative">
                     <span className="absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">
                       ₪
                     </span>
-                    <input
-                      type="number"
-                      inputMode="decimal"
+                    <NumberInput
+                      allowNegative={false}
                       min="0"
                       step="0.01"
                       value={split.amount}
-                      onChange={(e) =>
-                        updateSplit(index, "amount", parseSplitAmount(e.target.value))
-                      }
+                      onValueChange={(amount) => updateSplit(index, "amount", amount)}
                       className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-lg ps-8 pe-3 py-2 text-sm outline-none focus:border-[var(--primary)] transition-all"
                     />
                   </div>
@@ -236,7 +247,8 @@ export function SplitTransactionModal({
                   <Trash2 size={18} />
                 </button>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <button

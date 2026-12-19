@@ -18,6 +18,7 @@ import { todayISO } from "../utils/dateFormatting";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { investmentPlan, PAGE_FIRST } from "../components/investments/investmentPlans";
 import { PendingButton } from "../components/common/PendingButton";
+import { NumberInput } from "../components/common/NumberInput";
 
 const RATE_TYPES = new Set(["bonds", "pension", "p2p_lending"]);
 const KH_TYPES = new Set(["hishtalmut"]);
@@ -748,13 +749,12 @@ export function Investments() {
                         <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
                           {t("investments.spreadVsPrime")}
                         </label>
-                        <input
-                          type="number"
+                        <NumberInput
                           step="0.01"
                           placeholder={t("investments.spreadPlaceholder")}
                           className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                           value={editForm.rate_spread}
-                          onChange={(e) => setEditForm({ ...editForm, rate_spread: parseFloat(e.target.value) || 0 })}
+                          onValueChange={(rate_spread) => setEditForm({ ...editForm, rate_spread })}
                         />
                       </div>
                     ) : (
@@ -762,12 +762,11 @@ export function Investments() {
                         <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
                           {t("investments.interestRatePct")}
                         </label>
-                        <input
-                          type="number"
+                        <NumberInput
                           step="0.01"
                           className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                           value={editForm.interest_rate}
-                          onChange={(e) => setEditForm({ ...editForm, interest_rate: parseFloat(e.target.value) || 0 })}
+                          onValueChange={(interest_rate) => setEditForm({ ...editForm, interest_rate })}
                         />
                       </div>
                     )}
@@ -996,19 +995,12 @@ export function Investments() {
                   <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
                     {t("investments.spreadVsPrime")}
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     step="0.1"
                     placeholder={t("investments.spreadPlaceholder")}
                     className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
                     value={newInvestment.rate_spread}
-                    onChange={(e) =>
-                      setNewInvestment({
-                        ...newInvestment,
-                        rate_spread:
-                          e.target.value === "" ? 0 : parseFloat(e.target.value),
-                      })
-                    }
+                    onValueChange={(rate_spread) => setNewInvestment({ ...newInvestment, rate_spread })}
                   />
                   {!!currentRates?.prime && (
                     <p className="mt-2 text-xs text-sky-400 font-medium">
@@ -1021,18 +1013,11 @@ export function Investments() {
                   <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
                     {t("investments.intRate")}
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     step="0.1"
                     className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
                     value={newInvestment.interest_rate}
-                    onChange={(e) =>
-                      setNewInvestment({
-                        ...newInvestment,
-                        interest_rate:
-                          e.target.value === "" ? 0 : parseFloat(e.target.value),
-                      })
-                    }
+                    onValueChange={(interest_rate) => setNewInvestment({ ...newInvestment, interest_rate })}
                   />
                 </div>
               )}
