@@ -1,13 +1,19 @@
 """Tests for Web Push subscriptions and sending."""
 
+import base64
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from backend.errors import ValidationException
 from backend.services.push_notification_service import (
+    VAPID_SUBJECT,
     PushNotificationService,
+    _b64url,
     validate_endpoint,
 )
 
@@ -79,6 +85,49 @@ class TestPushNotificationService:
         assert payloads[FCM]["url"] == "/data-sources?otp=42&account=My%20Bank"
         assert payloads[APPLE]["title"] == "נדרש קוד אימות"
         assert all(c["ttl"] == 300 for c in sent)
+
+    def test_push_is_signed_and_posted_to_the_push_service(
+        self, db_session, monkeypatch
+    ):
+        """A push gets through the real signing and encryption, not a stub of them.
+
+        Only the HTTP call is replaced. The subject claim once failed
+        py_vapid's check inside ``webpush``, so every push was dropped before
+        it was sent while the tests, which stubbed ``webpush`` whole, passed.
+        """
+        posted = []
+
+        def fake_post(url, **kwargs):
+            posted.append((url, kwargs))
+            return SimpleNamespace(
+                status_code=201, reason="Created", text="", headers={}
+            )
+
+        monkeypatch.setattr("requests.post", fake_post)
+        browser_key = ec.generate_private_key(ec.SECP256R1()).public_key()
+        p256dh = _b64url(
+            browser_key.public_bytes(
+                serialization.Encoding.X962,
+                serialization.PublicFormat.UncompressedPoint,
+            )
+        )
+        service = PushNotificationService(db_session)
+        service.subscribe(FCM, p256dh, _b64url(os.urandom(16)), "en")
+
+        assert service.notify_otp_needed("banks", "onezero", "My Bank", 42) == 1
+
+        url, kwargs = posted[0]
+        assert url == FCM
+        scheme, params = kwargs["headers"]["Authorization"].split(" ", 1)
+        assert scheme == "vapid"
+        fields = dict(part.strip().split("=", 1) for part in params.split(","))
+        assert fields["k"] == service.get_public_key()
+        claims_part = fields["t"].split(".")[1]
+        claims = json.loads(
+            base64.urlsafe_b64decode(claims_part + "=" * (-len(claims_part) % 4))
+        )
+        assert claims["sub"] == VAPID_SUBJECT
+        assert claims["aud"] == "https://fcm.googleapis.com"
 
     def test_gone_subscription_is_dropped(self, db_session, monkeypatch):
         """A 410 from the push service deletes that subscription."""

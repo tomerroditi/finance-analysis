@@ -17,7 +17,7 @@ import json
 import logging
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlparse
 
 from cryptography.hazmat.primitives import serialization
@@ -31,6 +31,9 @@ from backend.repositories.push_subscriptions_repository import (
     PushSubscriptionsRepository,
 )
 from backend.repositories.vapid_key_repository import VapidKeyRepository
+
+if TYPE_CHECKING:
+    from py_vapid import Vapid
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +131,23 @@ class PushNotificationService:
         """Return the VAPID private key, creating it on first use."""
         return self.key_repo.load_or_create(_generate_private_pem)
 
+    def _signer(self) -> "Vapid":
+        """Return the signer for this server's key.
+
+        Built with py_vapid's own subject check off. That check takes an
+        ``https`` subject only as a bare host, so it refused ``VAPID_SUBJECT``
+        (a URL with a path, which RFC 8292 allows) and no push was ever sent.
+
+        Returns
+        -------
+        Vapid
+            Signs each push's VAPID token.
+        """
+        from py_vapid import Vapid
+
+        key = serialization.load_pem_private_key(self._private_pem(), password=None)
+        return Vapid(private_key=key, conf={"no-strict": True})
+
     def get_public_key(self) -> str:
         """Return the server key browsers subscribe with.
 
@@ -217,7 +237,7 @@ class PushNotificationService:
         int
             Number of browsers the push service accepted the message for.
         """
-        from py_vapid import Vapid
+        from py_vapid import VapidException
         from pywebpush import WebPushException, webpush
 
         subscriptions = self.subscriptions_repo.get_all()
@@ -225,7 +245,7 @@ class PushNotificationService:
             subscriptions = [s for s in subscriptions if s.endpoint == only_endpoint]
         if not subscriptions:
             return 0
-        vapid = Vapid.from_pem(self._private_pem())
+        vapid = self._signer()
         delivered = 0
         for sub in subscriptions:
             payload = build(_MESSAGES.get(sub.language, _MESSAGES["en"]))
@@ -252,6 +272,10 @@ class PushNotificationService:
                     logger.warning(
                         "Push to %s failed: %s", urlparse(sub.endpoint).hostname, status
                     )
+            except VapidException as exc:
+                # Not a delivery failure: the token itself could not be made,
+                # so no browser can be reached until this is fixed.
+                logger.error("Push could not be signed: %s", exc)
             except Exception as exc:  # network errors must not break a scrape
                 logger.warning(
                     "Push to %s failed: %s",
