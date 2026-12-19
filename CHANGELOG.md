@@ -1,3 +1,9 @@
+## v2.16.0 (2026-12-19)
+
+### Feat
+
+- **prod**: start the prod server at Windows boot, with nobody signed in (#467)
+
 ## v2.15.0 (2026-12-18)
 
 ### Feat
