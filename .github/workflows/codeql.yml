@@ -10,6 +10,12 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
+    # A knowledge-only PR has no code to analyse. PRs only: `push` must stay
+    # unfiltered so the Security tab has an analysis of every commit on main.
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - ".claude/rules/**"
   schedule:
     - cron: "27 4 * * 1"
   workflow_dispatch:

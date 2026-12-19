@@ -2,6 +2,12 @@ name: CI
 
 on:
   pull_request:
+    # A knowledge-only PR (rules, docs, CLAUDE.md) changes nothing a job
+    # reads, so it starts no run. Any other file runs the whole workflow.
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - ".claude/rules/**"
   workflow_dispatch:
 
 # Least privilege: CI only reads the checkout. Without this the workflow
