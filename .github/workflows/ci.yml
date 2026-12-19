@@ -16,9 +16,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every job below is gated on what this one finds: a job runs only when the
+  # PR changes a file that can change its result, so a knowledge-only PR
+  # (rules, docs, CLAUDE.md) runs nothing and a backend-only PR skips the
+  # frontend. The map is .claude/scripts/ci_changed_areas.py.
+  #
+  # The gates read `!= 'false'`, not `== 'true'`, and carry `!cancelled()`:
+  # if this job fails, its outputs are empty and every job still runs.
+  changes:
+    runs-on: ubuntu-latest
+    name: Changed areas
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.areas.outputs.backend }}
+      frontend: ${{ steps.areas.outputs.frontend }}
+      e2e: ${{ steps.areas.outputs.e2e }}
+      api_fuzz: ${{ steps.areas.outputs.api_fuzz }}
+    steps:
+      # Depth 2: a PR run checks out the merge commit, whose first parent is
+      # the base branch — so HEAD^1..HEAD is exactly what the PR changes.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Map changed files to jobs
+        id: areas
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # --no-renames lists a moved file under both names, so moving
+            # code out of a tree still counts as changing that tree.
+            git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD \
+              | python3 .claude/scripts/ci_changed_areas.py | tee -a "$GITHUB_OUTPUT"
+          else
+            python3 .claude/scripts/ci_changed_areas.py --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
   backend:
     runs-on: ubuntu-latest
     name: Backend (pytest)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -52,6 +91,8 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     name: Frontend (lint + typecheck + build)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.frontend != 'false' }}
     defaults:
       run:
         working-directory: frontend
@@ -83,9 +124,12 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     name: E2E (Playwright, shard ${{ matrix.shard }}/4)
-    # Feature PRs target dev; dev → main is the release gate. Both get the
-    # full e2e suite. Only the Schemathesis fuzz job below stays main-only.
-    if: github.base_ref == 'main' || github.base_ref == 'dev'
+    needs: changes
+    # PRs into main (and dev, if that flow is revived) get the full e2e
+    # suite. Only the Schemathesis fuzz job below stays main-only.
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.e2e != 'false'
+      && (github.base_ref == 'main' || github.base_ref == 'dev') }}
     timeout-minutes: 15
     strategy:
       # Run 4 parallel shards. Wall time drops from ~7 min to ~2-3 min.
@@ -184,7 +228,10 @@ jobs:
   api-fuzz:
     runs-on: ubuntu-latest
     name: API fuzz (Schemathesis)
-    if: github.base_ref == 'main'
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.api_fuzz != 'false'
+      && github.base_ref == 'main' }}
     timeout-minutes: 15
     # Hard gate. The baseline 5xxs the previous version of this job was
     # tolerating have been fixed — empty-DB DataFrame schema, unknown
