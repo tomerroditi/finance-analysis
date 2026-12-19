@@ -69,6 +69,21 @@ describe("ScrapeErrorTooltip", () => {
       ).toBeInTheDocument();
     });
 
+    it("says the site blocked the sync, not that the login is wrong", () => {
+      // A bot-protection page used to surface as "unexpected reason" over a
+      // selector timeout, which read as a broken scraper or a bad password.
+      renderWithProviders(
+        <ScrapeErrorTooltip
+          message="login failed: AutomationBlockedError: max's website showed a bot-protection check"
+          errorType="AUTOMATION_BLOCKED"
+        />,
+      );
+
+      expect(screen.getByText(/bot-protection check before sign-in/i)).toBeInTheDocument();
+      expect(screen.getByText(/login details are fine/i)).toBeInTheDocument();
+      expect(screen.queryByText(/unexpected reason/i)).not.toBeInTheDocument();
+    });
+
     it("falls back to generic copy for an unrecognised errorType", () => {
       // A category the backend adds later must not leak a raw i18n key path.
       renderWithProviders(

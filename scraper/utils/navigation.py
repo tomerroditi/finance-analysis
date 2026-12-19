@@ -5,6 +5,27 @@ from playwright.async_api import Frame, Page
 
 from scraper.utils.waiting import wait_until
 
+# Radware Bot Manager parks a client it has flagged on
+# "/<hash>/?ssa=…&ssc=<the page asked for>&ssk=botmanager_support@radware.com…",
+# a captcha page that never becomes the page the scraper asked for.
+_BOT_CHALLENGE_URL_PATTERN = re.compile(r"[?&]ssk=botmanager_support", re.IGNORECASE)
+
+
+def is_bot_challenge_url(url: str) -> bool:
+    """Tell whether a URL is a bot-protection challenge rather than the site.
+
+    Parameters
+    ----------
+    url : str
+        The address the page is on.
+
+    Returns
+    -------
+    bool
+        True when the provider's bot protection has taken the page over.
+    """
+    return bool(_BOT_CHALLENGE_URL_PATTERN.search(url or ""))
+
 
 async def wait_for_navigation(
     page_or_frame: Page | Frame, wait_until_event: str = "load"
