@@ -1,3 +1,13 @@
+## v2.18.0 (2026-12-19)
+
+### Feat
+
+- **forms**: number boxes keep what was typed; split parts can fill the leftover (#475)
+
+### Fix
+
+- **keyring**: store long secrets across several entries (#474)
+
 ## v2.17.2 (2026-12-19)
 
 ### Fix
