@@ -1,3 +1,9 @@
+## v2.17.2 (2026-12-19)
+
+### Fix
+
+- **notifications**: sign pushes so they reach the browser (#473)
+
 ## v2.17.1 (2026-12-19)
 
 ### Fix
