@@ -40,7 +40,9 @@ python -m scraper <provider> --show-browser             # Run scraper with visib
 cd frontend && npm install
 ```
 
-**Windows:** `start.sh` and the bootstrap script run under Git Bash and use `.venv/Scripts/` (falling back to the `py -3.12` launcher for venv creation). `npm run backend` does not work there — npm runs scripts through cmd.exe — so use `./start.sh` or the VS Code tasks. `.claude/scripts/windows_autostart.ps1 install` (elevated) registers a Task Scheduler task that runs `./start.sh prod` at boot with nobody signed in — as the user, with the password stored, because Credential Manager (the keyring) is closed to a passwordless task or a LocalSystem service. Full Windows + macOS setup: `docs/development-setup.md`.
+**Windows:** `start.sh` and the bootstrap script run under Git Bash and use `.venv/Scripts/` (falling back to the `py -3.12` launcher for venv creation). `npm run backend` does not work there — npm runs scripts through cmd.exe — so use `./start.sh` or the VS Code tasks. Full Windows + macOS setup: `docs/development-setup.md`.
+
+**Prod runs in one of two modes — check which before you start, stop, restart or read it.** By default the user runs `./start.sh prod` in a terminal. A Windows machine may *optionally* run it as a boot task instead (`FinanceAnalysisProd`, registered by `.claude/scripts/windows_autostart.ps1 install`): a background process with no terminal, logging to a file, stopped and started through Task Scheduler. `powershell -ExecutionPolicy Bypass -File .claude\scripts\windows_autostart.ps1 status` says which mode this machine is in; `.claude/rules/prod_server.md` says what to do in each.
 
 To bootstrap the backend explicitly (without starting it), run the script directly:
 
