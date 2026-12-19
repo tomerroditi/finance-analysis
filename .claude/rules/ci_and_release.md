@@ -12,7 +12,7 @@ How GitHub Actions are wired up. Read this before touching anything in
 
 | Workflow                 | Trigger                | Purpose                                          |
 |--------------------------|------------------------|--------------------------------------------------|
-| `.github/workflows/ci.yml`     | `pull_request` (any base), manual | Validate every PR — backend pytest + frontend lint, type-check, build, vitest; **the full Playwright e2e suite across 4 parallel shards** on PRs targeting `main` or `dev`; the Schemathesis API-fuzz job on PRs targeting `main`. **Each job runs only when the PR changes a file that can change its result** (see "Jobs run only when their inputs changed" below) — a knowledge-only PR runs none of them. Fails the PR if anything breaks. |
+| `.github/workflows/ci.yml`     | `pull_request` (any base) that changes anything but knowledge files, manual | Validate every PR — backend pytest + frontend lint, type-check, build, vitest on all PRs; **the full Playwright e2e suite across 4 parallel shards** additionally runs on PRs targeting `main` or `dev`; the Schemathesis API-fuzz job runs only on PRs targeting `main`. Since feature PRs now target `main`, both extra jobs run on every one of them. Fails the PR if anything breaks. |
 | `.github/workflows/build-smoke.yml` | `pull_request` to main touching `build/`, `backend/`, `scraper/`, deps, or the workflow itself; manual | Build the Windows bundle on `windows-latest` and run its in-bundle smoke test + `--uninstall-cleanup` CLI + bundle-size cap. Green/red signal only — no artifacts uploaded, so it trades fidelity it doesn't need for speed: the frontend (`vite build`, no `tsc -b` — `ci.yml` type-checks) and the NSIS install run in the background during `poetry install`, and the installer is compiled uncompressed (`build_app.py --uncompressed-installer`; LZMA over the bundle was ~80 s of a ~4.5 min job). Like `release.yml` it installs `poetry install --only main,build` — never the dev group, which PyInstaller would follow optional imports into; `excludes` in `build/finance_analysis.spec` keeps a local dev-venv build identical. |
 | `.github/workflows/release.yml`| `push` to main         | `commitizen` bump, build the Windows installer (**no macOS artifact** — see `installation_and_updates.md`), smoke-test it, attach to the GitHub release. |
 | `.github/workflows/fire-canary.yml` | monthly schedule (15th), manual | Re-send ~20 recorded scenarios to the live zekestories.com calculator and fail if the early-retirement engine no longer agrees within 0.1% (`research/zeke_retire_calc/canary.py`). Not a PR gate — it tests an external site, not our diff. The fresh answers are kept as an artifact. |
@@ -28,58 +28,24 @@ The split exists because:
 
 Don't merge them into one workflow.
 
-## Jobs run only when their inputs changed
-
-`ci.yml` and `codeql.yml` each start with a `changes` job that lists the files
-the PR changes (`git diff HEAD^1 HEAD` on the merge commit GitHub checks out)
-and pipes them through `.claude/scripts/ci_changed_areas.py`. Every other job
-is gated on one of its outputs:
-
-| The PR changes | Jobs that run |
-|----------------|---------------|
-| Knowledge only — `*.md` anywhere, `docs/`, `.claude/rules/`, other workflows, editor config | none |
-| `backend/`, `scraper/`, `pyproject.toml`, `poetry.lock`, `alembic.ini` | backend, e2e, API fuzz |
-| `tests/`, `research/`, `build/`, `index.py`, `vercel.json`, `requirements.txt`, `.claude/scripts/*.py` | backend |
-| `frontend/` | frontend, e2e |
-| `frontend/**/*.test.ts(x)`, the vitest config | frontend |
-| `frontend/package.json`, `package-lock.json`, `ruleOverlapCases.json` (pytest reads them) | frontend, e2e, backend |
-| `.github/workflows/ci.yml` | every `ci.yml` job |
-| `ci_changed_areas.py` itself, or a path no rule names | everything |
-
-CodeQL follows the file type instead: a `.py` anywhere analyses Python, a
-`.ts`/`.tsx`/`.js`/`.html` analyses JavaScript/TypeScript, and a PR with
-neither analyses nothing. Pushes to `main`, the weekly run and manual runs
-always analyse both — never add `paths` to CodeQL's `push` trigger, the
-Security tab needs an analysis of every commit on `main`.
-
-`RULES` in the script is the whole policy, first match wins. Three things to
-keep true:
-
-- **A job that starts reading a file outside its own tree needs a rule.** The
-  backend suite already reads frontend files (the version manifests, the
-  shared rule-overlap cases); a new such read with no rule means a
-  frontend-only PR skips the pytest that would have caught it. Add the path
-  above the directory rule it is carved out of, and a case to
-  `tests/scripts/test_ci_changed_areas.py`.
-- **It fails towards running.** A path no rule names, an empty diff, or a
-  `changes` job that failed all turn every job on — the gates read
-  `!cancelled() && needs.changes.outputs.<job> != 'false'`, so only an
-  explicit `false` skips. Keep that shape on a new job; `== 'true'` would skip
-  on a failed `changes`. A new job also needs its output listed in the
-  `changes` job's `outputs:` — the wiring tests in that file catch a gate
-  naming an output the script does not print.
-- **A skipped job is not a red or a missing check.** No ruleset requires a
-  status check on `main` today. If one is ever added, require the job names
-  as they are: a job skipped by `if:` reports "skipped", which satisfies a
-  required check (a workflow skipped by trigger-level `paths:` would not,
-  which is why the filter lives in a job and not in `on:`).
-
-`build-smoke.yml` filters with trigger-level `paths:` instead — it is one job
-that nothing requires.
-
 ## What runs on a PR (`ci.yml`)
 
-Subject to the filter above:
+**A knowledge-only PR runs nothing.** `ci.yml` and `codeql.yml` carry
+`paths-ignore` on their `pull_request` trigger for `**/*.md`, `docs/**` and
+`.claude/rules/**`, so a PR that touches only those starts neither workflow.
+One other file in the PR — code, tests, dependencies, a workflow — runs the
+whole gate; there is deliberately no per-job filtering (a backend test reads
+frontend files and the reverse, and a map of who reads what has to be kept
+honest by hand). Two things to keep in mind:
+
+- Don't add `paths-ignore` to CodeQL's `push` trigger — the Security tab needs
+  an analysis of every commit on `main`.
+- No ruleset requires a status check on `main` today. If one is added, a
+  workflow skipped by `paths-ignore` reports no check at all and a
+  knowledge-only PR would wait on it forever — move the filter into a job
+  (`if:`) at that point, since a skipped job does satisfy a required check.
+
+Otherwise:
 
 - Backend: `poetry run ruff check backend`, `poetry run ruff format --check backend`,
   `poetry run pytest` (the ruff pair is also asserted by
@@ -91,9 +57,9 @@ Subject to the filter above:
   the spec files `.claude/scripts/e2e_shard_files.py` packs for it by the
   durations in `e2e_shard_timings.json`.
   This runs the **entire** `frontend/e2e/` suite, not just the specs you added.
-  A red shard blocks the merge.
+  It is a required check — a red shard blocks the merge.
 
-**Every job that runs must be green before merging.** After you push, don't assume green just
+**All of these are required checks.** After you push, don't assume green just
 because your own new spec passed locally — the e2e job runs every spec, so a
 change that removes or restructures shared UI can break a spec you never
 touched (e.g. removing a chart from a page breaks the merged page journey
@@ -128,10 +94,10 @@ check on release.yml's `get-version` job.
 
 Feature branches target **`main`**. Branch off `main`, merge back into `main`.
 
-- Open a PR against `main`. Let `ci.yml` run its gate — pytest + lint +
+- Open a PR against `main`. Let `ci.yml` run the full gate — pytest + lint +
   build + vitest, the 4-shard Playwright e2e suite, and the Schemathesis
   API-fuzz job (the last two are gated on the base branch, and `main`
-  triggers both), each only when the PR touches something it reads.
+  triggers both).
 - Merge with a conventional-commit subject. That subject drives the version
   bump, and since every feature merge lands on `main`, **every feature merge
   cuts a release**: the merge triggers `release.yml`, commitizen bumps the
