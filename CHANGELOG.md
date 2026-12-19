@@ -1,3 +1,9 @@
+## v2.17.0 (2026-12-19)
+
+### Feat
+
+- **transactions**: split dialog takes plain positive amounts (#471)
+
 ## v2.16.1 (2026-12-19)
 
 ### Fix
