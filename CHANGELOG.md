@@ -1,3 +1,9 @@
+## v2.18.1 (2026-12-19)
+
+### Fix
+
+- **nav**: move phone tab-bar count badges off the icons (#476)
+
 ## v2.18.0 (2026-12-19)
 
 ### Feat
