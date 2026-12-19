@@ -1,3 +1,9 @@
+## v2.16.1 (2026-12-19)
+
+### Fix
+
+- **prod**: let windows_autostart.ps1 find its checkout without -RepoRoot (#468)
+
 ## v2.16.0 (2026-12-19)
 
 ### Feat
