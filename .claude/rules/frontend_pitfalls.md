@@ -421,6 +421,40 @@ rules. The behavioural half is the phone test in
 `e2e/budget-savings-goal.spec.ts`, which opens a picker and shrinks the
 viewport as a keyboard would — Playwright has no on-screen keyboard.
 
+## Number Boxes Keep What Was Typed
+
+A form that holds a **number** in its state must not feed it straight back
+into `<input type="number">`. `Number("")` is `0`, so an emptied box stores
+`0`, and React writes that `0` back into it: typing 300 gives "0300", and a
+freshly added row that starts at `0` can never be typed into cleanly. It
+shipped in the split dialog, the project budget, the refund link amount, the
+investment rates and the alert threshold together.
+
+```tsx
+// WRONG — clearing the box puts a "0" in it that the next digits land beside
+<input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+<input type="number" value={rate} onChange={(e) => setRate(parseFloat(e.target.value) || 0)} />
+
+// CORRECT — the box keeps its own text; the form still gets a number
+<NumberInput value={amount} onValueChange={setAmount} />
+```
+
+`components/common/NumberInput.tsx` keeps what was typed as text for as long
+as it still reads as the form's number (so "0.05" and a half-typed "12." are
+not rewritten under the cursor), shows zero as an empty box over a grey "0",
+follows a value set from outside (a "fill" button, a reset), and tidies the
+text on blur. `allowNegative={false}` is for a box that holds a size: a typed
+or pasted minus is dropped.
+
+A raw `type="number"` input is still fine when its state is the **text**
+(`setAmount(e.target.value)`, parsed at submit), or when an empty box maps to
+something that is not a number (`parseAmountInput` → `""`, a filter's `null`).
+
+Enforced by `frontend/src/numberInputs.test.ts` (a source scan, runs in
+`npm test`); behaviour in `components/common/NumberInput.test.tsx` and
+`e2e/split-transaction-stable-keys.spec.ts`, which types into an emptied box
+key by key — `fill()` replaces the box's content and cannot see this bug.
+
 ## Capped Scroll Regions Swallow the Page's Scroll
 
 A height cap turns an element into a scroll container, and a scroll container

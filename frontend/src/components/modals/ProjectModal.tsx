@@ -6,6 +6,7 @@ import { SelectDropdown } from "../common/SelectDropdown";
 import { Modal } from "../common/Modal";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { PendingButton } from "../common/PendingButton";
+import { NumberInput } from "../common/NumberInput";
 
 interface ProjectModalProps {
   isOpen: boolean;
@@ -105,11 +106,10 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
               {t("budget.totalBudget")}
             </label>
-            <input
-              type="number"
+            <NumberInput
               step="0.01"
               value={totalBudget}
-              onChange={(e) => setTotalBudget(Number(e.target.value))}
+              onValueChange={setTotalBudget}
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
               required
             />

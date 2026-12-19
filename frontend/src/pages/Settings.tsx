@@ -16,6 +16,7 @@ import { DashboardLayoutManager } from "../components/settings/DashboardLayoutMa
 import { NotificationsSection } from "../components/settings/NotificationsSection";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { PendingButton } from "../components/common/PendingButton";
+import { NumberInput } from "../components/common/NumberInput";
 
 const CARD =
   "rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-5";
@@ -249,18 +250,14 @@ export function Settings() {
                   {t("settings.budgetAlertsThreshold")}
                 </span>
                 <span className="flex items-center gap-1" dir="ltr">
-                  <input
-                    type="number"
+                  <NumberInput
                     min={50}
                     max={100}
                     step={5}
+                    inputMode="numeric"
+                    allowNegative={false}
                     value={Math.round(alertsThreshold * 100)}
-                    onChange={(e) => {
-                      const pct = Number(e.target.value);
-                      if (Number.isFinite(pct)) {
-                        setAlertsThreshold(Math.min(100, Math.max(0, pct)) / 100);
-                      }
-                    }}
+                    onValueChange={(pct) => setAlertsThreshold(Math.min(100, pct) / 100)}
                     className="w-16 bg-[var(--surface)] border border-[var(--surface-light)] rounded-md px-2 py-1 text-white text-sm outline-none text-end"
                   />
                   <span className="text-sm text-[var(--text-muted)]">%</span>

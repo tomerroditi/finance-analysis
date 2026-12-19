@@ -1758,6 +1758,7 @@
       "title": "Split Transaction",
       "originalAmount": "Original Amount",
       "leftToSplit": "{{amount}} left to split",
+      "fillLeftover": "Fill leftover",
       "overBy": "Over by {{amount}}",
       "expenseOf": "Expense of {{amount}}",
       "incomeOf": "Income of {{amount}}",

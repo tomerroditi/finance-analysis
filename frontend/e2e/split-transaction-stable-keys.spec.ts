@@ -62,10 +62,18 @@ test.describe("Split transaction modal stable keys", () => {
     await expect(amountInputs).toHaveCount(4);
 
     // Give each row a distinct, recognisable amount so we can detect a
-    // value bleeding into the wrong row after removal.
+    // value bleeding into the wrong row after removal. An added row starts
+    // as an empty box, not a "0" the digits would land beside ("033"), so
+    // those two are typed key by key into the box as it is.
     const values = ["11", "22", "33", "44"];
     for (let i = 0; i < values.length; i++) {
-      await amountInputs.nth(i).fill(values[i]);
+      if (i < 2) {
+        await amountInputs.nth(i).fill(values[i]);
+      } else {
+        await expect(amountInputs.nth(i)).toHaveValue("");
+        await amountInputs.nth(i).click();
+        await amountInputs.nth(i).pressSequentially(values[i]);
+      }
     }
     for (let i = 0; i < values.length; i++) {
       await expect(amountInputs.nth(i)).toHaveValue(values[i]);
@@ -158,7 +166,24 @@ test.describe("Split transaction modal stable keys", () => {
     await amounts.nth(1).fill(String(Math.round((rest + 5) * 100) / 100));
     await expect(remaining).toContainText("Over by");
     await expect(remaining).not.toContainText("-");
-    await amounts.nth(1).fill(String(rest));
+
+    // An emptied box stays empty rather than springing back to "0", so what
+    // is typed next is exactly what it holds.
+    await amounts.nth(1).click();
+    await amounts.nth(1).press("ControlOrMeta+A");
+    await amounts.nth(1).press("Backspace");
+    await expect(amounts.nth(1)).toHaveValue("");
+    await amounts.nth(1).pressSequentially("25");
+    await expect(amounts.nth(1)).toHaveValue("25");
+    await expect(remaining).toContainText("left to split");
+
+    // "Fill leftover" gives a part whatever the others leave, and has
+    // nothing to offer once the split balances.
+    const fillLeftover = dialog.getByTestId("split-fill-leftover");
+    await fillLeftover.nth(1).click();
+    await expect(amounts.nth(1)).toHaveValue(String(rest));
+    await expect(fillLeftover.nth(0)).toBeDisabled();
+    await expect(fillLeftover.nth(1)).toBeDisabled();
 
     // Two split rows are pre-populated at half each — fill in the second
     // category since the second row defaults to "Select Category".
