@@ -1811,7 +1811,10 @@
     "split": {
       "title": "פיצול תנועה",
       "originalAmount": "סכום מקורי",
-      "remaining": "נותר",
+      "leftToSplit": "נותרו {{amount}} לפיצול",
+      "overBy": "חריגה של {{amount}}",
+      "expenseOf": "הוצאה של {{amount}}",
+      "incomeOf": "הכנסה של {{amount}}",
       "addSplit": "הוסף פיצול",
       "splitAmount": "סכום הפיצול",
       "balanced": "מאוזן"

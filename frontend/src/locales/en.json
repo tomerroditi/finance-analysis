@@ -1756,7 +1756,10 @@
     "split": {
       "title": "Split Transaction",
       "originalAmount": "Original Amount",
-      "remaining": "Remaining",
+      "leftToSplit": "{{amount}} left to split",
+      "overBy": "Over by {{amount}}",
+      "expenseOf": "Expense of {{amount}}",
+      "incomeOf": "Income of {{amount}}",
       "addSplit": "Add Split",
       "splitAmount": "Split Amount",
       "balanced": "Balanced"

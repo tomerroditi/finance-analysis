@@ -15,6 +15,12 @@ import {
   type SplitPart,
 } from "../budget/budgetOptimistic";
 import { UNCHANGED_BY_ROW_WRITE, splitInTransactionLists } from "../../writePlans";
+import {
+  initialHalves,
+  parseSplitAmount,
+  signedSplitAmount,
+  splitTotal,
+} from "./splitAmounts";
 
 interface SplitTransactionModalProps {
   transaction: { id?: string | number; unique_id?: string | number; amount: number; source?: string; description?: string; desc?: string; category?: string; tag?: string };
@@ -24,6 +30,7 @@ interface SplitTransactionModalProps {
 
 interface SplitItem {
   id: number;
+  /** The part's size — always positive; the sign is the transaction's. */
   amount: number;
   category: string;
   tag: string;
@@ -41,15 +48,19 @@ export function SplitTransactionModal({
   const { t } = useTranslation();
   const notify = useNotify();
   const originalAmount = Number(transaction.amount);
-  const [splits, setSplits] = useState<SplitItem[]>([
-    {
-      id: makeSplitId(),
-      amount: originalAmount / 2,
-      category: transaction.category || "",
-      tag: transaction.tag || "",
-    },
-    { id: makeSplitId(), amount: originalAmount / 2, category: "", tag: "" },
-  ]);
+  const total = splitTotal(originalAmount);
+  const [splits, setSplits] = useState<SplitItem[]>(() => {
+    const [first, second] = initialHalves(total);
+    return [
+      {
+        id: makeSplitId(),
+        amount: first,
+        category: transaction.category || "",
+        tag: transaction.tag || "",
+      },
+      { id: makeSplitId(), amount: second, category: "", tag: "" },
+    ];
+  });
 
   const { createCategory, createTag } = useCategoryTagCreate();
 
@@ -59,10 +70,9 @@ export function SplitTransactionModal({
     () => splits.reduce((sum, item) => sum + item.amount, 0),
     [splits],
   );
-  const remainingAmount = originalAmount - totalSplitAmount;
-  const isValid =
-    Math.abs(remainingAmount) < 0.01 &&
-    splits.every((s) => s.category && s.amount !== 0);
+  const remainingAmount = total - totalSplitAmount;
+  const isBalanced = Math.abs(remainingAmount) < 0.01;
+  const isValid = isBalanced && splits.every((s) => s.category && s.amount > 0);
 
   const addSplit = () => {
     setSplits([...splits, { id: makeSplitId(), amount: 0, category: "", tag: "" }]);
@@ -126,7 +136,11 @@ export function SplitTransactionModal({
 
     splitMutation.mutate({
       uniqueId,
-      parts: splits.map((s) => ({ amount: s.amount, category: s.category, tag: s.tag })),
+      parts: splits.map((s) => ({
+        amount: signedSplitAmount(originalAmount, s.amount),
+        category: s.category,
+        tag: s.tag,
+      })),
     });
   };
 
@@ -138,8 +152,15 @@ export function SplitTransactionModal({
       titleId="split-transaction-title"
       maxWidth="2xl"
     >
-        <div className="px-4 md:px-6 pb-2 text-sm text-[var(--text-muted)]">
-          {transaction.description} • {formatCurrency(originalAmount, 2)}
+        <div
+          className="px-4 md:px-6 pb-2 text-sm text-[var(--text-muted)]"
+          data-testid="split-summary"
+        >
+          <span dir="auto">{transaction.description ?? transaction.desc}</span>
+          {" • "}
+          {t(originalAmount < 0 ? "modals.split.expenseOf" : "modals.split.incomeOf", {
+            amount: formatCurrency(total, 2),
+          })}
         </div>
 
         <div className="p-4 md:p-6 overflow-y-auto flex-1">
@@ -159,14 +180,12 @@ export function SplitTransactionModal({
                     </span>
                     <input
                       type="number"
+                      inputMode="decimal"
+                      min="0"
                       step="0.01"
                       value={split.amount}
                       onChange={(e) =>
-                        updateSplit(
-                          index,
-                          "amount",
-                          parseFloat(e.target.value) || 0,
-                        )
+                        updateSplit(index, "amount", parseSplitAmount(e.target.value))
                       }
                       className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-lg ps-8 pe-3 py-2 text-sm outline-none focus:border-[var(--primary)] transition-all"
                     />
@@ -230,12 +249,16 @@ export function SplitTransactionModal({
 
         <div className="p-4 md:p-6 border-t border-[var(--surface-light)] bg-[var(--surface-light)]/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            {Math.abs(remainingAmount) >= 0.01 ? (
-              <div className="flex items-center gap-2 text-amber-400">
+            {!isBalanced ? (
+              <div
+                className="flex items-center gap-2 text-amber-400"
+                data-testid="split-remaining"
+              >
                 <AlertCircle size={18} />
                 <span className="text-sm font-medium">
-                  {t("modals.split.remaining")}:{" "}
-                  {formatCurrency(remainingAmount, 2)}
+                  {t(remainingAmount > 0 ? "modals.split.leftToSplit" : "modals.split.overBy", {
+                    amount: formatCurrency(Math.abs(remainingAmount), 2),
+                  })}
                 </span>
               </div>
             ) : (

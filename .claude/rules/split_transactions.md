@@ -86,6 +86,12 @@ reverting never touch the note.
 
 - The `SplitTransactionModal` UI must constrain the sum of slice amounts to
   equal the parent amount before allowing save.
+- The dialog works in sizes, not signed amounts: every part of an expense is
+  spending and every part of an income is money in, so the user never types
+  a minus sign. The summary, the amount boxes and "left to split" / "over by"
+  are all positive; a typed minus is dropped, and the parent's sign is put
+  back only when the request is built (`components/modals/splitAmounts.ts`).
+  The API still stores signed slices and still accepts mixed signs.
 - After a split or revert, the cache keys to invalidate are
   `["transactions"]`, `["analytics"]`, and `["budget"]` (because budgets
   read split rows directly).
