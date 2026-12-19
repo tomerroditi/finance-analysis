@@ -45,7 +45,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet('install', 'uninstall', 'status', 'show')]
     [string]$Action = 'status',
-    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+    [string]$RepoRoot,
     [int]$Port = 8080,
     [string]$User = "$env:USERDOMAIN\$env:USERNAME",
     [string]$TaskName = 'FinanceAnalysisProd',
@@ -53,6 +53,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Resolved here, not as the parameter's default: Windows PowerShell 5.1 leaves
+# $PSScriptRoot empty while it binds the parameters of a script run with -File.
+if (-not $RepoRoot) { $RepoRoot = Join-Path $PSScriptRoot '..\..' }
+$RepoRoot = (Resolve-Path $RepoRoot).Path
 
 $LogDirPosix = '~/.finance-analysis/logs'
 $LogFileWindows = Join-Path $env:USERPROFILE '.finance-analysis\logs\prod-server.log'
