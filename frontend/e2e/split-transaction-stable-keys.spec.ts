@@ -93,24 +93,72 @@ test.describe("Split transaction modal stable keys", () => {
     expect(remaining).toEqual(["11", "33", "44"]);
   });
 
-  // Formerly flows/transaction-split.spec.ts: splits a transaction into two
-  // halves and verifies the dialog accepts the split when the totals balance.
-  test("splits a transaction into two parts and saves", async ({ page }) => {
-    await navigateTo(page, "/transactions");
-    await expect(page.locator("table tbody tr").first()).toBeVisible({
-      timeout: 30_000,
+  // Formerly flows/transaction-split.spec.ts: splits an expense into two
+  // parts and verifies the dialog accepts the split when the totals balance.
+  // The dialog works in plain positive amounts: an expense's parts are typed
+  // without a minus sign and sent with the expense's own.
+  test("splits an expense into two parts typed without a minus sign and saves", async ({
+    page,
+  }) => {
+    const request = await playwrightRequest.newContext({
+      extraHTTPHeaders: { "X-FAD-Demo": "1" },
     });
+    const txns: { source: string; amount: number; category?: string | null; description?: string; desc?: string }[] =
+      await (await request.get(`${API_BASE}/transactions/`)).json();
+    await request.dispose();
+    // A merchant every one of whose rows is an expense of 100 or more, so
+    // whichever of its rows the search lists first is one.
+    const describe = (t: (typeof txns)[number]) => t.description ?? t.desc ?? "";
+    const tooSmall = new Set(txns.filter((t) => t.amount > -100).map(describe));
+    const expense = txns.find(
+      (t) =>
+        t.source === "credit_card_transactions" &&
+        !!t.category &&
+        describe(t).length > 3 &&
+        !tooSmall.has(describe(t)),
+    );
+    expect(expense, "an expense to split").toBeTruthy();
+    const merchant = describe(expense!);
+
+    await navigateTo(page, "/transactions");
+    await page.getByPlaceholder(/search descriptions/i).fill(merchant);
+    const row = page
+      .locator("table tbody tr")
+      .filter({ has: page.getByText(merchant, { exact: true }) })
+      .first();
+    await expect(row).toBeVisible({ timeout: 30_000 });
 
     // Split lives in the row's "More actions" menu.
-    await page
-      .locator("table tbody tr")
-      .first()
-      .getByRole("button", { name: "More actions" })
-      .click();
+    await row.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Split transaction" }).click();
 
     const dialog = page.getByRole("dialog", { name: /split transaction/i });
     await expect(dialog).toBeVisible();
+
+    // An expense is shown by its size: no minus sign in the summary or in
+    // either starting part, and the two parts add up to it.
+    const summary = dialog.getByTestId("split-summary");
+    await expect(summary).toContainText(/Expense of \u2066?\d/);
+    const amounts = dialog.locator('input[type="number"]');
+    await expect(amounts).toHaveCount(2);
+    const halves = (await amounts.evaluateAll((els) =>
+      (els as HTMLInputElement[]).map((el) => Number(el.value)),
+    )) as number[];
+    expect(halves.every((value) => value > 0)).toBe(true);
+    const total = Math.round((halves[0] + halves[1]) * 100) / 100;
+
+    // A minus typed out of habit is dropped, and what is left to split is a
+    // plain positive amount too.
+    await amounts.nth(0).fill("-40");
+    await expect(amounts.nth(0)).toHaveValue("40");
+    const remaining = dialog.getByTestId("split-remaining");
+    await expect(remaining).toContainText("left to split");
+    await expect(remaining).not.toContainText("-");
+    const rest = Math.round((total - 40) * 100) / 100;
+    await amounts.nth(1).fill(String(Math.round((rest + 5) * 100) / 100));
+    await expect(remaining).toContainText("Over by");
+    await expect(remaining).not.toContainText("-");
+    await amounts.nth(1).fill(String(rest));
 
     // Two split rows are pre-populated at half each — fill in the second
     // category since the second row defaults to "Select Category".
@@ -153,6 +201,9 @@ test.describe("Split transaction modal stable keys", () => {
     await saveBtn.click();
     const response = await splitResponse;
     expect(response.status()).toBe(200);
+    // The parts went out as spending: the expense's own sign, put back.
+    const sent = response.request().postDataJSON() as { splits: { amount: number }[] };
+    expect(sent.splits.map((part) => part.amount)).toEqual([-40, -rest]);
 
     // Dialog closes on success.
     await expect(dialog).toBeHidden();
