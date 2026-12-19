@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import random
 import re
@@ -8,7 +9,7 @@ from urllib.parse import urlparse
 from playwright.async_api import Browser, Frame, Page, async_playwright
 
 from scraper.base.base_scraper import BaseScraper
-from scraper.exceptions import BrowserNotFoundError
+from scraper.exceptions import AutomationBlockedError, BrowserNotFoundError
 from scraper.models.result import LoginResult
 from scraper.utils import (
     click_button,
@@ -16,6 +17,7 @@ from scraper.utils import (
     fetch_post_within_page,
     fill_input,
     get_current_url,
+    is_bot_challenge_url,
     wait_for_navigation,
     wait_until_element_found,
 )
@@ -100,6 +102,12 @@ class BrowserScraper(BaseScraper):
     # Edge (always pre-installed on Windows since Win10). Both are
     # Chromium-based, so the stealth scripts and CDP usage are identical.
     _BROWSER_CHANNELS = ("chrome", "msedge")
+
+    # How often a headless login looks at where the page is, and how long a
+    # bot-protection page must stay up before the login is abandoned. The
+    # grace keeps a check that clears itself from being read as a block.
+    _BOT_CHALLENGE_POLL_SECONDS = 0.5
+    _BOT_CHALLENGE_GRACE_SECONDS = 3.0
 
     async def initialize(self) -> None:
         """Launch the user's installed Chrome (or Edge), with stealth.
@@ -194,6 +202,73 @@ class BrowserScraper(BaseScraper):
             raise
 
     async def login(self) -> LoginResult:
+        """Run the login flow, giving up early if bot protection takes the page.
+
+        A provider's bot protection answers with a challenge page in place of
+        the login page. Every wait in the flow then runs to its timeout on a
+        page that will never show what it is waiting for, and the failure is
+        recorded as a selector timeout — nothing in it says the site refused
+        the browser. So a headless login is raced against a watcher for that
+        page, and any login that ends on it is reported as a block.
+
+        With a visible browser there is someone to answer the check, so the
+        flow keeps its ordinary timeouts.
+
+        Returns
+        -------
+        LoginResult
+            The outcome of the login attempt.
+
+        Raises
+        ------
+        AutomationBlockedError
+            If the provider's bot protection stopped the login.
+        """
+        flow = asyncio.ensure_future(self._login_flow())
+        tasks = [flow]
+        if not self.options.show_browser:
+            tasks.append(asyncio.ensure_future(self._wait_for_bot_challenge()))
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        if flow.cancelled():
+            raise self._bot_challenge_error()
+        exc = flow.exception()
+        if exc is None:
+            return flow.result()
+        if isinstance(exc, AutomationBlockedError) or not is_bot_challenge_url(
+            self.page.url
+        ):
+            raise exc
+        raise self._bot_challenge_error() from exc
+
+    async def _wait_for_bot_challenge(self) -> None:
+        """Return once a bot-protection page has held the browser for the grace."""
+        held = 0.0
+        while held < self._BOT_CHALLENGE_GRACE_SECONDS:
+            await asyncio.sleep(self._BOT_CHALLENGE_POLL_SECONDS)
+            on_challenge = is_bot_challenge_url(self.page.url)
+            held = held + self._BOT_CHALLENGE_POLL_SECONDS if on_challenge else 0.0
+
+    def _bot_challenge_error(self) -> AutomationBlockedError:
+        """Build the error for a login the provider's bot protection stopped.
+
+        Returns
+        -------
+        AutomationBlockedError
+            Names the provider and where the browser was sent, without the
+            query string (it carries the challenge's session tokens).
+        """
+        return AutomationBlockedError(
+            f"{self.provider}'s website showed a bot-protection check instead "
+            f"of the page the login needs (sent to {_redact_url(self.page.url)})"
+        )
+
+    async def _login_flow(self) -> LoginResult:
         """Execute the generic login flow.
 
         Calls `get_login_options()` to obtain provider-specific configuration,
@@ -399,6 +474,8 @@ class BrowserScraper(BaseScraper):
         check missed and the only surviving clue was a log line.
         """
         current_url = await get_current_url(self.page)
+        if is_bot_challenge_url(current_url):
+            raise self._bot_challenge_error()
 
         async def detected(result: LoginResult) -> LoginResult:
             if result == LoginResult.SUCCESS:

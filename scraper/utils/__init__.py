@@ -22,6 +22,7 @@ from scraper.utils.fetch import (
 )
 from scraper.utils.navigation import (
     get_current_url,
+    is_bot_challenge_url,
     wait_for_navigation,
     wait_for_redirect,
     wait_for_url,
@@ -61,6 +62,7 @@ __all__ = [
     "fetch_post",
     "fetch_post_within_page",
     "get_current_url",
+    "is_bot_challenge_url",
     "wait_for_navigation",
     "wait_for_redirect",
     "wait_for_url",

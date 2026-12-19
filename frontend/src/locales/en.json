@@ -1450,6 +1450,7 @@
       "NO_ACCOUNTS": "Sign-in worked, but the provider returned no accounts.",
       "INIT_ERROR": "Syncing could not start on this computer. The technical detail below says why.",
       "BROWSER_NOT_FOUND": "Syncing this provider needs Google Chrome or Microsoft Edge. Install one of them and try again.",
+      "AUTOMATION_BLOCKED": "The provider's website stopped the sync with a bot-protection check before sign-in. Your login details are fine. It may work again later.",
       "GENERAL_ERROR": "Syncing failed for an unexpected reason. The technical detail below is what the provider reported."
     },
     "viewDetails": "View Details",

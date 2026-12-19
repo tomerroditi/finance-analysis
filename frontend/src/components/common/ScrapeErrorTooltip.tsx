@@ -33,6 +33,7 @@ const KNOWN_ERROR_TYPES = [
   "NO_ACCOUNTS",
   "INIT_ERROR",
   "BROWSER_NOT_FOUND",
+  "AUTOMATION_BLOCKED",
 ] as const;
 
 /** Gap between the icon and the panel, and the panel and the viewport edge. */
