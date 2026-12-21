@@ -12,6 +12,14 @@ on:
 permissions:
   contents: read
 
+# One release at a time. Two merges seconds apart used to run side by side,
+# and the second computed the version the first had just tagged ("tag
+# 'v2.17.2' already exists"). Together with checking out the tip of main
+# below, a run that waited its turn sees the previous bump and moves past it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   get-version:
     runs-on: ubuntu-latest
@@ -23,6 +31,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Get version from pyproject.toml
         id: get-version
@@ -47,6 +57,7 @@ jobs:
         with:
           token: "${{ secrets.PERSONAL_ACCESS_TOKEN }}"
           fetch-depth: 0
+          ref: main
 
       - name: Set up Node 20
         uses: actions/setup-node@v7

@@ -105,6 +105,10 @@ Feature branches target **`main`**. Branch off `main`, merge back into `main`.
   release. Use `chore:`/`docs:`/`refactor:`/`test:`/`style:` when a change
   should not bump the version.
 
+Releases run one at a time (`concurrency: release`) and always bump the tip of `main`,
+not the commit that triggered them. Side by side, two merges seconds apart computed the
+same version and the second failed on the tag the first had just pushed.
+
 If a release fails partway (e.g. the NSIS step), do not retry by
 force-pushing. Open a follow-up PR with a `fix:` commit and merge that.
 
