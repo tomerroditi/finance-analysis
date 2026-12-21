@@ -55,6 +55,7 @@ class TestScrapeLaunchRouteThroughThreadpool:
 
         mock_history_repo = MagicMock()
         mock_history_repo.IN_PROGRESS = "in_progress"
+        mock_history_repo.get_last_successful_scrape_date.return_value = None
         mock_history_repo.record_scrape_start.return_value = 42
 
         @contextmanager
@@ -83,8 +84,6 @@ class TestScrapeLaunchRouteThroughThreadpool:
                     "service": "banks",
                     "provider": "onezero",
                     "account": "Acc",
-                    # Pass a period so the start date is computed directly and
-                    # the (mocked) history lookup isn't needed.
                     "scraping_period_days": 30,
                 },
             )

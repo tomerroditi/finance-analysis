@@ -17,6 +17,11 @@ logger = logging.getLogger(__name__)
 # as an OTP code. Kept in sync with ``ScraperAdapter.CANCEL``.
 OTP_CANCEL_SENTINEL = "cancel"
 
+# How long cleanup may take. The scrape's own time limit stops counting once
+# the data is in, so a browser that never closes would otherwise keep the
+# account locked until the app restarts.
+TERMINATE_TIMEOUT_SECONDS = 15
+
 
 class OtpCanceledError(Exception):
     """Raised when the user cancels the interactive OTP flow.
@@ -194,9 +199,17 @@ class BaseScraper(ABC):
         """
 
     async def _safe_terminate(self, success: bool) -> None:
-        """Call terminate with exception suppression."""
+        """Call terminate within its time limit, with exception suppression."""
         try:
-            await self.terminate(success)
+            await asyncio.wait_for(
+                self.terminate(success), TERMINATE_TIMEOUT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                "Cleanup for %s did not finish within %s seconds",
+                self.provider,
+                TERMINATE_TIMEOUT_SECONDS,
+            )
         except Exception as e:
             logger.warning(
                 "Error during terminate for %s: %s", self.provider, e

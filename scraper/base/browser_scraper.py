@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 from playwright.async_api import Browser, Frame, Page, async_playwright
 
-from scraper.base.base_scraper import BaseScraper
+from scraper.base.base_scraper import BaseScraper, describe_exception
 from scraper.exceptions import AutomationBlockedError, BrowserNotFoundError
 from scraper.models.result import LoginResult
 from scraper.utils import (
@@ -18,11 +18,16 @@ from scraper.utils import (
     fill_input,
     get_current_url,
     is_bot_challenge_url,
-    wait_for_navigation,
+    navigate_after,
     wait_until_element_found,
 )
 
 logger = logging.getLogger(__name__)
+
+# Together these leave room, within TERMINATE_TIMEOUT_SECONDS, to stop the
+# Playwright driver, which also ends a browser that would not close.
+SCREENSHOT_TIMEOUT_MS = 3000
+BROWSER_CLOSE_TIMEOUT_SECONDS = 8
 
 LoginResultCheck = Union[str, re.Pattern, Callable[..., Awaitable[bool]]]
 
@@ -58,7 +63,14 @@ def _redact_url(url: str) -> str:
 
 @dataclass
 class LoginOptions:
-    """Configuration for the generic login flow."""
+    """Configuration for the generic login flow.
+
+    Submitting is expected to load a new page unless ``post_action`` says how
+    to tell the login ended; set ``submit_navigates`` when both hold, and the
+    ``post_action`` then runs on the new page. ``login_refused`` tells that the
+    site answered in place (an inline error on a wrong password), so the flow
+    need not wait out a navigation that will not come.
+    """
 
     login_url: str
     fields: list[dict[str, str]]
@@ -67,6 +79,8 @@ class LoginOptions:
     check_readiness: Optional[Callable[[], Awaitable[None]]] = None
     pre_action: Optional[Callable[[], Awaitable[Optional[Frame]]]] = None
     post_action: Optional[Callable[[], Awaitable[None]]] = None
+    submit_navigates: bool = False
+    login_refused: Optional[Callable[[], Awaitable[bool]]] = None
     user_agent: Optional[str] = None
     wait_until: str = "load"
 
@@ -312,16 +326,25 @@ class BrowserScraper(BaseScraper):
 
         # Submit
         self._emit_progress("submitting login form")
-        if callable(login_options.submit_button_selector):
-            await login_options.submit_button_selector()
-        else:
-            await click_button(active_frame, login_options.submit_button_selector)
 
-        # Post-action or wait for navigation
-        if login_options.post_action:
-            await login_options.post_action()
+        async def submit() -> None:
+            if callable(login_options.submit_button_selector):
+                await login_options.submit_button_selector()
+            else:
+                await click_button(
+                    active_frame, login_options.submit_button_selector
+                )
+
+        post_action = login_options.post_action
+        if post_action is None or login_options.submit_navigates:
+            left_login_page = await navigate_after(
+                self.page, submit, login_options.login_refused
+            )
         else:
-            await wait_for_navigation(self.page)
+            await submit()
+            left_login_page = True
+        if post_action is not None and left_login_page:
+            await post_action()
 
         # Detect login result
         self._emit_progress("detecting login result")
@@ -334,7 +357,8 @@ class BrowserScraper(BaseScraper):
         if not success and self.options.store_failure_screenshot_path:
             try:
                 await self.page.screenshot(
-                    path=self.options.store_failure_screenshot_path
+                    path=self.options.store_failure_screenshot_path,
+                    timeout=SCREENSHOT_TIMEOUT_MS,
                 )
                 logger.info(
                     "Failure screenshot saved to %s",
@@ -344,9 +368,14 @@ class BrowserScraper(BaseScraper):
                 logger.warning("Failed to take failure screenshot: %s", e)
 
         try:
-            await self.browser.close()
+            await asyncio.wait_for(
+                self.browser.close(), BROWSER_CLOSE_TIMEOUT_SECONDS
+            )
         except Exception as exc:
-            logger.warning("Failed to close browser during terminate: %s", exc)
+            logger.warning(
+                "Failed to close browser during terminate: %s",
+                describe_exception(exc),
+            )
         try:
             await self._playwright.stop()
         except Exception as exc:

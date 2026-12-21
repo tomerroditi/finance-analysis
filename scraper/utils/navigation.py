@@ -1,9 +1,16 @@
+import asyncio
+import logging
 import re
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 
 from playwright.async_api import Frame, Page
 
-from scraper.utils.waiting import wait_until
+from scraper.utils.waiting import wait_for_first, wait_until
+
+logger = logging.getLogger(__name__)
+
+_NAVIGATION_TIMEOUT_SECONDS = 30.0
+_REFUSAL_POLL_SECONDS = 0.25
 
 # Radware Bot Manager parks a client it has flagged on
 # "/<hash>/?ssa=…&ssc=<the page asked for>&ssk=botmanager_support@radware.com…",
@@ -27,11 +34,79 @@ def is_bot_challenge_url(url: str) -> bool:
     return bool(_BOT_CHALLENGE_URL_PATTERN.search(url or ""))
 
 
-async def wait_for_navigation(
-    page_or_frame: Page | Frame, wait_until_event: str = "load"
-) -> None:
-    """Wait for a navigation event (page load)."""
-    await page_or_frame.wait_for_load_state(wait_until_event)
+async def navigate_after(
+    page_or_frame: Page | Frame,
+    action: Callable[[], Awaitable[object]],
+    refused: Optional[Callable[[], Awaitable[bool]]] = None,
+    timeout: float = _NAVIGATION_TIMEOUT_SECONDS,
+) -> bool:
+    """Run an action and wait for the page it leads to.
+
+    This is puppeteer's ``waitForNavigation``. Playwright's
+    ``wait_for_load_state`` is not: called after a click it finds the page
+    being left already loaded and returns at once, so whatever is read next
+    comes from the old page. The navigation is therefore listened for from
+    before the action runs. A route change within the same document counts,
+    as it does in puppeteer.
+
+    Parameters
+    ----------
+    page_or_frame : Page | Frame
+        What is expected to navigate. For a frame, only its own navigations
+        count.
+    action : Callable[[], Awaitable[object]]
+        What triggers the navigation, e.g. a click. Its exceptions propagate.
+    refused : Callable[[], Awaitable[bool]], optional
+        Tells that the site answered without navigating (an inline error), so
+        that case need not run to the timeout. Polled; an exception from it
+        reads as "not yet", because the page can be replaced under a check.
+    timeout : float
+        Seconds to wait for the navigation to start.
+
+    Returns
+    -------
+    bool
+        True once the new page has loaded, False when nothing navigated.
+    """
+    target = getattr(page_or_frame, "main_frame", page_or_frame)
+    page = target.page
+    navigated = asyncio.Event()
+
+    def on_navigated(frame: Frame) -> None:
+        if frame == target:
+            navigated.set()
+
+    page.on("framenavigated", on_navigated)
+    try:
+        await action()
+        waits = [navigated.wait(), asyncio.sleep(timeout)]
+        if refused is not None:
+            waits.append(_poll_until_true(refused))
+        await wait_for_first(*waits)
+    finally:
+        page.remove_listener("framenavigated", on_navigated)
+
+    if not navigated.is_set():
+        return False
+    await target.wait_for_load_state("load")
+    return True
+
+
+async def _poll_until_true(check: Callable[[], Awaitable[bool]]) -> None:
+    """Return once ``check`` answers True, treating its errors as False.
+
+    Parameters
+    ----------
+    check : Callable[[], Awaitable[bool]]
+        The condition to poll.
+    """
+    while True:
+        try:
+            if await check():
+                return
+        except Exception as exc:
+            logger.debug("Check failed while waiting for a navigation: %s", exc)
+        await asyncio.sleep(_REFUSAL_POLL_SECONDS)
 
 
 async def get_current_url(

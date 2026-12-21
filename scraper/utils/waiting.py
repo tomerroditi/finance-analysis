@@ -65,8 +65,12 @@ async def wait_for_first(*coros: Awaitable) -> None:
         The awaitables to race against each other.
     """
     tasks = [asyncio.create_task(coro) for coro in coros]
-    done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-    for task in pending:
-        task.cancel()
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        # Also when the race itself is cancelled: ``asyncio.wait`` leaves its
+        # tasks running, and a poller would go on for good.
+        for task in tasks:
+            task.cancel()
     for task in done:
         task.exception()  # consume so asyncio doesn't warn about unretrieved errors

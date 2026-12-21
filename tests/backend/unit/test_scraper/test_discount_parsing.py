@@ -48,6 +48,14 @@ class TestDiscountConvertTransactions:
         assert txn.identifier == "456789"
         assert txn.description == "משיכת מזומן"
 
+    def test_string_amount_becomes_a_number(self):
+        """An amount sent as text is parsed, not passed on as text."""
+        result = _convert_transactions(
+            [_raw_txn(OperationAmount="-1,150.75")], TransactionStatus.COMPLETED
+        )
+        assert result[0].original_amount == -1150.75
+        assert result[0].charged_amount == -1150.75
+
     def test_status_is_taken_from_argument(self):
         """The caller-provided status is stamped onto every transaction."""
         result = _convert_transactions(

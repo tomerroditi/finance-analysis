@@ -108,10 +108,19 @@ class TestResend2FACodeRateLimited:
 class TestResend2FACodeFallbackRestart:
     """Providers that can't resend fall back to abort + relaunch."""
 
-    def test_not_supported_aborts_and_restarts(self, service):
-        """ResendNotSupportedError → abort old process, start a new one, 'restarted'."""
+    @pytest.mark.parametrize(
+        "otp_hook, notify", [(None, False), (MagicMock(), True)],
+        ids=["started-by-hand", "automatic-sync"],
+    )
+    def test_not_supported_aborts_and_restarts(self, service, otp_hook, notify):
+        """ResendNotSupportedError → abort old process, start a new one, 'restarted'.
+
+        An automatic sync goes on asking for its code by push: nobody is
+        looking at the page the new request would show on.
+        """
         adapter = MagicMock()
         adapter.process_id = 100
+        adapter.on_otp_requested = otp_hook
         adapter.resend_otp = AsyncMock(side_effect=ResendNotSupportedError("nope"))
         ss._active_scrapers[scraper_registry_key(False, "banks", "hapoalim", "Acc")] = adapter
 
@@ -124,5 +133,7 @@ class TestResend2FACodeFallbackRestart:
 
         abort.assert_called_once_with(100)
         # Relaunch with no period → auto start date (period arg omitted / None).
-        start.assert_called_once_with("banks", "hapoalim", "Acc")
+        start.assert_called_once_with(
+            "banks", "hapoalim", "Acc", notify_otp=notify
+        )
         assert result == {"status": "restarted", "process_id": 101}

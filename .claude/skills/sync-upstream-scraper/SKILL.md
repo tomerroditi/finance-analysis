@@ -137,12 +137,12 @@ TS to Python patterns:
 - `fetchPostWithinPage(page, url, data)` -> `fetch_post_within_page(self.page, url, data)`
 - `waitUntilElementFound(page, sel)` -> `wait_until_element_found(self.page, sel)`
 - `page.evaluate(...)` -> `await self.page.evaluate(...)`
-- `page.waitForNavigation()` -> `await self.page.wait_for_navigation()`
+- `page.waitForNavigation()` after a click -> wrap the click: `await navigate_after(self.page, lambda: click_button(self.page, sel))` (from `scraper/utils/navigation`). It returns False when nothing navigated. Never `wait_for_load_state()` after the click: the old page is already loaded, so it returns at once and the next read comes from the old page. In a login flow it is `LoginOptions(submit_navigates=True)` (the default when there is no `post_action`)
 - `moment(date).format('YYYYMMDD')` -> `date.strftime('%Y%m%d')`
 
 Puppeteer to Playwright:
 - `page.$eval(sel, fn)` -> `page_eval(self.page, sel, fn)` (from `scraper/utils/browser`)
-- `page.$$eval(sel, fn)` -> `page_eval_all(self.page, sel, fn)`
+- `page.$$eval(sel, fn)` -> `self.page.eval_on_selector_all(sel, fn)`; `page_eval_all` swallows errors and answers `[]`, so use it for labels and messages only, never to read a transactions table
 - `page.type(sel, text)` -> `await self.page.fill(sel, text)` or `_type_like_human()`
 - `{ waitUntil: 'networkidle0' }` -> `wait_until="networkidle"`
 

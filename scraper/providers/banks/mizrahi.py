@@ -1,18 +1,22 @@
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
 from scraper.base import BrowserScraper, LoginOptions
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
 from scraper.utils import (
+    click_button,
     fetch_post_within_page,
-    page_eval_all,
     parse_int_identifier,
     parse_provider_date,
     to_amount,
@@ -141,15 +145,16 @@ async def _convert_transactions(
             else TransactionStatus.COMPLETED
         )
 
+        amount = to_amount(row.get("MC02SchumEZ"))
         results.append(
             Transaction(
                 type=TransactionType.NORMAL,
                 identifier=_get_transaction_identifier(row),
                 date=date_iso,
                 processed_date=date_iso,
-                original_amount=row.get("MC02SchumEZ", 0),
+                original_amount=amount,
                 original_currency=SHEKEL_CURRENCY,
-                charged_amount=row.get("MC02SchumEZ", 0),
+                charged_amount=amount,
                 description=row.get("MC02TnuaTeurEZ", ""),
                 status=status,
             )
@@ -184,13 +189,11 @@ async def _extract_pending_transactions(frame) -> list[Transaction]:
     list[Transaction]
         Parsed pending transaction objects.
     """
-    rows = await page_eval_all(
-        frame,
+    rows = await frame.eval_on_selector_all(
         "tr.rgRow, tr.rgAltRow",
         """trs => trs.map(tr =>
             Array.from(tr.querySelectorAll('td'), td => td.textContent || '')
         )""",
-        [],
     )
 
     transactions: list[Transaction] = []
@@ -369,6 +372,10 @@ class MizrahiScraper(BrowserScraper):
     async def _get_pending_transactions(self) -> list[Transaction]:
         """Fetch pending transactions from the pending iframe.
 
+        A frame that breaks while it is read is reported through
+        ``extras["pending_incomplete"]``, so that ingestion does not take the
+        missing rows for settled ones and delete them.
+
         Returns
         -------
         list[Transaction]
@@ -389,10 +396,14 @@ class MizrahiScraper(BrowserScraper):
 
         try:
             await wait_until_element_found(frame, PENDING_TRX_IDENTIFIER_ID)
-        except Exception:
+            return await _extract_pending_transactions(frame)
+        except PlaywrightTimeoutError:
+            # Also how the page looks when nothing is pending.
             return []
-
-        return await _extract_pending_transactions(frame)
+        except PlaywrightError as exc:
+            logger.warning("Mizrahi pending transactions could not be read: %s", exc)
+            self.extras["pending_incomplete"] = True
+            return []
 
     async def _fetch_account(self) -> AccountResult:
         """Fetch transactions for the currently selected account.
@@ -410,15 +421,17 @@ class MizrahiScraper(BrowserScraper):
             }}"""
         )
 
-        await wait_until_element_found(
-            self.page, f'a[href*="{TRANSACTIONS_PAGE}"]'
-        )
-        await self.page.evaluate(
-            f"""() => {{
-                const el = document.querySelector('a[href*="{TRANSACTIONS_PAGE}"]');
-                if (el) el.click();
-            }}"""
-        )
+        transactions_link = f'a[href*="{TRANSACTIONS_PAGE}"]'
+        await wait_until_element_found(self.page, transactions_link)
+
+        # The bank serves the page's own transactions request from one of two
+        # addresses, so both are listened for at once and from before the
+        # click: waiting for them in turn missed whichever came second.
+        async with self.page.expect_request(
+            lambda r: r.url in TRANSACTIONS_REQUEST_URLS
+        ) as request_info:
+            await click_button(self.page, transactions_link)
+        request = await request_info.value
 
         # Get account number
         account_number_el = await self.page.query_selector(
@@ -433,43 +446,23 @@ class MizrahiScraper(BrowserScraper):
         if not account_number:
             raise Exception("Account number not found")
 
-        # Wait for and intercept transaction request
+        # Repeat the page's own request over the wanted dates
         start_date = _get_start_moment(self.options.start_date)
 
-        response = None
-        api_headers: dict[str, str] = {}
+        post_data = json.loads(request.post_data or "{}")
+        post_data["inFromDate"] = start_date.strftime(DATE_FORMAT)
+        post_data["inToDate"] = date.today().strftime(DATE_FORMAT)
+        if "table" in post_data:
+            post_data["table"]["maxRow"] = MAX_ROWS_PER_REQUEST
 
-        for url in TRANSACTIONS_REQUEST_URLS:
-            try:
-                request = await self.page.wait_for_event(
-                    "request",
-                    predicate=lambda r, u=url: r.url == u,
-                    timeout=15000,
-                )
+        api_headers = {
+            "mizrahixsrftoken": request.headers.get("mizrahixsrftoken", ""),
+            "Content-Type": request.headers.get("content-type", "application/json"),
+        }
 
-                import json
-
-                post_data = json.loads(request.post_data or "{}")
-                post_data["inFromDate"] = start_date.strftime(DATE_FORMAT)
-                post_data["inToDate"] = date.today().strftime(DATE_FORMAT)
-                if "table" in post_data:
-                    post_data["table"]["maxRow"] = MAX_ROWS_PER_REQUEST
-
-                api_headers = {
-                    "mizrahixsrftoken": request.headers.get(
-                        "mizrahixsrftoken", ""
-                    ),
-                    "Content-Type": request.headers.get(
-                        "content-type", "application/json"
-                    ),
-                }
-
-                response = await fetch_post_within_page(
-                    self.page, url, post_data, api_headers
-                )
-                break
-            except Exception:
-                continue
+        response = await fetch_post_within_page(
+            self.page, request.url, post_data, api_headers
+        )
 
         if not response or response.get("header", {}).get("success") is False:
             msg = ""

@@ -7,12 +7,14 @@ import uuid
 from datetime import date, timedelta
 
 from scraper.base import BrowserScraper
+from scraper.exceptions import ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
 from scraper.utils import (
     fetch_get_within_page,
     parse_provider_date,
+    to_amount,
     wait_until,
     wait_until_element_found,
 )
@@ -72,7 +74,7 @@ def _convert_transactions(txns: list[dict]) -> list[Transaction]:
     for txn in txns:
         is_outbound = txn.get("eventActivityTypeCode") == 2
 
-        event_amount = txn.get("eventAmount", 0)
+        event_amount = to_amount(txn.get("eventAmount"))
         amount = -event_amount if is_outbound else event_amount
 
         memo = ""
@@ -184,7 +186,13 @@ async def _fetch_poalim_xsrf_within_page(page, url: str, page_uuid: str):
     Returns
     -------
     dict or None
-        Parsed JSON response, or None on failure.
+        Parsed JSON response, or None when the bank answered 204 (no content).
+
+    Raises
+    ------
+    ScraperError
+        If the bank answered with an HTTP error status. Its error bodies are
+        JSON too, so without this one reads as an account with no activity.
     """
     cookies = await page.context.cookies()
     xsrf_cookie = next(
@@ -206,8 +214,8 @@ async def _fetch_poalim_xsrf_within_page(page, url: str, page_uuid: str):
                     credentials: 'include',
                     headers: headers,
                 });
-                if (response.status === 204) return { __data: null };
-                return { __data: await response.text() };
+                if (response.status === 204) return { __data: null, __status: 204 };
+                return { __data: await response.text(), __status: response.status };
             } catch (e) {
                 return { __error: e.message };
             }
@@ -217,6 +225,9 @@ async def _fetch_poalim_xsrf_within_page(page, url: str, page_uuid: str):
         raise Exception(
             f"fetchPoalimXSRFWithinPage error: {result['__error']}, url: {url}"
         )
+    status = result["__status"]
+    if status >= 400:
+        raise ScraperError(f"Hapoalim answered HTTP {status} to {page_uuid}")
     text = result.get("__data")
     if text is None:
         return None
@@ -300,6 +311,11 @@ async def _get_account_transactions(
     -------
     list[Transaction]
         Converted transaction objects.
+
+    Raises
+    ------
+    ScraperError
+        If the bank's reply carries no transaction list.
     """
     txns_url = (
         f"{api_site_url}/current-account/transactions"
@@ -313,18 +329,20 @@ async def _get_account_transactions(
         page, txns_url, "/current-account/transactions"
     )
 
-    final_result = txns_result
-    if (
-        additional_transaction_information
-        and txns_result
-        and txns_result.get("transactions")
-    ):
-        final_result = await _get_extra_scrap(
+    if txns_result is None:
+        return []
+    if "transactions" not in txns_result:
+        raise ScraperError(
+            "Hapoalim's transactions reply has no transaction list "
+            f"(it has: {', '.join(sorted(txns_result)) or 'nothing'})"
+        )
+
+    if additional_transaction_information and txns_result["transactions"]:
+        txns_result = await _get_extra_scrap(
             txns_result, base_url, page, account_number
         )
 
-    transactions = final_result.get("transactions", []) if final_result else []
-    return _convert_transactions(transactions)
+    return _convert_transactions(txns_result["transactions"] or [])
 
 
 async def _get_account_balance(
@@ -541,8 +559,8 @@ class HapoalimScraper(BrowserScraper):
         digits = (otp_code or "").strip()
         if len(digits) != OTP_LENGTH or not digits.isdigit():
             logger.error(
-                "Hapoalim OTP must be %d digits, got %r",
-                OTP_LENGTH, otp_code,
+                "Hapoalim OTP must be %d digits, got %d characters",
+                OTP_LENGTH, len(digits),
             )
             return self._fail_login(
                 LoginResult.UNKNOWN_ERROR,

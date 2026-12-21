@@ -18,8 +18,8 @@ from scraper.utils import (
     fill_input,
     page_eval_all,
     sleep,
+    to_amount,
     wait_for_first,
-    wait_for_navigation,
     wait_until_element_found,
 )
 
@@ -90,15 +90,16 @@ def _extract_transactions_from_page(
         except (ValueError, AttributeError):
             date_iso = str(date_utc)
 
+        amount = to_amount(raw.get("Amount"))
         results.append(
             Transaction(
                 type=TransactionType.NORMAL,
                 status=status,
                 date=date_iso,
                 processed_date=date_iso,
-                original_amount=raw.get("Amount", 0),
+                original_amount=amount,
                 original_currency=SHEKEL_CURRENCY,
-                charged_amount=raw.get("Amount", 0),
+                charged_amount=amount,
                 description=raw.get("Description", ""),
                 identifier=raw.get("ReferenceNumberLong"),
                 memo=raw.get("AdditionalData") or None,
@@ -121,7 +122,7 @@ async def _navigate_to_login(page) -> None:
     """
     logger.debug("Navigating directly to login page: %s", LOGON_URL)
     await page.goto(LOGON_URL)
-    await wait_for_navigation(page, "networkidle")
+    await page.wait_for_load_state("networkidle")
     await asyncio.gather(
         wait_until_element_found(
             page, 'input[placeholder="\u05e9\u05dd \u05de\u05e9\u05ea\u05de\u05e9"]', only_visible=True

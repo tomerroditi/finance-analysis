@@ -15,7 +15,7 @@ from scraper.models.transaction import (
     TransactionType,
 )
 from scraper.utils import (
-    fetch_get_within_page,
+    fetch_get_with_retry,
     filter_old_transactions,
     fix_installments,
     get_all_months,
@@ -308,11 +308,10 @@ async def _fetch_accounts(
     await random_delay(
         RATE_LIMIT_SLEEP_BETWEEN, RATE_LIMIT_SLEEP_BETWEEN + RATE_LIMIT_SLEEP_JITTER
     )
-    data = await fetch_get_within_page(page, data_url, ignore_errors=True)
+    data = await fetch_get_with_retry(page, data_url)
 
     if (
-        data
-        and isinstance(data.get("Header"), dict)
+        isinstance(data.get("Header"), dict)
         and data["Header"].get("Status") == "1"
         and data.get("DashboardMonthBean")
     ):
@@ -341,6 +340,10 @@ async def _fetch_transactions_for_month(
     month_date: date,
 ) -> dict[str, dict]:
     """Fetch transactions for all cards for a single month.
+
+    A card the reply lists no charges for is still returned, with an empty
+    list: it was scraped, and a login whose cards are all idle is not a login
+    that returned nothing.
 
     Parameters
     ----------
@@ -372,48 +375,45 @@ async def _fetch_transactions_for_month(
     await random_delay(
         RATE_LIMIT_SLEEP_BETWEEN, RATE_LIMIT_SLEEP_BETWEEN + RATE_LIMIT_SLEEP_JITTER
     )
-    data = await fetch_get_within_page(page, data_url, ignore_errors=True)
+    data = await fetch_get_with_retry(page, data_url)
 
     if (
-        data
-        and isinstance(data.get("Header"), dict)
+        isinstance(data.get("Header"), dict)
         and data["Header"].get("Status") == "1"
         and data.get("CardsTransactionsListBean")
     ):
         account_txns: dict[str, dict] = {}
         for account in accounts:
             index_key = f"Index{account['index']}"
-            txn_groups_data = data["CardsTransactionsListBean"].get(index_key, {})
-            current_card_txns = txn_groups_data.get("CurrentCardTransactions", [])
+            txn_groups_data = data["CardsTransactionsListBean"].get(index_key) or {}
 
-            if current_card_txns:
-                all_txns: list[Transaction] = []
-                for txn_group in current_card_txns:
-                    israel_txns = txn_group.get("txnIsrael", [])
-                    if israel_txns:
-                        converted = _convert_transactions(
-                            israel_txns, account["processed_date"]
-                        )
-                        all_txns.extend(converted)
+            all_txns: list[Transaction] = []
+            for txn_group in txn_groups_data.get("CurrentCardTransactions") or []:
+                israel_txns = txn_group.get("txnIsrael", [])
+                if israel_txns:
+                    converted = _convert_transactions(
+                        israel_txns, account["processed_date"]
+                    )
+                    all_txns.extend(converted)
 
-                    abroad_txns = txn_group.get("txnAbroad", [])
-                    if abroad_txns:
-                        converted = _convert_transactions(
-                            abroad_txns, account["processed_date"]
-                        )
-                        all_txns.extend(converted)
+                abroad_txns = txn_group.get("txnAbroad", [])
+                if abroad_txns:
+                    converted = _convert_transactions(
+                        abroad_txns, account["processed_date"]
+                    )
+                    all_txns.extend(converted)
 
-                if not options.combine_installments:
-                    all_txns = fix_installments(all_txns)
-                all_txns = filter_old_transactions(
-                    all_txns, start_date, options.combine_installments
-                )
+            if not options.combine_installments:
+                all_txns = fix_installments(all_txns)
+            all_txns = filter_old_transactions(
+                all_txns, start_date, options.combine_installments
+            )
 
-                account_txns[account["account_number"]] = {
-                    "account_number": account["account_number"],
-                    "index": account["index"],
-                    "txns": all_txns,
-                }
+            account_txns[account["account_number"]] = {
+                "account_number": account["account_number"],
+                "index": account["index"],
+                "txns": all_txns,
+            }
 
         return account_txns
 
@@ -446,11 +446,14 @@ async def _fetch_all_transactions(
     """
     future_months = options.future_months_to_scrape
     all_months = get_all_months(start_date, future_months)
+    # Months are fetched whole, so charges are kept from the first one's first
+    # day: a charge can post after a scrape that already covered its date.
+    keep_from = start_date.replace(day=1)
 
     results: list[dict[str, dict]] = []
     for month_date in all_months:
         result = await _fetch_transactions_for_month(
-            page, options, services_url, start_date, month_date
+            page, options, services_url, keep_from, month_date
         )
         results.append(result)
 

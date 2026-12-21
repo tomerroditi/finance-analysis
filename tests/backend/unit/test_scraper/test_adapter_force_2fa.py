@@ -4,6 +4,7 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from backend.errors import EntityNotFoundException
 from backend.scraper.adapter import ScraperAdapter
 from backend.services import credentials_service
 from backend.utils.db_path_cache import cache_key
@@ -22,10 +23,19 @@ class TestPersistRefreshedOtpToken:
     """Persist a fresh long-term token whenever a scrape produces one."""
 
     def test_persists_merged_credentials_on_forced_run(self):
-        """Forced run + fresh token → save_credentials with the merged creds."""
+        """Forced run + fresh token → save_credentials with the merged creds.
+
+        The stored fields win over the ones the scrape started with, so an
+        edit made while it ran is not undone.
+        """
         adapter = _adapter(force_2fa=True)
         scraper = SimpleNamespace(refreshed_otp_long_term_token="NEW")
         mock_repo = MagicMock()
+        mock_repo.get_credentials.return_value = {
+            "email": "edited",
+            "phoneNumber": "+1",
+            "password": "p",
+        }
         with patch(
             "backend.scraper.adapter.CredentialsRepository", return_value=mock_repo
         ), patch("backend.scraper.adapter.get_db_context") as mock_ctx:
@@ -35,9 +45,27 @@ class TestPersistRefreshedOtpToken:
         mock_repo.save_credentials.assert_called_once()
         args = mock_repo.save_credentials.call_args.args
         assert args[0:3] == ("banks", "onezero", "Acc")
-        saved = args[3]
-        assert saved["otpLongTermToken"] == "NEW"
-        assert saved["email"] == "e"  # original fields preserved (not wiped)
+        # No password: re-sending it would rewrite its Keyring entry.
+        assert args[3] == {
+            "email": "edited",
+            "phoneNumber": "+1",
+            "otpLongTermToken": "NEW",
+        }
+
+    def test_a_disconnected_account_is_not_brought_back(self):
+        """Nothing is saved for an account deleted while its scrape ran."""
+        adapter = _adapter(force_2fa=False)
+        scraper = SimpleNamespace(refreshed_otp_long_term_token="NEW")
+        mock_repo = MagicMock()
+        mock_repo.get_credentials.side_effect = EntityNotFoundException("gone")
+        with patch(
+            "backend.scraper.adapter.CredentialsRepository", return_value=mock_repo
+        ), patch("backend.scraper.adapter.get_db_context") as mock_ctx:
+            mock_ctx.return_value.__enter__.return_value = MagicMock()
+            mock_ctx.return_value.__exit__.return_value = False
+            adapter._persist_refreshed_otp_token(scraper)
+
+        mock_repo.save_credentials.assert_not_called()
 
     def test_persists_on_a_first_connect_too(self):
         """An unforced run that mints a token still persists it.

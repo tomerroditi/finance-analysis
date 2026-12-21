@@ -5,6 +5,7 @@ import re
 from datetime import date, timedelta
 
 from scraper.base import BrowserScraper, LoginOptions
+from scraper.exceptions import ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus
@@ -15,10 +16,9 @@ from scraper.utils import (
     dropdown_select,
     element_present_on_page,
     fill_input,
-    page_eval_all,
+    navigate_after,
     parse_int_identifier,
     wait_for_first,
-    wait_for_navigation,
     wait_until_element_found,
 )
 
@@ -104,17 +104,15 @@ async def _get_transactions_table_headers(
     dict[str, int]
         Mapping of header text to column index.
     """
-    headers = await page_eval_all(
-        page,
+    headers = await page.eval_on_selector_all(
         f"#WorkSpaceBox #{table_type_id} tr[class='header'] th",
         """ths => ths.map((th, index) => ({
             text: th.innerText.trim(),
             index: index
         }))""",
-        [],
     )
 
-    return {h["text"]: h["index"] for h in (headers or [])}
+    return {h["text"]: h["index"] for h in headers}
 
 
 async def _extract_transactions_from_table(
@@ -141,8 +139,7 @@ async def _extract_transactions_from_table(
     txns: list[dict] = []
     headers = await _get_transactions_table_headers(page, table_type_id)
 
-    rows = await page_eval_all(
-        page,
+    rows = await page.eval_on_selector_all(
         f"#WorkSpaceBox #{table_type_id} tr[class]:not([class='header'])",
         """trs => trs.map(tr => ({
             id: tr.getAttribute('id') || '',
@@ -150,10 +147,9 @@ async def _extract_transactions_from_table(
                 tr.getElementsByTagName('td')
             ).map(td => td.innerText)
         }))""",
-        [],
     )
 
-    for row in rows or []:
+    for row in rows:
         row_id = row.get("id", "")
         tds = row.get("innerTds", [])
 
@@ -230,14 +226,23 @@ async def _search_by_dates(page, start_date: date) -> None:
         Playwright page instance.
     start_date : date
         Start date for filtering.
+
+    Raises
+    ------
+    ScraperError
+        If the search loads no results page: the rows on screen would be the
+        bank's default window rather than the requested one.
     """
     await dropdown_select(page, "select#ddlTransactionPeriod", "004")
     await wait_until_element_found(page, "select#ddlTransactionPeriod")
     await fill_input(
         page, "input#dtFromDate_textBox", start_date.strftime("%d/%m/%y")
     )
-    await click_button(page, "input#btnDisplayDates")
-    await wait_for_navigation(page)
+    searched = await navigate_after(
+        page, lambda: click_button(page, "input#btnDisplayDates")
+    )
+    if not searched:
+        raise ScraperError("The transaction search by dates loaded no results page")
 
 
 async def _get_account_number(page) -> str:

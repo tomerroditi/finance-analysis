@@ -68,6 +68,10 @@ class OneZeroMtlsError(Exception):
     """
 
 
+class OneZeroReplyError(Exception):
+    """The bank answered, but without the value the request was for."""
+
+
 GET_CUSTOMER = """
 query GetCustomer {
   customer {
@@ -730,25 +734,49 @@ def _extract_result_data(response: dict, key: str) -> any:
 
     Raises
     ------
-    Exception
+    OneZeroReplyError
         If the response is missing ``resultData`` or the requested key.
     """
     if not isinstance(response, dict):
-        raise Exception(f"Unexpected API response type: {type(response).__name__}")
+        raise OneZeroReplyError(
+            f"Unexpected API response type: {type(response).__name__}"
+        )
 
     result_data = response.get("resultData")
     if result_data is None:
         error_msg = response.get("errorMessage") or response.get("message") or ""
         error_code = response.get("errorCode") or response.get("resultCode") or ""
         detail = f" (code={error_code}, message={error_msg})" if error_code or error_msg else ""
-        raise Exception(f"API error — no resultData in response{detail}")
+        raise OneZeroReplyError(f"API error — no resultData in response{detail}")
 
     if key not in result_data:
-        raise Exception(
+        raise OneZeroReplyError(
             f"Missing '{key}' in resultData (keys: {list(result_data.keys())})"
         )
 
     return result_data[key]
+
+
+def _is_auth_rejection(error: Exception) -> bool:
+    """Tell the bank refusing the sign-in apart from not reaching the bank.
+
+    Only a refusal says anything about the stored token. A dropped connection,
+    a timeout or a server error leaves it as good as it was, and asking for a
+    code then sends an SMS nobody needs for a login that fails all the same.
+
+    Parameters
+    ----------
+    error : Exception
+        What opening the session raised.
+
+    Returns
+    -------
+    bool
+        True for an HTTP 400, 401 or 403, or a reply without the token.
+    """
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in (400, 401, 403)
+    return isinstance(error, OneZeroReplyError)
 
 
 def _is_sms_provider_block(error: httpx.HTTPStatusError) -> bool:
@@ -1113,6 +1141,8 @@ class OneZeroScraper(ApiScraper):
         InvalidOtpError
             When the bank rejects the typed verification code, so the run is
             recorded as ``INVALID_OTP`` rather than a generic failure.
+        AutomationBlockedError
+            When the bank's edge refuses the client, whatever the token.
         """
         try:
             otp_token = await self._resolve_otp_token()
@@ -1134,8 +1164,10 @@ class OneZeroScraper(ApiScraper):
 
         try:
             await self._open_session(otp_token)
+        except ScraperError:
+            raise
         except Exception as e:
-            if not self._stored_token_failed(otp_token):
+            if not (self._stored_token_failed(otp_token) and _is_auth_rejection(e)):
                 logger.error("Login failed: %s", e)
                 return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
             # The stored long-term token was rejected (expired or revoked).

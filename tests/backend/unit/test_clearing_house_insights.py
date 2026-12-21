@@ -69,6 +69,21 @@ class TestSyncInsuranceLoans:
         assert liability.is_paid_off
         assert liability.paid_off_date == "2029-01-15"
 
+    def test_a_later_loan_on_the_policy_gets_its_own_tag(self, db_session):
+        """Verify a new loan does not collide with the repaid one before it."""
+        service = LiabilitiesService(db_session)
+        service.sync_insurance_loans("7-925-053655", "KH", None, [{**LOAN, "balance": 0}])
+
+        created = service.sync_insurance_loans(
+            "7-925-053655", "KH", None, [{**LOAN, "received": "2026-02-01"}]
+        )
+
+        assert created == 1
+        assert {(loan.tag, bool(loan.is_paid_off)) for loan in _liabilities(db_session)} == {
+            ("Pension Loan 7-925-053655", True),
+            ("Pension Loan 7-925-053655 2026-02-01", False),
+        }
+
     def test_loans_without_an_amount_or_start_are_ignored(self, db_session):
         """Verify incomplete loan rows never create a liability."""
         LiabilitiesService(db_session).sync_insurance_loans(

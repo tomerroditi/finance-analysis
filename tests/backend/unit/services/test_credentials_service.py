@@ -1,5 +1,7 @@
 """Unit tests for CredentialsService functionality."""
 
+import sys
+
 import pytest
 from copy import deepcopy
 from unittest.mock import MagicMock
@@ -550,6 +552,61 @@ class TestRemoveData:
         svc.delete_credential("banks", "hapoalim", "Main", delete_data=True)
 
         assert PendingRefundsService(db_session).get_all_pending() == []
+
+
+class TestDeleteStopsTheRunningScrape:
+    """A scrape in flight must not write an account back after it is deleted."""
+
+    @pytest.mark.parametrize("delete_data", [False, True])
+    def test_scrape_is_aborted_before_anything_is_deleted(
+        self, db_session, monkeypatch, delete_data
+    ):
+        """Its rows and its refreshed token used to land after the delete."""
+        from backend.services.scraping_service import ScrapingService
+        from backend.services.transactions_service import TransactionsService
+
+        svc, _ = _seed_account(db_session, monkeypatch)
+        steps: list[str] = []
+        monkeypatch.setattr(
+            ScrapingService,
+            "abort_account_scrape",
+            lambda _self, *account: steps.append("abort " + "/".join(account)),
+        )
+        monkeypatch.setattr(
+            TransactionsService,
+            "delete_account_data",
+            lambda _self, *_account: steps.append("data") or {"transactions_deleted": 0},
+        )
+        monkeypatch.setattr(
+            svc.repository,
+            "delete_credentials",
+            lambda *_account: steps.append("credential"),
+        )
+
+        svc.delete_credential("banks", "hapoalim", "Main", delete_data=delete_data)
+
+        assert steps == [
+            "abort banks/hapoalim/Main",
+            *(["data"] if delete_data else []),
+            "credential",
+        ]
+
+    def test_delete_works_where_the_scraper_is_not_installed(
+        self, db_session, monkeypatch
+    ):
+        """The hosted demo has no Playwright, so its scraping module won't import."""
+        monkeypatch.setitem(sys.modules, "backend.services.scraping_service", None)
+        svc, _ = _seed_account(db_session, monkeypatch)
+        deleted: list[tuple[str, ...]] = []
+        monkeypatch.setattr(
+            svc.repository,
+            "delete_credentials",
+            lambda *account: deleted.append(account),
+        )
+
+        svc.delete_credential("banks", "hapoalim", "Main")
+
+        assert deleted == [("banks", "hapoalim", "Main")]
 
 
 class TestOneZeroPhoneValidation:

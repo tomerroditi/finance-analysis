@@ -339,6 +339,36 @@ class TestLogLinesCarryTheScrapeId:
         ), caplog.text
 
 
+class TestForeignChargesAreReported:
+    """A charge billed in another currency leaves a trace in the log.
+
+    Its amount is stored as it came, so the figures read it as shekels.
+    """
+
+    @staticmethod
+    def _warnings(caplog, *currencies) -> list[str]:
+        """Log one charge per currency and return the warnings it caused."""
+        import logging
+
+        charges = [_txn(charged_currency=currency) for currency in currencies]
+        with caplog.at_level(logging.WARNING, logger="backend.scraper.adapter"):
+            _adapter()._warn_about_foreign_charges(_result(*charges))
+        return [record.getMessage() for record in caplog.records]
+
+    def test_the_provider_and_the_currency_are_named(self, caplog):
+        """One line per currency, with how many charges it covers."""
+        warnings = self._warnings(caplog, "USD", "ILS", "USD", "EUR")
+
+        assert len(warnings) == 2
+        assert all("isracard" in line for line in warnings)
+        assert "2 transaction(s) billed in USD" in warnings[0]
+        assert "1 transaction(s) billed in EUR" in warnings[1]
+
+    def test_shekels_under_any_name_are_not_reported(self, caplog):
+        """Providers name the shekel in several ways, or not at all."""
+        assert self._warnings(caplog, "ILS", "NIS", "₪", 'ש"ח', None) == []
+
+
 class TestErrorTypeIsRecordedSeparately:
     """The failure category is stored beside the detail, not folded into it.
 
