@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { TrendingUp, TrendingDown, Scale, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { TrendingUp, TrendingDown, Scale, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { analyticsApi, type RefundMode } from "../../services/api";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
 import { useTranslation } from "react-i18next";
-import { formatCurrency, formatChange, formatCompactCurrency } from "../../utils/numberFormatting";
+import { formatCurrency, formatChange } from "../../utils/numberFormatting";
 import { CHART_COLORS, isTouchDevice } from "../../utils/chartStyle";
 import {
   allTimeKpi,
@@ -116,8 +116,8 @@ const DEFAULT_VISIBLE_PERIODS = 12;
 const LEDGER_COLUMNS = "max-content 1fr 1fr max-content";
 
 /**
- * What one KPI summary card shows: a headline figure with its caption, up to
- * two secondary figures, and the baseline its trend chip measures against.
+ * What one KPI summary card shows: a headline figure with its caption, and up
+ * to two secondary figures.
  * Both scopes fill the same shape — monthly with rolling averages, yearly
  * with per-year totals.
  */
@@ -125,8 +125,6 @@ type KpiSummary = {
   primary: number;
   primaryLabel: string;
   stats: { label: string; value: number }[];
-  trendBaseline: number;
-  trendTitle: string;
 };
 
 /**
@@ -371,8 +369,6 @@ export function IncomeExpensesCard() {
       { label: t("dashboard.mo6"), value: avg6 },
       { label: t("dashboard.mo12"), value: avg12 },
     ],
-    trendBaseline: avg12,
-    trendTitle: t("dashboard.avgTrendTitle"),
   });
 
   const yearlySummary = (kpi: YearlyKpi | null): KpiSummary => ({
@@ -383,8 +379,6 @@ export function IncomeExpensesCard() {
         : kpi.latest.year
       : t("dashboard.scopeYearly"),
     stats: (kpi?.earlier ?? []).map((y) => ({ label: y.year, value: y.value })),
-    trendBaseline: kpi?.baseline ?? 0,
-    trendTitle: kpi?.partial ? t("dashboard.yearTrendTitleYtd") : t("dashboard.yearTrendTitle"),
   });
 
   // The all-scope KPI is the window's own total. Its secondary figure is the
@@ -395,10 +389,6 @@ export function IncomeExpensesCard() {
     primary: kpi.total,
     primaryLabel: t(RANGE_LABEL_KEYS[range]),
     stats: [{ label: t("dashboard.perMonthAvg"), value: kpi.perMonth }],
-    // No like-for-like baseline exists for an all-time total — there is no
-    // earlier "all time" to compare it against — so the trend chip stays off.
-    trendBaseline: 0,
-    trendTitle: "",
   });
 
   const allIncome = useMemo(
@@ -853,8 +843,8 @@ function RangeChips({
 /**
  * The three KPI summary cards above the chart — income, expenses, and the net
  * between them. Compact and always side-by-side (one row at every width): the headline figure
- * leads (the 3-month average monthly, this year's total yearly), the other two
- * windows sit beneath, and a trend chip compares the headline to its baseline.
+ * leads (the 3-month average monthly, this year's total yearly) and the other
+ * two windows sit beneath for comparison.
  */
 function KpiCards({ income, expenses, net }: { income: KpiSummary; expenses: KpiSummary; net: KpiSummary }) {
   const { t } = useTranslation();
@@ -896,8 +886,7 @@ function KpiCard({
       className="rounded-xl border border-[var(--surface-light)] p-2.5 md:p-3.5"
       style={{ background: gradient }}
     >
-      {/* Wraps rather than truncating: three cards share a phone's row, and
-          the chip used to squeeze the label down to nothing. */}
+      {/* Wraps rather than truncating: three cards share a phone's row. */}
       <div className="flex flex-wrap items-center gap-1.5 mb-2">
         <div
           className="p-1 rounded-md flex-none"
@@ -905,14 +894,9 @@ function KpiCard({
         >
           <Icon size={13} />
         </div>
-        <span className="text-[11px] md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap me-auto">
+        <span className="text-[11px] md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap">
           {label}
         </span>
-        {/* An all-time total has no earlier all-time to measure against, and a
-            0% chip beside it would read as "flat" rather than "not asked". */}
-        {data.trendBaseline !== 0 && (
-          <TrendChip value={data.primary} baseline={data.trendBaseline} kind={kind} title={data.trendTitle} />
-        )}
       </div>
       <div
         data-testid="kpi-primary"
@@ -938,49 +922,6 @@ function KpiCard({
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * Trend pill comparing a recent average to a baseline. "Good" is direction-aware:
- * rising income or net is good, falling expenses is good — all render green.
- * The change is measured against the baseline's size, so a net that climbs
- * from a deficit still reads as a rise.
- */
-function TrendChip({
-  value,
-  baseline,
-  kind,
-  title,
-}: {
-  value: number;
-  baseline: number;
-  kind: KpiKind;
-  title: string;
-}) {
-  const d = baseline ? ((value - baseline) / Math.abs(baseline)) * 100 : 0;
-  const up = d >= 0.5;
-  const down = d <= -0.5;
-  const good = kind === "expense" ? down : up;
-  const bad = kind === "expense" ? up : down;
-  const Icon = up ? ArrowUp : down ? ArrowDown : Minus;
-  const cls = good
-    ? "text-emerald-400 bg-emerald-500/15"
-    : bad
-      ? "text-rose-400 bg-rose-500/15"
-      : "text-slate-400 bg-[var(--surface-light)]";
-  return (
-    <span
-      title={title}
-      dir="ltr"
-      className={`inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${cls}`}
-    >
-      <Icon size={11} strokeWidth={2.5} />
-      {/* A net sits near zero and can change sign, so a percentage of it says
-          nothing (a ₪400 baseline turns a ₪5K swing into "1366%"); the net
-          chip states the change in shekels instead. */}
-      {kind === "net" ? formatCompactCurrency(Math.abs(value - baseline)) : `${Math.abs(d).toFixed(1)}%`}
-    </span>
   );
 }
 
