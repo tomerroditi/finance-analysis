@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { describe, it, expect } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -8,7 +9,9 @@ const api = {} as { set: (value: string) => void };
 
 function Page({ name }: { name: string | null }) {
   const [value, setValue] = useEntryState(name, "initial");
-  api.set = setValue;
+  useEffect(() => {
+    Object.assign(api, { set: setValue });
+  }, [setValue]);
   return <p data-testid="value">{value}</p>;
 }
 

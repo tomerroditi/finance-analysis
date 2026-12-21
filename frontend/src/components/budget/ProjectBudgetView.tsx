@@ -118,7 +118,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   useEffect(() => {
     if (selectedProject || projectsStatus.length === 0) return;
     const firstOpen = projectsStatus.find((p: ProjectStatus) => !p.closed);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedProject((firstOpen ?? projectsStatus[0]).name);
   }, [projectsStatus, selectedProject, setSelectedProject]);
 
