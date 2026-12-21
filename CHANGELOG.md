@@ -1,3 +1,9 @@
+## v2.18.2 (2026-12-21)
+
+### Fix
+
+- **dashboard**: drop the trend badge from the Income & Expenses KPI cards (#478)
+
 ## v2.18.1 (2026-12-19)
 
 ### Fix
