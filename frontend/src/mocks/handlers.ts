@@ -321,6 +321,12 @@ export const mockFireProjection = {
   pension_income: [{ owner: "", age: 67, monthly: 6500 }],
 };
 
+const debtPoints = [
+  { date: "2026-01-01", balance: 485000 },
+  { date: "2026-02-01", balance: 482000 },
+  { date: "2026-03-01", balance: 480000 },
+];
+
 // ── Handlers ────────────────────────────────────────────────────────
 
 export const handlers = [
@@ -682,11 +688,10 @@ export const handlers = [
     HttpResponse.json([]),
   ),
   http.get("/api/liabilities/debt-over-time", () =>
-    HttpResponse.json([
-      { month: "2026-01", liabilities: { "Home Mortgage": 485000 } },
-      { month: "2026-02", liabilities: { "Home Mortgage": 482000 } },
-      { month: "2026-03", liabilities: { "Home Mortgage": 480000 } },
-    ]),
+    HttpResponse.json({
+      series: [{ name: "Home Mortgage", points: debtPoints }],
+      total: debtPoints,
+    }),
   ),
   http.get("/api/liabilities/detect-transactions", () =>
     HttpResponse.json({ receipt: null, payments: [] }),
