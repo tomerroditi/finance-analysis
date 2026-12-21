@@ -53,10 +53,25 @@ class TransactionUpdate(ApiRequestModel):
     source: str
 
 
+class SplitTagUpdate(ApiRequestModel):
+    """Partial update of a split part's tagging.
+
+    A field left out (or ``null``) is not touched; an empty string clears it.
+    """
+
+    category: str | None = None
+    tag: str | None = None
+
+
 class BulkTagUpdate(ApiRequestModel):
-    """Request body for tagging/editing several transactions of one source."""
+    """Request body for tagging/editing several transactions of one source.
+
+    ``split_ids`` are parts of split transactions of the same source; only
+    their category and tag are written.
+    """
 
     transaction_ids: list[int]
+    split_ids: list[int] = Field(default_factory=list)
     source: str
     category: str | None = None
     tag: str | None = None
@@ -174,6 +189,20 @@ def delete_transaction(
     return {"status": "success"}
 
 
+@router.put("/splits/{split_id}", response_model=TagWriteResponse)
+def update_split_part(
+    split_id: int, data: SplitTagUpdate, db: Session = Depends(get_database)
+) -> dict[str, Any]:
+    """Update the category and tag of one part of a split transaction."""
+    result = TransactionsService(db).update_split_tagging(
+        split_id, data.model_dump(exclude_none=True)
+    )
+    return {
+        "status": "success" if result["updated"] else "no_changes",
+        "refunds_retagged": result["refunds_retagged"],
+    }
+
+
 @router.post("/{unique_id}/split", response_model=StatusResponse)
 def split_transaction(
     unique_id: int, data: SplitRequest, db: Session = Depends(get_database)
@@ -214,6 +243,7 @@ def bulk_tag_transactions(
         data.account_name,
         data.date,
         data.amount,
+        data.split_ids,
     )
     return {"status": "success", "refunds_retagged": retagged}
 

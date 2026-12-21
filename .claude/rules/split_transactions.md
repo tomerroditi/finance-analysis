@@ -37,7 +37,9 @@ route -> TransactionsService.split_transaction()  -> TransactionsRepository.spli
 
 route -> TransactionsService.revert_split()       -> TransactionsRepository.revert_split()
                                                          -> source repo: update_transaction_by_unique_id()
-                                                         -> SplitTransactionsRepository.delete_all_splits_for_transaction()
+                                                         -> deletes the parent's slices
+
+route -> TransactionsService.update_split_tagging() -> SplitTransactionsRepository.update_tagging()
 ```
 
 **Rules:**
@@ -66,12 +68,29 @@ to read transactions for analysis. It:
 so the caller can choose to exclude them — this is occasionally useful for
 audit views but is **not** the default. KPIs always use the merged view.
 
-## Refunds
+## Editing a split transaction
 
-A pending refund can attach to a slice, not just to the original transaction.
-That's why `pending_refunds` records `source_type` (`"transaction"` or
-`"split"`) and `source_id` separately. Always honor `source_type` — a refund
-linked to a split must not reduce the parent's balance again.
+A part's category and tag are written on their own
+(`PUT /transactions/splits/{split_id}`, or `split_ids` in a bulk tag), and the
+refund money linked to the part follows it. The parent's `amount` is refused
+while the split stands — the parts add up to it.
+
+## What hangs off the parent
+
+- **Refunds.** A pending refund can attach to a slice, not just to the original
+  transaction. That's why `pending_refunds` records `source_type`
+  (`"transaction"` or `"split"`) and `source_id` separately. Always honor
+  `source_type` — a refund linked to a split must not reduce the parent's
+  balance again. One attached to the whole transaction is netted out of its
+  parts by size (`PendingRefundsService._share_over_parts`), since the parent
+  is not in the merged view. Splitting the *incoming* refund pins each link to
+  the part it covers (`pin_links_to_parts`).
+- **Budget month.** A move made on the whole transaction applies to every part
+  without one of its own (`BudgetMonthOverrideService.get_override_map`). The
+  first part moved by itself hands the parent's move down to all of them, so
+  one can be sent back alone.
+- **Holdings.** Splitting and reverting run inside `TransactionWriteEffects`,
+  because a part can name another investment than its parent did.
 
 ## Notes
 
