@@ -581,13 +581,11 @@ test.describe("Budget", () => {
     const bell = page.getByRole("button", { name: /Budget Alerts/i }).first();
     await expect(bell).toBeVisible();
 
-    // The settings control is a <label>, so scope to it.
     await page.locator('aside a[href="/settings"]').click();
-    const toggleRow = page
-      .locator("label", { hasText: "Budget Alerts" })
-      .first();
-    await expect(toggleRow).toBeVisible();
-    await toggleRow.click();
+    const toggle = page.getByRole("switch", { name: "Budget Alerts" });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
 
     await expect(page.getByRole("button", { name: /Budget Alerts/i })).toHaveCount(0);
   });
