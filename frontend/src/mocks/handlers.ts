@@ -654,6 +654,16 @@ export const handlers = [
   http.get("/api/liabilities/", () =>
     HttpResponse.json(mockLiabilities),
   ),
+  // Ahead of `/:id`, which would answer for them.
+  http.get("/api/liabilities/debt-over-time", () =>
+    HttpResponse.json({
+      series: [{ name: "Home Mortgage", points: debtPoints }],
+      total: debtPoints,
+    }),
+  ),
+  http.get("/api/liabilities/detect-transactions", () =>
+    HttpResponse.json({ has_receipt: false, receipt: null, payments: [] }),
+  ),
   http.get("/api/liabilities/:id", () =>
     HttpResponse.json(mockLiabilities[0]),
   ),
@@ -686,15 +696,6 @@ export const handlers = [
   ),
   http.get("/api/liabilities/:id/transactions", () =>
     HttpResponse.json([]),
-  ),
-  http.get("/api/liabilities/debt-over-time", () =>
-    HttpResponse.json({
-      series: [{ name: "Home Mortgage", points: debtPoints }],
-      total: debtPoints,
-    }),
-  ),
-  http.get("/api/liabilities/detect-transactions", () =>
-    HttpResponse.json({ receipt: null, payments: [] }),
   ),
 
   // ── Credentials API ──
