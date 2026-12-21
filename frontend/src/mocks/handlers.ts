@@ -347,13 +347,13 @@ export const handlers = [
   http.post("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
-  http.delete("/api/tagging/tags/:category/:name", () =>
+  http.delete("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
   http.put("/api/tagging/categories/:name", () =>
     HttpResponse.json({ status: "ok" }),
   ),
-  http.put("/api/tagging/tags/:category/:name", () =>
+  http.put("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
   http.post("/api/tagging/tags/relocate", () =>

@@ -136,8 +136,8 @@ test.describe("Investments — Keren Hishtalmut", () => {
       }
       if (seededTag) {
         await request.delete(
-          `${API_BASE}/tagging/tags/${encodeURIComponent("Investments")}/${encodeURIComponent(seededTag)}`,
-          { headers: DEMO_HEADERS },
+          `${API_BASE}/tagging/tags`,
+          { params: { category: "Investments", name: seededTag }, headers: DEMO_HEADERS },
         );
       }
     }
