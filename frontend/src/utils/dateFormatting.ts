@@ -57,6 +57,16 @@ export function formatMonthYear(date: string | Date): string {
 }
 
 /**
+ * Format a date with short month name and year (e.g., "Nov 2027")
+ * @param date - Date string (ISO format) or Date object
+ * @returns Formatted date string with abbreviated month name and year
+ */
+export function formatMonthYearShort(date: string | Date): string {
+  const dateObj = typeof date === "string" ? new Date(date) : date;
+  return format(dateObj, "MMM yyyy", getLocale());
+}
+
+/**
  * Format a "YYYY-MM" month key (or Date) compactly as numeric month + 2-digit
  * year (e.g., "06.26"). Parses the month key in local time to avoid the
  * UTC-midnight off-by-one that `new Date("2026-06")` produces in negative

@@ -8,7 +8,7 @@ Modules:
 - ``ledger`` — each goal's balance and free cash, month by month.
 - ``goals`` — goal CRUD, money in and out, fund, cover and transaction links.
 - ``read_models`` — the goal list, free cash, timeline and month view.
-- ``yearly`` — how much each year saved, against its target.
+- ``yearly`` — how much net worth grew each year, against its target.
 - ``core`` — the public ``SavingsGoalService`` class assembling the mixins.
 """
 

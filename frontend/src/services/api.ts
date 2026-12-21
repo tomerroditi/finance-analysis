@@ -1203,19 +1203,22 @@ export interface SavingsGoalTimelineMonth {
   goals: SavingsGoalTimelineGoal[];
 }
 
-/** One calendar year's savings: income minus spending, against its target. */
-export interface YearlySavingsYear {
+/** How much net worth grew in one calendar year, against its target. */
+export interface YearlyGrowthYear {
   year: number;
-  saved: number;
+  /** `put_aside` + `investment_growth`; negative when net worth fell. */
+  growth: number;
+  /** The part that came from earning more than was spent. */
+  put_aside: number;
+  /** The part that came from investments gaining or losing value. */
+  investment_growth: number;
   /** `null` until a target is set for the year. */
   target: number | null;
   is_current: boolean;
-  /** Every month on record that year, oldest first. */
-  months: { month: string; saved: number }[];
 }
 
 /** Where an even pace toward this year's target stands today. */
-export interface YearlySavingsPace {
+export interface YearlyGrowthPace {
   expected_by_today: number;
   /** Negative when behind. */
   ahead_by: number;
@@ -1223,12 +1226,16 @@ export interface YearlySavingsPace {
   months_left: number;
 }
 
-export interface YearlySavings {
+export interface YearlyGrowth {
   current_year: number;
   /** Oldest first; always includes the current year. */
-  years: YearlySavingsYear[];
+  years: YearlyGrowthYear[];
+  /** The part of this year's growth the goals still hold, waiting to be spent. */
+  in_goals: number;
+  /** This year's growth less `in_goals`; may be negative. */
+  left_after_goals: number;
   /** `null` while the current year has no target. */
-  pace: YearlySavingsPace | null;
+  pace: YearlyGrowthPace | null;
 }
 
 export interface SavingsGoalTimeline {
@@ -1305,10 +1312,10 @@ export const savingsGoalsApi = {
   cover: () => api.post<SavingsGoal[]>("/savings-goals/free-cash/cover"),
   getMonth: (year: number, month: number) =>
     api.get<SavingsGoalMonth>(`/savings-goals/month/${year}/${month}`),
-  getYearly: () => api.get<YearlySavings>("/savings-goals/yearly"),
+  getYearly: () => api.get<YearlyGrowth>("/savings-goals/yearly"),
   /** `null` clears the year's target. */
   setYearlyTarget: (year: number, targetAmount: number | null) =>
-    api.put<YearlySavings>(`/savings-goals/yearly/${year}/target`, {
+    api.put<YearlyGrowth>(`/savings-goals/yearly/${year}/target`, {
       target_amount: targetAmount,
     }),
   /** Month-end balances and changes. `months: 0` asks for the whole timeline. */

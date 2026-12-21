@@ -468,12 +468,12 @@ class SavingsGoalRepository:
                     yield goal, category_col, tags_col, tags
 
     def get_yearly_targets(self) -> dict[int, float]:
-        """Return every year's savings target as ``{year: target_amount}``."""
+        """Return every year's net worth growth target as ``{year: target_amount}``."""
         rows = self.db.execute(select(YearlySavingsTarget)).scalars().all()
         return {int(row.year): float(row.target_amount) for row in rows}
 
     def set_yearly_target(self, year: int, target_amount: float | None) -> None:
-        """Set a year's savings target; ``None`` clears it."""
+        """Set a year's net worth growth target; ``None`` clears it."""
         row = self.db.get(YearlySavingsTarget, year)
         if target_amount is None:
             if row is not None:

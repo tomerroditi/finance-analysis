@@ -51,7 +51,7 @@ class SavingsGoalUpdate(ApiRequestModel):
 
 
 class YearlySavingsTargetUpdate(ApiRequestModel):
-    """Request body for a year's savings target; ``None`` clears it."""
+    """Request body for a year's net worth growth target; ``None`` clears it."""
 
     target_amount: float | None = Field(None, gt=0)
 
@@ -172,9 +172,9 @@ def fund_goals(
 
 
 @router.get("/yearly")
-def get_yearly_savings(db: Session = Depends(get_database)) -> dict[str, Any]:
-    """Return how much each year saved, its target, and this year's pace."""
-    return SavingsGoalService(db).get_yearly_savings()
+def get_yearly_growth(db: Session = Depends(get_database)) -> dict[str, Any]:
+    """Return each year's net worth growth, its target, and this year's pace."""
+    return SavingsGoalService(db).get_yearly_growth()
 
 
 @router.put("/yearly/{year}/target")
@@ -183,7 +183,7 @@ def set_yearly_target(
     data: YearlySavingsTargetUpdate,
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
-    """Set or clear how much to save in ``year``; returns the yearly view."""
+    """Set or clear how much net worth should grow in ``year``."""
     return SavingsGoalService(db).set_yearly_target(year, data.target_amount)
 
 
