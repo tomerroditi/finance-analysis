@@ -4,11 +4,11 @@ import { useTranslation } from "react-i18next";
 import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
 import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 import { RuleSparkline } from "./RuleSparkline";
-import type { PendingRefund } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { bucketByMonth, type TrendTransaction } from "../../utils/budgetTrends";
 import { isAllTagsRule } from "../../utils/budgetRules";
 import { formatMonthCompact } from "../../utils/dateFormatting";
+import { rowKey } from "../../utils/rowAddress";
 
 interface ProjectBudgetRule {
   id: number;
@@ -38,11 +38,9 @@ interface ProjectBudgetListProps {
   monthKeys: string[];
   expandedRuleId: string | null;
   toggleExpand: (id: string) => void;
-  pendingRefundsMap: Map<string, PendingRefund>;
   includeSplitParents: boolean;
   onIncludeSplitParentsChange: (value: boolean) => void;
   onEditTagRule: (rule: ProjectBudgetRule) => void;
-  onTransactionUpdated?: () => void;
 }
 
 /**
@@ -58,11 +56,9 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
   monthKeys,
   expandedRuleId,
   toggleExpand,
-  pendingRefundsMap,
   includeSplitParents,
   onIncludeSplitParentsChange,
   onEditTagRule,
-  onTransactionUpdated,
 }) => {
   const { t } = useTranslation();
 
@@ -76,17 +72,18 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
 
   const otherTransactions = useMemo(() => {
     const allTransactions = projectTotalRule?.data || [];
-    const coveredIds = new Set<string | number | undefined>();
+    const covered = new Set<string>();
     tagRules.forEach((rule) => {
-      rule.data.forEach((tx) => coveredIds.add(tx.unique_id || tx.id));
+      rule.data.forEach((tx) => covered.add(rowKey(tx)));
     });
-    return allTransactions.filter((tx) => !coveredIds.has(tx.unique_id || tx.id));
+    return allTransactions.filter((tx) => !covered.has(rowKey(tx)));
   }, [projectTotalRule, tagRules]);
 
-  const otherTotal = otherTransactions.reduce(
-    (acc, tx) => acc + Math.abs(tx.amount || 0),
-    0,
-  );
+  // What the server's own figures count: refunds come off, and a split
+  // transaction is spent once, through its parts.
+  const otherTotal = otherTransactions
+    .filter((tx) => tx.type !== "split_parent")
+    .reduce((acc, tx) => acc - (tx.net_amount ?? tx.amount ?? 0), 0);
 
   return (
     <div className="space-y-1.5">
@@ -128,8 +125,6 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
               <TransactionCollapsibleList
                 transactions={item.data}
                 isOpen={expandedRuleId === String(item.rule.id)}
-                onTransactionUpdated={onTransactionUpdated}
-                pendingRefundsMap={pendingRefundsMap}
                 showSplitParentsFilter
                 includeSplitParents={includeSplitParents}
                 onIncludeSplitParentsChange={onIncludeSplitParentsChange}
@@ -166,8 +161,6 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
             <TransactionCollapsibleList
               transactions={otherTransactions}
               isOpen={expandedRuleId === "other_project_txs"}
-              onTransactionUpdated={onTransactionUpdated}
-              pendingRefundsMap={pendingRefundsMap}
               showSplitParentsFilter
               includeSplitParents={includeSplitParents}
               onIncludeSplitParentsChange={onIncludeSplitParentsChange}

@@ -1,21 +1,27 @@
 import React, { useState, useMemo } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Plus, Trash2, AlertCircle } from "lucide-react";
 import { transactionsApi } from "../../services/api";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
+import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { LoadingSpinner } from "../common/LoadingSpinner";
 import { Modal } from "../common/Modal";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { useNotify } from "../../context/DialogContext";
 import {
   budgetRefresh,
   patchBudgetForSplit,
+  wholeOf,
   type SplitPart,
 } from "../budget/budgetOptimistic";
 import { UNCHANGED_BY_ROW_WRITE, splitInTransactionLists } from "../../writePlans";
 import { NumberInput } from "../common/NumberInput";
+import { isOfSplit, wholeId } from "../../utils/rowAddress";
+import { splitSiblings } from "../../utils/splitParts";
+import type { Transaction } from "../../types/transaction";
 import {
   initialHalves,
   leftoverFor,
@@ -24,9 +30,9 @@ import {
 } from "./splitAmounts";
 
 interface SplitTransactionModalProps {
-  transaction: { id?: string | number; unique_id?: string | number; amount: number; source?: string; description?: string; desc?: string; category?: string; tag?: string };
+  /** The transaction to split, or any row of a split one to change its parts. */
+  transaction: Transaction;
   onClose: () => void;
-  onSuccess: () => void;
 }
 
 interface SplitItem {
@@ -41,26 +47,73 @@ let nextSplitId = 0;
 /** Generate a stable, unique id for a split row so React keys survive add/remove/reorder. */
 const makeSplitId = () => ++nextSplitId;
 
-export function SplitTransactionModal({
-  transaction,
-  onClose,
-  onSuccess,
-}: SplitTransactionModalProps) {
+const toSplitItem = (amount: number, row: Partial<Transaction>): SplitItem => ({
+  id: makeSplitId(),
+  amount,
+  category: row.category || "",
+  tag: row.tag || "",
+});
+
+/**
+ * Split a transaction into parts, or change the parts of one already split.
+ *
+ * Splitting again replaces every part, so the dialog opened on one part has
+ * to show all of them — and the list it was opened from may hold only some (a
+ * budget pool lists the parts it claims). They are read off the merged list.
+ */
+export function SplitTransactionModal({ transaction, onClose }: SplitTransactionModalProps) {
+  const { t } = useTranslation();
+  const qk = useQueryKeys();
+  const isEdit = isOfSplit(transaction);
+  const { data: rows, isError } = useQuery({
+    queryKey: qk.transactions.list(undefined, false),
+    queryFn: () => transactionsApi.getAll().then((res) => res.data as Transaction[]),
+    enabled: isEdit,
+  });
+
+  return (
+    <Modal
+      isOpen={true}
+      onClose={onClose}
+      title={t(isEdit ? "modals.split.editTitle" : "modals.split.title")}
+      titleId="split-transaction-title"
+      maxWidth="2xl"
+    >
+      {!isEdit ? (
+        <SplitForm transaction={transaction} parts={[]} onClose={onClose} />
+      ) : rows ? (
+        <SplitForm
+          transaction={transaction}
+          parts={splitSiblings(rows, transaction)}
+          onClose={onClose}
+        />
+      ) : isError ? (
+        <p className="p-6 text-center text-sm text-[var(--text-muted)]">{t("common.loadFailed")}</p>
+      ) : (
+        <LoadingSpinner />
+      )}
+    </Modal>
+  );
+}
+
+interface SplitFormProps extends SplitTransactionModalProps {
+  /** The parts the transaction is split into now; none for a new split. */
+  parts: Transaction[];
+}
+
+function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps) {
   const { t } = useTranslation();
   const notify = useNotify();
-  const originalAmount = Number(transaction.amount);
+  const isEdit = isOfSplit(transaction);
+  const whole = wholeOf(transaction);
+  const originalAmount = Number(whole.amount);
   const total = splitTotal(originalAmount);
   const [splits, setSplits] = useState<SplitItem[]>(() => {
+    if (currentParts.length > 0) {
+      return currentParts.map((part) => toSplitItem(splitTotal(part.amount), part));
+    }
     const [first, second] = initialHalves(total);
-    return [
-      {
-        id: makeSplitId(),
-        amount: first,
-        category: transaction.category || "",
-        tag: transaction.tag || "",
-      },
-      { id: makeSplitId(), amount: second, category: "", tag: "" },
-    ];
+    return [toSplitItem(first, whole), toSplitItem(second, {})];
   });
 
   const { createCategory, createTag } = useCategoryTagCreate();
@@ -101,10 +154,9 @@ export function SplitTransactionModal({
     meta: { reportsOwnError: true },
     mutationFn: ({ uniqueId, parts }: { uniqueId: string | number; parts: SplitPart[] }) =>
       transactionsApi.split(uniqueId, { source: transaction.source || "", splits: parts }),
-    onMutate: ({ uniqueId, parts }) => {
-      const parent = { source: transaction.source, unique_id: uniqueId };
-      const restoreLists = splitInTransactionLists(queryClient, parent, parts);
-      const budget = patchBudgetForSplit(queryClient, parent, parts);
+    onMutate: ({ parts }) => {
+      const restoreLists = splitInTransactionLists(queryClient, transaction, parts);
+      const budget = patchBudgetForSplit(queryClient, transaction, parts);
       onClose();
       return {
         restore: () => {
@@ -114,7 +166,6 @@ export function SplitTransactionModal({
         refresh: budgetRefresh(queryClient, budget, UNCHANGED_BY_ROW_WRITE),
       };
     },
-    onSuccess: () => onSuccess(),
     onError: (_error, _vars, context) => {
       context?.restore();
       notify.error(t("transactions.failedSplit"));
@@ -125,8 +176,8 @@ export function SplitTransactionModal({
     e.preventDefault();
     if (!isValid) return;
 
-    const uniqueId = transaction.unique_id;
-    if (uniqueId === undefined || uniqueId === null || uniqueId === "" || uniqueId === 0) {
+    const uniqueId = wholeId(transaction);
+    if (uniqueId === null) {
       console.error(
         "SplitTransactionModal: transaction.unique_id missing — refusing to fall back to external id, which would create orphan splits.",
         transaction,
@@ -146,13 +197,7 @@ export function SplitTransactionModal({
   };
 
   return (
-    <Modal
-      isOpen={true}
-      onClose={onClose}
-      title={t("modals.split.title")}
-      titleId="split-transaction-title"
-      maxWidth="2xl"
-    >
+    <>
         <div
           className="px-4 md:px-6 pb-2 text-sm text-[var(--text-muted)]"
           data-testid="split-summary"
@@ -162,6 +207,7 @@ export function SplitTransactionModal({
           {t(originalAmount < 0 ? "modals.split.expenseOf" : "modals.split.incomeOf", {
             amount: formatCurrency(total, 2),
           })}
+          {isEdit && <p className="mt-1 text-xs">{t("modals.split.editNote")}</p>}
         </div>
 
         <div className="p-4 md:p-6 overflow-y-auto flex-1">
@@ -293,10 +339,10 @@ export function SplitTransactionModal({
               disabled={!isValid}
               className="px-6 py-2 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all"
             >
-              {t("modals.split.title")}
+              {t(isEdit ? "common.save" : "modals.split.title")}
             </button>
           </div>
         </div>
-    </Modal>
+    </>
   );
 }

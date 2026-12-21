@@ -1,15 +1,14 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { consumeNavigationIntent } from "../utils/navigationIntents";
 import { useTranslation } from "react-i18next";
-import { transactionsApi, cashBalancesApi, taggingApi, type PendingRefund, type RefundLink } from "../services/api";
+import { transactionsApi, cashBalancesApi, taggingApi } from "../services/api";
 import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { useAppStore } from "../stores/appStore";
 import { TransactionsTable } from "../components/TransactionsTable";
 import RefundsView from "../components/transactions/RefundsView";
-import { pendingRefundsApi } from "../services/api";
 import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
 import { FilterPanel } from "../components/transactions/FilterPanel";
 import { useTransactionFilters } from "../hooks/useTransactionFilters";
@@ -28,6 +27,7 @@ import { useDemoMode } from "../context/DemoModeContext";
 import { prefetchRoute } from "../services/routePrefetch";
 import { rowsOfService } from "../writePlans";
 import type { Transaction } from "../types/transaction";
+import { isUncategorized } from "../utils/uncategorized";
 import { PendingButton } from "../components/common/PendingButton";
 
 /**
@@ -327,48 +327,7 @@ export function Transactions() {
     select: selectService,
   });
 
-  // Fetch pending refunds to know which transactions are already marked
-  const { data: pendingRefunds } = useQuery({
-    queryKey: qk.pendingRefunds.all(),
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-  });
-
-  // Create a map of pending refunds by source ID for quick lookup
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    if (!pendingRefunds) return map;
-
-    pendingRefunds.forEach((pr: PendingRefund) => {
-      const key = `${pr.source_table}_${pr.source_id}`;
-      map.set(key, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  // A refund transaction may fund multiple pending refunds — collect every
-  // link per transaction key.
-  const refundLinksMap = useMemo(() => {
-    const map = new Map<string, RefundLink[]>();
-    if (!pendingRefunds) return map;
-
-    pendingRefunds.forEach((pr: PendingRefund) => {
-      if (pr.links) {
-        pr.links.forEach((link: RefundLink) => {
-          const key = `${link.refund_source}_${link.refund_transaction_id}`;
-          const existing = map.get(key);
-          if (existing) {
-            existing.push(link);
-          } else {
-            map.set(key, [link]);
-          }
-        });
-      }
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  const uncategorizedCount =
-    transactions?.filter((tx) => !tx.category || tx.category === "Uncategorized").length ?? 0;
+  const uncategorizedCount = transactions?.filter(isUncategorized).length ?? 0;
 
   const { data: categoryIcons } = useQuery({
     queryKey: qk.tagging.icons(),
@@ -567,10 +526,8 @@ export function Transactions() {
                   transactions={phoneRows}
                   categoryIcons={categoryIcons}
                   isLoading={false}
-                  pendingRefundsMap={pendingRefundsMap}
-                  refundLinksMap={refundLinksMap}
                   initialOnlyUntagged={filterOnlyUntagged}
-                  key={filterOnlyUntagged ? "untagged" : "all"}
+                  onOnlyUntaggedChange={setFilterOnlyUntagged}
                   filterExtras={
                     <>
                       {(selectedService === "cash" || selectedService === "manual_investments") && (
@@ -600,10 +557,10 @@ export function Transactions() {
                   onIncludeSplitParentsChange={setIncludeSplitParents}
                   rowsPerPage={100}
                   rowsPerPageOptions={[10, 50, 100, 500, 1000]}
-                  pendingRefundsMap={pendingRefundsMap}
-                  refundLinksMap={refundLinksMap}
                   onlyUntagged={filterOnlyUntagged}
+                  onOnlyUntaggedChange={setFilterOnlyUntagged}
                   searchText={urlSearch}
+                  listKey={selectedService}
                   onAddTransaction={
                     (selectedService === "cash" || selectedService === "manual_investments")
                       ? () => setIsCreateModalOpen(true)

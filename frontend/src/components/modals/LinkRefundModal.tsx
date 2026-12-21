@@ -10,6 +10,7 @@ import { formatRecentDate } from "../../utils/dateFormatting";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
 import type { Transaction } from "../../types/transaction";
+import { rowKey } from "../../utils/rowAddress";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { linkErrorDetail, useLinkRefund } from "../../hooks/useLinkRefund";
 import { PendingButton } from "../common/PendingButton";
@@ -22,25 +23,15 @@ import {
   isRarelyARefund,
   matchRefund,
   remainingOf,
-  transactionKey,
   type RefundMatch,
 } from "../transactions/refunds/refundMatching";
-
-interface RefundTransactionInfo {
-  id: string | number;
-  source: string;
-  amount: number;
-  description: string;
-  category?: string | null;
-  tag?: string | null;
-  splitId?: number | null;
-}
 
 interface LinkRefundModalProps {
   isOpen: boolean;
   onClose: () => void;
-  // Mode 1: Linking a refund transaction TO a pending refund (from TransactionsTable)
-  refundTransaction?: RefundTransactionInfo;
+  // Mode 1: Linking incoming money (a transaction, or a part of a split one)
+  // TO a pending refund, from any transaction list
+  refundTransaction?: Transaction;
   // Mode 2: Linking a pending refund TO a refund transaction (from the Refunds view)
   pendingRefund?: PendingRefund;
 }
@@ -49,9 +40,6 @@ const incomingNewestFirst = (data: Transaction[]) =>
   data
     .filter((txn) => txn.amount > 0)
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
-
-const sameRow = (a: Transaction | null, b: Transaction) =>
-  !!a && transactionKey(a) === transactionKey(b) && (a.split_id ?? null) === (b.split_id ?? null);
 
 const CANDIDATE =
   "relative w-full rounded-xl border p-3 text-start transition-colors";
@@ -99,23 +87,9 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
 
   const allocations = useMemo(() => allocationsOf(allRefunds), [allRefunds]);
 
-  // Mode 1's transaction, shaped like a row so it is measured the same way.
-  const givenTxn = useMemo<Transaction | null>(
-    () =>
-      refundTransaction
-        ? {
-            unique_id: String(refundTransaction.id),
-            source: refundTransaction.source,
-            amount: refundTransaction.amount,
-            description: refundTransaction.description,
-            category: refundTransaction.category ?? undefined,
-            tag: refundTransaction.tag ?? undefined,
-            split_id: refundTransaction.splitId ?? null,
-            date: "",
-          }
-        : null,
-    [refundTransaction],
-  );
+  // Mode 1's money is the user's own pick, so its date rules no purchase out
+  // of the ranking the way it does when the app is the one suggesting.
+  const givenTxn = refundTransaction ? { ...refundTransaction, date: "" } : null;
   const givenTxnAvailable = givenTxn ? availableOf(givenTxn, allocations) : 0;
 
   const isLoading = isReverseMode ? isLoadingTransactions : isLoadingPending;
@@ -206,33 +180,10 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
 
   const handleLink = () => {
     if (linkAmount <= 0) return;
-    if (isReverseMode) {
-      if (!selectedTransaction || !pendingRefund) return;
-      void link(
-        {
-          pendingId: pendingRefund.id,
-          refundId: selectedTransaction.unique_id || selectedTransaction.id || 0,
-          refundSource: selectedTransaction.source || "unknown",
-          amount: linkAmount,
-          refundSplitId: selectedTransaction.split_id ?? null,
-        },
-        pendingRefund,
-        { category: selectedTransaction.category ?? null, tag: selectedTransaction.tag ?? null },
-      );
-    } else {
-      if (!selectedPending || !refundTransaction) return;
-      void link(
-        {
-          pendingId: selectedPending.id,
-          refundId: refundTransaction.id,
-          refundSource: refundTransaction.source,
-          amount: linkAmount,
-          refundSplitId: refundTransaction.splitId ?? null,
-        },
-        selectedPending,
-        { category: refundTransaction.category, tag: refundTransaction.tag },
-      );
-    }
+    const purchase = isReverseMode ? pendingRefund : selectedPending;
+    const refund = isReverseMode ? selectedTransaction : refundTransaction;
+    if (!purchase || !refund) return;
+    void link({ pendingId: purchase.id, refund, amount: linkAmount }, purchase);
   };
 
   const linkError = linkMutation.error ? linkErrorDetail(linkMutation.error) : null;
@@ -332,9 +283,10 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
             ) : (
               <div className="space-y-2">
                 {shownTransactionChoices.map(({ txn, available, match }, idx) => {
-                  const isSelected = sameRow(selectedTransaction, txn);
+                  const isSelected =
+                    !!selectedTransaction && rowKey(selectedTransaction) === rowKey(txn);
                   return (
-                    <React.Fragment key={`${transactionKey(txn)}_${txn.split_id ?? ""}`}>
+                    <React.Fragment key={rowKey(txn)}>
                       {idx === 0 && match && groupHeader(t("modals.linkRefund.suggestedHeader"), true)}
                       {suggestedTxnCount > 0 &&
                         idx === suggestedTxnCount &&

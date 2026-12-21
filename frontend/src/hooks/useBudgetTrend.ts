@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isTotalBudget } from "../components/budget/monthTransactions";
 import { budgetApi } from "../services/api";
 import { useQueryKeys } from "./useQueryKeys";
 
@@ -12,7 +13,7 @@ export interface BudgetTrendPoint {
 }
 
 interface TrendRuleItem {
-  rule: { name: string; amount: number };
+  rule: { name: string; category?: string; amount: number };
   current_amount: number;
 }
 
@@ -72,9 +73,7 @@ export function useBudgetTrend(
   const points = trendQuery.data ?? [];
 
   const viewedRules: TrendRuleItem[] = viewedMonthQuery.data?.rules ?? [];
-  const viewedTotal = viewedRules.find(
-    (item) => item.rule.name === "Total Budget",
-  );
+  const viewedTotal = viewedRules.find((item) => isTotalBudget(item.rule));
   const hasViewedMonth = viewedMonthQuery.data !== undefined;
 
   const isViewedMonth = (p: { year: number; month: number }) =>
@@ -88,7 +87,7 @@ export function useBudgetTrend(
       hasViewedMonth && isViewedMonth(p) ? viewedTotal?.rule.amount || 0 : p.budget,
     actual:
       hasViewedMonth && isViewedMonth(p)
-        ? Math.abs(viewedTotal?.current_amount || 0)
+        ? Math.max(viewedTotal?.current_amount || 0, 0)
         : p.actual,
   }));
 
@@ -108,9 +107,10 @@ export function useBudgetTrend(
   // sparkline draws as a gap rather than a floor.
   const byRuleLimit: RuleTrendMap = {};
   points.forEach((p, i) => {
-    // Clamp net refunds to 0: a period where refunds exceeded spend is not
-    // negative spending, and a negative bar would read as an overspend. The
-    // backend already clamps its own values; the overlay below has not been.
+    // Clamp net refunds to 0, as the total above does: a period where refunds
+    // exceeded spend is not negative spending, and a negative bar would read as
+    // an overspend. The backend already clamps its own values; the overlay
+    // below has not been.
     const monthRules =
       hasViewedMonth && isViewedMonth(p)
         ? Object.fromEntries(

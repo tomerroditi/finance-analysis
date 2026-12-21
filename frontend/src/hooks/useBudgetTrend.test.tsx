@@ -85,10 +85,10 @@ describe("useBudgetTrend", () => {
     getAnalysis.mockResolvedValue({
       data: {
         rules: [
-          { rule: { name: "Total Budget", amount: 10000 }, current_amount: -5000 },
-          { rule: { name: "Food", amount: 2000 }, current_amount: -1500 },
-          { rule: { name: "Transport", amount: 1000 }, current_amount: -800 },
-          { rule: { name: "Other Expenses", amount: 7000 }, current_amount: -2700 },
+          { rule: { name: "Total Budget", amount: 10000 }, current_amount: 5000 },
+          { rule: { name: "Food", amount: 2000 }, current_amount: 1500 },
+          { rule: { name: "Transport", amount: 1000 }, current_amount: 800 },
+          { rule: { name: "Other Expenses", amount: 7000 }, current_amount: 2700 },
         ],
       },
     });
@@ -100,10 +100,48 @@ describe("useBudgetTrend", () => {
 
     const point = result.current.data.at(-1)!;
     expect(point.budget).toBe(10000);
-    // Actual is the month's total spend from the Total Budget row (abs 5000),
+    // Actual is the month's total spend from the Total Budget row (5000),
     // not the sum of the per-category rows (1500 + 800 = 2300), which would
     // drop the "Other Expenses" spend.
     expect(point.actual).toBe(5000);
+  });
+
+  it("still finds the total once the user has renamed it", async () => {
+    getAnalysis.mockResolvedValue({
+      data: {
+        rules: [
+          {
+            rule: { name: "Household", category: "Total Budget", amount: 10000 },
+            current_amount: 5000,
+          },
+          { rule: { name: "Food", category: "Food", amount: 2000 }, current_amount: 1500 },
+        ],
+      },
+    });
+    getTrend.mockResolvedValue({ data: [trendPoint(2026, 6, 0, 0)] });
+
+    const { result } = renderTrend();
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.data.at(-1)).toMatchObject({ budget: 10000, actual: 5000 });
+  });
+
+  it("plots nothing spent, not its opposite, when refunds outweighed the spending", async () => {
+    getAnalysis.mockResolvedValue({
+      data: {
+        rules: [
+          { rule: { name: "Total Budget", amount: 10000 }, current_amount: -700 },
+        ],
+      },
+    });
+    getTrend.mockResolvedValue({ data: [trendPoint(2026, 6, 10000, 0)] });
+
+    const { result } = renderTrend();
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.data.at(-1)).toMatchObject({ budget: 10000, actual: 0 });
   });
 
   it("plots zeros for a month with no budget rules at all", async () => {
@@ -130,7 +168,7 @@ describe("useBudgetTrend", () => {
     getAnalysis.mockResolvedValue({
       data: {
         rules: [
-          { rule: { name: "Total Budget", amount: 10000 }, current_amount: -5000 },
+          { rule: { name: "Total Budget", amount: 10000 }, current_amount: 5000 },
         ],
       },
     });
@@ -160,7 +198,7 @@ describe("useBudgetTrend", () => {
     getAnalysis.mockResolvedValue({
       data: {
         rules: [
-          { rule: { name: "Total Budget", amount: 10000 }, current_amount: -5000 },
+          { rule: { name: "Total Budget", amount: 10000 }, current_amount: 5000 },
           { rule: { name: "Food", amount: 2000 }, current_amount: 1500 },
         ],
       },
@@ -189,7 +227,7 @@ describe("useBudgetTrend", () => {
     getAnalysis.mockResolvedValue({
       data: {
         rules: [
-          { rule: { name: "Total Budget", amount: 10000 }, current_amount: -5000 },
+          { rule: { name: "Total Budget", amount: 10000 }, current_amount: 5000 },
           { rule: { name: "Food", amount: 1500 }, current_amount: 1500 },
         ],
       },
@@ -216,7 +254,7 @@ describe("useBudgetTrend", () => {
     getAnalysis.mockResolvedValue({
       data: {
         rules: [
-          { rule: { name: "Total Budget", amount: 10000 }, current_amount: -800 },
+          { rule: { name: "Total Budget", amount: 10000 }, current_amount: 800 },
           { rule: { name: "Food", amount: 2400 }, current_amount: 800 },
         ],
       },
@@ -241,7 +279,7 @@ describe("useBudgetTrend", () => {
     getAnalysis.mockResolvedValue({
       data: {
         rules: [
-          { rule: { name: "Total Budget", amount: 10000 }, current_amount: -5000 },
+          { rule: { name: "Total Budget", amount: 10000 }, current_amount: 5000 },
           { rule: { name: "Food", amount: 1500 }, current_amount: 1500 },
         ],
       },

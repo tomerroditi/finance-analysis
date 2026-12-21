@@ -130,6 +130,19 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
         onChange({ ...value, field, operator: defaultOp as Operator, value: "" });
     };
 
+    // A range holds two numbers and every other operator one, so switching
+    // carries the number over as the range's minimum, and back.
+    const handleOperatorChange = (operator: Operator) => {
+        const current = value.value;
+        let next = current;
+        if (operator !== "between") {
+            if (Array.isArray(current)) next = current[0] ?? "";
+        } else if (!Array.isArray(current)) {
+            next = [typeof current === "string" || typeof current === "number" ? current : "", ""];
+        }
+        onChange({ ...value, operator, value: next });
+    };
+
     const addSubCondition = (type: ConditionType) => {
         const newNode: ConditionNode = type === "CONDITION"
             ? { type: "CONDITION", field: "description", operator: "contains", value: "" }
@@ -280,7 +293,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                 <SelectDropdown
                     options={operators.map(op => ({ label: t(`ruleBuilder.${op.labelKey}`), value: op.value }))}
                     value={value.operator || "contains"}
-                    onChange={(val) => onChange({ ...value, operator: val as Operator })}
+                    onChange={(val) => handleOperatorChange(val as Operator)}
                     size="sm"
                 />
                 </div>
@@ -292,7 +305,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                             value={Array.isArray(value.value) ? value.value[0] : ""}
                             onChange={(next) => onChange({
                                 ...value,
-                                value: [next, Array.isArray(value.value) ? value.value[1] : 0]
+                                value: [next, Array.isArray(value.value) ? value.value[1] : ""]
                             })}
                             className="flex-1 min-w-0 @min-[28rem]:w-24 @min-[28rem]:flex-initial"
                         />
@@ -302,7 +315,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                             value={Array.isArray(value.value) ? value.value[1] : ""}
                             onChange={(next) => onChange({
                                 ...value,
-                                value: [Array.isArray(value.value) ? value.value[0] : 0, next]
+                                value: [Array.isArray(value.value) ? value.value[0] : "", next]
                             })}
                             className="flex-1 min-w-0 @min-[28rem]:w-24 @min-[28rem]:flex-initial"
                         />

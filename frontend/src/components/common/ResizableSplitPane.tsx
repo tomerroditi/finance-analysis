@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from "react";
 
 interface ResizableSplitPaneProps {
+    /** The first pane: on the left, or on the right in a right-to-left layout. */
     left: ReactNode;
     right: ReactNode;
     defaultLeftWidth?: number;
@@ -36,7 +37,9 @@ export function ResizableSplitPane({
         if (!isDragging || !containerRef.current) return;
 
         const rect = containerRef.current.getBoundingClientRect();
-        const newLeftWidth = ((e.clientX - rect.left) / rect.width) * 100;
+        const isRtl = getComputedStyle(containerRef.current).direction === "rtl";
+        const fromStart = isRtl ? rect.right - e.clientX : e.clientX - rect.left;
+        const newLeftWidth = (fromStart / rect.width) * 100;
 
         const clampedWidth = Math.max(minLeftWidth, Math.min(100 - minRightWidth, newLeftWidth));
         setLeftWidth(clampedWidth);
@@ -64,12 +67,10 @@ export function ResizableSplitPane({
 
     return (
         <div ref={containerRef} className="flex h-full w-full select-none">
-            {/* Left Pane */}
             <div style={{ width: `${leftWidth}%` }} className="h-full overflow-hidden">
                 {left}
             </div>
 
-            {/* Divider */}
             <div
                 onMouseDown={handleMouseDown}
                 className={`w-1 bg-[var(--surface-light)] hover:bg-[var(--primary)] cursor-col-resize transition-colors flex-shrink-0 relative group ${isDragging ? "bg-[var(--primary)]" : ""}`}
@@ -78,7 +79,6 @@ export function ResizableSplitPane({
                 <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1 h-8 rounded-full bg-[var(--text-muted)] opacity-0 group-hover:opacity-50 transition-opacity ${isDragging ? "opacity-50" : ""}`} />
             </div>
 
-            {/* Right Pane */}
             <div style={{ width: `${100 - leftWidth}%` }} className="h-full overflow-hidden">
                 {right}
             </div>

@@ -10,6 +10,7 @@
 export interface TrendTransaction {
   date?: string | null;
   amount?: number | null;
+  type?: string | null;
 }
 
 /** `YYYY-MM` keys for `count` calendar months ending at (and including) year/month. */
@@ -70,7 +71,8 @@ export function projectMonthKeys(
  * Sum transactions into one bucket per month key.
  *
  * Amounts are summed as spend-positive (`-amount`, since expenses are stored
- * negative). `spentReference` is the authoritative total the row already
+ * negative). A split transaction listed beside its parts is skipped — the parts
+ * carry its money. `spentReference` is the authoritative total the row already
  * displays: when its sign disagrees with the bucketed total, the whole series
  * is flipped, so a caller passing either sign convention gets a series whose
  * total matches what the row shows instead of a mirrored chart.
@@ -84,7 +86,7 @@ export function bucketByMonth(
   const series = monthKeys.map(() => 0);
 
   for (const tx of transactions ?? []) {
-    if (!tx?.date) continue;
+    if (!tx?.date || tx.type === "split_parent") continue;
     const key = String(tx.date).slice(0, 7);
     const slot = index.get(key);
     if (slot === undefined) continue;

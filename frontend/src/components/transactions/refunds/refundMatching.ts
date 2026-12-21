@@ -1,5 +1,6 @@
 import type { PendingRefund } from "../../../services/api";
 import type { Transaction } from "../../../types/transaction";
+import { linkRowKey, rowKey, wholeRowKey } from "../../../utils/rowAddress";
 
 /** Amounts closer than this are the same amount. */
 export const EPS = 0.005;
@@ -49,6 +50,16 @@ export const isOpenRefund = (refund: PendingRefund) =>
 /** What a refund is still waiting for. */
 export const remainingOf = (refund: PendingRefund) =>
   refund.remaining ?? Math.max(0, refund.expected_amount - (refund.total_refunded ?? 0));
+
+/**
+ * Whether a refund already took money from this row — or from the whole
+ * transaction the row is a part of, before it was split.
+ */
+const isLinkedTo = (refund: PendingRefund, txn: Transaction) =>
+  (refund.links ?? []).some((link) => {
+    const taken = linkRowKey(link);
+    return taken === rowKey(txn) || taken === wholeRowKey(txn);
+  });
 
 /** A transaction's identity across tables: `unique_id` alone repeats per table. */
 export const sourceKey = (source: string | undefined, id: string | number | undefined) =>
@@ -137,10 +148,7 @@ export function matchRefund(
   const remaining = remainingOf(refund);
   if (txn.amount <= 0 || available <= EPS || remaining <= EPS) return null;
   if (refund.date && txn.date && txn.date.slice(0, 10) < refund.date.slice(0, 10)) return null;
-  const linkedAlready = (refund.links ?? []).some(
-    (link) => sourceKey(link.refund_source, link.refund_transaction_id) === transactionKey(txn),
-  );
-  if (linkedAlready) return null;
+  if (isLinkedTo(refund, txn)) return null;
 
   const description = normalize(txn.description ?? txn.desc);
   const reasons: MatchReason[] = [];

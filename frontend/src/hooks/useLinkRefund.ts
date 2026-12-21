@@ -1,26 +1,32 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { pendingRefundsApi, type PendingRefund, type RefundLink } from "../services/api";
+import { pendingRefundsApi, type PendingRefund } from "../services/api";
 import { useDialog } from "../context/DialogContext";
 import { useQueryKeys } from "./useQueryKeys";
 import { REFUND_LINK_PLAN, patchRefundLink } from "../writePlans";
+import { rowAddress, writableAddress, type RowAddress } from "../utils/rowAddress";
+import type { Transaction } from "../types/transaction";
 
 export interface LinkRequest {
   pendingId: number;
-  refundId: string | number;
-  refundSource: string;
+  /**
+   * The incoming transaction, or the part of a split one, that pays the
+   * refund back. `category: undefined` is "not known", `null` is untagged.
+   */
+  refund: Transaction;
   amount: number;
-  refundSplitId?: number | null;
   retag?: boolean;
-  /** What the refund's own row reads, so the patched link shows it at once. */
-  preview?: Partial<RefundLink>;
 }
 
-/** The refund's tags as the caller holds them; `category: undefined` is "not known". */
-interface RefundTags {
-  category?: string | null;
-  tag?: string | null;
-}
+/**
+ * How a link names its money: the whole transaction, plus the part of it the
+ * link is pinned to when the money is one part of a split.
+ */
+const linkedMoney = ({ source, unique_id, split_id }: RowAddress) => ({
+  refund_transaction_id: Number(unique_id),
+  refund_source: source,
+  refund_split_id: split_id,
+});
 
 const tagLabel = (category?: string | null, tag?: string | null) =>
   [category, tag].filter(Boolean).join(" / ");
@@ -56,31 +62,37 @@ export function useLinkRefund({ reportsOwnError = false, onLinked }: Options = {
 
   const mutation = useMutation({
     meta: reportsOwnError ? { reportsOwnError: true } : undefined,
-    mutationFn: (request: LinkRequest) =>
-      pendingRefundsApi.linkRefund(request.pendingId, {
-        refund_transaction_id: request.refundId,
-        refund_source: request.refundSource,
-        amount: request.amount,
-        refund_split_id: request.refundSplitId ?? null,
-        retag: request.retag ?? false,
+    mutationFn: async ({ pendingId, refund, amount, retag = false }: LinkRequest) =>
+      pendingRefundsApi.linkRefund(pendingId, {
+        ...linkedMoney(writableAddress(refund)),
+        amount,
+        retag,
       }),
-    onMutate: (request) => ({
-      refresh: REFUND_LINK_PLAN,
-      restore: patchRefundLink(queryClient, qk.pendingRefunds.all(), {
-        pendingId: request.pendingId,
-        link: {
-          ...request.preview,
-          refund_transaction_id: Number(request.refundId),
-          refund_source: request.refundSource,
-          amount: request.amount,
-        },
-      }),
-    }),
+    onMutate: ({ pendingId, refund, amount }) => {
+      const address = rowAddress(refund);
+      return {
+        refresh: REFUND_LINK_PLAN,
+        restore: address
+          ? patchRefundLink(queryClient, qk.pendingRefunds.all(), {
+              pendingId,
+              link: {
+                ...linkedMoney(address),
+                amount,
+                description: refund.description ?? refund.desc,
+                date: refund.date,
+                provider: refund.provider,
+                account_name: refund.account_name,
+                transaction_amount: refund.amount,
+              },
+            })
+          : () => {},
+      };
+    },
     onError: (_error, _request, context) => context?.restore(),
     onSuccess: (_data, request) => onLinked?.(request),
   });
 
-  const confirmRetag = (purchase: PendingRefund, refund: RefundTags) =>
+  const confirmRetag = (purchase: PendingRefund, refund: Transaction) =>
     confirm({
       title: t("modals.linkRefund.retagTitle"),
       message: refund.category
@@ -100,7 +112,8 @@ export function useLinkRefund({ reportsOwnError = false, onLinked }: Options = {
    * does not hold is caught by the server refusing the link, which asks the
    * same thing.
    */
-  const link = async (request: LinkRequest, purchase: PendingRefund, refund: RefundTags) => {
+  const link = async (request: LinkRequest, purchase: PendingRefund) => {
+    const { refund } = request;
     const known = refund.category !== undefined;
     const differs =
       known &&

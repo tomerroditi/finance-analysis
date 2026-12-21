@@ -4,25 +4,15 @@ import { useTranslation } from "react-i18next";
 import { Split } from "lucide-react";
 import { RecentTransactionsFeed } from "../dashboard/RecentTransactionsSection";
 import type { Transaction } from "../../types/transaction";
-import {
-  taggingApi,
-  type PendingRefund,
-  type RefundLink,
-  type BudgetMonthOverride,
-} from "../../services/api";
+import { taggingApi } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 
 interface TransactionCollapsibleListProps {
   transactions: Transaction[];
   isOpen: boolean;
-  onTransactionUpdated?: () => void;
-  pendingRefundsMap?: Map<string, PendingRefund>;
-  refundLinksMap?: Map<string, RefundLink[]>;
-  // Monthly-budget month override props
-  budgetMonthOverridesMap?: Map<string, BudgetMonthOverride>;
-  budgetViewYear?: number;
-  budgetViewMonth?: number;
-  // Split parents filter props
+  /** Offer moving a row to the budget month before or after its own (the monthly budget). */
+  monthMoves?: boolean;
+  /** Offer listing split transactions beside their parts, where the host's list can hold them. */
   showSplitParentsFilter?: boolean;
   includeSplitParents?: boolean;
   onIncludeSplitParentsChange?: (value: boolean) => void;
@@ -38,12 +28,7 @@ export const TransactionCollapsibleList: React.FC<
 > = ({
   transactions,
   isOpen,
-  onTransactionUpdated,
-  pendingRefundsMap,
-  refundLinksMap,
-  budgetMonthOverridesMap,
-  budgetViewYear,
-  budgetViewMonth,
+  monthMoves = false,
   showSplitParentsFilter = false,
   includeSplitParents = false,
   onIncludeSplitParentsChange,
@@ -65,14 +50,7 @@ export const TransactionCollapsibleList: React.FC<
           transactions={transactions}
           categoryIcons={categoryIcons}
           isLoading={false}
-          onTransactionUpdated={onTransactionUpdated}
-          pendingRefundsMap={pendingRefundsMap}
-          refundLinksMap={refundLinksMap}
-          budgetMonth={
-            budgetViewYear != null && budgetViewMonth != null
-              ? { overrides: budgetMonthOverridesMap }
-              : undefined
-          }
+          monthMoves={monthMoves}
           filterExtras={
             showSplitParentsFilter && (
               <button

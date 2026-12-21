@@ -5,6 +5,7 @@ import { ChevronDown, Check, Search, Plus, X } from "lucide-react";
 import { isTouchDevice } from "../../utils/chartStyle";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { PendingButton } from "./PendingButton";
 
 interface SelectDropdownOption {
   label: string;
@@ -61,6 +62,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   const scrollOnNextHighlight = useRef(false);
   const [isCreating, setIsCreating] = useState(false);
   const [createValue, setCreateValue] = useState("");
+  const [isSavingNew, setIsSavingNew] = useState(false);
   const createInputRef = useRef<HTMLInputElement>(null);
 
   const showSearch = options.length > 5;
@@ -159,13 +161,18 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
             prev > 0 ? prev - 1 : filteredOptions.length - 1,
           );
           break;
-        case "Enter":
+        case "Enter": {
+          // A focused button ("Create new", or an option reached with Tab) is
+          // pressed by Enter itself; the highlight is for the arrow keys.
+          const button = (e.target as HTMLElement).closest("button");
+          if (button && (highlightIndex < 0 || button.getAttribute("role") !== "option")) return;
           e.preventDefault();
           if (highlightIndex >= 0 && filteredOptions[highlightIndex]) {
             onChange(filteredOptions[highlightIndex].value);
             setIsOpen(false);
           }
           break;
+        }
         case "Escape":
           e.preventDefault();
           setIsOpen(false);
@@ -184,7 +191,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
 
   const handleConfirmCreate = async () => {
     const trimmed = createValue.trim();
-    if (!trimmed) return;
+    if (!trimmed || isSavingNew) return;
+    setIsSavingNew(true);
     try {
       await onCreateNew?.(trimmed);
       setIsCreating(false);
@@ -192,12 +200,16 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
       setIsOpen(false);
     } catch {
       // Stay in creation mode so user can retry
+    } finally {
+      setIsSavingNew(false);
     }
   };
 
   const handleCancelCreate = () => {
     setIsCreating(false);
     setCreateValue("");
+    // The box that had the focus is going; the panel keeps the keyboard.
+    dropdownRef.current?.focus({ preventScroll: true });
   };
 
   const selectedOption = options.find((o) => o.value === value);
@@ -356,6 +368,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                           ref={createInputRef}
                           type="text"
                           value={createValue}
+                          readOnly={isSavingNew}
                           onChange={(e) => setCreateValue(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
@@ -370,14 +383,14 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                           placeholder={t("common.enterName")}
                           className="flex-1 min-w-0 px-3 py-2 text-sm bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-lg outline-none focus:border-[var(--primary)] text-[var(--text-default)] placeholder:text-[var(--text-muted)]"
                         />
-                        <button
-                          type="button"
+                        <PendingButton
+                          pending={isSavingNew}
                           onClick={handleConfirmCreate}
                           aria-label={t("common.save")}
                           className="p-2 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-colors shrink-0"
-                        >
-                          <Check size={16} />
-                        </button>
+                          icon={<Check size={16} />}
+                          spinnerSize={16}
+                        />
                         <button
                           type="button"
                           onClick={handleCancelCreate}
