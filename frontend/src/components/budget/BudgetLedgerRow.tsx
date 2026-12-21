@@ -218,9 +218,10 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               {figures}
             </span>
             <span
-              className={`text-end font-mono text-xs whitespace-nowrap ${over || isNetRefund ? "text-rose-400" : "text-[var(--text-muted)]"}`}
+              className={`text-end font-mono text-xs whitespace-nowrap ${over ? "text-rose-400" : "text-[var(--text-muted)]"}`}
               dir="ltr"
               title={leftLabel}
+              data-testid="ledger-remaining"
             >
               {total > 0
                 ? over
