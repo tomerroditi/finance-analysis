@@ -35,6 +35,8 @@ Pure helper functions — stateless, no React, no side effects.
 | `serverMessage.ts` | The sentence a refused request came back with, if it has one | `serverMessage(error)` |
 | `textFormatting.ts` | Provider/service labels (bilingual) | `humanizeProvider()`, `humanizeService()`, `PROVIDER_LABELS`, `PROVIDER_LABELS_HE` |
 | `taggingRuleEval.ts` | Evaluate tagging rule conditions against transactions | `findMatchingRule()`, `evalConditionTree()` |
+| `rowAddress.ts` | Which stored record a listed row is, and how a write names it — a split part's `unique_id` ("split_7") exists only in the merged lists, so nothing sends it or keys a lookup by it (`split_transactions.md`) | `rowAddress()`, `writableAddress()`, `rowKey()`, `wholeRowKey()`, `sourceAddress()`, `bulkBatches()`, `isPart()`, `isManualEntry()` |
+| `uncategorized.ts` | The one meaning of "waits for a category", behind every such count, filter and the review queue; matches the backend's uncategorized count (a category without a tag is an answer) | `isUncategorized()` |
 | `chartStyle.ts` | Recharts chart style constants, touch detection | `CHART_COLORS`, `AXIS_DEFAULTS`, `BAR_RADIUS`, `formatAxisNumber()`, `hexToRgba()`, `isTouchDevice` |
 
 **Rules:**
@@ -56,10 +58,13 @@ Custom React hooks for shared data fetching and stateful logic.
 | `useTransactionFilters()` | Complex filter state management | N/A (local state) |
 | `useCategoryTagCreate()` | Category/tag creation mutation logic | N/A (mutation) |
 | `useScraping()` | Scraping progress state machine | N/A (state) |
-| `useScrollLock(isOpen)` | Body scroll prevention for modals | N/A (side effect) |
+| `useScrollLock(isOpen)` | Body scroll prevention for modals; one lock shared by every open overlay, so closing the inner of two keeps the page still | N/A (side effect) |
 | `useBackToClose(isOpen, onClose)` | Back closes the open overlay instead of leaving the page; call it beside `useScrollLock` (`frontend_navigation.md`) | N/A (history entry) |
 | `useScrollCap(capPx, contentKey?, slackPx?)` | Height cap that only becomes a scroll region once it hides about a row — an always-on cap swallows the page's scroll (`frontend_pitfalls.md`) | N/A (measurement) |
 | `useEscapeToClose(dialogRef, onClose)` | Escape closes a hand-rolled dialog, only while it is the topmost one (`frontend_navigation.md`) | N/A (side effect) |
+| `useDialogFocus(dialogRef, isOpen)` | Focus moves into a dialog as it opens and back to its opener as it closes; the dialog element needs `tabIndex={-1}`. `<Modal>` calls it | N/A (side effect) |
+| `useRowRefunds()` | Every transaction list's refund maps and mark / stop-tracking / unlink writes | `["pendingRefunds"]` |
+| `useUndoSplit()` | Asking about and undoing the split behind a row | N/A (mutation) |
 | `usePendingRows()` | Per-row pending state for a list's shared mutation | N/A (local state) |
 | `useAnchoredPanel(anchorRef, open, opts)` | Positions a fixed dropdown panel off its trigger against the *visible* viewport (on-screen keyboard included); picks its direction once per open and only shrinks after, so a keyboard never flips the panel away from the finger. Used by `SelectDropdown` and `MultiSelect` | N/A (measurement) |
 

@@ -1,7 +1,9 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import { X, Save, Loader2, AlertTriangle, Info } from "lucide-react";
 import { taggingApi } from "../../services/api";
 import type { TaggingRule, ConditionNode } from "../../services/api";
@@ -71,6 +73,9 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     const qk = useQueryKeys();
     useScrollLock(isOpen);
     useBackToClose(isOpen, onClose);
+    const dialogRef = useRef<HTMLDivElement>(null);
+    useEscapeToClose(dialogRef, onClose);
+    useDialogFocus(dialogRef, isOpen);
     const { createCategory, createTag } = useCategoryTagCreate();
 
     // Form state
@@ -246,7 +251,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
             {/* Modal */}
-            <div role="dialog" aria-modal="true" aria-labelledby="rule-editor-title" className="relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="rule-editor-title" tabIndex={-1} className="outline-none relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden">
                 {/* Header */}
                 <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-[var(--surface-light)] bg-[var(--surface)]">
                     <h2 id="rule-editor-title" className="text-lg md:text-xl font-bold truncate">

@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../test-utils";
 import { server } from "../../mocks/server";
+import type { Transaction } from "../../types/transaction";
 import { TransactionEditorModal } from "./TransactionEditorModal";
 
 const cashTransaction = {
@@ -17,12 +18,12 @@ const cashTransaction = {
   account_name: "Wallet",
 };
 
-function renderEditor() {
+function renderEditor(transaction: Transaction = cashTransaction) {
   const onSuccess = vi.fn();
   const onClose = vi.fn();
   const utils = renderWithProviders(
     <TransactionEditorModal
-      transaction={cashTransaction}
+      transaction={transaction}
       onSuccess={onSuccess}
       onClose={onClose}
     />,
@@ -79,5 +80,67 @@ describe("TransactionEditorModal amount field", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(puts).toBe(1);
+  });
+});
+
+describe("TransactionEditorModal on a split transaction", () => {
+  const part: Transaction = {
+    ...cashTransaction,
+    unique_id: "split_7",
+    split_id: 7,
+    type: "split_child",
+    amount: -90,
+    parent_unique_id: 12,
+    parent_amount: -150,
+  };
+  let sent: unknown[];
+
+  beforeEach(() => {
+    sent = [];
+    server.use(
+      http.put("/api/transactions/splits/:id", async ({ params, request }) => {
+        sent.push([`part ${params.id}`, await request.json()]);
+        return HttpResponse.json({ status: "ok", refunds_retagged: 0 });
+      }),
+      http.put("/api/transactions/:id", async ({ params, request }) => {
+        sent.push([params.id, await request.json()]);
+        return HttpResponse.json({ status: "ok", refunds_retagged: 0 });
+      }),
+    );
+  });
+
+  it("saves a part's tag on the part, and its amount nowhere", async () => {
+    const { amountInput, onSuccess } = renderEditor(part);
+    expect(amountInput).toBeDisabled();
+    expect(screen.getByText(/one part of a split transaction/)).toBeInTheDocument();
+
+    fireEvent.submit(amountInput.closest("form")!);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(sent).toEqual([["part 7", { category: "Food", tag: "Groceries" }]]);
+  });
+
+  it("writes a note typed on a part to the whole transaction", async () => {
+    const { amountInput, onSuccess } = renderEditor(part);
+    fireEvent.change(screen.getByTestId("tx-note-input"), { target: { value: "For Dana" } });
+    fireEvent.submit(amountInput.closest("form")!);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(sent).toEqual([
+      ["part 7", { category: "Food", tag: "Groceries" }],
+      ["12", { source: "cash_transactions", note: "For Dana" }],
+    ]);
+  });
+
+  it("keeps the amount of a split cash transaction out of the save", async () => {
+    const { amountInput, onSuccess } = renderEditor({ ...cashTransaction, type: "split_parent" });
+    expect(amountInput).toBeDisabled();
+    expect(screen.getByText(/Undo the split to change its amount/)).toBeInTheDocument();
+
+    fireEvent.submit(amountInput.closest("form")!);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(sent).toEqual([["12", expect.objectContaining({ category: "Food" })]]);
+    expect((sent[0] as [string, object])[1]).not.toHaveProperty("amount");
   });
 });

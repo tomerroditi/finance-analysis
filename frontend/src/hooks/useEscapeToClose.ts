@@ -1,10 +1,28 @@
 import { useEffect, useRef, type RefObject } from "react";
 
-/** True when no other modal dialog comes after this one in the document. */
+const MODAL_DIALOG = '[aria-modal="true"]';
+
+/** The layer a dialog is painted on: its overlay's, but never below the dialog holding it. */
+function layerOf(dialog: Element): number {
+  const own =
+    Number(getComputedStyle(dialog.closest(".modal-overlay") ?? dialog).zIndex) || 0;
+  const holder = dialog.parentElement?.closest(MODAL_DIALOG);
+  return holder ? Math.max(own, layerOf(holder)) : own;
+}
+
+/**
+ * True when no other modal dialog is painted over this one. The layout's own
+ * dialogs (the command palette, the sync's code prompt) come before the page
+ * in the document, so only their layer says they are on top; on one layer the
+ * later dialog is.
+ */
 function isTopmostDialog(dialog: HTMLElement | null): boolean {
   if (!dialog) return false;
-  const dialogs = document.querySelectorAll('[aria-modal="true"]');
-  return dialogs[dialogs.length - 1] === dialog;
+  let topmost: Element | null = null;
+  for (const candidate of document.querySelectorAll(MODAL_DIALOG)) {
+    if (!topmost || layerOf(candidate) >= layerOf(topmost)) topmost = candidate;
+  }
+  return topmost === dialog;
 }
 
 /**

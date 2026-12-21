@@ -17,7 +17,8 @@ import { API_BASE, enableDemoMode, navigateTo } from "./helpers";
  *    is listed for linking to another purchase — or dismissed as not a refund
  *    and restored — the link dialog folds pay and
  *    transfers away and keeps the amount beside its button, and closing a
- *    refund lives in the card's labelled menu.
+ *    refund lives in the card's labelled menu — after which the purchase's
+ *    own row says it is closed, with nothing left to cancel there.
  *
  * Mutating spec: seeds its own pending refunds via the API in beforeAll, on a
  * freshly reset demo database.
@@ -352,7 +353,8 @@ test.describe("Refunds view", () => {
     await expect(
       dialog.getByTestId("candidate").or(dialog.getByTestId("suggested-candidate")).first(),
     ).toBeVisible();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
 
     // --- a card with no suggestion opens the pick list ---
     const row = page
@@ -397,5 +399,19 @@ test.describe("Refunds view", () => {
         .filter({ hasText: "never came" })
         .first(),
     ).toBeVisible();
+
+    // --- the purchase's own row: closed, and no way to drop the record ---
+    const closedId = Number(/\/(\d+)\/close$/.exec(closeResp.url())![1]);
+    const refunds: { id: number; source_table: string; source_id: number }[] = await (
+      await page.request.get(`${API_BASE}/pending-refunds/`, { headers: { "X-FAD-Demo": "1" } })
+    ).json();
+    const closed = refunds.find((refund) => refund.id === closedId)!;
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await page.getByPlaceholder(/search descriptions/i).fill(name);
+    const purchase = page.getByTestId(
+      `transaction-row-${closed.source_table}_${closed.source_id}`,
+    );
+    await expect(purchase.getByTestId("refund-closed")).toBeVisible();
+    await expect(purchase.getByTitle("Cancel Pending Refund Request")).toHaveCount(0);
   });
 });

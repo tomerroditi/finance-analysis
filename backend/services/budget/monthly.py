@@ -462,7 +462,7 @@ class MonthlyBudgetService(BudgetService):
             # monthly pool cost against a zero budget, so the history reaches
             # back past the first month anyone set a budget.
             actual = (
-                abs(total.get("current_amount") or 0)
+                max(total.get("current_amount") or 0, 0)
                 if total
                 else max(
                     ledger.spent(

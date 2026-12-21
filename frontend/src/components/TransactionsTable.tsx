@@ -31,8 +31,6 @@ import { useTransactionFilters } from "../hooks/useTransactionFilters";
 import { usePendingRows } from "../hooks/usePendingRows";
 import { useRowRefunds } from "../hooks/useRowRefunds";
 import { useUndoSplit } from "../hooks/useUndoSplit";
-import { useScrollLock } from "../hooks/useScrollLock";
-import { useBackToClose } from "../hooks/useBackToClose";
 import { FilterPanel } from "./transactions/FilterPanel";
 import { Pagination } from "./transactions/Pagination";
 import { BulkActionsBar, type BulkEditData } from "./transactions/BulkActionsBar";
@@ -273,10 +271,6 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     useState<Transaction | null>(null);
   const [linkingTransaction, setLinkingTransaction] =
     useState<Transaction | null>(null);
-  const [deletingTransaction, setDeletingTransaction] =
-    useState<Transaction | null>(null);
-  useScrollLock(!!deletingTransaction);
-  useBackToClose(!!deletingTransaction, () => setDeletingTransaction(null));
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
   const [notingTransaction, setNotingTransaction] = useState<Transaction | null>(null);
@@ -553,12 +547,14 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   const allSelectedAreCash =
     allSelectedAreManual && selectedTransactions.every((tx) => tx.source?.includes("cash"));
 
-  const confirmDelete = () => {
-    if (!deletingTransaction) return;
-    // The row leaves the list on this click, so the dialog leaves with it —
-    // a second click has nothing left to delete twice.
-    deleteMutation.mutate(deletingTransaction);
-    setDeletingTransaction(null);
+  const requestDelete = async (tx: Transaction) => {
+    const ok = await confirm({
+      title: t("transactions.deleteTransaction"),
+      message: `${t("transactions.deleteConfirmation")}\n${getDescription(tx) || t("transactions.noDescription")}`,
+      confirmLabel: t("common.delete"),
+      isDestructive: true,
+    });
+    if (ok) deleteMutation.mutate(tx);
   };
 
   const handleBulkApply = () => {
@@ -1113,7 +1109,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                                   className={`${ROW_MENU_ITEM} text-red-400`}
                                   onClick={() => {
                                     close();
-                                    setDeletingTransaction(tx);
+                                    void requestDelete(tx);
                                   }}
                                 >
                                   <Trash2 size={15} className="shrink-0" />
@@ -1249,44 +1245,6 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
           onClose={() => setEditingTransaction(null)}
           onSuccess={() => setEditingTransaction(null)}
         />
-      )}
-
-      {/* Delete Confirmation Modal */}
-      {deletingTransaction && (
-        <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={() => setDeletingTransaction(null)}
-          />
-          <div className="relative bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl shadow-2xl max-w-md w-full mx-4 max-h-[90dvh] flex flex-col overflow-hidden">
-            <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-0">
-              <h3 className="text-lg font-semibold text-white mb-2">
-                {t("transactions.deleteTransaction")}
-              </h3>
-              <p className="text-[var(--text-muted)] mb-6">
-                {t("transactions.deleteConfirmation")}
-                <br />
-                <span className="text-[var(--text-default)] font-medium">
-                  {getDescription(deletingTransaction) || t("transactions.noDescription")}
-                </span>
-              </p>
-            </div>
-            <div className="shrink-0 flex gap-3 justify-end p-6 pt-0">
-              <button
-                onClick={() => setDeletingTransaction(null)}
-                className="px-4 py-2 rounded-lg bg-[var(--surface-light)] hover:bg-[var(--surface-base)] text-[var(--text-default)] text-sm font-medium transition-colors"
-              >
-                {t("common.cancel")}
-              </button>
-              <button
-                onClick={confirmDelete}
-                className="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-sm font-medium transition-colors"
-              >
-                {t("common.delete")}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </>
   );

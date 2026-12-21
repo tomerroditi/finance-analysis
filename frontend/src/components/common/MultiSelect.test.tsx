@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test-utils";
+import { Modal } from "./Modal";
 import { MultiSelect } from "./MultiSelect";
 
 /**
@@ -101,6 +102,29 @@ describe("MultiSelect select-all", () => {
     await userEvent.click(screen.getByTestId("multiselect-select-all"));
 
     expect(onChange).toHaveBeenCalledWith(["Venue"]);
+  });
+});
+
+describe("MultiSelect in a dialog", () => {
+  it("Escape puts away the panel and leaves the dialog open", async () => {
+    const onClose = vi.fn();
+    renderWithProviders(
+      <Modal isOpen onClose={onClose} title="Edit envelope">
+        <MultiSelect options={TAGS} selected={[]} onChange={vi.fn()} placeholder="Pick tags" />
+      </Modal>,
+    );
+    const trigger = screen.getByRole("button", { name: "Pick tags" });
+    await userEvent.click(trigger);
+    const search = within(screen.getByTestId("multiselect-panel")).getByPlaceholderText(/search/i);
+    await waitFor(() => expect(search).toHaveFocus());
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("multiselect-panel")).toBeNull();
+    expect(trigger).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

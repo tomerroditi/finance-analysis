@@ -221,6 +221,9 @@ test.describe("Budget", () => {
       const monthFeed = page.locator("[data-scroll-root]").filter({ visible: true }).first();
       await expect(monthFeed.getByTestId("recent-tx-row").first()).toBeVisible();
       await expect(monthFeed.getByTestId("recent-tx-date").first()).toBeVisible();
+      // A split's parent counts for nothing in a month's pool, so there is no
+      // control offering to list it here.
+      await expect(page.getByRole("button", { name: "Show Split Parents" })).toHaveCount(0);
       if ((await monthFeed.getByTestId("recent-tx-row").count()) >= 20) {
         await expect(monthFeed).toHaveCSS("overflow-y", /^(auto|scroll)$/);
       }

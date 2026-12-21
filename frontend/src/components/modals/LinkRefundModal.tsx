@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { NoteLine } from "../transactions/TransactionNote";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +9,8 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { formatRecentDate } from "../../utils/dateFormatting";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import type { Transaction } from "../../types/transaction";
 import { rowKey } from "../../utils/rowAddress";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
@@ -59,6 +61,9 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   const { t } = useTranslation();
   useScrollLock(isOpen);
   useBackToClose(isOpen, onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(dialogRef, onClose);
+  useDialogFocus(dialogRef, isOpen);
   const qk = useQueryKeys();
   const [selectedPendingId, setSelectedPendingId] = useState<number | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
@@ -196,10 +201,12 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="link-refund-title"
-        className="relative z-10 flex max-h-[90dvh] w-full max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl sm:max-w-lg"
+        tabIndex={-1}
+        className="relative z-10 flex outline-none max-h-[90dvh] w-full max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl sm:max-w-lg"
       >
         {/* Header: what is being matched */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-light)] px-4 py-4 md:px-6">

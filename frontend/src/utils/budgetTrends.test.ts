@@ -68,6 +68,19 @@ describe("budgetTrends", () => {
       expect(series).toEqual([0, -300, 0]);
     });
 
+    it("counts a split transaction once, by its parts, when its parent is listed too", () => {
+      const series = bucketByMonth(
+        [
+          { date: "2026-01-14", amount: -100, type: "split_parent" },
+          { date: "2026-01-14", amount: -60, type: "split_child" },
+          { date: "2026-01-14", amount: -40, type: "split_child" },
+        ],
+        months,
+        100,
+      );
+      expect(series).toEqual([100, 0, 0]);
+    });
+
     it("tolerates missing dates, amounts and an undefined list", () => {
       expect(bucketByMonth(undefined, months)).toEqual([0, 0, 0]);
       expect(

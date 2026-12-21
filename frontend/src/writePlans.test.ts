@@ -9,12 +9,14 @@ import {
   splitInTransactionLists,
   patchTransactionLists,
   patchTransactionNote,
+  planMonthMove,
   removeFromTransactionLists,
   rowsOfService,
+  unsplitInTransactionLists,
 } from "./writePlans";
 import type { Transaction } from "./types/transaction";
 import { cleanNote, noteTarget } from "./utils/transactionNote";
-import type { PendingRefund } from "./services/api";
+import type { BudgetMonthOverride, PendingRefund } from "./services/api";
 import type { MonthlyAnalysis } from "./components/budget/budgetOptimistic";
 
 const ALL = ["transactions", "list", "all", false, false];
@@ -133,6 +135,128 @@ describe("split list patches", () => {
     const kept = client.getQueryData<Transaction[]>(WITH_PARENTS)!;
     expect(kept.map((r) => r.type)).toEqual(["split_parent", "split_child", "split_child"]);
   });
+
+  /** Lists holding bank transaction 9 (₪10, Food / Out) in two parts, 21 and 22. */
+  const ofNine = (splitId: number, amount: number, category: string) =>
+    row("bank_transactions", `split_${splitId}`, {
+      split_id: splitId,
+      type: "split_child",
+      amount,
+      category,
+      parent_unique_id: 9,
+      parent_category: "Food",
+      parent_tag: "Out",
+      parent_amount: -10,
+    });
+  function seededSplit() {
+    const client = new QueryClient();
+    const parts = [ofNine(21, -7, "Food"), ofNine(22, -3, "Home")];
+    client.setQueryData(ALL, [row("bank_transactions", 5), ...parts]);
+    client.setQueryData(WITH_PARENTS, [
+      row("bank_transactions", 9, { type: "split_parent", category: "Food", tag: "Out" }),
+      ...parts,
+    ]);
+    return client;
+  }
+  const shape = (client: QueryClient, key: unknown[]) =>
+    client.getQueryData<Transaction[]>(key)!.map((r) => [r.type ?? null, r.amount]);
+
+  it("replaces the old parts when a part's split is changed", () => {
+    const client = seededSplit();
+
+    const restore = splitInTransactionLists(client, ofNine(22, -3, "Home"), [
+      { amount: -1, category: "Home", tag: "" },
+      { amount: -9, category: "Food", tag: "Out" },
+    ]);
+
+    expect(shape(client, ALL)).toEqual([
+      [null, -10],
+      ["split_child", -1],
+      ["split_child", -9],
+    ]);
+    expect(client.getQueryData<Transaction[]>(ALL)![1]).toMatchObject({
+      parent_unique_id: 9,
+      parent_category: "Food",
+      parent_amount: -10,
+    });
+    expect(shape(client, WITH_PARENTS)).toEqual([
+      ["split_parent", -10],
+      ["split_child", -1],
+      ["split_child", -9],
+    ]);
+
+    restore();
+    expect(client.getQueryData(ALL)).toEqual(seededSplit().getQueryData(ALL));
+  });
+
+  it("puts the whole transaction back in the place of its parts", () => {
+    const client = seededSplit();
+
+    unsplitInTransactionLists(client, ofNine(21, -7, "Food"));
+
+    expect(shape(client, ALL)).toEqual([
+      [null, -10],
+      ["normal", -10],
+    ]);
+    expect(client.getQueryData<Transaction[]>(ALL)![1]).toMatchObject({
+      unique_id: "9",
+      category: "Food",
+      tag: "Out",
+      split_id: null,
+    });
+    expect(shape(client, WITH_PARENTS)).toEqual([["normal", -10]]);
+  });
+});
+
+describe("month moves", () => {
+  const OVERRIDES = ["budget", "month-overrides", false];
+  const whole = row("credit_card_transactions", 7, { date: "2026-10-05" });
+  const part = row("credit_card_transactions", "split_12", {
+    date: "2026-10-05",
+    split_id: 12,
+    type: "split_child",
+    parent_unique_id: 7,
+  });
+  /** The whole purchase 7, moved to November. */
+  const parentMove: BudgetMonthOverride = {
+    id: 1,
+    source_type: "transaction",
+    source_id: 7,
+    source_table: "credit_card_transactions",
+    override_year: 2026,
+    override_month: 11,
+  };
+  const move = (client: QueryClient, tx: Transaction, fromMonth: number, month: number) => {
+    planMonthMove(client, OVERRIDES, { tx, fromYear: 2026, fromMonth, year: 2026, month });
+    return client
+      .getQueryData<BudgetMonthOverride[]>(OVERRIDES)!
+      .map((o) => [o.source_type, Number(o.source_id), o.override_month]);
+  };
+
+  it("moves a part under its own name, leaving the whole transaction's move alone", () => {
+    const client = new QueryClient();
+    client.setQueryData(OVERRIDES, []);
+    expect(move(client, part, 10, 11)).toEqual([["split", 12, 11]]);
+    expect(move(client, whole, 10, 12)).toEqual([
+      ["split", 12, 11],
+      ["transaction", 7, 12],
+    ]);
+  });
+
+  it("drops the entry of a transaction sent back to the month it happened in", () => {
+    const client = new QueryClient();
+    client.setQueryData(OVERRIDES, [parentMove]);
+    expect(move(client, whole, 11, 10)).toEqual([]);
+  });
+
+  it("says so when one part goes home while the whole purchase stays moved", () => {
+    const client = new QueryClient();
+    client.setQueryData(OVERRIDES, [parentMove]);
+    expect(move(client, part, 11, 10)).toEqual([
+      ["transaction", 7, 11],
+      ["split", 12, 10],
+    ]);
+  });
 });
 
 describe("refund patches", () => {
@@ -200,6 +324,27 @@ describe("refund patches", () => {
     restore();
     expect(client.getQueryData(LIST)).toEqual([]);
     expect(shopping(client).current_amount).toBe(200);
+  });
+
+  it("marks a part under its own name, not the purchase it was cut from", () => {
+    const client = new QueryClient();
+    client.setQueryData(LIST, []);
+
+    markPendingRefund(
+      client,
+      LIST,
+      row("credit_card_transactions", "split_12", {
+        amount: -80,
+        split_id: 12,
+        type: "split_child",
+        parent_unique_id: 7,
+      }),
+      80,
+    );
+
+    expect(client.getQueryData(LIST)).toEqual([
+      expect.objectContaining({ source_type: "split", source_id: 12, expected_amount: 80 }),
+    ]);
   });
 
   it("cancels a refund at once: the badge goes and the purchase counts in full", () => {

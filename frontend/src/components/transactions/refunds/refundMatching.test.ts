@@ -122,6 +122,26 @@ describe("matchRefund", () => {
     expect(matchRefund(linked, incoming({ amount: 200 }), 190)).toBeNull();
   });
 
+  it("knows a part of a split transaction by its own links and its parent's", () => {
+    const part = incoming({
+      unique_id: "split_7",
+      split_id: 7,
+      type: "split_child",
+      parent_unique_id: 50,
+      amount: 200,
+    });
+    const onPart = refund({ links: [link({ refund_split_id: 7, amount: 10 })] });
+    const onSibling = refund({ links: [link({ refund_split_id: 8, amount: 10 })] });
+    const onWhole = refund({ links: [link({ amount: 10 })] });
+    // Another transaction that happens to carry the part's number.
+    const onNamesake = refund({ links: [link({ refund_transaction_id: 7, amount: 10 })] });
+
+    expect(matchRefund(onPart, part, 190)).toBeNull();
+    expect(matchRefund(onWhole, part, 190)).toBeNull();
+    expect(matchRefund(onSibling, part, 200)).not.toBeNull();
+    expect(matchRefund(onNamesake, part, 200)).not.toBeNull();
+  });
+
   it("offers nothing when nothing ties the two together", () => {
     expect(matchRefund(refund(), incoming(), 75)).toBeNull();
   });

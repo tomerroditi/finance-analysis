@@ -446,5 +446,16 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect
       .poll(async () => feedScrollTop(page), { timeout: 10_000 })
       .toBeGreaterThan(scrollBefore - 100);
+
+    // --- A purchase marked for a refund says so on its row ---
+    const unmarked = card
+      .locator("[data-tx-key]")
+      .filter({ has: page.getByTitle("Mark as pending refund") })
+      .last();
+    const key = await unmarked.getAttribute("data-tx-key");
+    const marked = card.locator(`[data-tx-key="${key}"]`);
+    await marked.getByTitle("Mark as pending refund").click();
+    await expect(marked.getByTitle("Pending refund", { exact: true })).toBeVisible();
+    await expect(marked.getByTitle("Mark as pending refund")).toHaveCount(0);
   });
 });

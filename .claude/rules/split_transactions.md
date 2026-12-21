@@ -5,6 +5,9 @@ paths:
   - "backend/repositories/split_transactions_repository.py"
   - "backend/routes/transactions.py"
   - "frontend/src/components/modals/SplitTransactionModal.tsx"
+  - "frontend/src/utils/rowAddress.ts"
+  - "frontend/src/utils/splitParts.ts"
+  - "frontend/src/hooks/useUndoSplit.ts"
 ---
 
 # Split Transactions — Architecture & Lifecycle
@@ -115,9 +118,25 @@ reverting never touch the note.
   other part (`leftoverFor`), disabled once the split balances or the other
   parts already cover the total. The amount boxes are `<NumberInput>`s, so an
   added part starts as an empty box rather than a "0" to type around.
-- After a split or revert, the cache keys to invalidate are
-  `["transactions"]`, `["analytics"]`, and `["budget"]` (because budgets
-  read split rows directly).
+- **A part is addressed, never by its `unique_id`.** The merged lists give it
+  `unique_id: "split_<id>"`, which names no stored row. `utils/rowAddress.ts`
+  decides where a write goes: the part's tag to `/transactions/splits/{id}`
+  (`split_ids` in a bulk tag), its refund and month move to
+  `source_type: "split"`, a goal link likewise, and the split itself to
+  `parent_unique_id`. Lookups key on `rowKey` / `sourceRowKey` / `linkRowKey`,
+  so transaction #7 and part #7 of one table never answer for each other.
+- **What is on the whole transaction shows on every part** that has none of
+  its own: a refund awaited on it, a goal link, a month move, the note.
+- Any part opens "Edit split" on the whole transaction, filled with every part
+  on file (read from the unfiltered merged list, since the row's own list may
+  hold only some of them), and "Undo split" (`useUndoSplit`), which asks first
+  because refunds and month moves on the parts go with them. Delete is not
+  offered on a part, and its amount is locked.
+- A split, a re-split and an undo answer on click: `splitInTransactionLists` /
+  `unsplitInTransactionLists` patch every cached list, `patchBudgetForSplit` /
+  `patchBudgetForUnsplit` every cached month. The whole row is rebuilt from
+  the `parent_*` fields any one part carries (`wholeOf`); new parts get
+  negative stand-in ids, which `writableAddress` refuses, until the refetch.
 
 ## Anti-patterns (do NOT)
 

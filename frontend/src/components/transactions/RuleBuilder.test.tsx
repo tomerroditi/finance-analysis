@@ -162,6 +162,31 @@ describe("RuleBuilder sign toggle", () => {
     });
 });
 
+describe("RuleBuilder operator change", () => {
+    /** Pick `to` in the operator list, now showing `from`. */
+    async function switchOperator(user: ReturnType<typeof userEvent.setup>, from: string, to: string) {
+        await user.click(screen.getByRole("button", { name: from }));
+        await user.click(screen.getByRole("option", { name: to }));
+    }
+
+    it("carries a single amount into a range as its minimum, and back", async () => {
+        const user = userEvent.setup();
+        renderWithProviders(
+            <StatefulRuleBuilder
+                initial={{ type: "CONDITION", field: "amount", operator: "gt", value: 50 }}
+            />,
+        );
+
+        await switchOperator(user, "Greater than", "Between");
+        expect(screen.getByTestId("captured-value").textContent).toBe('[50,""]');
+        expect(screen.getByPlaceholderText("Min")).toHaveValue("50");
+        expect(screen.getByPlaceholderText("Max")).toHaveValue("");
+
+        await switchOperator(user, "Between", "Less than");
+        expect(screen.getByTestId("captured-value").textContent).toBe("50");
+    });
+});
+
 describe("RuleBuilder highlighted conditions", () => {
     function HighlightedRuleBuilder({ initial, highlighted }: { initial: ConditionNode; highlighted: WeakSet<ConditionNode> }) {
         const [node, setNode] = useState<ConditionNode>(initial);

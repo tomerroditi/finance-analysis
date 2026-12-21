@@ -2907,6 +2907,40 @@ class TestMonthlyBudgetTrend:
         assert after["budget"] == before["budget"] > 0
         assert after["actual"] == before["actual"]
 
+    def test_a_month_refunded_past_its_spending_spent_nothing(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """More money back than out plots as zero, not as that much spending."""
+        from backend.models.transaction import BankTransaction
+
+        db_session.add(
+            BankTransaction(
+                id="refund-past-spending",
+                date="2024-01-20",
+                provider="hapoalim",
+                account_name="Main Account",
+                description="Returned furniture",
+                amount=5000.0,
+                category="Food",
+                tag="Groceries",
+                source="bank_transactions",
+                type="normal",
+                status="completed",
+            )
+        )
+        db_session.commit()
+        service = MonthlyBudgetService(db_session)
+
+        [point] = service.get_budget_trend(2024, 1, months=1)
+
+        total = next(
+            item
+            for item in service.get_monthly_analysis(2024, 1)["rules"]
+            if item["rule"][CATEGORY] == TOTAL_BUDGET
+        )
+        assert total["current_amount"] < 0
+        assert point["actual"] == 0
+
     def test_a_month_without_rules_reports_what_it_spent(
         self, db_session, seed_budget_rules, seed_base_transactions
     ):
