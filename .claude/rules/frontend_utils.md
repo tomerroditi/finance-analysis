@@ -58,6 +58,7 @@ Custom React hooks for shared data fetching and stateful logic.
 | `useScraping()` | Scraping progress state machine | N/A (state) |
 | `useScrollLock(isOpen)` | Body scroll prevention for modals | N/A (side effect) |
 | `useBackToClose(isOpen, onClose)` | Back closes the open overlay instead of leaving the page; call it beside `useScrollLock` (`frontend_navigation.md`) | N/A (history entry) |
+| `useEntryState(name, initial)` | `useState` that Back, Forward and a refresh restore (`frontend_navigation.md` → 5) | N/A (sessionStorage) |
 | `useScrollCap(capPx, contentKey?, slackPx?)` | Height cap that only becomes a scroll region once it hides about a row — an always-on cap swallows the page's scroll (`frontend_pitfalls.md`) | N/A (measurement) |
 | `useEscapeToClose(dialogRef, onClose)` | Escape closes a hand-rolled dialog, only while it is the topmost one (`frontend_navigation.md`) | N/A (side effect) |
 | `usePendingRows()` | Per-row pending state for a list's shared mutation | N/A (local state) |

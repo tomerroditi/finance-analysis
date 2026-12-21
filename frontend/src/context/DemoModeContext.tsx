@@ -15,6 +15,7 @@ import {
   DEMO_MODE_STORAGE_KEY,
   readStoredDemoMode,
 } from "../services/demoMode";
+import { clearEntryState } from "../utils/entryState";
 
 // Re-exported so existing imports of these two names from this module keep
 // resolving. The canonical definitions live in `services/demoMode.ts` — a
@@ -87,6 +88,8 @@ export function DemoModeProvider({
    */
   const enterMode = useCallback(
     (demo: boolean, { remount = false } = {}) => {
+      // Remembered projects, filters and positions describe the other data.
+      clearEntryState();
       for (const query of queryClient.getQueryCache().getAll()) query.reset();
       // Synchronous, so every mounted read has moved to its new key (and
       // started fetching there) before the leftovers are asked again below.

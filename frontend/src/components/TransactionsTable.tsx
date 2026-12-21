@@ -27,7 +27,11 @@ import { tagRow, taggingApi, transactionsApi } from "../services/api";
 import { formatDate } from "../utils/dateFormatting";
 import { humanizeProvider, humanizeService } from "../utils/textFormatting";
 import { RowActionsMenu, ROW_MENU_ITEM } from "./transactions/RowActionsMenu";
-import { useTransactionFilters } from "../hooks/useTransactionFilters";
+import {
+  DEFAULT_FILTERS,
+  useTransactionFilters,
+  type TransactionFilterState,
+} from "../hooks/useTransactionFilters";
 import { usePendingRows } from "../hooks/usePendingRows";
 import { useRowRefunds } from "../hooks/useRowRefunds";
 import { useUndoSplit } from "../hooks/useUndoSplit";
@@ -51,6 +55,7 @@ import { useTranslation } from "react-i18next";
 import { formatCurrency } from "../utils/numberFormatting";
 import type { Transaction } from "../types/transaction";
 import { useConfirm, useNotify } from "../context/DialogContext";
+import { useEntryState } from "../hooks/useEntryState";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import {
   budgetRefresh,
@@ -209,9 +214,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   const confirm = useConfirm();
   const notify = useNotify();
   // State
-  const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(initialRowsPerPage);
-  const [sortConfig, setSortConfig] = useState<SortConfig>({
+  const [paging, setPaging] = useEntryState("table.page", { list: listKey, page: 1 });
+  const setCurrentPage = (page: number) => setPaging({ list: listKey, page });
+  const [rowsPerPage, setRowsPerPage] = useEntryState("table.rowsPerPage", initialRowsPerPage);
+  const [sortConfig, setSortConfig] = useEntryState<SortConfig>("table.sort", {
     key: "date",
     direction: "desc",
   });
@@ -262,9 +268,40 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     options: filterOptions,
     activeFilterCount,
     filteredTransactions,
-    updateFilters,
-    resetFilters,
-  } = useTransactionFilters(transactions, showWithoutRuleFilter ? taggingRules : undefined);
+    updateFilters: applyFilters,
+    resetFilters: clearFilters,
+  } = useTransactionFilters(
+    transactions,
+    showWithoutRuleFilter ? taggingRules : undefined,
+    useEntryState("table.filters", DEFAULT_FILTERS),
+  );
+  // A changed filter starts at the first page. A background refresh of the
+  // rows does not: it used to, and threw the reader off the page they were on.
+  const updateFilters = (updates: Partial<TransactionFilterState>) => {
+    applyFilters(updates);
+    setCurrentPage(1);
+  };
+  const resetFilters = () => {
+    clearFilters();
+    setCurrentPage(1);
+  };
+
+  // The host's filter and search are applied when they change, not on every
+  // mount: a refresh must not undo what the user filtered by since.
+  const [applied, setApplied] = useEntryState<{ untagged?: boolean; search: string } | null>(
+    "table.applied",
+    null,
+  );
+  const wantedSearch = searchText ?? "";
+  if (!applied || applied.untagged !== onlyUntaggedProp || applied.search !== wantedSearch) {
+    setApplied({ untagged: onlyUntaggedProp, search: wantedSearch });
+    const updates: Partial<TransactionFilterState> = {};
+    if (onlyUntaggedProp !== undefined && applied?.untagged !== onlyUntaggedProp) {
+      updates.onlyUntagged = onlyUntaggedProp;
+    }
+    if (wantedSearch && applied?.search !== wantedSearch) updates.filterText = wantedSearch;
+    if (Object.keys(updates).length > 0) updateFilters(updates);
+  }
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -435,22 +472,6 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     onError: (_error, _txs, context) => context?.restore(),
   });
 
-  // Reset page when transactions or filter changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [transactions, filters]);
-
-  // Sync external onlyUntagged prop with internal filter
-  useEffect(() => {
-    if (onlyUntaggedProp !== undefined) {
-      updateFilters({ onlyUntagged: onlyUntaggedProp });
-    }
-  }, [onlyUntaggedProp, updateFilters]);
-
-  useEffect(() => {
-    if (searchText) updateFilters({ filterText: searchText });
-  }, [searchText, updateFilters]);
-
   // Sort transactions
   const sortedTransactions = useMemo(() => {
     if (!sortConfig.key || !sortConfig.direction) return filteredTransactions;
@@ -498,6 +519,11 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
 
   // Pagination
   const totalPages = Math.ceil(sortedTransactions.length / rowsPerPage);
+  // Clamped: deleting the last row of the last page steps back a page.
+  const currentPage = Math.min(
+    paging.list === listKey ? paging.page : 1,
+    Math.max(1, totalPages),
+  );
   const paginatedTransactions = useMemo(() => {
     const startIndex = (currentPage - 1) * rowsPerPage;
     return sortedTransactions.slice(startIndex, startIndex + rowsPerPage);

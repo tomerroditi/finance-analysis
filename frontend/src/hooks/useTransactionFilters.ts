@@ -1,4 +1,10 @@
-import { useState, useMemo, useCallback } from "react";
+import {
+  useState,
+  useMemo,
+  useCallback,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { Transaction } from "../types/transaction";
 import type { TaggingRule } from "../services/api";
 import { isWithoutRule } from "../utils/taggingRuleEval";
@@ -33,7 +39,7 @@ export interface FilterOptions {
   tags: string[];
 }
 
-const DEFAULT_FILTERS: TransactionFilterState = {
+export const DEFAULT_FILTERS: TransactionFilterState = {
   filterText: "",
   onlyUntagged: false,
   onlyWithoutRule: false,
@@ -63,12 +69,17 @@ const buildAccountLabel = (tx: Transaction): string => {
  * `rules` feeds the "without rule" filter; until it is defined that filter
  * passes every row, since an empty list would read as "no rules at all" and
  * flag everything while the rules are still loading.
+ *
+ * `state` lets the caller hold the filters (`useEntryState`, so a refresh and
+ * Back keep them); without it they live in this hook.
  */
 export function useTransactionFilters(
   transactions: Transaction[],
   rules?: TaggingRule[],
+  state?: [TransactionFilterState, Dispatch<SetStateAction<TransactionFilterState>>],
 ) {
-  const [filters, setFilters] = useState<TransactionFilterState>(DEFAULT_FILTERS);
+  const own = useState<TransactionFilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = state ?? own;
 
   const options = useMemo<FilterOptions>(() => {
     const accountSet = new Set<string>();
@@ -196,12 +207,12 @@ export function useTransactionFilters(
     (updates: Partial<TransactionFilterState>) => {
       setFilters((prev) => ({ ...prev, ...updates }));
     },
-    [],
+    [setFilters],
   );
 
   const resetFilters = useCallback(() => {
     setFilters(DEFAULT_FILTERS);
-  }, []);
+  }, [setFilters]);
 
   return {
     filters,

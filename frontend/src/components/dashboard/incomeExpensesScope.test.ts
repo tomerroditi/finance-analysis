@@ -19,8 +19,8 @@ import {
 
 /**
  * The yearly scope is a client-side fold over the same monthly series the
- * card already holds, so these are the only place the year totals and the
- * trend baseline behind the toggle are checked.
+ * card already holds, so these are the only place the year totals behind the
+ * toggle are checked.
  */
 
 /** Twelve months of a year, each carrying the same figures. */
@@ -114,11 +114,11 @@ describe("yearlyKpi", () => {
     expect(yearlyKpi([])).toBeNull();
   });
 
-  it("compares a running year to the same months of the previous one", () => {
+  it("flags a year with months still to come as partial", () => {
     const rows = [
       ...Array.from({ length: 12 }, (_, i) => ({
         month: `2025-${String(i + 1).padStart(2, "0")}`,
-        value: i < 3 ? 100 : 1000,
+        value: 100,
       })),
       { month: "2026-01", value: 150 },
       { month: "2026-02", value: 150 },
@@ -129,12 +129,9 @@ describe("yearlyKpi", () => {
 
     expect(kpi?.latest).toEqual({ year: "2026", value: 450, months: 3 });
     expect(kpi?.partial).toBe(true);
-    // The first three months of 2025, not its 9,300 full-year total — a
-    // quarter against a year would read as a collapse every January.
-    expect(kpi?.baseline).toBe(300);
   });
 
-  it("compares a complete year to the whole of the previous one", () => {
+  it("does not flag a complete year as partial", () => {
     const rows = [
       ...fullYear("2025", 100, 0).map((r) => ({ month: r.month, value: r.income })),
       ...fullYear("2026", 150, 0).map((r) => ({ month: r.month, value: r.income })),
@@ -144,16 +141,15 @@ describe("yearlyKpi", () => {
 
     expect(kpi?.partial).toBe(false);
     expect(kpi?.latest.value).toBe(1800);
-    expect(kpi?.baseline).toBe(1200);
   });
 
-  it("offers the two preceding years, newest first, and no baseline when alone", () => {
+  it("offers the two preceding years, newest first, and none when alone", () => {
     const rows = ["2023", "2024", "2025", "2026"].flatMap((year) =>
       fullYear(year, 10, 0).map((r) => ({ month: r.month, value: r.income })),
     );
 
     expect(yearlyKpi(rows)?.earlier.map((y) => y.year)).toEqual(["2025", "2024"]);
-    expect(yearlyKpi([{ month: "2026-01", value: 10 }])?.baseline).toBe(0);
+    expect(yearlyKpi([{ month: "2026-01", value: 10 }])?.earlier).toEqual([]);
   });
 });
 
