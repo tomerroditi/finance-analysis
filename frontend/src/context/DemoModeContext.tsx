@@ -12,6 +12,7 @@ import {
   DEMO_MODE_STORAGE_KEY,
   readStoredDemoMode,
 } from "../services/demoMode";
+import { clearEntryState } from "../utils/entryState";
 
 // Re-exported so existing imports of these two names from this module keep
 // resolving. The canonical definitions live in `services/demoMode.ts` — a
@@ -108,6 +109,8 @@ export function DemoModeProvider({
     // as if they were the other mode's data. Bail out before flipping state
     // so the two always agree — surface the failure to the caller instead.
     localStorage.setItem(DEMO_MODE_STORAGE_KEY, enabled ? "1" : "0");
+    // Remembered projects, filters and positions describe the other data.
+    clearEntryState();
     setIsDemoMode(enabled);
     await queryClient.resetQueries();
   };

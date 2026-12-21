@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -15,6 +15,7 @@ import { formatShortDate } from "../../utils/dateFormatting";
 import type { BudgetLinkParams, BudgetTabId } from "../../utils/budgetNavigation";
 import { Skeleton } from "../common/Skeleton";
 import { ForwardArrow } from "../common/ForwardArrow";
+import { useEntryPeriod } from "../../hooks/useEntryPeriod";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useBudgetTrend } from "../../hooks/useBudgetTrend";
 import { monthMayStillChange, useBudgetFreshness } from "../../hooks/useBudgetFreshness";
@@ -91,8 +92,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const { t } = useTranslation();
   const qk = useQueryKeys();
   const today = new Date();
-  const [year, setYear] = useState(initialYear ?? today.getFullYear());
-  const [month, setMonth] = useState(initialMonth ?? today.getMonth() + 1);
+  const [{ year, month }, setPeriod] = useEntryPeriod("budget.period", initialYear, initialMonth);
 
   const { data: overview, isLoading } = useQuery({
     queryKey: qk.budget.overview(year, month, false),
@@ -158,8 +158,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
   const step = (delta: number) => {
     const next = new Date(year, month - 1 + delta);
-    setYear(next.getFullYear());
-    setMonth(next.getMonth() + 1);
+    setPeriod(next.getFullYear(), next.getMonth() + 1);
   };
 
   const commandBar = (
@@ -184,8 +183,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
         onPrev={() => step(-1)}
         onNext={() => step(1)}
         onToday={() => {
-          setYear(today.getFullYear());
-          setMonth(today.getMonth() + 1);
+          setPeriod(today.getFullYear(), today.getMonth() + 1);
         }}
         todayTitle={t("budget.currentMonth")}
       />
@@ -445,8 +443,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
             <BudgetTrendChart
               data={trend.data}
               onSelectMonth={(nextYear, nextMonth) => {
-                setYear(nextYear);
-                setMonth(nextMonth);
+                setPeriod(nextYear, nextMonth);
               }}
             />
           ) : (
