@@ -53,7 +53,6 @@ export const Budget: React.FC = () => {
     if (params.month !== undefined) search.month = String(params.month);
     if (params.project) search.project = params.project;
     setSearchParams(search);
-    window.scrollTo({ top: 0 });
   };
 
   // `shrink-0` + `whitespace-nowrap`: on mobile the tabs keep their natural

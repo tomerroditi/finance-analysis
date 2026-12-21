@@ -2,16 +2,17 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useCallback } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { consumeNavigationIntent } from "../utils/navigationIntents";
+import { useEntryState } from "../hooks/useEntryState";
+import { useTransactionsService } from "../hooks/useTransactionsService";
 import { useTranslation } from "react-i18next";
 import { transactionsApi, cashBalancesApi, taggingApi } from "../services/api";
 import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
 import { useCashBalances } from "../hooks/useCashBalances";
-import { useAppStore } from "../stores/appStore";
 import { TransactionsTable } from "../components/TransactionsTable";
 import RefundsView from "../components/transactions/RefundsView";
 import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
 import { FilterPanel } from "../components/transactions/FilterPanel";
-import { useTransactionFilters } from "../hooks/useTransactionFilters";
+import { DEFAULT_FILTERS, useTransactionFilters } from "../hooks/useTransactionFilters";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
@@ -278,8 +279,11 @@ export function Transactions() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { selectedService, setSelectedService } = useAppStore();
-  const [includeSplitParents, setIncludeSplitParents] = useState(false);
+  const [selectedService, setSelectedService] = useTransactionsService();
+  const [includeSplitParents, setIncludeSplitParents] = useEntryState(
+    "transactions.splitParents",
+    false,
+  );
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   // `?untagged=1` narrows the page — the budget Overview's "uncategorized"
   // row lands here — and `?review=1` opens the one-at-a-time tagging queue
@@ -293,14 +297,17 @@ export function Transactions() {
   const { key: entryKey } = useLocation();
   const wantsUntagged = searchParams.get("untagged") === "1";
   const wantsReview = searchParams.get("review") === "1";
-  const [filterOnlyUntagged, setFilterOnlyUntagged] = useState(wantsUntagged);
+  const [filterOnlyUntagged, setFilterOnlyUntagged] = useEntryState(
+    "transactions.onlyUntagged",
+    wantsUntagged,
+  );
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (wantsUntagged) setFilterOnlyUntagged(true);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (wantsReview && consumeNavigationIntent(entryKey, "review")) setReviewOpen(true);
-  }, [entryKey, wantsUntagged, wantsReview]);
+  }, [entryKey, wantsUntagged, wantsReview, setFilterOnlyUntagged]);
   const isPhone = useMediaQuery("(max-width: 767px)");
   const qk = useQueryKeys();
   const { isDemoMode } = useDemoMode();
@@ -351,9 +358,13 @@ export function Transactions() {
     activeFilterCount: phoneFilterCount,
     updateFilters: updatePhoneFilters,
     resetFilters: resetPhoneFilters,
-  } = useTransactionFilters(transactions ?? EMPTY_ROWS);
-  const [phoneFiltersOpen, setPhoneFiltersOpen] = useState(false);
-  const [seenUrlSearch, setSeenUrlSearch] = useState<string | null>(null);
+  } = useTransactionFilters(
+    transactions ?? EMPTY_ROWS,
+    undefined,
+    useEntryState("phone.filters", DEFAULT_FILTERS),
+  );
+  const [phoneFiltersOpen, setPhoneFiltersOpen] = useEntryState("phone.filtersOpen", false);
+  const [seenUrlSearch, setSeenUrlSearch] = useEntryState<string | null>("phone.urlSearch", null);
   if (seenUrlSearch !== urlSearch) {
     setSeenUrlSearch(urlSearch);
     if (urlSearch || seenUrlSearch !== null) updatePhoneFilters({ filterText: urlSearch });

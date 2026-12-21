@@ -14,6 +14,7 @@ import type { Transaction } from "../../types/transaction";
 import { LinkRefundModal } from "../modals/LinkRefundModal";
 import { RefundTagMismatchNotice } from "./RefundTagMismatchNotice";
 import { useConfirm, useNotify } from "../../context/DialogContext";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useLinkRefund } from "../../hooks/useLinkRefund";
 import { useTransactionNote } from "../../hooks/useTransactionNote";
@@ -73,7 +74,7 @@ const RefundsView: React.FC = () => {
   const [linkingRefund, setLinkingRefund] = useState<PendingRefund | null>(null);
   const [linkingSource, setLinkingSource] = useState<RefundSource | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [tab, setTab] = useState<Tab>("waiting");
+  const [tab, setTab] = useEntryState<Tab>("refunds.tab", "waiting");
   const dismissed = useDismissedSuggestions();
 
   const { data: refunds, isPending } = useQuery({

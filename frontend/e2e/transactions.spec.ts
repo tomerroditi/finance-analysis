@@ -353,11 +353,11 @@ test.describe("Transactions", () => {
       await checkboxes.nth(i).check();
     }
 
-    // Open the bulk Category dropdown, by its exact name inside the bar: the
-    // column's sort header is a "Category" button too, and the bar's own
-    // eraser contains the word.
+    // Open the bulk Category dropdown. Scoped to the bar: the table's Category
+    // header is a sort button of the same name. Exact, because the bar's own
+    // eraser ("Clear category and tag") contains the word too.
     await page
-      .locator("div.fixed", { hasText: "selected" })
+      .getByTestId("bulk-actions-bar")
       .getByRole("button", { name: "Category", exact: true })
       .click();
     const listbox = page.getByRole("listbox");

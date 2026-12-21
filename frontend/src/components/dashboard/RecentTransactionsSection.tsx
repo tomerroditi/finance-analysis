@@ -46,6 +46,7 @@ import { useCategories } from "../../hooks/useCategories";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { isWithoutRule as matchesNoRule } from "../../utils/taggingRuleEval";
 import { matchesSource, sourceOptions } from "../../utils/transactionSources";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useRowRefunds } from "../../hooks/useRowRefunds";
 import { useUndoSplit } from "../../hooks/useUndoSplit";
@@ -155,11 +156,24 @@ export function RecentTransactionsFeed({
   const confirm = useConfirm();
   const notify = useNotify();
   const { createCategory, createTag } = useCategoryTagCreate();
-  const [visibleCount, setVisibleCount] = useState(TRANSACTIONS_PAGE_SIZE);
+  // Only the full-page feed is the page; the embedded ones can be on screen
+  // several at a time. Each preset is its own feed (the host remounts it).
+  const entryName = (field: string) =>
+    fullPage ? `feed.${initialOnlyUntagged ? "untagged" : "all"}.${field}` : null;
+  const [visibleCount, setVisibleCount] = useEntryState(
+    entryName("visible"),
+    TRANSACTIONS_PAGE_SIZE,
+  );
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const [onlyUntagged, setOnlyUntagged] = useState(initialOnlyUntagged);
-  const [onlyWithoutRule, setOnlyWithoutRule] = useState(false);
-  const [sourceFilter, setSourceFilter] = useState("");
+  const [onlyUntagged, setOnlyUntagged] = useEntryState(
+    entryName("onlyUntagged"),
+    initialOnlyUntagged,
+  );
+  const [onlyWithoutRule, setOnlyWithoutRule] = useEntryState(
+    entryName("onlyWithoutRule"),
+    false,
+  );
+  const [sourceFilter, setSourceFilter] = useEntryState(entryName("source"), "");
   const headerRef = useRef<HTMLDivElement>(null);
   const [editingTxKey, setEditingTxKey] = useState<string | null>(null);
   const [stagedCategory, setStagedCategory] = useState<string>("");
@@ -400,7 +414,7 @@ export function RecentTransactionsFeed({
         setVisibleCount((prev) => Math.min(prev + TRANSACTIONS_PAGE_SIZE, filtered.length));
       }
     },
-    [hasMore, filtered.length],
+    [hasMore, filtered.length, setVisibleCount],
   );
 
   useEffect(() => {

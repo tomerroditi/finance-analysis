@@ -114,7 +114,38 @@ must not redo it; a reload is a fresh visit and does.
 `navigate(-1)` as an in-app "back" control is wrong: the previous entry may
 be another site or nothing. Link to the parent page instead.
 
+## 5. Back, Forward and a refresh land where the user was
+
+Every history entry has one snapshot (`utils/entryState.ts`, sessionStorage,
+keyed by the router's `location.key`): the scroll position and the view state
+it depends on.
+
+- **Scroll** is `useScrollRestoration`, mounted once in `Layout`. A refresh,
+  Back or Forward returns to the entry's position and holds it while the data
+  loads, until the page settles or the user touches it; a link opens at the
+  top (also one to the page already open); a tab switch leaves the scroll
+  alone. On the dashboard it holds the *card* that was at the top, since the
+  cards above load lazily. Never `window.scrollTo` around a `navigate`: it is
+  recorded as the old entry's position, and Back then lands there.
+- **View state** the URL does not carry and the page's length depends on —
+  filters, a table's page, the expanded rule — uses `useEntryState(name,
+  initial)` instead of `useState`. Not open dialogs, not half-typed forms.
+  Names are unique on the page; a component that can be mounted several times
+  passes `null`. The budget month goes through `useEntryPeriod`, which stores
+  only a month the user stepped to, so a refresh next month opens on that one.
+- **A link's filter is applied when it changes, not on every mount**
+  (`table.applied` in `TransactionsTable`), or a refresh undoes what the user
+  filtered by since.
+- **Opening Transactions on a service tab from anywhere it may already be
+  open:** router state (`TransactionsLinkState`), not the app store.
+- **An overlay's entry outlives a reload, the overlay does not:**
+  `initBackToClose` (`main.tsx`) rewinds it at boot, or the next Back is dead.
+- Not restored: scroll inside a card or list that scrolls in place.
+
 ## Guards
+
+- `src/hooks/useEntryState.test.tsx`, `e2e/scroll-restoration.spec.ts` —
+  section 5.
 
 - `src/backButton.test.ts` — source scan: a file that calls `useScrollLock`
   calls `useBackToClose` as many times; no `useState` is seeded from

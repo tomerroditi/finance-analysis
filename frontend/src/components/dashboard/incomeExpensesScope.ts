@@ -91,17 +91,12 @@ export function toYearlyComposition(rows: CompositionRow[]): CompositionRow[] {
 /** A calendar year's total, with how many months of it the series actually covers. */
 export type YearTotal = { year: string; value: number; months: number };
 
-/**
- * KPI figures for the yearly scope: the running year, the two before it, and
- * the baseline its trend chip compares against.
- */
+/** KPI figures for the yearly scope: the running year and the two before it. */
 export type YearlyKpi = {
   /** The most recent year in the series. */
   latest: YearTotal;
   /** The two years before it, newest first (fewer when history is short). */
   earlier: YearTotal[];
-  /** What the previous year had made by this point — see {@link yearlyKpi}. */
-  baseline: number;
   /** Whether `latest` is still running (fewer than 12 months of data). */
   partial: boolean;
 };
@@ -119,44 +114,16 @@ export function totalsByYear(rows: { month: string; value: number }[]): YearTota
   return [...years.values()].sort((a, b) => a.year.localeCompare(b.year));
 }
 
-/** Sum the first `months` months of one year's rows. */
-function sumFirstMonths(
-  rows: { month: string; value: number }[],
-  year: string,
-  months: number,
-): number {
-  return rows
-    .filter((r) => r.month.slice(0, 4) === year)
-    .sort((a, b) => a.month.localeCompare(b.month))
-    .slice(0, months)
-    .reduce((s, r) => s + r.value, 0);
-}
-
-/**
- * Build the yearly KPI figures from a monthly series.
- *
- * The trend chip's baseline is like-for-like: while the latest year is still
- * running, it is the previous year summed over the *same number of elapsed
- * months*, not its full-year total. Comparing three months of one year to
- * twelve of another would show every January as a collapse in income and
- * every December as a boom, which says nothing about the household.
- */
+/** Build the yearly KPI figures from a monthly series. */
 export function yearlyKpi(rows: { month: string; value: number }[]): YearlyKpi | null {
   const totals = totalsByYear(rows);
   if (totals.length === 0) return null;
 
   const latest = totals[totals.length - 1];
-  const previous = totals[totals.length - 2];
-  const partial = latest.months < 12;
   return {
     latest,
     earlier: totals.slice(0, -1).reverse().slice(0, 2),
-    baseline: previous
-      ? partial
-        ? sumFirstMonths(rows, previous.year, latest.months)
-        : previous.value
-      : 0,
-    partial,
+    partial: latest.months < 12,
   };
 }
 

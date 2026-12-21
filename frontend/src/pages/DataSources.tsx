@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { isToday } from "date-fns";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -37,6 +37,7 @@ import { DisconnectAccountModal } from "../components/dataSources/DisconnectAcco
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
 import { isScrapedToday } from "../utils/lastScrapes";
+import { useLatestRequest } from "../hooks/useLatestRequest";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import {
@@ -136,16 +137,14 @@ export function DataSources() {
   // What fills the dialog arrives from the server, and only the latest thing
   // asked for may fill it: a slow answer must not land on another account's
   // form, or reopen a dialog the user has left.
-  const dialogRequest = useRef(0);
+  const beginDialogRequest = useLatestRequest();
   const [openingAccount, setOpeningAccount] = useState<{
     key: string;
     viewOnly: boolean;
   } | null>(null);
   const startDialogRequest = () => {
     setOpeningAccount(null);
-    dialogRequest.current += 1;
-    const request = dialogRequest.current;
-    return () => request === dialogRequest.current;
+    return beginDialogRequest();
   };
 
   // A provider's login fields — a read, so a cached query rather than a

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import "./src/i18n";
 import { server } from "./src/mocks/server";
 import { useScrapingStore } from "./src/stores/scrapingStore";
+import { clearEntryState } from "./src/utils/entryState";
 
 // Mock react-plotly.js globally — Plotly requires browser canvas APIs not available in happy-dom
 vi.mock("react-plotly.js", () => ({
@@ -40,5 +41,8 @@ afterEach(() => {
   // it also outlives a test. Without this, one test's started scraper leaves
   // the next test's page believing that account is mid-scrape.
   useScrapingStore.getState().reset();
+  // Every MemoryRouter opens on the same keyless entry, so one test's filters
+  // would otherwise be restored into the next.
+  clearEntryState();
 });
 afterAll(() => server.close());

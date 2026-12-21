@@ -19,6 +19,7 @@ import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
 import { useAppStore } from "../../stores/appStore";
+import type { TransactionsLinkState } from "../../hooks/useTransactionsService";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { isTouchDevice } from "../../utils/chartStyle";
 import type { Transaction } from "../../types/transaction";
@@ -64,7 +65,6 @@ export function CommandPalette() {
   const qk = useQueryKeys();
   const isOpen = useAppStore((s) => s.paletteOpen);
   const setOpen = useAppStore((s) => s.setPaletteOpen);
-  const setSelectedService = useAppStore((s) => s.setSelectedService);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -152,10 +152,10 @@ export function CommandPalette() {
         group: "actions",
         label: t("commandPalette.openRefunds"),
         icon: Undo2,
-        run: () => {
-          setSelectedService("refunds");
-          navigate("/transactions");
-        },
+        run: () =>
+          navigate("/transactions", {
+            state: { service: "refunds" } satisfies TransactionsLinkState,
+          }),
       },
     ];
     const all = [...pages, ...budgetTabs, ...actions];
@@ -170,14 +170,14 @@ export function CommandPalette() {
             label: description,
             hint: t("commandPalette.transactionCount", { count }),
             icon: Receipt,
-            run: () => {
-              setSelectedService("all");
-              navigate(`/transactions?q=${encodeURIComponent(description)}`);
-            },
+            run: () =>
+              navigate(`/transactions?q=${encodeURIComponent(description)}`, {
+                state: { service: "all" } satisfies TransactionsLinkState,
+              }),
           }))
         : [];
     return [...matched, ...merchants];
-  }, [needle, transactions, t, navigate, setSelectedService]);
+  }, [needle, transactions, t, navigate]);
 
   const activeIndex = Math.min(active, Math.max(0, commands.length - 1));
 

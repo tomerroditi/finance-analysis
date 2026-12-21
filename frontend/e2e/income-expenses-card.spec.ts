@@ -255,6 +255,14 @@ test.describe("Income & Expenses dashboard card", () => {
     const [inc, exp, nt] = await Promise.all([shekels(income), shekels(expenses), shekels(net)]);
     expect(Math.abs(inc - Math.abs(exp) - nt)).toBeLessThanOrEqual(2);
 
+    // No card compares itself to another window: a bare "↓ 22K ₪" beside the
+    // net read as a second net figure. The windows sit under the headline, so
+    // the only figures on a card are its captioned ones.
+    for (const kpi of [income, expenses, net]) {
+      await expect(kpi).not.toContainText("%");
+      await expect(kpi.getByText(/₪/)).toHaveCount(3);
+    }
+
     // --- Ledger caps to 12 months; pager reveals more and collapses back ---
     const initial = await rows.count();
     expect(initial).toBeLessThanOrEqual(12);
@@ -505,11 +513,9 @@ test.describe("Income & Expenses dashboard card", () => {
     await expect(rows.first()).toHaveAttribute("data-month", "all");
     await expect(rows.first()).toContainText("All time");
 
-    // The KPI drops its trend chip: there is no earlier "all time" to compare
-    // against, and a 0% chip would read as "flat" rather than "not asked".
+    // The KPI leads with the window's total over its per-month average.
     const income = card.getByTestId("kpi-income");
     await expect(income.getByText("Per month")).toBeVisible();
-    await expect(income.locator("span[title]")).toHaveCount(0);
 
     // --- Income Breakdown: a donut, with the legend closed by default ---
     await card.getByRole("button", { name: "Income Breakdown" }).click();

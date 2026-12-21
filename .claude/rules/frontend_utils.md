@@ -60,6 +60,7 @@ Custom React hooks for shared data fetching and stateful logic.
 | `useScraping()` | Scraping progress state machine | N/A (state) |
 | `useScrollLock(isOpen)` | Body scroll prevention for modals; one lock shared by every open overlay, so closing the inner of two keeps the page still | N/A (side effect) |
 | `useBackToClose(isOpen, onClose)` | Back closes the open overlay instead of leaving the page; call it beside `useScrollLock` (`frontend_navigation.md`) | N/A (history entry) |
+| `useEntryState(name, initial)` | `useState` that Back, Forward and a refresh restore (`frontend_navigation.md` → 5) | N/A (sessionStorage) |
 | `useScrollCap(capPx, contentKey?, slackPx?)` | Height cap that only becomes a scroll region once it hides about a row — an always-on cap swallows the page's scroll (`frontend_pitfalls.md`) | N/A (measurement) |
 | `useEscapeToClose(dialogRef, onClose)` | Escape closes a hand-rolled dialog, only while it is the topmost one (`frontend_navigation.md`) | N/A (side effect) |
 | `useDialogFocus(dialogRef, isOpen)` | Focus moves into a dialog as it opens and back to its opener as it closes; the dialog element needs `tabIndex={-1}`. `<Modal>` calls it | N/A (side effect) |
