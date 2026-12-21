@@ -125,6 +125,17 @@ class TestSavingsGoalServiceCrud:
         with pytest.raises(ValidationException):
             service.create(name="Vacation", target_amount=1000, start_month="nope")
 
+    @pytest.mark.parametrize("start_month", ["1026-12", "2101-01"])
+    def test_a_start_month_outside_the_calendar_is_refused(self, service, start_month):
+        """A mistyped year would stretch the month-by-month ledger over centuries."""
+        with pytest.raises(ValidationException):
+            service.create(name="Trip", target_amount=1000, start_month=start_month)
+        goal = _only(service.create(name="Trip", target_amount=1000))
+        with pytest.raises(ValidationException):
+            service.update(goal["id"], start_month=start_month)
+
+        assert _only(service.get_all())["start_month"] == goal["start_month"]
+
     def test_create_refuses_income_another_goal_already_claims(self, service):
         """One income can feed only one goal."""
         service.create(
@@ -319,6 +330,15 @@ class TestEntries:
         with pytest.raises(ValidationException):
             service.add_entry(goal["id"], 100, entry_date="tomorrow")
 
+    def test_a_date_outside_the_calendar_is_refused(self, service):
+        """A mistyped year is refused rather than stretching the ledger."""
+        goal = _only(service.create(name="Trip", target_amount=1000))
+
+        with pytest.raises(ValidationException):
+            service.add_entry(goal["id"], 100, entry_date="0026-12-21")
+
+        assert _only(service.get_all())["entries"] == []
+
     def test_closed_goal_takes_no_entries(self, service):
         """Money cannot move into or out of a closed goal."""
         goal = _only(service.create(name="Trip", target_amount=1000))
@@ -344,6 +364,71 @@ class TestEntries:
 
         assert after["available"] == 100
         assert [e["amount"] for e in after["entries"]] == [100]
+
+    def test_a_deposit_taken_out_again_cannot_be_undone(self, service):
+        """Undoing it alone would leave the goal holding less than nothing."""
+        goal = _only(service.create(name="Trip", target_amount=1000))
+        added = _only(service.add_entry(goal["id"], 100))
+        deposit = added["entries"][0]["id"]
+        service.add_entry(goal["id"], -80)
+
+        with pytest.raises(ValidationException, match="Undo that withdrawal first"):
+            service.delete_entry(deposit)
+
+        after = _only(service.get_all())
+        assert after["balance"] == 20
+        assert [e["amount"] for e in after["entries"]] == [-80, 100]
+
+    def test_undoing_the_withdrawal_first_frees_the_deposit(self, service):
+        """Following the message works: withdrawal, then deposit."""
+        goal = _only(service.create(name="Trip", target_amount=1000))
+        service.add_entry(goal["id"], 100)
+        withdrawn = _only(service.add_entry(goal["id"], -80))
+        withdrawal, deposit = (e["id"] for e in withdrawn["entries"])
+
+        assert _only(service.delete_entry(withdrawal))["balance"] == 100
+        assert _only(service.delete_entry(deposit))["balance"] == 0
+
+    def test_a_deposit_can_be_undone_while_other_money_covers_it(self, service):
+        """What is left still pays for the withdrawal, so the undo stands."""
+        goal = _only(
+            service.create(name="Trip", target_amount=1000, initial_amount=500)
+        )
+        added = _only(service.add_entry(goal["id"], 100))
+        deposit = next(e["id"] for e in added["entries"] if e["amount"] == 100)
+        service.add_entry(goal["id"], -80)
+
+        assert _only(service.delete_entry(deposit))["balance"] == 420
+
+    def test_a_goal_with_its_own_income_may_go_below_zero(self, service):
+        """Such a goal owes free cash until its income lands, as with its bills."""
+        goal = _only(
+            service.create(
+                name="Wedding",
+                target_amount=1000,
+                contribution_category="Other Income",
+            )
+        )
+        added = _only(service.add_entry(goal["id"], 100))
+        service.add_entry(goal["id"], -80)
+
+        after = _only(service.delete_entry(added["entries"][0]["id"]))
+
+        assert after["owed"] == 80
+
+    def test_a_closed_goals_entries_cannot_be_undone(self, service):
+        """Its money went back to free cash; reopening is what brings it back."""
+        goal = _only(
+            service.create(name="Trip", target_amount=1000, initial_amount=300)
+        )
+        service.close(goal["id"])
+
+        with pytest.raises(ValidationException, match="Reopen the goal"):
+            service.delete_entry(goal["entries"][0]["id"])
+
+        after = _only(service.get_all())
+        assert after["balance"] == 0
+        assert len(after["entries"]) == 2
 
     def test_delete_unknown_entry_raises_not_found(self, service):
         """Deleting an entry that does not exist surfaces a 404."""

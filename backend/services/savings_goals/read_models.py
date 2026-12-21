@@ -12,6 +12,7 @@ import pandas as pd
 
 from backend.models.savings_goal import GOAL_STATUS_CLOSED, SavingsGoal
 from backend.services.savings_goals.common import ROUNDING_EPSILON, month_str
+from backend.services.savings_goals.ledger import Ledger
 
 # Mean Gregorian month length, used to convert a day-accurate runway into
 # months so `monthly_needed` reflects the time actually left.
@@ -138,6 +139,7 @@ class ReadModelsMixin:
         ledger = self._ledger()
         keys = sorted(ledger.monthly)
         total_months = len(keys)
+        month_before = dict(zip(keys[1:], keys, strict=False))
         if months:
             keys = keys[-months:]
         rows = [
@@ -150,7 +152,7 @@ class ReadModelsMixin:
                         "balance": _money(ledger.monthly[key][goal.id].available),
                         "change": _money(
                             ledger.monthly[key][goal.id].available
-                            - self._held_before(ledger, key, goal.id)
+                            - self._held_at(ledger, month_before.get(key), goal.id)
                         ),
                     }
                     for goal in goals
@@ -225,12 +227,9 @@ class ReadModelsMixin:
         return payload
 
     @staticmethod
-    def _held_before(ledger: Any, key: tuple[int, int], goal_id: int) -> float:
-        """Return what a goal held at the end of the month before ``key``."""
-        earlier = [k for k in ledger.monthly if k < key]
-        if not earlier:
-            return 0.0
-        return ledger.monthly[max(earlier)][goal_id].available
+    def _held_at(ledger: Ledger, key: tuple[int, int] | None, goal_id: int) -> float:
+        """Return what a goal held at the end of ``key``; nothing before the first month."""
+        return ledger.monthly[key][goal_id].available if key else 0.0
 
     def cover_plan(self) -> list[dict[str, Any]]:
         """Return what covering a free-cash shortfall would take from each goal.

@@ -481,6 +481,45 @@ class TestMonthByMonth:
         assert rows[last]["free_cash"] == 13000
         assert rows[_month(0)]["free_cash"] == 11000
 
+    def test_a_trimmed_timeline_measures_change_from_the_month_before_it(
+        self, db_session, service
+    ):
+        """The first month shown is compared with one the window leaves out."""
+        last = _month(1)
+        goal = service.create(name="Trip", target_amount=5000, start_month=last)[0]
+        service.add_entry(goal["id"], 1000, entry_date=f"{last}-05")
+        service.add_entry(goal["id"], 500, entry_date=f"{_month(0)}-01")
+
+        (row,) = service.get_timeline(1)["months"]
+
+        assert row["goals"] == [
+            {"goal_id": goal["id"], "balance": 1500, "change": 500}
+        ]
+
+    def test_opening_capital_typed_as_a_transaction_is_liquid(self, db_session, service):
+        """A bank row tagged Prior Wealth is in the balance, so it is in free cash.
+
+        The account's stored prior wealth is its balance less every tracked row,
+        that one included, so leaving it out lost its money altogether.
+        """
+        db_session.add(
+            BankBalance(
+                provider="TestBank",
+                account_name="Main",
+                balance=10000,
+                prior_wealth_amount=6000,
+            )
+        )
+        db_session.commit()
+        _bank(db_session, _month(1), 4000, "Other Income", tag="Prior Wealth")
+        service.create(name="Trip", target_amount=5000, initial_amount=1000)
+
+        free = service.get_free_cash()
+
+        assert free["liquid"] == 10000
+        assert free["free_cash"] == 9000
+        assert all(y["saved"] == 0 for y in service.get_yearly_savings()["years"])
+
     def test_month_view_splits_added_income_and_spent(self, db_session, service):
         """The budget page sees what moved into and out of each goal."""
         month = _month(0)
