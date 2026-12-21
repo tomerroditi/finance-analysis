@@ -120,9 +120,12 @@ composition (the two breakdown tabs) of the same money. They therefore read
   because there is only one number.
 - The third KPI card, **Net**, folds `income - |expenses|` per period — the
   Totals ledger's own Net column — through the same averages (3/6/12 months),
-  yearly totals and all-scope per-month figure as the other two. Its trend chip
-  states the change in shekels rather than a percentage: a net hovers near
-  zero and can change sign, so a percentage of it is noise.
+  yearly totals and all-scope per-month figure as the other two.
+- **The KPI cards carry no trend chip.** One used to compare the headline to
+  the 12-month average; it named neither the window nor the basis (a phone has
+  no hover for the title), so a net's "↓ 22K ₪" read as a second net figure,
+  and one windfall month in the average turned an ordinary quarter into a
+  collapse. The windows under the headline are the comparison.
 - Two switches move all of it at once: **projects** (`exclude_projects`) and
   **loans** (`exclude_liabilities`, which drops loan payments from the expense
   side *and* loan receipts from the income side — dropping only the payments
