@@ -31,6 +31,7 @@ import { formatDate, formatMonthCompact, formatMonthYear } from "../utils/dateFo
 import { formatCurrency } from "../utils/numberFormatting";
 import { classifyStatement } from "../utils/insuranceStatement";
 import { EmptyState } from "../components/common/EmptyState";
+import { LoadError } from "../components/common/LoadError";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
@@ -661,7 +662,12 @@ export function Insurances() {
   const navigate = useNavigate();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const qk = useQueryKeys();
-  const { data: accountsData, isLoading: accountsLoading } = useQuery({
+  const {
+    data: accountsData,
+    isLoading: accountsLoading,
+    isLoadingError: accountsFailed,
+    refetch: refetchAccounts,
+  } = useQuery({
     queryKey: qk.insurance.accounts(),
     queryFn: () => insuranceAccountsApi.getAll().then((r) => r.data),
   });
@@ -689,6 +695,8 @@ export function Insurances() {
       </div>
     );
   }
+
+  if (accountsFailed) return <LoadError onRetry={refetchAccounts} />;
 
   if (accounts.length === 0) {
     return (

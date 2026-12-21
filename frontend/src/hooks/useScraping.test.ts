@@ -10,6 +10,7 @@ import {
 } from "./useScraping";
 import { useScrapingPoller } from "./useScrapingPoller";
 import { scrapingApi } from "../services/api";
+import { useScrapingStore } from "../stores/scrapingStore";
 import type { ScraperState } from "./useScraping";
 
 vi.mock("../services/api", () => ({
@@ -17,6 +18,7 @@ vi.mock("../services/api", () => ({
     start: vi.fn().mockResolvedValue({ data: 1 }),
     getStatus: vi.fn().mockResolvedValue({ data: { status: "in_progress" } }),
     getActive: vi.fn().mockResolvedValue({ data: [] }),
+    getLastScrapes: vi.fn().mockResolvedValue({ data: [] }),
     abort: vi.fn().mockResolvedValue({ data: { status: "aborted" } }),
     submit2fa: vi.fn().mockResolvedValue({ data: { status: "success" } }),
     resend2fa: vi
@@ -244,6 +246,50 @@ describe("useScraping.scrapeAll", () => {
     });
 
     await waitFor(() => expect(scrapingApi.start).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useScraping.submitTfa", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  /** Track the waiting scrape the way hydration does. */
+  function trackWaiting() {
+    act(() => {
+      useScrapingStore.getState().hydrate([{ ...acc, process_id: 1, status: "waiting_for_2fa" }]);
+    });
+  }
+
+  it("reads as in progress once the code is accepted", async () => {
+    const { result } = renderScraping();
+    trackWaiting();
+
+    let sent: boolean | undefined;
+    await act(async () => {
+      sent = await result.current.submitTfa(waitingScraper, "123456");
+    });
+
+    expect(sent).toBe(true);
+    expect(result.current.getScraperForAccount(acc)?.status).toBe("in_progress");
+    expect(result.current.tfaIsPending).toBe(false);
+  });
+
+  it("goes back to waiting when the code never reached the server", async () => {
+    // The scrape is still parked on its prompt; left as "in progress" the
+    // code box vanished and there was no way to try again.
+    vi.mocked(scrapingApi.submit2fa).mockRejectedValueOnce(new Error("offline"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderScraping();
+    trackWaiting();
+
+    let sent: boolean | undefined;
+    await act(async () => {
+      sent = await result.current.submitTfa(waitingScraper, "123456");
+    });
+
+    expect(sent).toBe(false);
+    expect(result.current.getScraperForAccount(acc)?.status).toBe("waiting_for_2fa");
+    expect(result.current.tfaIsPending).toBe(false);
+    consoleError.mockRestore();
   });
 });
 

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Maximize2, Minus, Plus, X } from "lucide-react";
 import { useDataFlowData } from "./useDataFlowData";
 import type { DetailData } from "./dataFlowData";
+import { connectionPath, type CardBox } from "./connectionPath";
 import { ForwardArrow } from "../common/ForwardArrow";
 import { useBackToClose } from "../../hooks/useBackToClose";
 
@@ -34,17 +35,18 @@ interface DragState {
 }
 
 export function DataFlowDiagram() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isRtl = i18n.language === "he";
   const { layers, connectionDefs, details, callouts, platformFeatures } = useDataFlowData();
   const [activeNode, setActiveNode] = useState<string | null>(null);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [svgSize, setSvgSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [isDragging, setIsDragging] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const zoomableRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const detailRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
 
   const fitZoomToViewport = useCallback(() => {
@@ -73,23 +75,20 @@ export function DataFlowDiagram() {
 
   const drawConnections = useCallback(() => {
     const container = containerRef.current;
-    const zoomable = zoomableRef.current;
-    if (!container || !zoomable) return;
+    if (!container) return;
 
     const containerRect = container.getBoundingClientRect();
-    const zoomableRect = zoomable.getBoundingClientRect();
-    const scrollLeft = container.scrollLeft;
-    const scrollTop = container.scrollTop;
-
-    // Size the SVG to the zoomable wrapper's visual dimensions.
-    // `scrollWidth/scrollHeight` return the intrinsic (unzoomed) values under
-    // CSS `zoom`, so they don't shrink after zooming out — the SVG would
-    // stay huge and leave empty scrollable space. getBoundingClientRect,
-    // by contrast, returns the visual (scaled) rect, which is what we want.
-    setSvgSize({
-      width: zoomableRect.width,
-      height: zoomableRect.height,
-    });
+    const { scrollLeft, scrollTop } = container;
+    /** A card's box in the SVG's space, whose origin scrolls with the content. */
+    const boxOf = (el: HTMLElement): CardBox => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left - containerRect.left + scrollLeft,
+        right: rect.right - containerRect.left + scrollLeft,
+        top: rect.top - containerRect.top + scrollTop,
+        height: rect.height,
+      };
+    };
 
     const newConnections: Connection[] = [];
     for (const conn of connectionDefs) {
@@ -97,29 +96,17 @@ export function DataFlowDiagram() {
       const toEl = nodeRefs.current.get(conn.to);
       if (!fromEl || !toEl) continue;
 
-      const fromRect = fromEl.getBoundingClientRect();
-      const toRect = toEl.getBoundingClientRect();
-
-      const startX = fromRect.right - containerRect.left + scrollLeft - 2;
-      const startY = fromRect.top + fromRect.height / 2 - containerRect.top + scrollTop;
-      const endX = toRect.left - containerRect.left + scrollLeft + 2;
-      const endY = toRect.top + toRect.height / 2 - containerRect.top + scrollTop;
-
-      const dx = endX - startX;
-      const cp1x = startX + dx * 0.4;
-      const cp2x = endX - dx * 0.4;
-
       newConnections.push({
         from: conn.from,
         to: conn.to,
         color: conn.color,
-        path: `M ${startX} ${startY} C ${cp1x} ${startY}, ${cp2x} ${endY}, ${endX} ${endY}`,
+        path: connectionPath(boxOf(fromEl), boxOf(toEl), isRtl),
         animDur: 2 + Math.random() * 2,
         animBegin: Math.random() * 3,
       });
     }
     setConnections(newConnections);
-  }, [connectionDefs]);
+  }, [connectionDefs, isRtl]);
 
   useEffect(() => {
     // Draw after initial render; redraw on zoom change.
@@ -146,13 +133,21 @@ export function DataFlowDiagram() {
     return () => clearTimeout(timer);
   }, []);
 
+  /** Close the detail sheet; focus inside it goes back to the node it is about. */
+  const closeDetail = useCallback(() => {
+    if (activeNode && detailRef.current?.contains(document.activeElement)) {
+      nodeRefs.current.get(activeNode)?.focus({ preventScroll: true });
+    }
+    setActiveNode(null);
+  }, [activeNode]);
+
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setActiveNode(null);
+      if (e.key === "Escape") closeDetail();
     };
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, []);
+  }, [closeDetail]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Only drag-to-pan with mouse; touch keeps native overflow scrolling.
@@ -209,9 +204,20 @@ export function DataFlowDiagram() {
     // `active` is what stops a plain hover afterwards from still panning.
   };
 
+  const toggleNode = (id: string) => setActiveNode((prev) => (prev === id ? null : id));
+
   const handleNodeClick = (id: string) => {
     if (dragRef.current?.hasDragged) return;
-    setActiveNode((prev) => (prev === id ? null : id));
+    toggleNode(id);
+  };
+
+  const handleNodeKeyDown = (e: React.KeyboardEvent, id: string) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    toggleNode(id);
+    // The sheet comes last in the page; without this a keyboard user would tab
+    // through every node after this one to reach it.
+    requestAnimationFrame(() => detailRef.current?.focus({ preventScroll: true }));
   };
 
   const getConnectionOpacity = (conn: Connection) => {
@@ -234,7 +240,7 @@ export function DataFlowDiagram() {
 
   const detail: DetailData | null = activeNode ? details[activeNode] ?? null : null;
   // The detail sheet covers the bottom of a phone; Back closes it.
-  useBackToClose(detail !== null, () => setActiveNode(null));
+  useBackToClose(detail !== null, closeDetail);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -255,12 +261,11 @@ export function DataFlowDiagram() {
         >
           {/* SVG Connections — sibling of the zoom wrapper so paths render in
               the container's unzoomed pixel space (getBoundingClientRect on
-              zoomed nodes already returns visual coords). */}
-          <svg
-            className="absolute inset-0 pointer-events-none z-0"
-            width={svgSize.width}
-            height={svgSize.height}
-          >
+              zoomed nodes already returns visual coords). It is the size of the
+              visible box and draws past it: a wider box would be anchored to
+              the other edge under RTL and shift every line, and would leave
+              empty space to scroll into after zooming out. */}
+          <svg className="absolute inset-0 w-full h-full overflow-visible pointer-events-none z-0">
             <defs>
               <filter id="glow">
                 <feGaussianBlur stdDeviation="2" result="blur" />
@@ -273,6 +278,7 @@ export function DataFlowDiagram() {
             {connections.map((conn, i) => (
               <g key={i}>
                 <path
+                  data-connection={`${conn.from}:${conn.to}`}
                   d={conn.path}
                   stroke={conn.color}
                   fill="none"
@@ -326,13 +332,19 @@ export function DataFlowDiagram() {
                       ref={(el) => {
                         if (el) nodeRefs.current.set(node.id, el);
                       }}
-                      className={`relative rounded-lg p-3.5 pb-3 cursor-pointer transition-all duration-250 overflow-hidden bg-[var(--surface)] border ${
+                      role="button"
+                      tabIndex={0}
+                      aria-label={node.title}
+                      aria-expanded={activeNode === node.id}
+                      data-node={node.id}
+                      className={`relative rounded-lg p-3.5 pb-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 transition-all duration-250 overflow-hidden bg-[var(--surface)] border ${
                         activeNode === node.id
                           ? "border-blue-500 shadow-[0_0_0_1px_#3b82f6,0_8px_32px_rgba(59,130,246,0.15)]"
                           : "border-[var(--surface-light)] hover:border-blue-500 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
                       }`}
                       style={{ opacity: getNodeOpacity(node.id) }}
                       onClick={() => handleNodeClick(node.id)}
+                      onKeyDown={(e) => handleNodeKeyDown(e, node.id)}
                       onMouseEnter={() => setHoveredNode(node.id)}
                       onMouseLeave={() => setHoveredNode(null)}
                     >
@@ -471,14 +483,27 @@ export function DataFlowDiagram() {
         style={{ transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)" }}
       >
         {detail && (
-          <div className="p-4 md:p-7 md:ps-10 max-w-[1100px]">
+          <div
+            ref={detailRef}
+            role="dialog"
+            aria-labelledby="data-flow-detail-title"
+            tabIndex={-1}
+            className="p-4 md:p-7 md:ps-10 max-w-[1100px] outline-none"
+          >
             <div className="flex items-center gap-3 mb-4">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">{detail.title}</h2>
+              <h2
+                id="data-flow-detail-title"
+                className="text-base font-semibold text-[var(--text-primary)]"
+              >
+                {detail.title}
+              </h2>
               <span className="font-mono text-[10px] px-2 py-0.5 rounded border bg-blue-500/10 text-blue-400 border-blue-500/20">
                 {detail.tag}
               </span>
               <button
-                onClick={() => setActiveNode(null)}
+                type="button"
+                onClick={closeDetail}
+                aria-label={t("common.close")}
                 className="ms-auto w-7 h-7 rounded-md border border-[var(--surface-light)] text-[var(--text-muted)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition-all flex items-center justify-center"
               >
                 <X size={14} />
@@ -500,8 +525,9 @@ export function DataFlowDiagram() {
                       {s.items.map((item, j) => (
                         <li
                           key={j}
-                          className="text-[13px] leading-relaxed text-[var(--text-primary)] font-light before:content-['\2192_'] before:text-blue-500 before:font-medium"
+                          className="text-[13px] leading-relaxed text-[var(--text-primary)] font-light"
                         >
+                          <ForwardArrow className="text-blue-500 font-medium me-1" />
                           {item}
                         </li>
                       ))}

@@ -35,6 +35,7 @@ import { usePendingRows } from "../../hooks/usePendingRows";
 import { savingsGoalPlan } from "../budget/budgetPlans";
 import { qkPrefix } from "../../services/queryKeys";
 import { useConfirm, useNotify } from "../../context/DialogContext";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { YearlySavingsSection } from "./YearlySavingsSection";
 import { GoalsHistoryPanel } from "./GoalsHistoryPanel";
@@ -88,7 +89,7 @@ export function GoalsSection() {
 
   const reordering = useIsMutating({ mutationKey: REORDER_KEY }) > 0;
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isGoalsPending, isLoadingError, refetch } = useQuery({
     queryKey: qk.savingsGoals.all(),
     queryFn: async () => (await savingsGoalsApi.getAll()).data,
     // Held while reorders are queued: a refetch in between answers with an
@@ -302,8 +303,10 @@ export function GoalsSection() {
 
       <YearlySavingsSection />
 
-      {isLoading ? (
+      {isGoalsPending ? (
         <Skeleton variant="card" className="h-32" />
+      ) : isLoadingError ? (
+        <LoadError onRetry={refetch} />
       ) : goals.length === 0 ? (
         <p className="text-[var(--text-muted)] text-sm py-6 text-center">{t("dashboard.goals.empty")}</p>
       ) : (

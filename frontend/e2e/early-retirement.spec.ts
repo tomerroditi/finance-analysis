@@ -205,6 +205,48 @@ test.describe("Early retirement plan", () => {
     await expect(page.getByTestId("fire-linked-balance")).toBeVisible();
   });
 
+  test("a property from the investments page stays linked to it through a save", async ({
+    page,
+  }) => {
+    // The demo household owns no property, so the plan is given one.
+    const saved: Record<string, string>[] = [];
+    let plan: { fields: Record<string, string>; tracked: { rows: Record<string, unknown[]> } };
+    await page.route("**/api/fire/plan", async (route) => {
+      if (route.request().method() === "PUT") {
+        const { fields } = route.request().postDataJSON() as { fields: Record<string, string> };
+        saved.push(fields);
+        await route.fulfill({ json: { ...plan, saved: true, fields } });
+        return;
+      }
+      const response = await route.fetch();
+      plan = await response.json();
+      plan.fields = {
+        ...plan.fields,
+        num_realestate_fields: "1",
+        realestateValue1: "1500000",
+        realestateRise1: "0.0",
+        realestateSource1: "investment:9001",
+      };
+      plan.tracked.rows.realestate = [
+        {
+          source: "investment:9001",
+          label: "Haifa apartment",
+          fields: { realestateValue: "1500000" },
+          seed: { realestateRise: "0.0" },
+        },
+      ];
+      await route.fulfill({ response, json: plan });
+    });
+
+    await navigateTo(page, "/early-retirement");
+    await page.getByTestId("fire-toggle-realestate").click();
+    await expect(page.getByTestId("fire-row-realestate-1")).toContainText("Haifa apartment");
+
+    await page.getByTestId("fire-plan-save").click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0].realestateSource1).toBe("investment:9001");
+  });
+
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

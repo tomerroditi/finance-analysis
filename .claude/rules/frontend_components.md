@@ -22,7 +22,6 @@ frontend/src/components/
 ├── fire/                # Early-retirement calculator: form schema, sections, results, tracked-data links
 ├── layout/              # App layout shell (Layout, Sidebar, TopBar)
 ├── modals/              # Shared modals used across multiple features (ConfirmationModal, LinkRefundModal, SplitTransactionModal, etc.)
-├── DateRangePicker.tsx        # Shared date range selector
 ├── ErrorBoundary.tsx          # Error boundary wrapper
 └── TransactionsTable.tsx      # Core transaction table (used by Transactions page + budget views)
 ```
@@ -30,7 +29,7 @@ frontend/src/components/
 ### Where to Place New Components
 - **Used by one page only?** → In that page's feature directory (e.g., `components/dashboard/`)
 - **Used across multiple features?** → In `components/common/` (generic UI) or `components/modals/` (shared modals)
-- **Top-level `components/` root** — only for widely shared feature components like `TransactionsTable.tsx` and `DateRangePicker.tsx`
+- **Top-level `components/` root** — only for widely shared feature components like `TransactionsTable.tsx`
 
 ## Core Principles
 
@@ -60,7 +59,7 @@ import { Modal } from "../common/Modal";
 - `maxWidth` options: `"sm"` | `"md"` | `"lg"` | `"xl"` | `"2xl"` | `"3xl"` | `"4xl"`
 - Use `zIndex="z-[60]"` for modals that open on top of other modals
 - Modal handles: backdrop, close button, `aria-modal`, `aria-labelledby`, `useScrollLock`, `useBackToClose` (Back closes it), unique `useId()`
-- A hand-rolled overlay must call `useBackToClose(open, close)` itself — see `frontend_navigation.md`
+- A hand-rolled overlay must call `useBackToClose(open, close)` and `useEscapeToClose(dialogRef, close)` itself, and carry `role="dialog"`, `aria-modal` and a name — see `frontend_navigation.md`
 
 ### Data Fetching with Custom Hooks
 Use shared hooks instead of inline `useQuery` calls for commonly fetched data:

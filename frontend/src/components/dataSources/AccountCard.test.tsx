@@ -38,6 +38,7 @@ function renderCard(bal: BankBalance | undefined) {
       onStartScrape={vi.fn()}
       onAbortScrape={vi.fn()}
       onOpenBalanceModal={vi.fn()}
+      opening={null}
       onView={vi.fn()}
       onEdit={vi.fn()}
       onDelete={vi.fn()}

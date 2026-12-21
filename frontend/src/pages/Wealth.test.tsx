@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "../test-utils";
 import { Wealth } from "./Wealth";
 import { analyticsApi, insuranceAccountsApi, liabilitiesApi } from "../services/api";
@@ -62,5 +62,22 @@ describe("Wealth", () => {
 
     expect(screen.getByTestId("net-worth-card")).toBeInTheDocument();
     expect(screen.getByTestId("wealth-retirement")).toHaveAttribute("href", "/early-retirement");
+    expect(screen.queryByTestId("load-error")).not.toBeInTheDocument();
+  });
+
+  it("shows a dash, not zero, for a figure that could not be read, and asks again", async () => {
+    vi.mocked(insuranceAccountsApi.getAll).mockRejectedValueOnce(new Error("offline"));
+    renderWithProviders(<Wealth />);
+
+    const pension = await screen.findByTestId("wealth-pension");
+    expect(await within(pension).findByText("—")).toBeInTheDocument();
+    expect(pension).toHaveTextContent("Couldn't load this.");
+    expect(pension).not.toHaveTextContent("policies");
+    expect(await within(screen.getByTestId("wealth-debt")).findByText(/250/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+
+    expect(await within(pension).findByText(/1,000/)).toBeInTheDocument();
+    expect(screen.queryByTestId("load-error")).not.toBeInTheDocument();
   });
 });

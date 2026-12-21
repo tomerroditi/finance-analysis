@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, it, expect } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { mockCategories, mockInvestments, mockPortfolioAnalysis } from "../mocks/handlers";
+import { server } from "../mocks/server";
 import { renderWithProviders } from "../test-utils";
 import type { Investment } from "../services/api";
 import {
@@ -76,6 +79,112 @@ describe("Investments", () => {
         // Portfolio section renders with total value, profit, ROI
         expect(screen.getAllByText(/Portfolio/i).length).toBeGreaterThan(0);
       });
+    });
+  });
+
+  describe("reading the list", () => {
+    it("does not claim there are no investments when the read failed", async () => {
+      server.use(
+        http.get("/api/investments/", () => new HttpResponse(null, { status: 500 })),
+      );
+      renderWithProviders(<Investments />);
+
+      expect(await screen.findByTestId("load-error")).toBeInTheDocument();
+      expect(screen.queryByText("No active investments")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("a holding too young for a yearly return", () => {
+    it("shows a dash on its card", async () => {
+      server.use(
+        http.get("/api/investments/", () => HttpResponse.json([mockInvestments[0]])),
+        http.get("/api/investments/analysis/portfolio", () =>
+          HttpResponse.json({
+            ...mockPortfolioAnalysis,
+            allocation: [{ ...mockPortfolioAnalysis.allocation[0], cagr: null }],
+          }),
+        ),
+      );
+      renderWithProviders(<Investments />);
+
+      const label = await screen.findByText("CAGR");
+      await waitFor(() => expect(screen.getAllByText(/\+25\.0%/).length).toBeGreaterThan(0));
+      expect(label.parentElement).toHaveTextContent("—");
+    });
+  });
+
+  describe("the new-investment form", () => {
+    beforeEach(() => {
+      server.use(
+        http.get("/api/tagging/categories", () =>
+          HttpResponse.json({ ...mockCategories, Investments: ["Index Fund"] }),
+        ),
+      );
+    });
+
+    async function openForm() {
+      const add = await screen.findByRole("button", { name: "New Investment" });
+      await waitFor(() => expect(add).toBeEnabled());
+      fireEvent.click(add);
+      return screen.findByRole("dialog", { name: "New Investment" });
+    }
+
+    async function pick(dialog: HTMLElement, current: string, option: string) {
+      fireEvent.click(within(dialog).getByRole("button", { name: current }));
+      fireEvent.click(await screen.findByRole("option", { name: option }));
+    }
+
+    const nameBox = (dialog: HTMLElement) =>
+      within(dialog).getByPlaceholderText("e.g. S&P 500 Index Fund");
+
+    it("keeps what was typed while a new tag was being saved", async () => {
+      let saveTag: () => void = () => {};
+      const tagSaved = new Promise<void>((resolve) => {
+        saveTag = resolve;
+      });
+      server.use(
+        http.post("/api/tagging/tags", async () => {
+          await tagSaved;
+          return HttpResponse.json({ status: "ok" });
+        }),
+      );
+      renderWithProviders(<Investments />);
+      const dialog = await openForm();
+      await pick(dialog, "Select Category", "Investments");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Select Tag" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
+      fireEvent.change(screen.getByPlaceholderText("Enter name..."), {
+        target: { value: "gold" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.change(nameBox(dialog), { target: { value: "Gold bars" } });
+      saveTag();
+
+      expect(await within(dialog).findByRole("button", { name: "Gold" })).toBeInTheDocument();
+      expect(nameBox(dialog)).toHaveValue("Gold bars");
+    });
+
+    it("shows why a create was refused, and forgets it once the form is closed", async () => {
+      server.use(
+        http.post("/api/investments/", () =>
+          HttpResponse.json(
+            { detail: "An investment tagged 'Index Fund' already exists" },
+            { status: 409 },
+          ),
+        ),
+      );
+      renderWithProviders(<Investments />);
+      const dialog = await openForm();
+      fireEvent.change(nameBox(dialog), { target: { value: "World index" } });
+      await pick(dialog, "Select Category", "Investments");
+      await pick(dialog, "Select Tag", "Index Fund");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create Investment" }));
+      expect(await within(dialog).findByText(/already exists/)).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      const reopened = await openForm();
+
+      expect(within(reopened).queryByText(/already exists/)).not.toBeInTheDocument();
     });
   });
 

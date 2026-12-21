@@ -30,7 +30,9 @@ Pure helper functions — stateless, no React, no side effects.
 | File | Purpose | Key Exports |
 |------|---------|-------------|
 | `numberFormatting.ts` | Currency display — canonical `<sign><magnitude><NBSP>₪` layout, wrapped in U+2066 (LRI) / U+2069 (PDI) so output is bidi-stable under RTL | `formatCurrency(value, maxDigits?)`, `formatCompactCurrency(value)`, `formatChange(value)`, `formatPercentChange(value)` |
-| `dateFormatting.ts` | Date display (date-fns, Hebrew locale) | `formatDate()`, `formatMonth()` |
+| `dateFormatting.ts` | Date display (date-fns, Hebrew locale) and local calendar keys | `formatDate()`, `formatMonth()`, `todayISO()`, `monthsAgoKey(count)`, `daysSince()` |
+| `lastScrapes.ts` | Whether an account's last sync was today | `isScrapedToday()` |
+| `serverMessage.ts` | The sentence a refused request came back with, if it has one | `serverMessage(error)` |
 | `textFormatting.ts` | Provider/service labels (bilingual) | `humanizeProvider()`, `humanizeService()`, `PROVIDER_LABELS`, `PROVIDER_LABELS_HE` |
 | `taggingRuleEval.ts` | Evaluate tagging rule conditions against transactions | `findMatchingRule()`, `evalConditionTree()` |
 | `chartStyle.ts` | Recharts chart style constants, touch detection | `CHART_COLORS`, `AXIS_DEFAULTS`, `BAR_RADIUS`, `formatAxisNumber()`, `hexToRgba()`, `isTouchDevice` |
@@ -39,6 +41,7 @@ Pure helper functions — stateless, no React, no side effects.
 - Always use `formatCurrency()` / `formatCompactCurrency()` / `formatChange()` from `numberFormatting.ts` — never inline `new Intl.NumberFormat()`. Inline calls skip the LRI/PDI wrapper and emit ₪ on the wrong side under RTL.
 - The helpers' canonical layout is `<sign><digits><NBSP>₪` (Israeli convention: ₪ after digits). Don't append `₪` yourself or roll your own template — you'll re-introduce the inconsistent shekel-position bug.
 - The helpers' output is bidi-stable; bare `<span>{formatCurrency(x)}</span>` is safe under RTL. You only need `dir="ltr"` when concatenating literals around the helper output (a leading `+`, `" / "` joiners, date+currency on one line). See `frontend_pitfalls.md` → "RTL Bidi" for the full picture.
+- Never build a day or month key with `toISOString().slice(…)`: it is the UTC calendar, so from midnight to 03:00 in Israel it names yesterday, and on the 1st last month. Use `todayISO()` / `monthsAgoKey(n)`.
 - When adding a new provider, add its label to BOTH `PROVIDER_LABELS` and `PROVIDER_LABELS_HE` in `textFormatting.ts`
 
 ## Hooks (`hooks/`)
@@ -56,6 +59,7 @@ Custom React hooks for shared data fetching and stateful logic.
 | `useScrollLock(isOpen)` | Body scroll prevention for modals | N/A (side effect) |
 | `useBackToClose(isOpen, onClose)` | Back closes the open overlay instead of leaving the page; call it beside `useScrollLock` (`frontend_navigation.md`) | N/A (history entry) |
 | `useScrollCap(capPx, contentKey?, slackPx?)` | Height cap that only becomes a scroll region once it hides about a row — an always-on cap swallows the page's scroll (`frontend_pitfalls.md`) | N/A (measurement) |
+| `useEscapeToClose(dialogRef, onClose)` | Escape closes a hand-rolled dialog, only while it is the topmost one (`frontend_navigation.md`) | N/A (side effect) |
 | `usePendingRows()` | Per-row pending state for a list's shared mutation | N/A (local state) |
 | `useAnchoredPanel(anchorRef, open, opts)` | Positions a fixed dropdown panel off its trigger against the *visible* viewport (on-screen keyboard included); picks its direction once per open and only shrinks after, so a keyboard never flips the panel away from the finger. Used by `SelectDropdown` and `MultiSelect` | N/A (measurement) |
 

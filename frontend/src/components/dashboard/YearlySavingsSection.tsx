@@ -5,6 +5,7 @@ import { Check, Pencil, X } from "lucide-react";
 import { savingsGoalsApi } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { formatCurrency } from "../../utils/numberFormatting";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { PendingButton } from "../common/PendingButton";
 
@@ -27,7 +28,7 @@ export function YearlySavingsSection() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoadingError, refetch } = useQuery({
     queryKey: qk.savingsGoals.yearly(),
     queryFn: async () => (await savingsGoalsApi.getYearly()).data,
   });
@@ -44,7 +45,16 @@ export function YearlySavingsSection() {
     },
   });
 
-  if (isLoading || !data) {
+  if (isLoadingError) {
+    return (
+      <LoadError
+        onRetry={refetch}
+        size="inline"
+        className="mb-4 rounded-xl border border-[var(--surface-light)] px-3"
+      />
+    );
+  }
+  if (!data) {
     return <Skeleton variant="card" className="h-28 mb-4" />;
   }
 

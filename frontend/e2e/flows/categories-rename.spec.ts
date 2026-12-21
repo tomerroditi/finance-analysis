@@ -78,14 +78,23 @@ test.describe("Categories rename + add-tag flow", () => {
     const body = response.request().postDataJSON() as { new_name: string };
     expect(body.new_name).toBe(inputName);
 
-    // Panel heading updates immediately to the new name (case-insensitive
-    // because the panel renders the stored, title-cased version).
+    // The panel follows the category to the name the server stored, not the
+    // one typed: under the typed name it found no tags and no icon.
     await expect(
-      panel.getByRole("heading", { name: new RegExp(`^${storedName}$`, "i") }),
+      panel.getByRole("heading", { name: storedName, exact: true }),
     ).toBeVisible({ timeout: 5_000 });
+    await expect(panel.getByText("Groceries", { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
 
-    // Close the panel so the grid is unobscured.
-    await panel.getByRole("button", { name: /^close$/i }).click();
+    // Escape cancels an inline rename first, and closes the panel only once
+    // nothing inside it is using the key.
+    await panel.getByRole("heading", { name: storedName, exact: true }).click();
+    await panel.locator("input:focus").press("Escape");
+    await expect(
+      panel.getByRole("heading", { name: storedName, exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(panel).toBeHidden({ timeout: 3_000 });
 
     // Poll the DOM for the renamed card. The mutation triggers a per-key

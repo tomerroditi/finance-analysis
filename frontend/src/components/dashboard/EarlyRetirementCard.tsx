@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { fireApi, type FireProjection } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { formatCurrency } from "../../utils/numberFormatting";
 
@@ -34,7 +35,12 @@ export function EarlyRetirementCard() {
   const qk = useQueryKeys();
   const ViewPlanChevron = i18n.language === "he" ? ChevronLeft : ChevronRight;
 
-  const { data: projection, isLoading } = useQuery({
+  const {
+    data: projection,
+    isPending,
+    isLoadingError,
+    refetch,
+  } = useQuery({
     queryKey: qk.fire.planProjectionSummary(),
     queryFn: () => fireApi.getPlanProjection(false).then((r) => r.data),
   });
@@ -57,7 +63,7 @@ export function EarlyRetirementCard() {
         </button>
       </div>
 
-      {isLoading ? (
+      {isPending ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -66,7 +72,9 @@ export function EarlyRetirementCard() {
           </div>
           <Skeleton variant="card" className="h-64" />
         </div>
-      ) : !projection || projection.status === "needs_setup" ? (
+      ) : isLoadingError || !projection ? (
+        <LoadError onRetry={refetch} />
+      ) : projection.status === "needs_setup" ? (
         <NoPlanState onSetup={() => navigate("/early-retirement")} />
       ) : projection.status === "no_result" ? (
         <p className="text-[var(--text-muted)] text-sm py-6 text-center">{t("fire.result.noResult")}</p>

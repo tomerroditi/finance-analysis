@@ -17,9 +17,11 @@ import { ChartTooltip } from "../charts/ChartTooltip";
 import { ChartLegend } from "../charts/ChartLegend";
 import { DonutChart } from "../charts/DonutChart";
 import { formatDate, formatShortDate } from "../../utils/dateFormatting";
-import { formatCurrency } from "../../utils/numberFormatting";
+import { formatCurrency, formatPercentChange } from "../../utils/numberFormatting";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { LoadError } from "../common/LoadError";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { StatCard } from "./StatCard";
 
 interface AllocationItem {
   id: number;
@@ -49,36 +51,6 @@ interface PortfolioAnalysis {
   allocation: AllocationItem[];
 }
 
-function StatCard({
-  title,
-  value,
-  icon: Icon,
-  color,
-}: {
-  title: string;
-  value: string | number;
-  icon: React.ComponentType<{ size: number }>;
-  color: string;
-}) {
-  return (
-    <div className="bg-[var(--surface)] rounded-xl p-3 md:p-5 border border-[var(--surface-light)] flex items-center justify-between gap-3 shadow-sm">
-      <div className="min-w-0 flex-1">
-        <p className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold">
-          {title}
-        </p>
-        <p className="text-xl font-black mt-1 text-white break-words" dir="ltr">{value}</p>
-      </div>
-      <div className={`p-3 rounded-xl shrink-0 ${color}`}>
-        <Icon size={20} />
-      </div>
-    </div>
-  );
-}
-
-const formatPercent = (val: number) =>
-  `${val >= 0 ? "+" : "-"}${Math.abs(val).toFixed(2)}%`;
-
-
 interface PortfolioOverviewProps {
   portfolioAnalysis: PortfolioAnalysis;
 }
@@ -88,7 +60,12 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
   const qk = useQueryKeys();
   const [chartIncludeClosed, setChartIncludeClosed] = useState(true);
 
-  const { data: balanceHistory, isPending: isHistoryLoading } = useQuery({
+  const {
+    data: balanceHistory,
+    isPending: isHistoryLoading,
+    isLoadingError: historyFailed,
+    refetch: refetchHistory,
+  } = useQuery({
     queryKey: qk.investments.balanceHistory(chartIncludeClosed),
     queryFn: () =>
       investmentsApi.getPortfolioBalanceHistory(chartIncludeClosed).then((res) => res.data),
@@ -157,7 +134,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         />
         <StatCard
           title={t("investments.portfolioRoi")}
-          value={formatPercent(portfolioAnalysis.portfolio_roi)}
+          value={formatPercentChange(portfolioAnalysis.portfolio_roi, 2)}
           icon={Percent}
           color={
             portfolioAnalysis.portfolio_roi >= 0
@@ -184,6 +161,8 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
           <div className="h-[300px]">
             {isHistoryLoading ? (
               <LoadingSpinner className="h-full" />
+            ) : historyFailed ? (
+              <LoadError onRetry={refetchHistory} className="h-full" />
             ) : series.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={balanceRows} margin={{ top: 8, bottom: 4, left: 0, right: 8 }}>
@@ -212,7 +191,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
                   ))}
                   <Line
                     dataKey="__total"
-                    name="Total"
+                    name={t("common.total")}
                     type="monotone"
                     stroke="var(--text)"
                     strokeWidth={3}
@@ -240,7 +219,11 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
               <DonutChart
                 data={portfolioAnalysis.allocation
                   .filter((d) => d.balance > 0)
-                  .map((d) => ({ name: d.name, value: d.balance }))}
+                  .map((d) => ({
+                    name: String(d.id),
+                    label: seriesLabels.get(d.id) ?? d.name,
+                    value: d.balance,
+                  }))}
                 sorted
                 showLegend
                 labelMode="percent"

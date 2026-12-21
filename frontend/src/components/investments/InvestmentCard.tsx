@@ -31,7 +31,8 @@ export interface AllocationItem {
   history?: number[];
   total_deposits?: number;
   total_withdrawals?: number;
-  cagr?: number;
+  /** `null` for a holding younger than a year, or with no return to annualise. */
+  cagr?: number | null;
 }
 
 const TYPE_KEY_MAP: Record<string, string> = {
@@ -122,10 +123,12 @@ export function InvestmentCard({
                 >
                   {formatChange(analysisData.profit_loss ?? 0, { compact: false })}
                 </p>
-                <p className="text-sm font-semibold mt-1 text-[var(--text-muted)]" dir="ltr">
-                  {analysisData.roi != null &&
-                    `ROI: ${formatPercentChange(analysisData.roi)}`}
-                </p>
+                {analysisData.roi != null && (
+                  <p className="text-sm font-semibold mt-1 text-[var(--text-muted)]">
+                    {t("investments.roi")}:{" "}
+                    <span dir="ltr">{formatPercentChange(analysisData.roi)}</span>
+                  </p>
+                )}
               </>
             ) : (
               <>

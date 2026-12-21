@@ -59,6 +59,11 @@ is not a dead press. Nested overlays stack: each Back closes the topmost.
   one's rewind was still in flight, and the rewind then closed the new
   overlay. The hook holds every push until its own rewind lands. Any history
   code must assume the same.
+- **Escape closes a hand-rolled dialog too:** `useEscapeToClose(dialogRef,
+  onClose)` (`hooks/useEscapeToClose.ts`), where the ref is the element that
+  carries `role="dialog"` and `aria-modal`. It closes only the topmost dialog,
+  so a confirm over the panel does not take the panel with it. A control
+  inside that uses Escape itself (an inline rename) must `preventDefault`.
 - **Never `history.pushState` / `history.back()` by hand** for UI state. The
   hook keeps a positional stack that a stray push or pop would desynchronise;
   use it, or the router.

@@ -33,6 +33,7 @@ import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopo
 import { useTranslation } from "react-i18next";
 import { formatCurrency, formatChange, formatPercentChange } from "../utils/numberFormatting";
 import { formatMonthCompact } from "../utils/dateFormatting";
+import { isScrapedToday } from "../utils/lastScrapes";
 import {
   useDashboardLayout,
   cardSize,
@@ -173,20 +174,6 @@ function FinancialHealthHeader({
     { provider: string; account_name: string; balance: number } | null
   >(null);
 
-  const isScrapedToday = (provider: string, accountName: string): boolean => {
-    const scrape = lastScrapes?.find(
-      (s) => s.provider === provider && s.account_name === accountName,
-    );
-    if (!scrape?.last_scrape_date) return false;
-    const d = new Date(scrape.last_scrape_date);
-    const now = new Date();
-    return (
-      d.getFullYear() === now.getFullYear() &&
-      d.getMonth() === now.getMonth() &&
-      d.getDate() === now.getDate()
-    );
-  };
-
   const latestNetWorth = netWorthData?.length ? netWorthData[netWorthData.length - 1] : null;
   const previousNetWorth =
     netWorthData && netWorthData.length >= 2 ? netWorthData[netWorthData.length - 2] : null;
@@ -267,7 +254,7 @@ function FinancialHealthHeader({
         {expanded && bankBalances && bankBalances.length > 0 && (
           <div className="mt-2 pt-2 border-t border-[var(--surface-light)] space-y-1">
             {bankBalances.map((b) => {
-              const canUpdate = isScrapedToday(b.provider, b.account_name);
+              const canUpdate = isScrapedToday(lastScrapes, b.provider, b.account_name);
               return (
                 <div
                   key={`${b.provider}|${b.account_name}`}
@@ -354,7 +341,11 @@ function FinancialHealthHeader({
       currentBalance={balanceModalAccount?.balance ?? null}
       isScrapedToday={
         balanceModalAccount
-          ? isScrapedToday(balanceModalAccount.provider, balanceModalAccount.account_name)
+          ? isScrapedToday(
+              lastScrapes,
+              balanceModalAccount.provider,
+              balanceModalAccount.account_name,
+            )
           : false
       }
     />

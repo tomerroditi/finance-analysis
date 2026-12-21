@@ -21,6 +21,7 @@ import { useConfirm } from "../../context/DialogContext";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
 import { qkPrefix } from "../../services/queryKeys";
+import { serverMessage } from "../../utils/serverMessage";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import { PendingButton } from "../common/PendingButton";
 
@@ -73,10 +74,17 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     const { t, i18n } = useTranslation();
     const queryClient = useQueryClient();
     const confirm = useConfirm();
-    useScrollLock(isOpen);
-    useBackToClose(isOpen, onClose);
 
     const [error, setError] = useState<string | null>(null);
+    // The manager stays mounted while closed, so an old failure would greet
+    // the user on the next open.
+    const close = () => {
+        setError(null);
+        onClose();
+    };
+    useScrollLock(isOpen);
+    useBackToClose(isOpen, close);
+
     const [success, setSuccess] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
     const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -123,26 +131,26 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
         mutationFn: () => taggingApi.applyRules(),
         // Applying retags rows in months nothing here knows: everything a tag
         // feeds refreshes, but not the rules, categories and accounts.
-        onMutate: () => ({ refresh: { skip: UNCHANGED_BY_RETAG } }),
+        onMutate: () => {
+            setError(null);
+            return { refresh: { skip: UNCHANGED_BY_RETAG } };
+        },
         onSuccess: (res) => {
             flash(t("transactions.autoTagging.appliedRules", { count: res.data.tagged_count }));
         },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.applyRulesFailed"));
-        },
+        onError: (err) => setError(serverMessage(err) ?? t("transactions.autoTagging.applyRulesFailed")),
     });
 
     const applySingleMutation = useMutation({
         mutationFn: ({ id, overwrite }: { id: number; overwrite: boolean }) => taggingApi.applyRule(id, overwrite),
-        onMutate: () => ({ refresh: { skip: UNCHANGED_BY_RETAG } }),
+        onMutate: () => {
+            setError(null);
+            return { refresh: { skip: UNCHANGED_BY_RETAG } };
+        },
         onSuccess: (res) => {
             flash(t("transactions.autoTagging.appliedRule", { count: res.data.tagged_count }));
         },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.applyRuleFailed"));
-        },
+        onError: (err) => setError(serverMessage(err) ?? t("transactions.autoTagging.applyRuleFailed")),
     });
 
     const filteredRules = rules
@@ -172,7 +180,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     return (
         <div className="modal-overlay fixed inset-0 z-50 flex items-stretch sm:items-center justify-center">
             {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={close} />
 
             {/* Modal */}
             <div
@@ -206,7 +214,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                             <span className="hidden sm:inline">{t("transactions.autoTagging.applyRules")}</span>
                         </PendingButton>
                         <button
-                            onClick={onClose}
+                            onClick={close}
                             aria-label={t("common.close")}
                             className="p-2 hover:bg-[var(--surface-light)] rounded-lg transition-colors"
                         >

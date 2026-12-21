@@ -24,8 +24,9 @@ import {
 } from "../../utils/chartStyle";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { ChartLegend } from "../charts/ChartLegend";
+import { LoadError } from "../common/LoadError";
 import { LoadingSpinner } from "../common/LoadingSpinner";
-import { formatMonthCompact, formatMonthYear } from "../../utils/dateFormatting";
+import { formatMonthCompact, formatMonthYear, monthsAgoKey } from "../../utils/dateFormatting";
 
 type NetWorthView = "all" | "bank_balance" | "investments" | "net_worth" | "debt_payments";
 
@@ -43,7 +44,12 @@ export function NetWorthCard() {
   const [netWorthView, setNetWorthView] = useState<NetWorthView>("all");
 
   // Only the debt view reads these, so they wait until it is opened.
-  const { data: debtPaymentsData, isPending: isDebtPaymentsLoading } = useQuery({
+  const {
+    data: debtPaymentsData,
+    isPending: isDebtPaymentsLoading,
+    isLoadingError: debtPaymentsFailed,
+    refetch: refetchDebtPayments,
+  } = useQuery({
     queryKey: qk.analytics.debtPayments(),
     queryFn: async () => (await analyticsApi.getDebtPaymentsOverTime()).data,
     enabled: netWorthView === "debt_payments",
@@ -55,7 +61,12 @@ export function NetWorthCard() {
     enabled: netWorthView === "debt_payments",
   });
 
-  const { data: netWorthData, isPending: isNetWorthLoading } = useQuery({
+  const {
+    data: netWorthData,
+    isPending: isNetWorthLoading,
+    isLoadingError: netWorthFailed,
+    refetch: refetchNetWorth,
+  } = useQuery({
     queryKey: qk.analytics.netWorthOverTime(),
     queryFn: async () => (await analyticsApi.getNetWorthOverTime()).data,
   });
@@ -130,6 +141,7 @@ export function NetWorthCard() {
     if (netWorthView === "debt_payments") {
       if (!debtSeries) {
         if (isDebtPaymentsLoading) return <LoadingSpinner />;
+        if (debtPaymentsFailed) return <LoadError onRetry={refetchDebtPayments} />;
         return <p className="text-[var(--text-muted)]">{t("common.noData")}</p>;
       }
       const lastTag = debtSeries.allTags[debtSeries.allTags.length - 1];
@@ -310,6 +322,8 @@ export function NetWorthCard() {
         <div className="flex flex-col flex-1 min-h-0">
           {isNetWorthLoading ? (
             <LoadingSpinner />
+          ) : netWorthFailed ? (
+            <LoadError onRetry={refetchNetWorth} />
           ) : netWorthData && netWorthData.length > 0 ? (
             <>
               <div className="flex flex-wrap items-center gap-2 md:gap-3 mb-3">
@@ -320,9 +334,7 @@ export function NetWorthCard() {
                 {(() => {
                   const latest = netWorthData[netWorthData.length - 1];
                   const findMonthsAgo = (n: number) => {
-                    const d = new Date();
-                    d.setMonth(d.getMonth() - n);
-                    const target = d.toISOString().slice(0, 7);
+                    const target = monthsAgoKey(n);
                     return [...netWorthData].reverse().find((d) => d.month <= target) ?? netWorthData[0];
                   };
                   const periods = [

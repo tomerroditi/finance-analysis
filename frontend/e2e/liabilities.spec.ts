@@ -42,4 +42,55 @@ test.describe("Liabilities", () => {
       page.getByRole("heading", { name: "Keren Hishtalmut - Tech Company — loan" }),
     ).toBeVisible();
   });
+
+  // Separate test: it needs two free tags and a held and a failing lookup,
+  // all stubbed before the page boots.
+  test("a new loan's form follows the tag it is on, and survives a failed lookup", async ({
+    page,
+  }) => {
+    await page.route("**/api/tagging/categories", async (route) => {
+      const response = await route.fetch();
+      const categories = await response.json();
+      categories.Liabilities = [...categories.Liabilities, "E2E-Slow", "E2E-Broken"];
+      await route.fulfill({ json: categories });
+    });
+    let answerSlow = () => {};
+    const slowMayAnswer = new Promise<void>((resolve) => {
+      answerSlow = resolve;
+    });
+    await page.route(/\/api\/liabilities\/detect-transactions/, async (route) => {
+      if (!route.request().url().includes("E2E-Slow")) {
+        await route.fulfill({ status: 500, json: { detail: "boom" } });
+        return;
+      }
+      await slowMayAnswer;
+      await route.fulfill({
+        json: {
+          has_receipt: true,
+          receipt: { date: "2025-05-01", amount: 50000 },
+          payments: [],
+        },
+      });
+    });
+
+    await navigateTo(page, "/liabilities");
+    await page.getByRole("button", { name: "Add Liability" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add Liability" });
+
+    await dialog.getByRole("button", { name: "Select tag" }).click();
+    await page.getByRole("option", { name: "E2E-Slow" }).click();
+    await dialog.getByRole("button", { name: "E2E-Slow" }).click();
+    await page.getByRole("option", { name: "E2E-Broken" }).click();
+
+    // --- The failed lookup says so and opens the fields it could not fill ---
+    await expect(dialog.getByText(/Couldn't look up/)).toBeVisible();
+    await expect(dialog.locator('input[type="date"]')).toBeVisible();
+
+    // --- The first tag's late answer does not land on the second one ---
+    const lateAnswer = page.waitForResponse((r) => r.url().includes("E2E-Slow"));
+    answerSlow();
+    await lateAnswer;
+    await expect(dialog.getByText(/Couldn't look up/)).toBeVisible();
+    await expect(dialog.getByText(/Detected loan receipt/)).toHaveCount(0);
+  });
 });

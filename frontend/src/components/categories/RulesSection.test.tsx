@@ -64,3 +64,35 @@ describe("RulesSection delete", () => {
     expect(await screen.findByText("Bakery")).toBeInTheDocument();
   });
 });
+
+describe("RulesSection apply", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  const failure = "Failed to apply rules";
+
+  async function failToApply() {
+    vi.spyOn(taggingApi, "applyRules").mockRejectedValueOnce(new Error("boom"));
+    await openManager();
+    fireEvent.click(screen.getByRole("button", { name: "Apply Rules" }));
+    expect(await screen.findByText(failure)).toBeInTheDocument();
+  }
+
+  it("takes the old error down as soon as the user tries again", async () => {
+    await failToApply();
+    vi.mocked(taggingApi.applyRules).mockReturnValue(new Promise(() => {}));
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply Rules" }));
+
+    await waitFor(() => expect(screen.queryByText(failure)).toBeNull());
+  });
+
+  it("does not greet the user with it on the next open", async () => {
+    await failToApply();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByText("2 rules"));
+
+    expect(await screen.findByText("Bakery")).toBeInTheDocument();
+    expect(screen.queryByText(failure)).toBeNull();
+  });
+});

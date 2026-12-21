@@ -617,6 +617,34 @@ Behavioural guard: `e2e/loading-states.spec.ts` holds the API response with
 `page.route` and asserts the spinner is up and the empty message is not. A new
 view whose empty state could flash should add a case there.
 
+### Failed is not empty either
+
+A query that failed has no data as well, and it is no longer `isPending`. The
+same branch then tells the user there is nothing there, a total reads as zero,
+or a card spins forever. The goals, refunds, net worth, wealth and retirement
+cards, the investment, liability and insurance lists and both analysis dialogs
+all did one of the three.
+
+```tsx
+const { data, isPending, isLoadingError, refetch } = useQuery({ ... });
+{isPending ? (
+  <LoadingSpinner />
+) : isLoadingError ? (
+  <LoadError onRetry={refetch} />
+) : …}
+```
+
+- **`<LoadError>`** (`components/common/LoadError.tsx`; `size="inline"` for a
+  row or a card section) says the data could not be loaded and asks again.
+- **`isLoadingError`, not `isError`.** `isError` is also true when a
+  background refetch failed over data that is still on screen; replacing that
+  with an error hides good data.
+- **A figure whose source failed is "—"**, never a zero worked out from the
+  parts that did load.
+
+Guards: `components/dashboard/failedReads.test.tsx`, the page tests, and the
+failed-read case in `e2e/loading-states.spec.ts`.
+
 ## Transaction List Consumers
 
 `TransactionsTable.tsx` serves the Transactions page only. `RecentTransactionsFeed`

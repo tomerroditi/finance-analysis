@@ -13,6 +13,7 @@ import {
   allTimeKpi,
   barCap,
   formatPeriodLabel,
+  meterShare,
   sliceWindow,
   splitPeriod,
   toAllComposition,
@@ -1376,9 +1377,10 @@ function CompositionView({
                 title={total > meterCap ? t("dashboard.barAboveScale") : undefined}
               >
                 <div
+                  data-testid="composition-meter"
                   className="h-full rounded-sm"
                   style={{
-                    width: `${Math.min((total / meterCap) * 100, 100)}%`,
+                    width: `${meterShare(total, meterCap)}%`,
                     background:
                       total > meterCap ? OVER_SCALE_HATCH : "var(--text-muted)",
                   }}

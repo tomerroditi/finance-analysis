@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X, Plus, Trash2, MoveRight, Wallet } from "lucide-react";
@@ -7,10 +7,13 @@ import { Modal } from "../common/Modal";
 import { IconPickerModal } from "./IconPickerModal";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { PROTECTED_CATEGORIES, PROTECTED_TAGS } from "./constants";
 import { qkPrefix } from "../../services/queryKeys";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
+import { serverMessage } from "../../utils/serverMessage";
+import { toTitleCase } from "../../utils/textFormatting";
 import type { RefreshPlan } from "../../queryInvalidation";
 import { PendingButton, SavingSpinner } from "../common/PendingButton";
 
@@ -68,9 +71,11 @@ export function CategoryDetailPanel({
   const notify = useNotify();
   const isProtected = PROTECTED_CATEGORIES.includes(category);
   const deleteReasonId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useScrollLock(true);
   useBackToClose(true, onClose);
+  useEscapeToClose(panelRef, onClose);
 
   const [isAddTagOpen, setIsAddTagOpen] = useState(false);
   const [isRelocateOpen, setIsRelocateOpen] = useState<string | null>(null);
@@ -86,6 +91,11 @@ export function CategoryDetailPanel({
     mutationFn: (name: string) => taggingApi.deleteCategory(name),
     onMutate: () => editPlan(),
     onSuccess: () => onClose(),
+    onError: (error) =>
+      notify.error(
+        serverMessage(error) ?? t("common.writeFailed"),
+        t("categories.deleteCategoryFailed"),
+      ),
   });
 
   // A new tag lands in the map at once; only the map and its usage refetch.
@@ -99,7 +109,11 @@ export function CategoryDetailPanel({
   const deleteTagMutation = useMutation({
     mutationFn: ({ tag }: { tag: string }) => taggingApi.deleteTag(category, tag),
     onMutate: () => editPlan(),
-    onError: () => notify.error(t("categories.tagChangeError")),
+    onError: (error) =>
+      notify.error(
+        serverMessage(error) ?? t("common.writeFailed"),
+        t("categories.deleteTagFailed"),
+      ),
   });
 
   const relocateTagMutation = useMutation({
@@ -136,7 +150,10 @@ export function CategoryDetailPanel({
     onMutate: () => editPlan(true),
     onSuccess: (_, { newName }) => {
       setEditingCategory(false);
-      onRenameCategory(newName);
+      // The server stores the name title-cased and does not send it back;
+      // the panel must follow the stored name or it shows a category that
+      // does not exist.
+      onRenameCategory(toTitleCase(newName));
     },
     onError: () => notify.error(t("categories.renameError")),
   });
@@ -160,6 +177,10 @@ export function CategoryDetailPanel({
         onClick={onClose}
       >
         <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={category}
           data-testid="category-panel"
           className="relative bg-[var(--surface)] border border-[var(--surface-light)] shadow-2xl flex flex-col max-h-[90vh] w-full max-w-[calc(100vw-2rem)] sm:max-w-md rounded-2xl overflow-hidden animate-in zoom-in-95 duration-200"
           onClick={(e) => e.stopPropagation()}
@@ -187,7 +208,10 @@ export function CategoryDetailPanel({
                       if (e.key === "Enter" && editName.trim() && !renameCategoryMutation.isPending) {
                         renameCategoryMutation.mutate({ newName: editName.trim() });
                       }
-                      if (e.key === "Escape") setEditingCategory(false);
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setEditingCategory(false);
+                      }
                     }}
                     onBlur={() => {
                       if (!renameCategoryMutation.isPending) setEditingCategory(false);
@@ -265,7 +289,10 @@ export function CategoryDetailPanel({
                                     newTag: editName.trim(),
                                   });
                                 }
-                                if (e.key === "Escape") setEditingTag(null);
+                                if (e.key === "Escape") {
+                                  e.stopPropagation();
+                                  setEditingTag(null);
+                                }
                               }}
                               onBlur={() => {
                                 if (!renameTagMutation.isPending) setEditingTag(null);

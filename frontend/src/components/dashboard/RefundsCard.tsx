@@ -9,6 +9,7 @@ import {
 } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useAppStore } from "../../stores/appStore";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { formatCurrency } from "../../utils/numberFormatting";
 
@@ -24,7 +25,12 @@ export function RefundsCard() {
   const setSelectedService = useAppStore((s) => s.setSelectedService);
   const isRtl = i18n.language === "he";
 
-  const { data: refunds, isLoading } = useQuery({
+  const {
+    data: refunds,
+    isPending,
+    isLoadingError,
+    refetch,
+  } = useQuery({
     queryKey: qk.pendingRefunds.all(),
     queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
   });
@@ -44,10 +50,7 @@ export function RefundsCard() {
       0,
     );
     const received = all.reduce((sum, r) => sum + (r.total_refunded ?? 0), 0);
-    const available = (refundSources ?? []).reduce(
-      (sum, s) => sum + (s.available ?? 0),
-      0,
-    );
+    const available = refundSources?.reduce((sum, s) => sum + (s.available ?? 0), 0);
     const total = outstanding + received;
     return {
       open,
@@ -83,9 +86,11 @@ export function RefundsCard() {
         </button>
       </div>
 
-      {isLoading ? (
+      {isPending ? (
         <Skeleton variant="card" className="h-32" />
-      ) : !refunds || refunds.length === 0 ? (
+      ) : isLoadingError || !refunds ? (
+        <LoadError onRetry={refetch} />
+      ) : refunds.length === 0 ? (
         <p className="text-[var(--text-muted)] text-sm py-6 text-center">
           {t("dashboard.refundsCard.empty")}
         </p>
@@ -111,7 +116,7 @@ export function RefundsCard() {
             </div>
             <div className="min-w-0">
               <p className="text-base md:text-lg font-bold text-blue-400 truncate">
-                {formatCurrency(stats.available)}
+                {stats.available === undefined ? "—" : formatCurrency(stats.available)}
               </p>
               <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)] truncate">
                 {t("dashboard.refundsCard.unallocated")}

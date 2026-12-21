@@ -135,20 +135,32 @@ export function useScraping() {
   // code only unblocks the scraper, it writes nothing a read shows — as a
   // mutation it cancelled every read in flight and refreshed the whole app.
   // What the scrape writes is refreshed when the poller sees it finish.
+  // Resolves whether the code reached the server: when it did not, the
+  // scrape is waiting again and the caller still holds what was typed.
   const [tfaIsPending, setTfaIsPending] = useState(false);
   const submitTfa = useCallback(
-    (scraper: ScraperState, code: string) => {
+    async (scraper: ScraperState, code: string): Promise<boolean> => {
       updateStatus(scraper.process_id, { status: "in_progress" });
       setTfaIsPending(true);
-      scrapingApi
-        .submit2fa(
+      try {
+        await scrapingApi.submit2fa(
           scraper.account.service,
           scraper.account.provider,
           scraper.account.account_name,
           code,
-        )
-        .catch((e) => console.error("Failed to submit 2FA code:", e))
-        .finally(() => setTfaIsPending(false));
+        );
+        return true;
+      } catch (e) {
+        console.error("Failed to submit 2FA code:", e);
+        // A poll may have learned the scrape's real outcome meanwhile.
+        const current = useScrapingStore.getState().runningScrapers[scraper.process_id];
+        if (current?.status === "in_progress") {
+          updateStatus(scraper.process_id, { status: "waiting_for_2fa" });
+        }
+        return false;
+      } finally {
+        setTfaIsPending(false);
+      }
     },
     [updateStatus],
   );

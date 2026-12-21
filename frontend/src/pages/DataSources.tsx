@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { isToday } from "date-fns";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../hooks/useScrollLock";
@@ -35,6 +36,7 @@ import { AccountCard } from "../components/dataSources/AccountCard";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
+import { isScrapedToday } from "../utils/lastScrapes";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import {
@@ -103,7 +105,7 @@ export function DataSources() {
   const [deleteTarget, setDeleteTarget] = useState<CredentialAccount | null>(null);
   const [isViewOnly, setIsViewOnly] = useState(false);
   const [phoneBlurred, setPhoneBlurred] = useState(false);
-  useScrollLock(isAddOpen || !!editingAccount);
+  useScrollLock(isAddOpen);
 
   const {
     startScraper, scrapeAll, submitTfa, resendTfa, abortScraper,
@@ -131,10 +133,32 @@ export function DataSources() {
     enabled: isAddOpen,
   });
 
+  // What fills the dialog arrives from the server, and only the latest thing
+  // asked for may fill it: a slow answer must not land on another account's
+  // form, or reopen a dialog the user has left.
+  const dialogRequest = useRef(0);
+  const [openingAccount, setOpeningAccount] = useState<{
+    key: string;
+    viewOnly: boolean;
+  } | null>(null);
+  const startDialogRequest = () => {
+    setOpeningAccount(null);
+    dialogRequest.current += 1;
+    const request = dialogRequest.current;
+    return () => request === dialogRequest.current;
+  };
+
   // A provider's login fields — a read, so a cached query rather than a
   // mutation (which swept the whole app on step 2 of adding an account).
   // The "credentials" head keeps it out of the persisted cache.
-  const fetchFields = (provider: string) => {
+  const selectProvider = (provider: string) => {
+    if (provider !== selectedProvider) {
+      setFields({});
+      setShowPasswords({});
+      setPhoneBlurred(false);
+    }
+    setSelectedProvider(provider);
+    const isLatest = startDialogRequest();
     queryClient
       .fetchQuery({
         queryKey: ["credentials-fields", provider],
@@ -142,14 +166,25 @@ export function DataSources() {
       })
       .then(
         (fieldNames) => {
+          if (!isLatest()) return;
           setFormFields(fieldNames);
           setStep(3);
         },
-        (err) => console.error("Failed to fetch provider fields", err),
+        (err) => {
+          if (!isLatest()) return;
+          console.error("Failed to fetch provider fields", err);
+          notify.error(t("dataSources.fieldsLoadFailed"));
+        },
       );
   };
 
+  const openWizard = () => {
+    startDialogRequest();
+    setIsAddOpen(true);
+  };
+
   const resetForm = () => {
+    startDialogRequest();
     setIsAddOpen(false);
     setStep(1);
     setSelectedService("");
@@ -162,7 +197,7 @@ export function DataSources() {
     setShowPasswords({});
     setPhoneBlurred(false);
   };
-  useBackToClose(isAddOpen || !!editingAccount, resetForm);
+  useBackToClose(isAddOpen, resetForm);
 
   const requiresIntlPhone =
     INTERNATIONAL_PHONE_PROVIDERS.has(selectedProvider) && formFields.includes("phoneNumber");
@@ -272,23 +307,14 @@ export function DataSources() {
     });
   };
 
-  const isScrapedToday = (
-    provider: string,
-    accountName: string,
-  ): boolean => {
-    const scrape = lastScrapes?.find(
-      (s) => s.provider === provider && s.account_name === accountName,
-    );
-    if (!scrape?.last_scrape_date) return false;
-    const scrapeDate = new Date(scrape.last_scrape_date);
-    const today = new Date();
-    return (
-      scrapeDate.getFullYear() === today.getFullYear() &&
-      scrapeDate.getMonth() === today.getMonth() &&
-      scrapeDate.getDate() === today.getDate()
-    );
+  // Finished scrapes stay in the store for as long as the app is open. One
+  // that succeeded on an earlier day says nothing about today's sync.
+  const currentScraper = (acc: CredentialAccount) => {
+    const scraper = getScraperForAccount(acc);
+    return scraper?.status === "success" && !isToday(scraper.last_updated)
+      ? undefined
+      : scraper;
   };
-
 
   useEffect(() => {
     if (!isAddOpen) return;
@@ -299,49 +325,31 @@ export function DataSources() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [isAddOpen]);
 
-  const handleView = async (acc: CredentialAccount) => {
-    setIsViewOnly(true);
-    setEditingAccount(acc);
-    setSelectedService(acc.service as "banks" | "credit_cards" | "insurances");
-    setSelectedProvider(acc.provider);
-    setAccountName(acc.account_name);
-
+  /** Open an account's details once they have all arrived. */
+  const openAccount = async (acc: CredentialAccount, viewOnly: boolean) => {
+    const isLatest = startDialogRequest();
+    setOpeningAccount({ key: accountKey(acc), viewOnly });
     try {
-      const details = await credentialsApi.getAccountDetails(
-        acc.service,
-        acc.provider,
-        acc.account_name,
-      );
-      const rawFields = details.data;
-      const fieldNames = Object.keys(rawFields);
-      setFormFields(fieldNames);
-      setFields(rawFields);
-      setStep(3);
-      setIsAddOpen(true);
-    } catch (err) {
-      console.error("Failed to fetch details", err);
-    }
-  };
-
-  const handleEdit = async (acc: CredentialAccount) => {
-    setEditingAccount(acc);
-    setSelectedService(acc.service as "banks" | "credit_cards" | "insurances");
-    setSelectedProvider(acc.provider);
-    setAccountName(acc.account_name);
-
-    try {
-      const details = await credentialsApi.getAccountDetails(
-        acc.service,
-        acc.provider,
-        acc.account_name,
-      );
+      const [details, fieldsMeta] = await Promise.all([
+        credentialsApi.getAccountDetails(acc.service, acc.provider, acc.account_name),
+        viewOnly ? null : credentialsApi.getFields(acc.provider),
+      ]);
+      if (!isLatest()) return;
+      setIsViewOnly(viewOnly);
+      setEditingAccount(acc);
+      setSelectedService(acc.service as "banks" | "credit_cards" | "insurances");
+      setSelectedProvider(acc.provider);
+      setAccountName(acc.account_name);
       setFields(details.data);
-      const fieldsMeta = await credentialsApi.getFields(acc.provider);
-      setFormFields(fieldsMeta.data.fields);
+      setFormFields(fieldsMeta ? fieldsMeta.data.fields : Object.keys(details.data));
       setStep(3);
+      setOpeningAccount(null);
       setIsAddOpen(true);
     } catch (err) {
+      if (!isLatest()) return;
       console.error("Failed to fetch details", err);
+      setOpeningAccount(null);
+      notify.error(t("dataSources.openAccountFailed"));
     }
   };
 
@@ -369,8 +377,8 @@ export function DataSources() {
       // re-download the same data (and re-send an SMS for 2FA banks).
       accounts.filter(
         (acc) =>
-          !isScrapedToday(acc.provider, acc.account_name) &&
-          getScraperForAccount(acc)?.status !== "success",
+          !isScrapedToday(lastScrapes, acc.provider, acc.account_name) &&
+          currentScraper(acc)?.status !== "success",
       ),
       scrapingPeriodDays,
     );
@@ -436,7 +444,7 @@ export function DataSources() {
               : t("dataSources.scrapeAll")}
           </button>
           <button
-            onClick={() => setIsAddOpen(true)}
+            onClick={openWizard}
             // The short label keeps the row intact on a phone; the aria-label
             // holds the full name, which every locator and screen reader uses.
             aria-label={t("dataSources.connectAccount")}
@@ -484,7 +492,7 @@ export function DataSources() {
               {t("dataSources.noAccountsDesc")}
             </p>
             <button
-              onClick={() => setIsAddOpen(true)}
+              onClick={openWizard}
               className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--surface-light)] text-white rounded-xl font-bold hover:bg-[var(--surface-base)] transition-all border border-white/5"
             >
               <Plus size={18} /> {t("dataSources.connectFirstAccount")}
@@ -497,7 +505,7 @@ export function DataSources() {
             const insuranceAccounts = accounts?.filter((a: CredentialAccount) => a.service === "insurances") ?? [];
 
             const renderAccountCard = (acc: CredentialAccount, idx: number) => {
-              const scraper = getScraperForAccount(acc);
+              const scraper = currentScraper(acc);
               const lastScrape = lastScrapes?.find(
                 (s) => s.service === acc.service && s.provider === acc.provider && s.account_name === acc.account_name,
               );
@@ -511,7 +519,7 @@ export function DataSources() {
                   scraper={scraper}
                   lastScrapeDate={lastScrape?.last_scrape_date}
                   balance={bal}
-                  scrapedToday={isScrapedToday(acc.provider, acc.account_name)}
+                  scrapedToday={isScrapedToday(lastScrapes, acc.provider, acc.account_name)}
                   selected={selectedKeys.has(accountKey(acc))}
                   onToggleSelected={(isSelected) => toggleSelected(acc, isSelected)}
                   tfaIsPending={tfaIsPending}
@@ -520,8 +528,10 @@ export function DataSources() {
                     setTfaCodes((prev) => ({ ...prev, [tfaKey]: code }))
                   }
                   onSubmitTfa={(code) => {
-                    submitTfa(scraper!, code);
-                    setTfaCodes((prev) => ({ ...prev, [tfaKey]: "" }));
+                    void submitTfa(scraper!, code).then((sent) => {
+                      if (sent) setTfaCodes((prev) => ({ ...prev, [tfaKey]: "" }));
+                      else notify.error(t("dataSources.tfaSubmitFailed"));
+                    });
                   }}
                   onResendTfa={() => resendTfa(scraper!)}
                   resendCooldownRemaining={
@@ -541,8 +551,15 @@ export function DataSources() {
                       balance: bal ? bal.balance : null,
                     })
                   }
-                  onView={() => handleView(acc)}
-                  onEdit={() => handleEdit(acc)}
+                  opening={
+                    openingAccount?.key === accountKey(acc)
+                      ? openingAccount.viewOnly
+                        ? "view"
+                        : "edit"
+                      : null
+                  }
+                  onView={() => void openAccount(acc, true)}
+                  onEdit={() => void openAccount(acc, false)}
                   onDelete={() => setDeleteTarget(acc)}
                   schedule={syncSchedules?.find(
                     (sch) =>
@@ -714,10 +731,7 @@ export function DataSources() {
                     providers[selectedService]?.map((p: string) => (
                       <button
                         key={p}
-                        onClick={() => {
-                          setSelectedProvider(p);
-                          fetchFields(p);
-                        }}
+                        onClick={() => selectProvider(p)}
                         className="p-3 rounded-xl bg-[var(--surface-base)] border border-[var(--surface-light)] hover:border-[var(--primary)]/50 hover:bg-[var(--primary)]/5 transition-all flex flex-col items-center gap-2"
                       >
                         <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center p-1.5 text-gray-700">
@@ -735,7 +749,10 @@ export function DataSources() {
                     ))}
                 </div>
                 <button
-                  onClick={() => setStep(1)}
+                  onClick={() => {
+                    startDialogRequest();
+                    setStep(1);
+                  }}
                   className="w-full py-4 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
                 >
                   {t("common.back")}
@@ -756,7 +773,7 @@ export function DataSources() {
                 {!isViewOnly && !!editingAccount?.needs_reentry && (
                   <div
                     role="status"
-                    className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100/80"
+                    className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300"
                   >
                     {t("dataSources.needsReentryNotice")}
                   </div>
@@ -952,7 +969,11 @@ export function DataSources() {
         currentBalance={balanceModalAccount?.balance ?? null}
         isScrapedToday={
           balanceModalAccount
-            ? isScrapedToday(balanceModalAccount.provider, balanceModalAccount.account_name)
+            ? isScrapedToday(
+                lastScrapes,
+                balanceModalAccount.provider,
+                balanceModalAccount.account_name,
+              )
             : false
         }
       />

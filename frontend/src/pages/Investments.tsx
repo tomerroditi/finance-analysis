@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 import { investmentsApi, ratesApi, type Investment } from "../services/api";
 import { Modal } from "../components/common/Modal";
 import { SelectDropdown } from "../components/common/SelectDropdown";
+import { LoadError } from "../components/common/LoadError";
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
@@ -15,6 +16,7 @@ import { InvestmentCard, type AllocationItem } from "../components/investments/I
 import { useCategories } from "../hooks/useCategories";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
 import { todayISO } from "../utils/dateFormatting";
+import { serverMessage } from "../utils/serverMessage";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { investmentPlan, PAGE_FIRST } from "../components/investments/investmentPlans";
 import { PendingButton } from "../components/common/PendingButton";
@@ -201,7 +203,9 @@ export function Investments() {
   const {
     data: investments,
     isLoading,
+    isLoadingError: listFailed,
     error,
+    refetch: refetchInvestments,
   } = useQuery({
     queryKey: qk.investments.list(true),
     queryFn: () => investmentsApi.getAll(true).then((res) => res.data),
@@ -260,6 +264,12 @@ export function Investments() {
       });
     },
   });
+
+  const closeAdd = () => {
+    setIsAddOpen(false);
+    // A refusal is about the attempt it answered, not the next one.
+    if (createMutation.isError) createMutation.reset();
+  };
 
   const closeMutation = useMutation({
     mutationFn: ({ id, closedDate }: { id: number; closedDate: string }) =>
@@ -361,6 +371,8 @@ export function Investments() {
         </div>
       </div>
     );
+
+  if (listFailed) return <LoadError onRetry={refetchInvestments} />;
 
   return (
     <div className="space-y-1.5 animate-in fade-in duration-500 pb-20">
@@ -831,7 +843,7 @@ export function Investments() {
       {/* Add Modal */}
       <Modal
         isOpen={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
+        onClose={closeAdd}
         title={t("investments.newInvestment")}
         titleIcon={<TrendingUp size={20} />}
         maxWidth="lg"
@@ -839,8 +851,7 @@ export function Investments() {
         <div className="p-4 md:p-8 overflow-y-auto">
             {createMutation.isError && (
               <div className="mb-4 md:mb-6 p-3 md:p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm font-medium animate-in slide-in-from-top-2">
-                {(createMutation.error as unknown as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-                  t("investments.failedToCreate")}
+                {serverMessage(createMutation.error) ?? t("investments.failedToCreate")}
               </div>
             )}
 
@@ -889,8 +900,12 @@ export function Investments() {
                   placeholder={t("investments.selectTag")}
                   disabled={!newInvestment.category}
                   onCreateNew={async (name) => {
-                    const formatted = await createTag(newInvestment.category, name);
-                    setNewInvestment({ ...newInvestment, tag: formatted });
+                    const { category } = newInvestment;
+                    const formatted = await createTag(category, name);
+                    // The rest of the form can change while the tag is saved.
+                    setNewInvestment((form) =>
+                      form.category === category ? { ...form, tag: formatted } : form,
+                    );
                   }}
                 />
               </div>
@@ -1042,7 +1057,7 @@ export function Investments() {
 
             <div className="flex gap-3">
               <button
-                onClick={() => setIsAddOpen(false)}
+                onClick={closeAdd}
                 className="flex-1 py-4 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
               >
                 {t("common.cancel")}

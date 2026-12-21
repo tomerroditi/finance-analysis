@@ -276,6 +276,17 @@ export function barCap(values: number[], multiplier = 1.6): number {
 }
 
 /**
+ * How much of a meter a period's total fills, as a percentage of its scale.
+ *
+ * A period that ends in credit has a negative total, and a negative width is
+ * invalid CSS: the browser drops it and the meter falls back to full, showing
+ * a month that cost nothing as the most expensive one.
+ */
+export function meterShare(total: number, cap: number): number {
+  return Math.min(Math.max((total / cap) * 100, 0), 100);
+}
+
+/**
  * How one period's breakdown splits into what a bar can draw and what it
  * cannot.
  *
