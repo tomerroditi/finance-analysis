@@ -178,7 +178,9 @@ class TestIngestStoresOnlyRealResults:
     def _steps(self, ingestion: ScrapeIngestion) -> list:
         """Replace every write step with a recorder and return the log."""
         calls: list[str] = []
-        ingestion._save = lambda frame: calls.append(("save", list(frame["date"])))
+        ingestion._save = lambda frame, result: calls.append(
+            ("save", list(frame["date"]))
+        )
         ingestion._auto_tag = lambda: calls.append("tag")
         ingestion._rebalance = lambda reported: calls.append("rebalance")
         ingestion.after_save = lambda result: calls.append("after_save")

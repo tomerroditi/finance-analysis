@@ -510,40 +510,40 @@ class TestNamesWithSlashes:
     """A slash in a name is part of the name, not of the route."""
 
     def test_category_with_a_slash_can_be_renamed_and_deleted(self, test_client):
-        """``Gas/Water`` answers to its own encoded name on every category route."""
-        test_client.post("/api/tagging/categories", json={"name": "Gas/Water", "tags": []})
+        """``Gas/water`` answers to its own encoded name on every category route."""
+        test_client.post("/api/tagging/categories", json={"name": "Gas/water", "tags": []})
 
         icon = test_client.put(
-            "/api/tagging/icons/Gas%2FWater", params={"icon": "drop"}
+            "/api/tagging/icons/Gas%2Fwater", params={"icon": "drop"}
         )
         renamed = test_client.put(
-            "/api/tagging/categories/Gas%2FWater", json={"new_name": "Heat/Water"}
+            "/api/tagging/categories/Gas%2Fwater", json={"new_name": "Heat/water"}
         )
-        deleted = test_client.delete("/api/tagging/categories/Heat%2FWater")
+        deleted = test_client.delete("/api/tagging/categories/Heat%2Fwater")
 
         assert [r.status_code for r in (icon, renamed, deleted)] == [200, 200, 200]
-        assert "Heat/Water" not in test_client.get("/api/tagging/categories").json()
+        assert "Heat/water" not in test_client.get("/api/tagging/categories").json()
 
     def test_tag_with_a_slash_can_be_renamed_and_deleted(self, test_client):
         """A tag and its category may both carry a slash without being confused."""
         test_client.post(
-            "/api/tagging/categories", json={"name": "Gas/Water", "tags": ["In/Out"]}
+            "/api/tagging/categories", json={"name": "Gas/water", "tags": ["In/out"]}
         )
 
         renamed = test_client.put(
             "/api/tagging/tags",
-            json={"category": "Gas/Water", "name": "In/Out", "new_name": "Up/Down"},
+            json={"category": "Gas/water", "name": "In/out", "new_name": "Up/down"},
         )
         assert renamed.status_code == 200
-        assert test_client.get("/api/tagging/categories").json()["Gas/Water"] == [
-            "Up/Down"
+        assert test_client.get("/api/tagging/categories").json()["Gas/water"] == [
+            "Up/down"
         ]
 
         deleted = test_client.delete(
-            "/api/tagging/tags", params={"category": "Gas/Water", "name": "Up/Down"}
+            "/api/tagging/tags", params={"category": "Gas/water", "name": "Up/down"}
         )
         assert deleted.status_code == 200
-        assert test_client.get("/api/tagging/categories").json()["Gas/Water"] == []
+        assert test_client.get("/api/tagging/categories").json()["Gas/water"] == []
 
 
 class TestDeletingTakesBudgetRulesAlong:
