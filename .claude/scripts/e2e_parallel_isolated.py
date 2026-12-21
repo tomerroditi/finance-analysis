@@ -111,7 +111,7 @@ def spec_files() -> list[str]:
 
 def load_timings() -> dict[str, float]:
     try:
-        return json.loads(TIMINGS_PATH.read_text())
+        return json.loads(TIMINGS_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -161,7 +161,7 @@ def collect_timings(report_paths: list[Path]) -> dict[str, float]:
 
     for path in report_paths:
         try:
-            report = json.loads(path.read_text())
+            report = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         for suite in report.get("suites", []):
@@ -477,7 +477,7 @@ class Pair:
         )
 
     def _spawn(self, argv: list[str], cwd: Path, env: dict, log_path: Path) -> subprocess.Popen:
-        handle = open(log_path, "w")
+        handle = open(log_path, "w", encoding="utf-8")
         self._log_handles.append(handle)
         return subprocess.Popen(
             argv,
@@ -747,7 +747,7 @@ def main() -> int:
                 *split,
                 *extra,
             ]
-            with open(log_path, "w") as log:
+            with open(log_path, "w", encoding="utf-8") as log:
                 shard_procs.append(
                     subprocess.Popen(cmd, cwd=str(FRONTEND_DIR), env=shard_env, stdout=log, stderr=subprocess.STDOUT)
                 )
@@ -784,7 +784,7 @@ def main() -> int:
     measured = collect_timings(reports)
     if len(measured) >= 0.8 * len(spec_files()):
         merged = {**load_timings(), **measured}
-        TIMINGS_PATH.write_text(json.dumps(dict(sorted(merged.items())), indent=2) + "\n")
+        TIMINGS_PATH.write_text(json.dumps(dict(sorted(merged.items())), indent=2) + "\n", encoding="utf-8")
         print(f"\nRecorded {len(measured)} spec timings -> {TIMINGS_PATH.name}")
 
     return 0 if all(rc == 0 for rc in returncodes) else 1

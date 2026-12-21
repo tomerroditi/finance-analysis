@@ -322,7 +322,7 @@ def make_log_file(port: int) -> "tuple[Path, IO]":
     fd, path_str = tempfile.mkstemp(prefix=f"with_server_port{port}_", suffix=".log")
     os.close(fd)
     path = Path(path_str)
-    handle = path.open("w", buffering=1)
+    handle = path.open("w", buffering=1, encoding="utf-8")
     return path, handle
 
 
@@ -343,7 +343,7 @@ def tail_log(path: Path, lines: int = 50) -> str:
         the file couldn't be read.
     """
     try:
-        content = path.read_text(errors="replace").splitlines()
+        content = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as exc:
         return f"(could not read log file {path}: {exc})"
     return "\n".join(content[-lines:]) if content else "(log file is empty)"
