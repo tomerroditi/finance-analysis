@@ -25,7 +25,11 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from backend.constants.providers import CLEARING_HOUSE_REPORTS_EXTRA, Services
+from backend.constants.providers import (
+    CLEARING_HOUSE_REPORTS_EXTRA,
+    PENDING_INCOMPLETE_EXTRA,
+    Services,
+)
 from backend.constants.tables import SERVICE_TO_TABLE, TransactionsTableFields
 from backend.database import get_db_context
 from backend.repositories.transactions import TransactionsRepository
@@ -288,7 +292,7 @@ class ScrapeIngestion:
             return frame
         if not frame.empty:
             frame = frame.sort_values(by=["date"])
-        self._save(frame)
+        self._save(frame, result)
         self._auto_tag()
         self._rebalance(reported_bank_balance(result))
         self.after_save(result)
@@ -343,13 +347,21 @@ class ScrapeIngestion:
 
         return pd.DataFrame(rows)
 
-    def _save(self, frame: pd.DataFrame) -> None:
-        """Persist the scraped frame, reconciling the window's pending rows."""
+    def _save(self, frame: pd.DataFrame, result: "ScrapingResult") -> None:
+        """Persist the scraped frame, reconciling the window's pending rows.
+
+        A scrape that could not read the pending charges leaves the stored
+        ones as they are, for the next complete scrape to settle.
+        """
+        extras = getattr(result, "extras", None) or {}
         with get_db_context() as db:
             TransactionsRepository(db).add_scraped_transactions(
                 frame,
                 self._table_name,
                 scrape_start_date=self.start_date.strftime("%Y-%m-%d"),
+                provider=self.provider_name,
+                account_name=self.account_name,
+                reconcile_pending=not extras.get(PENDING_INCOMPLETE_EXTRA),
             )
 
     def _auto_tag(self) -> None:
