@@ -131,8 +131,18 @@ async function hold(page: Page, url: string | RegExp, method: string) {
   };
 }
 
-/** Open the Monthly tab, expand `rule`'s list and bring `tx`'s row on screen. */
+/**
+ * Open the Monthly tab, expand `rule`'s list and bring `tx`'s row on screen.
+ *
+ * The list asks for the refunds its rows carry only once it is open, and a
+ * held write has nothing to patch until they are here.
+ */
 async function openRow(page: Page, rule: string, tx: LedgerTx) {
+  const refundsRead = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/pending-refunds/") && r.request().method() === "GET" && r.ok(),
+    { timeout: 60_000 },
+  );
   await navigateTo(page, "/budget");
   await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
   await expect(page.getByTestId("budget-status-band")).toBeVisible({ timeout: 30_000 });
@@ -140,6 +150,7 @@ async function openRow(page: Page, rule: string, tx: LedgerTx) {
   const list = page.getByTestId("budget-tx-list").filter({ visible: true }).first();
   const row = visibleRow(page, rowKey(tx));
   expect(await scrollFeedUntil(list.locator("[data-scroll-root]"), row)).toBe(true);
+  await (await refundsRead).finished();
   return row;
 }
 

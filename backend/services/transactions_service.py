@@ -61,8 +61,15 @@ from backend.utils.session_cache import session_cache_get, session_cache_set
 # synthesised column to the same dtype keeps the frames uniform.
 SPLIT_ID_DTYPE = "float64"
 
-#: On a split part, the ``unique_id`` of the transaction it was cut from.
-PARENT_UNIQUE_ID = "parent_unique_id"
+#: What a split part carries about the transaction it was cut from, with the
+#: dtype each column has when no row is a part. The budget screens put the whole
+#: transaction back from these the moment a split is undone.
+_PARENT_COLUMNS = {
+    "parent_unique_id": SPLIT_ID_DTYPE,
+    "parent_category": "object",
+    "parent_tag": "object",
+    "parent_amount": "float64",
+}
 
 #: Audit timestamps the transactions list leaves out (no client reads them).
 _UNLISTED_COLUMNS = ("created_at", "updated_at")
@@ -70,11 +77,6 @@ _UNLISTED_COLUMNS = ("created_at", "updated_at")
 # Splits are money slices of one transaction, so they must add up to it. Money
 # is stored as a float, so allow a cent of accumulated rounding drift.
 SPLIT_SUM_TOLERANCE = 0.01
-
-
-def _empty_split_id(index: pd.Index) -> pd.Series:
-    """Build an all-missing ``split_id`` column with the canonical dtype."""
-    return pd.Series(index=index, dtype=SPLIT_ID_DTYPE)
 
 
 class TransactionsService:
@@ -102,7 +104,7 @@ class TransactionsService:
         TransactionsTableFields.SOURCE.value,
         TransactionsTableFields.SPLIT_ID.value,
         TransactionsTableFields.NOTE.value,
-        PARENT_UNIQUE_ID,
+        *_PARENT_COLUMNS,
     ]
 
     def __init__(self, db: Session) -> None:
@@ -1284,16 +1286,20 @@ class TransactionsService:
             TransactionsTableFields.SPLIT_ID.value,
             TransactionsTableFields.TYPE.value,
             TransactionsTableFields.NOTE.value,
-            PARENT_UNIQUE_ID,
+            *_PARENT_COLUMNS,
         ]
 
-        # The repository only synthesises `split_id` and `parent_unique_id`
+        # The repository only synthesises `split_id` and the parent's fields
         # when split children are present; give every frame the columns so
         # callers can key on them. A note sits on the whole transaction, so a
         # view listing a split part needs the parent's id to write one.
-        for column in (TransactionsTableFields.SPLIT_ID.value, PARENT_UNIQUE_ID):
+        split_columns = {
+            TransactionsTableFields.SPLIT_ID.value: SPLIT_ID_DTYPE,
+            **_PARENT_COLUMNS,
+        }
+        for column, dtype in split_columns.items():
             if column not in df.columns:
-                df[column] = _empty_split_id(df.index)
+                df[column] = pd.Series(index=df.index, dtype=dtype)
 
         return (
             df[analysis_cols].reset_index(drop=True)
