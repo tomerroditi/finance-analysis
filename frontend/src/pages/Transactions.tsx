@@ -304,8 +304,8 @@ export function Transactions() {
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (wantsUntagged) setFilterOnlyUntagged(true);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (wantsReview && consumeNavigationIntent(entryKey, "review")) setReviewOpen(true);
   }, [entryKey, wantsUntagged, wantsReview, setFilterOnlyUntagged]);
   const isPhone = useMediaQuery("(max-width: 767px)");
