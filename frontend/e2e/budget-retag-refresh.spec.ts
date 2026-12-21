@@ -184,7 +184,7 @@ test.describe("Monthly budget retag", () => {
     await openMonthly(page);
     await expect(ruleFigures(page, TARGET_RULE)).not.toHaveText(before, { timeout: 15_000 });
 
-    await page.getByText("Other Expenses", { exact: true }).first().click();
+    // The pool opened before the reload is still open after it.
     await expect(page.getByTestId("budget-tx-list").getByTestId("recent-tx-row").first()).toBeVisible();
     await expect(page.locator(`[data-tx-key="${rowKey(tx)}"]`)).toHaveCount(0);
   });

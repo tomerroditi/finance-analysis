@@ -159,6 +159,19 @@ export function useBackToClose(isOpen: boolean, onClose: () => void) {
   }, [isOpen]);
 }
 
+/**
+ * Start tracking history as the app boots.
+ *
+ * The entries overlays pushed outlive a reload; the overlays do not. A page
+ * refreshed with a dialog open sat on that dialog's entry, so the next Back
+ * did nothing visible. Rewind to the page's own entry, and skip any orphan
+ * further back even before this session opens an overlay of its own.
+ */
+export function initBackToClose() {
+  ensureListening();
+  sync();
+}
+
 /** Test-only: forget every open overlay and stop listening. */
 export function resetBackToCloseForTests() {
   stack.length = 0;

@@ -28,6 +28,8 @@ import {
   ProjectsThisMonthSummary,
   type ProjectSpendingItem,
 } from "./ProjectsThisMonthSummary";
+import { useEntryPeriod } from "../../hooks/useEntryPeriod";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { qkPrefix } from "../../services/queryKeys";
 import { monthlyRulePlan } from "./budgetPlans";
@@ -70,13 +72,21 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const { t } = useTranslation();
   const confirm = useConfirm();
   const today = new Date();
-  const [year, setYear] = useState(initialYear ?? today.getFullYear());
-  const [month, setMonth] = useState(initialMonth ?? today.getMonth() + 1);
+  const [{ year, month }, setPeriod] = useEntryPeriod("budget.period", initialYear, initialMonth);
   const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<BudgetRule | null>(null);
-  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
-  const [showTotalTransactions, setShowTotalTransactions] = useState(false);
-  const [includeSplitParents, setIncludeSplitParents] = useState(false);
+  const [expandedRuleId, setExpandedRuleId] = useEntryState<string | null>(
+    "budget.expandedRule",
+    null,
+  );
+  const [showTotalTransactions, setShowTotalTransactions] = useEntryState(
+    "budget.showTotal",
+    false,
+  );
+  const [includeSplitParents, setIncludeSplitParents] = useEntryState(
+    "budget.splitParents",
+    false,
+  );
   const [ruleSort, setRuleSort] = useRuleSort();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
 
@@ -233,26 +243,17 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   });
 
   const handlePreviousMonth = () => {
-    if (month === 1) {
-      setMonth(12);
-      setYear(year - 1);
-    } else {
-      setMonth(month - 1);
-    }
+    if (month === 1) setPeriod(year - 1, 12);
+    else setPeriod(year, month - 1);
   };
 
   const handleNextMonth = () => {
-    if (month === 12) {
-      setMonth(1);
-      setYear(year + 1);
-    } else {
-      setMonth(month + 1);
-    }
+    if (month === 12) setPeriod(year + 1, 1);
+    else setPeriod(year, month + 1);
   };
 
   const handleCurrentMonth = () => {
-    setMonth(today.getMonth() + 1);
-    setYear(today.getFullYear());
+    setPeriod(today.getFullYear(), today.getMonth() + 1);
   };
 
   const handleSaveRule = async (ruleData: object) => {
@@ -511,8 +512,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
             year={year}
             month={month}
             onSelect={(y, m) => {
-              setYear(y);
-              setMonth(m);
+              setPeriod(y, m);
             }}
           />
           {showTotalTransactions && (

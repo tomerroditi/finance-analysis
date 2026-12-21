@@ -12,6 +12,7 @@ import {
 import { YearlyRuleModal } from "../modals/YearlyRuleModal";
 import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 import { useConfirm, useNotify } from "../../context/DialogContext";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useYearlyRuleMutations } from "./useYearlyRuleMutations";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
@@ -42,11 +43,17 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
   const notify = useNotify();
   const qk = useQueryKeys();
   const currentYear = new Date().getFullYear();
-  const [year, setYear] = useState(initialYear ?? currentYear);
+  // Only a year the user stepped to is kept with the entry, so a refresh after
+  // New Year opens on the new one.
+  const [chosenYear, setYear] = useEntryState<number | null>("budget.year", null);
+  const year = chosenYear ?? initialYear ?? currentYear;
   const [modalOpen, setModalOpen] = useState(false);
   const [editRule, setEditRule] = useState<YearlyAnalysis["rules"][number]["rule"] | null>(null);
   const [alertDismissed, setAlertDismissed] = useState(false);
-  const [expandedRuleId, setExpandedRuleId] = useState<number | null>(null);
+  const [expandedRuleId, setExpandedRuleId] = useEntryState<number | null>(
+    "budget.expandedYearlyRule",
+    null,
+  );
 
   useEffect(() => {
     // Reset the dismissed-alert flag when the selected year changes so a
@@ -249,8 +256,8 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
         <PeriodNav
           label={year}
           isCurrent={year === currentYear}
-          onPrev={() => setYear((y) => y - 1)}
-          onNext={() => setYear((y) => y + 1)}
+          onPrev={() => setYear(year - 1)}
+          onNext={() => setYear(year + 1)}
           onToday={() => setYear(currentYear)}
           todayTitle={t("budget.yearly.currentYear")}
           ltr

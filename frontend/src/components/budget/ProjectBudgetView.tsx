@@ -20,6 +20,7 @@ import { RuleSparkline } from "./RuleSparkline";
 import { BudgetGoalLink } from "./BudgetGoalLink";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { projectPlan } from "./budgetPlans";
 import { formatCurrency } from "../../utils/numberFormatting";
@@ -61,13 +62,22 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   const { t } = useTranslation();
   const confirm = useConfirm();
   const notify = useNotify();
-  const [selectedProject, setSelectedProject] = useState<string>(initialProject ?? "");
+  const [selectedProject, setSelectedProject] = useEntryState<string>(
+    "budget.project",
+    initialProject ?? "",
+  );
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editingRule, setEditingRule] = useState<ProjectBudgetRule | null>(null);
-  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
-  const [includeSplitParents, setIncludeSplitParents] = useState(false);
+  const [expandedRuleId, setExpandedRuleId] = useEntryState<string | null>(
+    "budget.expandedProjectRule",
+    null,
+  );
+  const [includeSplitParents, setIncludeSplitParents] = useEntryState(
+    "budget.splitParents",
+    false,
+  );
 
   const qk = useQueryKeys();
 
@@ -108,9 +118,8 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   useEffect(() => {
     if (selectedProject || projectsStatus.length === 0) return;
     const firstOpen = projectsStatus.find((p: ProjectStatus) => !p.closed);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedProject((firstOpen ?? projectsStatus[0]).name);
-  }, [projectsStatus, selectedProject]);
+  }, [projectsStatus, selectedProject, setSelectedProject]);
 
   const { data: projectDetails, isPending: isDetailsLoading } = useQuery({
     queryKey: qk.budget.projectDetails(selectedProject, includeSplitParents),

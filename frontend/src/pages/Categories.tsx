@@ -10,6 +10,7 @@ import { CategoryDetailPanel } from "../components/categories/CategoryDetailPane
 import { RulesSection } from "../components/categories/RulesSection";
 import { CategoryCard } from "../components/categories/CategoryCard";
 import { UnusedCategoriesSection } from "../components/categories/UnusedCategoriesSection";
+import { useEntryState } from "../hooks/useEntryState";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
 
@@ -18,10 +19,10 @@ export function Categories() {
   const qk = useQueryKeys();
   const { createCategory } = useCategoryTagCreate();
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useEntryState("categories.search", "");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isAddCategoryOpen, setIsAddCategoryOpen] = useState(false);
-  const [unusedExpanded, setUnusedExpanded] = useState(false);
+  const [unusedExpanded, setUnusedExpanded] = useEntryState("categories.unused", false);
   const { data: categories, isLoading } = useCategories();
   const { data: icons } = useQuery({
     queryKey: qk.tagging.icons(),

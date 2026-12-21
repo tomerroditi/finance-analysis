@@ -1,19 +1,16 @@
-import { Suspense, useEffect } from "react";
-import { Outlet, useLocation } from "react-router";
+import { Suspense } from "react";
+import { Outlet } from "react-router";
 import { Sidebar } from "./Sidebar";
 import { CommandPalette } from "./CommandPalette";
 import { DemoSandboxNotice } from "./DemoSandboxNotice";
 import { ScrapingTracker } from "../ScrapingTracker";
 import { OtpPrompt } from "../OtpPrompt";
 import { useAppStore } from "../../stores/appStore";
+import { useScrollRestoration } from "../../hooks/useScrollRestoration";
 
 export function Layout() {
   const { sidebarOpen } = useAppStore();
-  const { pathname } = useLocation();
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+  useScrollRestoration();
 
   return (
     <div className="min-h-dvh bg-[var(--background)]">

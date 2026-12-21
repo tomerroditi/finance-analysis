@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { resetBackToCloseForTests, useBackToClose } from "./useBackToClose";
+import { initBackToClose, resetBackToCloseForTests, useBackToClose } from "./useBackToClose";
 
 /**
  * A session history the test drives by hand. Traversals (`back`, `go`,
@@ -170,6 +170,18 @@ describe("useBackToClose", () => {
 
     fake.userBack();
     expect(api.inner).toBe(false);
+    expect(fake.state).toMatchObject({ key: "home" });
+  });
+
+  it("a page reloaded on an overlay's entry steps back to its own", () => {
+    fake.routerPush(1, "page");
+    fake.pushState({ idx: 1, key: "page", usr: null, fadOverlay: 1 });
+    initBackToClose();
+    fake.flush();
+    expect(fake.state).toMatchObject({ key: "page" });
+    expect(fake.state).not.toHaveProperty("fadOverlay");
+
+    fake.userBack();
     expect(fake.state).toMatchObject({ key: "home" });
   });
 
