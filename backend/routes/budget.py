@@ -499,7 +499,26 @@ def get_category_conflicts(db: Session = Depends(get_database)) -> dict[str, Any
     return {"conflicts": BudgetService(db).rules.find_category_overlaps()}
 
 
-@router.put("/projects/{name}")
+@router.put("/projects/{name:path}/closed")
+def set_project_closed(
+    name: str, body: ProjectClosedUpdate, db: Session = Depends(get_database)
+) -> dict[str, Any]:
+    """Close a finished project, or reopen a closed one.
+
+    A closed project keeps every rule and transaction; it only stops appearing
+    in the budget Overview. Declared above ``/projects/{name}``, whose name
+    may itself contain slashes.
+
+    Raises
+    ------
+    EntityNotFoundException
+        404 if no project with ``name`` exists.
+    """
+    ProjectBudgetService(db).set_project_closed(name, body.closed)
+    return {"status": "success", "name": name, "closed": body.closed}
+
+
+@router.put("/projects/{name:path}")
 def update_project(
     name: str, project: ProjectUpdate, db: Session = Depends(get_database)
 ) -> dict[str, str]:
@@ -514,25 +533,7 @@ def update_project(
     return {"status": "success"}
 
 
-@router.put("/projects/{name}/closed")
-def set_project_closed(
-    name: str, body: ProjectClosedUpdate, db: Session = Depends(get_database)
-) -> dict[str, Any]:
-    """Close a finished project, or reopen a closed one.
-
-    A closed project keeps every rule and transaction; it only stops appearing
-    in the budget Overview.
-
-    Raises
-    ------
-    EntityNotFoundException
-        404 if no project with ``name`` exists.
-    """
-    ProjectBudgetService(db).set_project_closed(name, body.closed)
-    return {"status": "success", "name": name, "closed": body.closed}
-
-
-@router.delete("/projects/{name}")
+@router.delete("/projects/{name:path}")
 def delete_project(name: str, db: Session = Depends(get_database)) -> dict[str, str]:
     """Delete a project.
 
@@ -545,7 +546,7 @@ def delete_project(name: str, db: Session = Depends(get_database)) -> dict[str, 
     return {"status": "success"}
 
 
-@router.get("/projects/{name}")
+@router.get("/projects/{name:path}")
 def get_project_details(
     name: str,
     include_split_parents: bool = Query(False),

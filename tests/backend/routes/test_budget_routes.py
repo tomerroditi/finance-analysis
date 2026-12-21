@@ -7,7 +7,7 @@ from datetime import date
 
 from backend.constants.budget import ALL_TAGS, TOTAL_BUDGET
 from backend.models.budget import BudgetRule
-
+from backend.models.category import Category
 from backend.services.tagging_service import cache_key as categories_cache_key
 
 
@@ -262,6 +262,29 @@ class TestBudgetRoutes:
 
 class TestProjectClosedRoutes:
     """Closing and reopening a project over HTTP."""
+
+    def test_a_project_name_may_contain_a_slash(self, test_client, db_session):
+        """``Kitchen/Bath`` can be read, edited, closed and deleted."""
+        db_session.add(Category(name="Kitchen/Bath", tags=["Tiles"]))
+        db_session.commit()
+        url = "/api/budget/projects/Kitchen%2FBath"
+
+        responses = [
+            test_client.post(
+                "/api/budget/projects",
+                json={"category": "Kitchen/Bath", "total_budget": 5000.0},
+            ),
+            test_client.put(url, json={"total_budget": 6000.0}),
+            test_client.put(f"{url}/closed", json={"closed": True}),
+            test_client.get(url),
+        ]
+        assert [r.status_code for r in responses] == [200] * 4
+        project = responses[-1].json()
+        assert (project["name"], project["closed"]) == ("Kitchen/Bath", True)
+        assert project["rules"][0]["rule"]["amount"] == 6000.0
+
+        assert test_client.delete(url).status_code == 200
+        assert test_client.get("/api/budget/projects").json() == []
 
     def test_projects_status_defaults_to_open(
         self, test_client, seed_project_transactions

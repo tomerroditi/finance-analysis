@@ -35,6 +35,7 @@ is everything the month spent.
 """
 
 from calendar import monthrange
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -93,8 +94,10 @@ class BudgetOverviewService(BudgetService):
             - ``fixed_charge_count`` — how many of the month's transactions fell
               on the fixed side. Distinct from ``len(charges_due)``, which counts
               what has not happened yet.
-            - ``committed_remaining`` — recurring charges still due this month.
-              ``0.0`` for any month that is not current.
+            - ``committed_remaining`` — recurring charges the monthly pool still
+              has to pay this month; one a yearly envelope or a project covers
+              is not held back from it. ``0.0`` for any month that is not
+              current.
             - ``free_to_spend`` — budget less spend less commitments. Negative
               when the month is already past its budget.
             - ``variable_per_day`` — variable spend over elapsed days.
@@ -144,7 +147,9 @@ class BudgetOverviewService(BudgetService):
         # the data reaches, so a bill a stale sync has not shown yet is still
         # held back rather than counted nowhere.
         charges_due = (
-            RunningMonth.read(self.db, today).charges_due(recurring)
+            RunningMonth.read(self.db, today).charges_due(
+                self._paid_from_monthly_pool(recurring, claims, today)
+            )
             if is_current
             else []
         )
@@ -245,6 +250,57 @@ class BudgetOverviewService(BudgetService):
             else:
                 variable += value
         return fixed, variable, fixed_count
+
+    def _paid_from_monthly_pool(
+        self, recurring: list[dict[str, Any]], claims: pd.DataFrame, today: date
+    ) -> list[dict[str, Any]]:
+        """Return the recurring charges whose next sighting the monthly pool would pay.
+
+        A charge a yearly envelope or a project covers never lands in
+        ``monthly_spent``, so holding it back from the monthly budget would
+        shrink free-to-spend by money that budget is not going to pay. Each
+        charge's latest row is claimed again as if it were charged today, which
+        asks the ledger itself rather than restating its rules. A charge with
+        no row in the ledger is not an expense at all.
+
+        Parameters
+        ----------
+        recurring : list[dict]
+            Confirmed recurring items.
+        claims : pd.DataFrame
+            The claim ledger.
+        today : date
+            The day the charges are claimed on.
+
+        Returns
+        -------
+        list[dict]
+            The items the monthly pool pays for, order kept.
+        """
+        if not recurring or claims.empty:
+            return []
+        descriptions = claims[TransactionsTableFields.DESCRIPTION.value]
+        normalized = descriptions.map(
+            {
+                text: RecurringService.normalize_description(text)
+                for text in descriptions.dropna().unique()
+            }
+        )
+        wanted = {item["normalized"] for item in recurring}
+        latest = (
+            claims.assign(normalized=normalized)
+            .loc[normalized.isin(wanted)]
+            .sort_values(TransactionsTableFields.DATE.value)
+            .drop_duplicates("normalized", keep="last")
+        )
+        if latest.empty:
+            return []
+        latest = latest.assign(
+            **{TransactionsTableFields.DATE.value: pd.Timestamp(today)}
+        )
+        reclaimed = ledger.assign_claims(latest, self.rules.all(), {})
+        paid = set(ledger.of_kind(reclaimed, *ledger.MONTHLY_POOL)["normalized"])
+        return [item for item in recurring if item["normalized"] in paid]
 
     # ------------------------------------------------------------------ #
     # Yearly and project envelopes
