@@ -5,8 +5,10 @@ Unit tests for InvestmentsService snapshot-related methods.
 from unittest.mock import MagicMock
 
 import pandas as pd
+import pytest
 from sqlalchemy.orm import Session
 
+from backend.errors import EntityNotFoundException
 from backend.models.investment import Investment
 from backend.repositories.investment_snapshots_repository import (
     InvestmentSnapshotsRepository,
@@ -71,6 +73,28 @@ class TestSnapshotCRUD:
 
         remaining = service.get_balance_snapshots(inv_id)
         assert len(remaining) == 0
+
+    def test_create_snapshot_for_a_missing_investment(self, db_session: Session):
+        """Verify a balance cannot be stored for an investment that does not exist."""
+        service = _make_service(db_session)
+
+        with pytest.raises(EntityNotFoundException):
+            service.create_balance_snapshot(99999, "2025-01-15", 50000.0)
+
+        assert service.snapshots_repo.get_snapshots_for_investment(99999).empty
+
+    def test_update_without_fields_leaves_the_snapshot_as_is(self, db_session: Session):
+        """Verify an empty update does not claim a scraped balance as manual."""
+        inv_id = _create_investment(db_session)
+        service = _make_service(db_session)
+        service.create_balance_snapshot(
+            inv_id, "2025-01-15", 50000.0, source="scraped"
+        )
+        snapshot_id = service.get_balance_snapshots(inv_id)[0]["id"]
+
+        service.update_balance_snapshot(snapshot_id)
+
+        assert service.get_balance_snapshots(inv_id)[0]["source"] == "scraped"
 
 
 class TestSnapshotAwareBalance:
@@ -165,6 +189,58 @@ class TestFixedRateCalculation:
         manual_snapshots = [s for s in snapshots if s["source"] == "manual"]
         assert len(manual_snapshots) == 1
         assert manual_snapshots[0]["balance"] == 99999.0
+
+    def test_edited_calculated_snapshot_survives_recalculation(
+        self, db_session: Session
+    ):
+        """Verify a balance the user corrected is not computed over again."""
+        inv_id = _create_investment(
+            db_session,
+            tag="Savings4",
+            interest_rate=10.0,
+            interest_rate_type="fixed",
+        )
+        txn_df = pd.DataFrame(
+            [{"date": "2025-01-01", "amount": -100000, "description": "Deposit"}]
+        )
+        service = _make_service(db_session, transactions_df=txn_df)
+        service.calculate_fixed_rate_snapshots(inv_id, end_date="2026-01-01")
+        june = next(
+            s
+            for s in service.get_balance_snapshots(inv_id)
+            if s["date"] == "2025-06-01"
+        )
+
+        service.update_balance_snapshot(june["id"], balance=1234.0)
+        service.calculate_fixed_rate_snapshots(inv_id, end_date="2026-01-01")
+
+        snapshots = {s["date"]: s for s in service.get_balance_snapshots(inv_id)}
+        assert snapshots["2025-06-01"]["balance"] == 1234.0
+        assert snapshots["2025-06-01"]["source"] == "manual"
+        assert snapshots["2025-07-01"]["source"] == "calculated"
+
+    def test_recalculation_replaces_the_previous_run(self, db_session: Session):
+        """Verify a shorter second run leaves no balances behind from the first."""
+        inv_id = _create_investment(
+            db_session,
+            tag="Savings5",
+            interest_rate=10.0,
+            interest_rate_type="fixed",
+        )
+        txn_df = pd.DataFrame(
+            [{"date": "2025-01-01", "amount": -100000, "description": "Deposit"}]
+        )
+        service = _make_service(db_session, transactions_df=txn_df)
+        service.calculate_fixed_rate_snapshots(inv_id, end_date="2026-01-01")
+
+        service.calculate_fixed_rate_snapshots(inv_id, end_date="2025-03-15")
+
+        assert [s["date"] for s in service.get_balance_snapshots(inv_id)] == [
+            "2025-01-01",
+            "2025-02-01",
+            "2025-03-01",
+            "2025-03-15",
+        ]
 
 
 class TestSnapshotAwareProfitLoss:

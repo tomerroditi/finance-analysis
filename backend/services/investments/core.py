@@ -229,6 +229,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         """
         Create a new investment record.
 
+        Its manual transactions may predate it — the tag comes first, the
+        investment later — so the prior wealth they imply is stored here
+        rather than waiting for the next edit of one of them.
+
         Parameters
         ----------
         **kwargs
@@ -247,7 +251,8 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             raise EntityAlreadyExistsException(
                 f"An investment tagged '{tag}' in category '{category}' already exists"
             )
-        self.investments_repo.create_investment(**kwargs)
+        investment_id = self.investments_repo.create_investment(**kwargs)
+        self.recalculate_prior_wealth(investment_id)
 
     def update_investment(self, investment_id: int, **updates: Any) -> None:
         """

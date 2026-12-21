@@ -54,6 +54,8 @@ class CashBalanceRepository:
         balance: float,
         prior_wealth_amount: float,
         last_manual_update: str | None = None,
+        *,
+        commit: bool = True,
     ) -> CashBalance:
         """Create or update a balance record for a cash account.
 
@@ -67,6 +69,8 @@ class CashBalanceRepository:
             Prior wealth amount associated with this cash account.
         last_manual_update : str | None
             ISO date of the last manual balance entry, or None.
+        commit : bool, optional
+            When ``False``, only flush: the caller's transaction commits it.
 
         Returns
         -------
@@ -79,7 +83,7 @@ class CashBalanceRepository:
             existing.prior_wealth_amount = prior_wealth_amount
             if last_manual_update is not None:
                 existing.last_manual_update = last_manual_update
-            self.db.commit()
+            self._save(commit)
             return existing
         record = CashBalance(
             account_name=account_name,
@@ -88,16 +92,18 @@ class CashBalanceRepository:
             last_manual_update=last_manual_update,
         )
         self.db.add(record)
-        self.db.commit()
+        self._save(commit)
         return record
 
-    def delete_by_account_name(self, account_name: str) -> bool:
+    def delete_by_account_name(self, account_name: str, *, commit: bool = True) -> bool:
         """Delete balance record for a cash account.
 
         Parameters
         ----------
         account_name : str
             Account display name to match.
+        commit : bool, optional
+            When ``False``, only flush: the caller's transaction commits it.
 
         Returns
         -------
@@ -107,6 +113,13 @@ class CashBalanceRepository:
         existing = self.get_by_account_name(account_name)
         if existing:
             self.db.delete(existing)
-            self.db.commit()
+            self._save(commit)
             return True
         return False
+
+    def _save(self, commit: bool) -> None:
+        """Commit the session, or only flush it into the caller's transaction."""
+        if commit:
+            self.db.commit()
+        else:
+            self.db.flush()

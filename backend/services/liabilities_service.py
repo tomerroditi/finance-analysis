@@ -267,7 +267,19 @@ class LiabilitiesService:
             ID of the liability to update.
         **fields
             Field names and new values forwarded to the repository.
+
+        Raises
+        ------
+        ValidationException
+            When ``name`` or ``interest_rate`` is cleared, or the rate is
+            negative.
         """
+        for required in ("name", "interest_rate"):
+            if required in fields and fields[required] is None:
+                raise ValidationException(f"{required} cannot be cleared")
+        if fields.get("interest_rate", 0) < 0:
+            raise ValidationException("interest_rate must not be negative")
+
         self.liabilities_repo.update_liability(liability_id, **fields)
 
     def sync_insurance_loans(
@@ -281,10 +293,11 @@ class LiabilitiesService:
 
         Each loan becomes a liability tagged ``Pension Loan <policy>`` (the
         tag is created under Liabilities when missing), keyed by policy and
-        start date so a re-scrape updates it rather than adding another. A
-        loan the provider reports as fully repaid is marked paid off. Only
-        the rate is refreshed on an existing row, so a user's own name or
-        notes survive.
+        start date so a re-scrape updates it rather than adding another. A tag
+        names one liability, paid off or not, so the start date joins it when
+        the policy has, or has had, more than one loan. A loan the provider
+        reports as fully repaid is marked paid off. Only the rate is refreshed
+        on an existing row, so a user's own name or notes survive.
 
         Parameters
         ----------
@@ -313,10 +326,11 @@ class LiabilitiesService:
             key = f"{policy_id_key(policy_id)}:{received}"
             existing = self.liabilities_repo.get_by_insurance_loan_key(key)
             if existing is None:
-                tag = to_title_case(
-                    f"Pension Loan {policy_id}"
-                    + (f" {received}" if len(loans) > 1 else "")
-                )
+                tag = to_title_case(f"Pension Loan {policy_id}")
+                if len(loans) > 1 or self.liabilities_repo.get_names_by_category_tag(
+                    LIABILITIES_CATEGORY, tag
+                ):
+                    tag = f"{tag} {received}"
                 tags_service = CategoriesTagsService(self.db)
                 existing_tags = tags_service.categories_and_tags.get(
                     LIABILITIES_CATEGORY
@@ -543,7 +557,9 @@ class LiabilitiesService:
         )
         if combined.empty:
             return []
-        combined = combined.where(pd.notnull(combined), None)
+        # A numeric column keeps its NaN through ``where(..., None)``, and the
+        # generated rows leave several without a value.
+        combined = combined.astype(object).where(combined.notna(), None)
         return combined.to_dict(orient="records")
 
     def _merged_transactions(
@@ -992,7 +1008,8 @@ class LiabilitiesService:
         """Auto-generate missing payment transactions from the amortization schedule.
 
         Creates liability-specific transactions (not bank transactions) for
-        months where no payment exists, up to and including the current month.
+        months where no payment exists, up to and including the current month —
+        or, for a loan already paid off, the day it was.
 
         Parameters
         ----------
@@ -1017,11 +1034,14 @@ class LiabilitiesService:
                 existing_months.add(str(txn["date"])[:7])
 
         current_month = date.today().strftime("%Y-%m")
+        paid_off_date = record["paid_off_date"] if record["is_paid_off"] else None
         created = 0
 
         for entry in schedule:
             month_key = entry["date"][:7]
             if month_key > current_month:
+                break
+            if paid_off_date and entry["date"] > paid_off_date:
                 break
             if month_key in existing_months:
                 continue

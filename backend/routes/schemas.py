@@ -6,13 +6,8 @@ from typing import Annotated
 from fastapi import Path
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from backend.constants.dates import MAX_YEAR, MIN_YEAR
 from backend.errors import ValidationException
-
-# Calendar bounds shared by request bodies and path parameters. Years outside
-# this window are typos, not budgets, and used to reach the service layer as
-# real rows (or, for auto-fill, hundreds of them).
-MIN_YEAR = 2000
-MAX_YEAR = 2100
 
 YearPath = Path(ge=MIN_YEAR, le=MAX_YEAR)
 MonthPath = Path(ge=1, le=12)

@@ -151,6 +151,36 @@ class TestInvestmentBalanceSnapshotErrors:
         )
         assert response.status_code == 404
 
+    def test_create_snapshot_nonexistent_investment(self, test_client):
+        """POST /api/investments/99999/balances returns 404 instead of an orphan row."""
+        response = test_client.post(
+            "/api/investments/99999/balances",
+            json={"date": "2024-06-01", "balance": 100.0},
+        )
+        assert response.status_code == 404
+
+    def test_update_snapshot_onto_a_taken_date(self, test_client, seed_investments):
+        """PUT moving a balance onto another balance's date returns 409."""
+        inv_id = seed_investments["investments"][0].id
+        for day, balance in (("2024-06-01", 100.0), ("2024-07-01", 200.0)):
+            created = test_client.post(
+                f"/api/investments/{inv_id}/balances",
+                json={"date": day, "balance": balance},
+            )
+            assert created.status_code == 200
+        first = test_client.get(f"/api/investments/{inv_id}/balances").json()[0]
+
+        response = test_client.put(
+            f"/api/investments/{inv_id}/balances/{first['id']}",
+            json={"date": "2024-07-01"},
+        )
+
+        assert response.status_code == 409
+        assert [
+            (s["date"], s["balance"])
+            for s in test_client.get(f"/api/investments/{inv_id}/balances").json()
+        ] == [("2024-06-01", 100.0), ("2024-07-01", 200.0)]
+
 
 class TestInvestmentDateValidation:
     """Tests rejecting malformed date strings on investment endpoints."""

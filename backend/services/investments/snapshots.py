@@ -37,7 +37,13 @@ class SnapshotsMixin:
             Market value on this date.
         source : str
             Origin: ``"manual"``, ``"scraped"`` or ``"calculated"``.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no investment with ``investment_id`` exists.
         """
+        self.investments_repo.get_by_id(investment_id)
         self.snapshots_repo.upsert_snapshot(investment_id, date, balance, source)
 
     def get_balance_snapshots(self, investment_id: int) -> list[dict[str, Any]]:
@@ -79,16 +85,31 @@ class SnapshotsMixin:
         ]
 
     def update_balance_snapshot(self, snapshot_id: int, **fields: Any) -> None:
-        """Update a balance snapshot.
+        """Update a balance snapshot, making it the user's own.
+
+        The edited snapshot becomes ``"manual"``: one still marked
+        ``"calculated"`` or ``"scraped"`` is replaced by the next
+        recalculation or sync, and the edit with it.
 
         Parameters
         ----------
         snapshot_id : int
             ID of the snapshot to update.
         **fields
-            Column names and new values.
+            Column names and new values. Nothing is written when empty.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no snapshot with ``snapshot_id`` exists.
+        EntityAlreadyExistsException
+            If the new date already holds another snapshot of the investment.
         """
-        self.snapshots_repo.update_snapshot(snapshot_id, **fields)
+        if not fields:
+            return
+        self.snapshots_repo.update_snapshot(
+            snapshot_id, **{**fields, "source": "manual"}
+        )
 
     def delete_balance_snapshot(self, snapshot_id: int) -> None:
         """Delete a balance snapshot by ID.
@@ -108,10 +129,10 @@ class SnapshotsMixin:
         """Generate calculated balance snapshots for a rate-bearing investment.
 
         Replays the transaction timeline with daily compounding to produce
-        monthly snapshots. Existing ``"calculated"`` snapshots are cleared first;
-        manual/scraped snapshots are preserved. The replayed balance never
-        drops below zero — an over-withdrawal empties the holding instead of
-        producing negative snapshots.
+        monthly snapshots, which replace the existing ``"calculated"`` ones in a
+        single commit; manual/scraped snapshots are preserved. The replayed
+        balance never drops below zero — an over-withdrawal empties the holding
+        instead of producing negative snapshots.
 
         Supports two rate types:
 
@@ -195,18 +216,8 @@ class SnapshotsMixin:
             .to_dict()
         )
 
-        self.snapshots_repo.delete_snapshots_for_investment(
-            investment_id, source="calculated"
-        )
-
-        # Every snapshot left after the clear is manual/scraped and must
-        # not be overwritten by a calculated one.
-        existing_df = self.snapshots_repo.get_snapshots_for_investment(investment_id)
-        protected_dates: set[str] = set()
-        if not existing_df.empty:
-            protected_dates = set(existing_df["date"].tolist())
-
         # Simulate daily compounding, advancing along the rate curve
+        calculated: dict[str, float] = {}
         balance = 0.0
         current = start
         daily_rate = rate_curve[0][1]
@@ -229,16 +240,14 @@ class SnapshotsMixin:
                 balance *= 1 + daily_rate
 
             # Monthly snapshots: first of each month, plus the end date.
-            date_str = current.strftime("%Y-%m-%d")
-            if (current.day == 1 or current == end) and date_str not in protected_dates:
-                self.snapshots_repo.upsert_snapshot(
-                    investment_id,
-                    date_str,
-                    round(balance, 2),
-                    "calculated",
-                )
+            if current.day == 1 or current == end:
+                calculated[current.strftime("%Y-%m-%d")] = round(balance, 2)
 
             current += timedelta(days=1)
+
+        self.snapshots_repo.replace_snapshots_from_source(
+            investment_id, "calculated", calculated
+        )
 
     def recalculate_prime_linked_snapshots(self) -> int:
         """Regenerate calculated snapshots for every open prime-linked investment.

@@ -7,7 +7,13 @@ import pytest
 
 from backend.constants.refunds import RefundMode
 from backend.constants.tables import Tables
-from backend.models.transaction import BankTransaction, CreditCardTransaction
+from backend.models.bank_balance import BankBalance
+from backend.models.transaction import (
+    BankTransaction,
+    CashTransaction,
+    CreditCardTransaction,
+    ManualInvestmentTransaction,
+)
 from backend.services.analysis import AnalysisService
 from backend.services.pending_refunds_service import PendingRefundsService
 from backend.services.recurring_service import RecurringService
@@ -800,6 +806,67 @@ class TestCashFlowForecast:
         assert result["safe_to_spend"] <= max(
             0.0, result["expected_income"] - result["actual_expenses"]
         )
+
+    def _row(self, model, source, row_id, amount, category):
+        """One row dated the first of the running month."""
+        return model(
+            id=row_id,
+            date=pd.Timestamp.today().replace(day=1).strftime("%Y-%m-%d"),
+            provider="leumi",
+            account_name="Checking",
+            description=row_id,
+            amount=amount,
+            category=category,
+            tag=None,
+            source=source.value,
+            type="normal",
+            status="completed",
+        )
+
+    @pytest.mark.parametrize(
+        ("category", "amount"),
+        [("Investments", -5000.0), ("Ignore", -8000.0), ("Ignore", 3000.0), ("Food", -200.0)],
+    )
+    def test_the_trajectory_runs_through_the_current_balance(
+        self, db_session, category, amount
+    ):
+        """Today's point is the bank balance, whatever kind of row moved it.
+
+        A deposit into an investment or a transfer between the user's own
+        accounts is no income or expense, but it did change the balance; the
+        chart used to leave it out of the opening balance and count it in the
+        days, so it ended off by exactly that amount.
+        """
+        db_session.add(BankBalance(provider="leumi", account_name="Checking", balance=50000.0))
+        db_session.add(self._row(BankTransaction, Tables.BANK, "salary", 12000.0, "Salary"))
+        db_session.add(self._row(BankTransaction, Tables.BANK, "moved", amount, category))
+        db_session.commit()
+
+        result = AnalysisService(db_session).get_cash_flow_forecast()
+
+        today = result["daily"][result["day_of_month"] - 1]
+        assert today["actual_balance"] == pytest.approx(50000.0)
+        assert result["daily"][0]["actual_balance"] == pytest.approx(50000.0)
+        if result["days_remaining"]:
+            assert result["daily"][-1]["projected_balance"] == pytest.approx(
+                result["projected_end_balance"], abs=0.01
+            )
+
+    def test_cash_and_manual_investments_do_not_move_the_trajectory(self, db_session):
+        """Money that never touched a bank account leaves its line flat."""
+        db_session.add(BankBalance(provider="leumi", account_name="Checking", balance=50000.0))
+        db_session.add(self._row(CashTransaction, Tables.CASH, "groceries", -300.0, "Food"))
+        db_session.add(self._row(
+            ManualInvestmentTransaction, Tables.MANUAL_INVESTMENT_TRANSACTIONS,
+            "deposit", -4000.0, "Investments",
+        ))
+        db_session.commit()
+
+        result = AnalysisService(db_session).get_cash_flow_forecast()
+
+        assert {
+            d["actual_balance"] for d in result["daily"][: result["day_of_month"]]
+        } == {50000.0}
 
 
 class TestAnalysisServiceIncomeBySourceAggregate:

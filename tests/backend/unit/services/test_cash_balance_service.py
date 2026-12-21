@@ -1,6 +1,7 @@
 """Unit tests for CashBalanceService functionality."""
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from backend.errors import EntityNotFoundException, ValidationException
@@ -272,6 +273,47 @@ class TestCashBalanceService:
         assert wallet["prior_wealth_amount"] == 1500.0
         assert wallet["balance"] == 1300.0
         assert wallet["balance"] == total_before
+
+    def test_delete_for_account_without_a_wallet_record(self, db_session: Session):
+        """Verify the envelope's money opens a Wallet when there is none yet."""
+        service = CashBalanceService(db_session)
+        service.set_balance("Savings", 500.0)
+
+        service.delete_for_account("Savings")
+
+        wallet = service.get_by_account_name("Wallet")
+        assert (wallet["balance"], wallet["prior_wealth_amount"]) == (500.0, 500.0)
+
+    def test_delete_for_account_is_one_commit(self, db_session: Session):
+        """Verify the envelope's row, its transactions and Wallet change together."""
+        service = CashBalanceService(db_session)
+        service.set_balance("Wallet", 1000.0)
+        service.set_balance("Savings", 500.0)
+        commits: list[Session] = []
+        event.listen(db_session, "after_commit", commits.append)
+
+        service.delete_for_account("Savings")
+
+        assert len(commits) == 1
+
+    def test_a_failed_delete_leaves_the_envelope_whole(
+        self, db_session: Session, monkeypatch
+    ):
+        """Verify a write that fails part-way moves no money at all."""
+        service = CashBalanceService(db_session)
+        service.set_balance("Wallet", 1000.0)
+        service.set_balance("Savings", 500.0)
+
+        def fail(old_name: str, new_name: str) -> None:
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(service.cash_repo, "rename_account", fail)
+        with pytest.raises(RuntimeError):
+            service.delete_for_account("Savings")
+        db_session.rollback()
+
+        assert service.get_by_account_name("Savings")["prior_wealth_amount"] == 500.0
+        assert service.get_by_account_name("Wallet")["balance"] == 1000.0
 
 
 class TestMigrateFromTransactions:

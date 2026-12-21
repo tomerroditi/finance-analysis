@@ -41,7 +41,7 @@ class LiabilityUpdate(ApiRequestModel):
     interest_rate: float | None = None
     rate_spread: float | None = None
     rate_reset_months: int | None = None
-    paid_off_date: str | None = None
+    paid_off_date: IsoDateStr | None = None
     notes: str | None = None
 
 
@@ -149,7 +149,7 @@ def update_liability(
 class PayOffRequest(ApiRequestModel):
     """Request body for marking a liability as paid off."""
 
-    paid_off_date: str
+    paid_off_date: IsoDateStr
 
 
 @router.post("/{liability_id}/pay-off")
