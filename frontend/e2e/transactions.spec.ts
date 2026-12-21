@@ -292,10 +292,13 @@ test.describe("Transactions", () => {
       await checkboxes.nth(i).check();
     }
 
-    // Open the bulk Category dropdown. Use exact match — otherwise the per-row
-    // eraser buttons (aria-label="Clear category and tag") also match the
-    // substring "Category" and Playwright's strict mode fails on 9+ matches.
-    await page.getByRole("button", { name: "Category", exact: true }).click();
+    // Open the bulk Category dropdown. Scoped to the bar: the table's Category
+    // header is a sort button of the same name. Exact, because the bar's own
+    // eraser ("Clear category and tag") contains the word too.
+    await page
+      .getByTestId("bulk-actions-bar")
+      .getByRole("button", { name: "Category", exact: true })
+      .click();
     const listbox = page.getByRole("listbox");
     await expect(listbox).toBeVisible();
 
