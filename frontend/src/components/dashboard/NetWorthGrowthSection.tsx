@@ -173,7 +173,8 @@ export function NetWorthGrowthSection() {
  * This year beside the ones before it, each bar labelled with its growth.
  *
  * Bars share one zero line, so a year that lost money hangs below it. Drawn
- * only when there is a past year to compare with.
+ * only when there is a past year to compare with; a card too narrow for four
+ * beside the headline drops the oldest.
  */
 function YearBars({ years }: { years: YearlyGrowthYear[] }) {
   const shown = years
@@ -191,7 +192,7 @@ function YearBars({ years }: { years: YearlyGrowthYear[] }) {
       {shown.map((row) => (
         <div
           key={row.year}
-          className={`w-9 text-center text-[10px] leading-tight ${row.is_current ? "font-bold" : "text-[var(--text-muted)]"}`}
+          className={`w-9 text-center text-[10px] leading-tight @max-[330px]:nth-last-[n+4]:hidden ${row.is_current ? "font-bold" : "text-[var(--text-muted)]"}`}
           title={formatChange(row.growth, { compact: false })}
         >
           <div

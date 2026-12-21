@@ -319,7 +319,7 @@ export function GoalsSection() {
               pending={fundAllMutation.isPending}
               onClick={() => fundAllMutation.mutate()}
               title={t("dashboard.goals.fundAllHint")}
-              className="p-2 text-xs md:text-sm font-semibold text-emerald-400 hover:opacity-80 disabled:opacity-50 transition-opacity"
+              className="flex items-center p-2 text-xs md:text-sm font-semibold text-emerald-400 hover:opacity-80 disabled:opacity-50 transition-opacity"
               icon={<HandCoins size={15} />}
               spinnerSize={15}
             >
@@ -350,10 +350,11 @@ export function GoalsSection() {
         /* The list scrolls in place past a few goals, so a dozen of them do
            not carry the history panel off the screen — but only once a cap
            would hide something worth scrolling to; until then it is a plain
-           block, so a drag across it scrolls the page. */
+           block, so a drag across it scrolls the page. Its scrollbar sits in
+           the card's own padding, so the rows keep the card's edge. */
         <div
           ref={listRef}
-          className={`mt-1.5 ${capped ? "max-h-[26rem] overflow-y-auto pe-1" : ""}`}
+          className={`mt-1.5 ${capped ? "-me-2 max-h-[26rem] overflow-y-auto pe-2 md:pe-0" : ""}`}
           data-testid="goals-list"
         >
           {active.map((goal, position) => row(goal, position))}

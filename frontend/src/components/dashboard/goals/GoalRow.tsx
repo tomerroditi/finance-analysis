@@ -132,11 +132,10 @@ export function GoalRow({
                 {formatCurrency(goal.target_amount)}
               </span>
             </p>
-            <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-xs text-[var(--text-muted)]">
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-[var(--text-muted)]">
               <GoalStatus goal={goal} />
               {hasSpent && !closed && !showsShekels(goal.owed) && (
                 <span data-testid="goal-left-to-spend">
-                  {"· "}
                   {t("dashboard.goals.leftToSpend", { amount: formatCurrency(goal.available) })}
                 </span>
               )}
@@ -148,7 +147,7 @@ export function GoalRow({
               onClick={onFund}
               disabled={writing !== null}
               title={t("dashboard.goals.fundHint")}
-              className="relative z-10 shrink-0 rounded-[10px] bg-emerald-500/15 px-3.5 py-2 text-xs md:text-sm font-semibold text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors"
+              className="relative z-10 flex shrink-0 items-center rounded-[10px] bg-emerald-500/15 px-3.5 py-2 text-xs md:text-sm font-semibold text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors"
               icon={<HandCoins size={14} />}
             >
               {t("dashboard.goals.fund", { amount: formatCurrency(goal.suggested_this_month) })}

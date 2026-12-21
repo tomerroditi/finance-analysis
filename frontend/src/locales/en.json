@@ -411,7 +411,7 @@
         "reached": "Target reached 🎉",
         "split": "{{putAside}} put aside · {{investments}} investment growth",
         "leftAfterGoals": "Left after goals",
-        "leftAfterGoalsHint": "This year's growth without the money your goals still hold. What a goal has already spent has left your net worth, so it isn't taken off again.",
+        "leftAfterGoalsHint": "This year's growth less what you set aside in goals this year and haven't spent yet. What a goal has already spent has left your net worth, so it isn't taken off again.",
         "forGoals": "For goals"
       },
       "title": "Cash goals",

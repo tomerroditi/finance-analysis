@@ -74,7 +74,7 @@ export function CashSplit({
             <PendingButton
               pending={covering}
               onClick={onCover}
-              className="rounded-[10px] bg-red-500/15 px-3.5 py-2 text-xs md:text-sm font-semibold text-red-400 hover:bg-red-500/25 disabled:opacity-50 transition-colors"
+              className="flex items-center rounded-[10px] bg-red-500/15 px-3.5 py-2 text-xs md:text-sm font-semibold text-red-400 hover:bg-red-500/25 disabled:opacity-50 transition-colors"
               spinnerSize={14}
             >
               {t("dashboard.goals.coverIt")}
