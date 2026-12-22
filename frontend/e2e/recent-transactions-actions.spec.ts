@@ -58,6 +58,72 @@ async function expectHeaderLayout(card: Locator): Promise<void> {
   }).toPass({ timeout: 5_000 });
 }
 
+/**
+ * The search box rests at the end of the filters row, spreads over the chips
+ * and the source picker while focused, and shrinks back when left — keeping
+ * its text and moving nothing around it.
+ */
+async function expectSearchExpandsOverFilters(card: Locator): Promise<void> {
+  const filters = card.getByTestId("recent-tx-filters");
+  const box = card.getByTestId("recent-tx-search");
+  const input = card.getByRole("textbox", { name: "Search descriptions and notes..." });
+  const source = card.getByTestId("recent-tx-source");
+  const widths = async () => {
+    const [row, search] = await Promise.all([filters.boundingBox(), box.boundingBox()]);
+    return { row: row!.width, search: search!.width };
+  };
+  const resting = await widths();
+  expect(resting.search).toBeLessThan(resting.row / 2);
+  // One line, whatever the card's width: a second would stretch its grid row.
+  const rowHeight = (await filters.boundingBox())!.height;
+  expect(rowHeight).toBeLessThan(40);
+
+  await box.click();
+  await expect(input).toBeFocused();
+  await expect(async () => {
+    const { row, search } = await widths();
+    expect(Math.abs(row - search)).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 5_000 });
+  expect((await filters.boundingBox())!.height).toBe(rowHeight);
+  // What the user sees over the source picker is the search box.
+  const covered = await source.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!top?.closest('[data-testid="recent-tx-search"]');
+  });
+  expect(covered).toBe(true);
+
+  // --- It filters, and says so when nothing matches ---
+  const rows = card.getByTestId("recent-tx-row");
+  await input.fill("zzz-no-such-merchant");
+  await expect(rows).toHaveCount(0);
+  await expect(card.getByText("No transactions match the selected filters")).toBeVisible();
+  await card.getByRole("button", { name: "Clear search" }).click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(rows.first()).toBeVisible();
+
+  const label = (await card.getByTestId("recent-tx-meta").first().innerText()).trim();
+  const category = label.split(" / ")[0];
+  await input.fill(category);
+  await expect(card.getByTestId("recent-tx-meta").filter({ hasText: category }).first()).toBeVisible();
+
+  // --- Leaving shrinks it back and keeps the search; Escape clears it ---
+  await input.press("Enter");
+  await expect(input).not.toBeFocused();
+  await expect
+    .poll(async () => (await widths()).search, { timeout: 5_000 })
+    .toBeLessThanOrEqual(resting.search + 1);
+  await expect(input).toHaveValue(category);
+  await box.click();
+  await input.press("Escape");
+  await expect(input).toHaveValue("");
+  await expect(input).not.toBeFocused();
+  await expect
+    .poll(async () => (await widths()).search, { timeout: 5_000 })
+    .toBeLessThanOrEqual(resting.search + 1);
+}
+
 /** Scroll the feed's own scroll container by `delta` and return its scrollTop. */
 async function scrollFeed(page: Page, delta: number): Promise<number> {
   return page.evaluate(
@@ -366,12 +432,14 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect(sourcePicker).toContainText("All sources");
 
     await expectHeaderLayout(card);
+    await expectSearchExpandsOverFilters(card);
 
     // --- Phone width: the action bar spans the row, in at most two lines ---
     // The bar used to sit indented past the row's icon column, which left it
     // narrow enough to wrap seven actions onto three lines.
     await page.setViewportSize({ width: 390, height: 900 });
     await expectHeaderLayout(card);
+    await expectSearchExpandsOverFilters(card);
     const row = card.getByTestId("recent-tx-row").first();
     await expect(row).toBeVisible();
     await row.click();

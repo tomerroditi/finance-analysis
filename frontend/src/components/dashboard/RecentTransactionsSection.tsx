@@ -33,6 +33,7 @@ import { TransactionEditorModal } from "../modals/TransactionEditorModal";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { RuleQuickAction } from "../transactions/RuleQuickAction";
 import { compareFeedRows } from "./feedOrder";
+import { FeedSearchBox } from "./FeedSearchBox";
 import { GoalLinkAction } from "../transactions/GoalLinkAction";
 import { RecentTransactionDetails } from "./RecentTransactionDetails";
 import { NoteLine, TransactionNote } from "../transactions/TransactionNote";
@@ -45,6 +46,7 @@ import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { isWithoutRule as matchesNoRule } from "../../utils/taggingRuleEval";
+import { matchesSearch } from "../../utils/transactionSearch";
 import { matchesSource, sourceOptions } from "../../utils/transactionSources";
 import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
@@ -174,6 +176,7 @@ export function RecentTransactionsFeed({
     false,
   );
   const [sourceFilter, setSourceFilter] = useEntryState(entryName("source"), "");
+  const [searchText, setSearchText] = useEntryState(entryName("search"), "");
   const headerRef = useRef<HTMLDivElement>(null);
   const [editingTxKey, setEditingTxKey] = useState<string | null>(null);
   const [stagedCategory, setStagedCategory] = useState<string>("");
@@ -378,24 +381,29 @@ export function RecentTransactionsFeed({
   const activeSource = sources.some((option) => option.value === sourceFilter)
     ? sourceFilter
     : "";
-  const fromSource = useMemo(
-    () => (activeSource ? sorted.filter((tx) => matchesSource(tx, activeSource)) : sorted),
-    [sorted, activeSource],
+  // What the two chips filter, and count.
+  const inScope = useMemo(
+    () =>
+      sorted.filter(
+        (tx) =>
+          (!activeSource || matchesSource(tx, activeSource)) && matchesSearch(tx, searchText),
+      ),
+    [sorted, activeSource, searchText],
   );
 
   const filtered = useMemo(
     () =>
-      fromSource.filter(
+      inScope.filter(
         (tx) =>
           (!onlyUntagged || isUncategorized(tx)) &&
           (!onlyWithoutRule || !isWithoutRule || isWithoutRule(tx)),
       ),
-    [fromSource, onlyUntagged, onlyWithoutRule, isWithoutRule],
+    [inScope, onlyUntagged, onlyWithoutRule, isWithoutRule],
   );
-  const untaggedCount = useMemo(() => fromSource.filter(isUncategorized).length, [fromSource]);
+  const untaggedCount = useMemo(() => inScope.filter(isUncategorized).length, [inScope]);
   const withoutRuleCount = useMemo(
-    () => (isWithoutRule ? fromSource.filter(isWithoutRule).length : undefined),
-    [fromSource, isWithoutRule],
+    () => (isWithoutRule ? inScope.filter(isWithoutRule).length : undefined),
+    [inScope, isWithoutRule],
   );
 
   const visible = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
@@ -466,15 +474,25 @@ export function RecentTransactionsFeed({
     resetFeedPosition();
   };
 
+  const changeSearch = (next: string) => {
+    setSearchText(next);
+    resetFeedPosition();
+  };
+
   const emptyFilterMessage =
-    activeSource || (onlyUntagged && onlyWithoutRule)
+    activeSource || searchText.trim() || (onlyUntagged && onlyWithoutRule)
       ? t("dashboard.noFilteredTransactions")
       : onlyWithoutRule
         ? t("dashboard.noTransactionsWithoutRule")
         : t("dashboard.noUntaggedTransactions");
 
+  // The dashboard card's filters stay on one line, search box included, so a
+  // narrow card drops the chips' words; its width is the grid's, not the
+  // viewport's.
+  const filterLabelClass = embedded ? "hidden sm:inline" : "hidden @lg:inline";
+
   const filterButtonClass = (active: boolean) =>
-    `flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+    `flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
       active
         ? "bg-[var(--primary)]/20 text-[var(--primary)]"
         : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
@@ -520,7 +538,7 @@ export function RecentTransactionsFeed({
           their own beneath, starting from the reading edge. The card's width
           follows the dashboard grid, not the viewport, so a desktop column is
           too narrow for all three controls beside the title. */}
-      <div ref={headerRef} className={embedded ? "mb-3" : "mb-4 space-y-2"}>
+      <div ref={headerRef} className={embedded ? "mb-3" : "@container mb-4 space-y-2"}>
         {!embedded && (
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -536,7 +554,10 @@ export function RecentTransactionsFeed({
         )}
         {/* -ms-2 cancels the chips' px-2, so an inactive chip's icon lines up
             with the title above it. */}
-        <div data-testid="recent-tx-filters" className="flex flex-wrap items-center gap-2 -ms-2">
+        <div
+          data-testid="recent-tx-filters"
+          className={`relative flex items-center gap-2 -ms-2 ${embedded ? "flex-wrap" : ""}`}
+        >
           <button
             type="button"
             onClick={toggleOnlyUntagged}
@@ -546,7 +567,7 @@ export function RecentTransactionsFeed({
             className={filterButtonClass(onlyUntagged)}
           >
             <Filter size={13} className="shrink-0" />
-            <span className="hidden sm:inline">{t("transactions.filters.onlyUntagged")}</span>
+            <span className={filterLabelClass}>{t("transactions.filters.onlyUntagged")}</span>
             <span className="tabular-nums" dir="ltr">
               ({untaggedCount})
             </span>
@@ -561,7 +582,7 @@ export function RecentTransactionsFeed({
             className={filterButtonClass(onlyWithoutRule)}
           >
             <Wand2 size={13} className="shrink-0" />
-            <span className="hidden sm:inline">{t("transactions.filters.withoutRule")}</span>
+            <span className={filterLabelClass}>{t("transactions.filters.withoutRule")}</span>
             {withoutRuleCount !== undefined && (
               <span className="tabular-nums" dir="ltr">
                 ({withoutRuleCount})
@@ -584,6 +605,8 @@ export function RecentTransactionsFeed({
             </div>
           )}
           {filterExtras}
+          {/* Embedded hosts bring their own search or list only a few rows. */}
+          {!embedded && <FeedSearchBox value={searchText} onChange={changeSearch} />}
         </div>
       </div>
 

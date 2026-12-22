@@ -54,6 +54,7 @@
     "countMore": "+{{count}} more",
     "remove": "Remove",
     "clear": "Clear",
+    "clearSearch": "Clear search",
     "details": "Details",
     "reset": "Reset",
     "writeReverted": "Couldn't save that change, so it was undone.",
