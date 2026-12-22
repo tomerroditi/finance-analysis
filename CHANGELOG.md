@@ -1,3 +1,9 @@
+## v2.21.1 (2026-12-22)
+
+### Fix
+
+- correct figures, missed charges and misleading screens found in a full review (#482)
+
 ## v2.21.0 (2026-12-22)
 
 ### Feat
