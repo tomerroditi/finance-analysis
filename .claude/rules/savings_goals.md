@@ -139,7 +139,10 @@ never touches the past.
   in list order. **A closed row shows only progress** — name, bar, balance /
   target, one status phrase — and its "Fund ₪X" button when there is a
   suggestion. "Achieved" and "Closed" sit at the end of the balance's own
-  line, never on a line of their own. Tapping it (`GoalRow`; one open at a time) reveals Add money,
+  line, never on a line of their own. The bar of a goal that has paid for
+  something is two pieces, the spent one hatched over a tint of the goal's
+  color; they join as the cash and growth bars' pieces do (each
+  `rounded-full`, `gap-0.5`), never with a flat cut. Tapping it (`GoalRow`; one open at a time) reveals Add money,
   Take out, the entries with undo, and a labelled "More actions" menu with
   Edit, Move up / down, Close and Delete. A new occasional action goes in that
   menu, not on the row. "Fund all" appears from two suggestions up; one has

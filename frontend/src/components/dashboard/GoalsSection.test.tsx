@@ -455,6 +455,43 @@ describe("GoalsSection", () => {
       expect(row.getByTestId("goal-details").textContent).toMatch(/4,000.*spent/);
     });
 
+    it("rounds the spent and the held part where they meet, a hair apart", async () => {
+      await renderGoals([
+        makeGoal({
+          name: "Wedding",
+          saved: 9000,
+          spent: 4000,
+          available: 5000,
+          target_amount: 10000,
+          progress_pct: 90,
+        }),
+      ]);
+
+      const spent = within(rowFor("Wedding")).getByTestId("goal-bar-spent");
+      const held = within(rowFor("Wedding")).getByTestId("goal-bar-held");
+      expect(held.style.width).toBe("50%");
+      expect(spent.className).toContain("rounded-full");
+      expect(held.className).toContain("rounded-full");
+      expect(spent.parentElement?.className).toContain("gap-0.5");
+    });
+
+    it("draws only the spent part once everything saved is spent", async () => {
+      await renderGoals([
+        makeGoal({
+          name: "Wedding",
+          saved: 6000,
+          spent: 6000,
+          available: 0,
+          target_amount: 10000,
+          progress_pct: 60,
+        }),
+      ]);
+
+      const row = within(rowFor("Wedding"));
+      expect(row.getByTestId("goal-bar-spent").style.width).toBe("60%");
+      expect(row.queryByTestId("goal-bar-held")).toBeNull();
+    });
+
     it("draws no spent part while the goal has spent nothing", async () => {
       await renderGoals([makeGoal({ name: "Trip", available: 2500, target_amount: 10000 })]);
 

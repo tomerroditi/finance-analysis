@@ -252,14 +252,25 @@ function goalColor(goal: SavingsGoal): string {
   return goal.is_achieved ? "#10b981" : "var(--primary)";
 }
 
-/** Hatching in the goal's color, for the part of it already spent. */
+/**
+ * Hatching in the goal's color, for the part of it already spent.
+ *
+ * The tint under the stripes is what gives the part an edge: bare stripes on
+ * the track end ragged, and its rounded cap would not show.
+ */
 function spentStripes(goal: SavingsGoal) {
+  const color = goalColor(goal);
   return {
-    backgroundImage: `repeating-linear-gradient(135deg, ${goalColor(goal)} 0 2px, transparent 2px 5px)`,
+    backgroundColor: `color-mix(in srgb, ${color} 30%, transparent)`,
+    backgroundImage: `repeating-linear-gradient(135deg, ${color} 0 2px, transparent 2px 5px)`,
   };
 }
 
-/** Progress toward the target, hatched up to what the goal has already spent. */
+/**
+ * Progress toward the target, hatched up to what the goal has already spent.
+ *
+ * The two parts meet as the card's other bars do: each rounded, a hair apart.
+ */
 function GoalBar({ goal, hasSpent }: { goal: SavingsGoal; hasSpent: boolean }) {
   const filledPct = Math.min(100, Math.max(0, goal.progress_pct));
   const spentPct =
@@ -268,19 +279,21 @@ function GoalBar({ goal, hasSpent }: { goal: SavingsGoal; hasSpent: boolean }) {
       : 0;
 
   return (
-    <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-[var(--surface-light)]">
+    <div className="mt-2.5 flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--surface-light)]">
       {spentPct > 0 && (
         <div
-          className="h-2 transition-all duration-500"
+          className="h-2 rounded-full transition-all duration-500"
           style={{ width: `${spentPct}%`, ...spentStripes(goal) }}
           data-testid="goal-bar-spent"
         />
       )}
-      <div
-        className={`h-2 transition-all duration-500 ${spentPct > 0 ? "rounded-e-full" : "rounded-full"}`}
-        style={{ width: `${filledPct - spentPct}%`, backgroundColor: goalColor(goal) }}
-        data-testid="goal-bar-held"
-      />
+      {(spentPct === 0 || filledPct > spentPct) && (
+        <div
+          className="h-2 rounded-full transition-all duration-500"
+          style={{ width: `${filledPct - spentPct}%`, backgroundColor: goalColor(goal) }}
+          data-testid="goal-bar-held"
+        />
+      )}
     </div>
   );
 }

@@ -488,7 +488,22 @@ test.describe("Savings goals", () => {
       await expect(row).toBeVisible({ timeout: 30_000 });
       await expect(row.getByTestId("goal-balance")).toContainText("250,000");
       await expect(row.getByTestId("goal-left-to-spend")).toContainText(/left to spend/);
-      await expect(row.getByTestId("goal-bar-spent")).toBeVisible();
+      const spentPart = row.getByTestId("goal-bar-spent");
+      const heldPart = row.getByTestId("goal-bar-held");
+      await expect(spentPart).toBeVisible();
+      await expect(heldPart).toBeVisible();
+      // The two parts meet like the card's other bars: rounded, a hair apart.
+      for (const part of [spentPart, heldPart]) {
+        await expect(part).not.toHaveCSS("border-start-end-radius", "0px");
+        await expect(part).not.toHaveCSS("border-start-start-radius", "0px");
+      }
+      await expect
+        .poll(async () => {
+          const spentBox = (await spentPart.boundingBox())!;
+          const heldBox = (await heldPart.boundingBox())!;
+          return Math.round(heldBox.x - (spentBox.x + spentBox.width));
+        })
+        .toBe(2);
       await tapGoal(page, "E2E Spending Goal");
       await expect(row.getByText(/ spent$/)).toBeVisible();
     } finally {
