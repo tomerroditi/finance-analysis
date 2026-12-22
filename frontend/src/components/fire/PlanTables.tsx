@@ -139,8 +139,8 @@ export function DrawdownTable({ segments }: { segments: FireWithdrawal[] }) {
                 <td className={`${cellClass} text-[var(--text-primary)]`} dir="auto">
                   {segment.description || flowLabel(segment.source, t)}
                 </td>
-                <td className={`${cellClass} w-[40%]`}>
-                  <div className="flex items-baseline justify-between gap-2 whitespace-nowrap">
+                <td className={`${cellClass} sm:w-[40%]`}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 whitespace-nowrap">
                     <span dir="ltr" className="text-[var(--text-secondary)]">
                       {segment.from_age.toFixed(1)}–{segment.to_age.toFixed(1)}
                     </span>
