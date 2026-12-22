@@ -1,3 +1,9 @@
+## v2.23.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: clearer budget card overview that fits phone screens (#494)
+
 ## v2.22.0 (2026-12-22)
 
 ### Feat
