@@ -486,8 +486,13 @@ export function RecentTransactionsFeed({
         ? t("dashboard.noTransactionsWithoutRule")
         : t("dashboard.noUntaggedTransactions");
 
+  // The dashboard card's filters stay on one line, search box included, so a
+  // narrow card drops the chips' words; its width is the grid's, not the
+  // viewport's.
+  const filterLabelClass = embedded ? "hidden sm:inline" : "hidden @lg:inline";
+
   const filterButtonClass = (active: boolean) =>
-    `flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+    `flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
       active
         ? "bg-[var(--primary)]/20 text-[var(--primary)]"
         : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
@@ -533,7 +538,7 @@ export function RecentTransactionsFeed({
           their own beneath, starting from the reading edge. The card's width
           follows the dashboard grid, not the viewport, so a desktop column is
           too narrow for all three controls beside the title. */}
-      <div ref={headerRef} className={embedded ? "mb-3" : "mb-4 space-y-2"}>
+      <div ref={headerRef} className={embedded ? "mb-3" : "@container mb-4 space-y-2"}>
         {!embedded && (
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -549,7 +554,10 @@ export function RecentTransactionsFeed({
         )}
         {/* -ms-2 cancels the chips' px-2, so an inactive chip's icon lines up
             with the title above it. */}
-        <div data-testid="recent-tx-filters" className="relative flex flex-wrap items-center gap-2 -ms-2">
+        <div
+          data-testid="recent-tx-filters"
+          className={`relative flex items-center gap-2 -ms-2 ${embedded ? "flex-wrap" : ""}`}
+        >
           <button
             type="button"
             onClick={toggleOnlyUntagged}
@@ -559,7 +567,7 @@ export function RecentTransactionsFeed({
             className={filterButtonClass(onlyUntagged)}
           >
             <Filter size={13} className="shrink-0" />
-            <span className="hidden sm:inline">{t("transactions.filters.onlyUntagged")}</span>
+            <span className={filterLabelClass}>{t("transactions.filters.onlyUntagged")}</span>
             <span className="tabular-nums" dir="ltr">
               ({untaggedCount})
             </span>
@@ -574,7 +582,7 @@ export function RecentTransactionsFeed({
             className={filterButtonClass(onlyWithoutRule)}
           >
             <Wand2 size={13} className="shrink-0" />
-            <span className="hidden sm:inline">{t("transactions.filters.withoutRule")}</span>
+            <span className={filterLabelClass}>{t("transactions.filters.withoutRule")}</span>
             {withoutRuleCount !== undefined && (
               <span className="tabular-nums" dir="ltr">
                 ({withoutRuleCount})

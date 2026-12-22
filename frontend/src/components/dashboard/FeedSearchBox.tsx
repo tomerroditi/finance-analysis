@@ -11,20 +11,20 @@ interface FeedSearchBoxProps {
  * The recent-transactions card's search: a small box at the end of the filters
  * row that spreads over the filters while the user is in it.
  *
- * It must be the last child of a `relative` row. The slot keeps the resting
- * width in the row's flow, so nothing moves when the box, positioned against
- * the row's last line, widens over its siblings. At rest a phone shows only
- * the icon, tinted when a search is on.
+ * It must be the last child of a `relative` row inside a `@container`. The slot
+ * keeps the resting width in the row's flow, so nothing moves when the box,
+ * positioned against the row, widens over its siblings. In a narrow card it
+ * rests as only the icon, tinted when a search is on.
  */
 export function FeedSearchBox({ value, onChange }: FeedSearchBoxProps) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="ms-auto h-[30px] w-8 shrink-0 sm:w-32">
+    <div className="ms-auto h-[30px] w-8 shrink-0 @2xl:w-32">
       <label
         data-testid="recent-tx-search"
-        className={`group absolute bottom-0 end-0 z-10 flex h-[30px] w-8 cursor-text items-center overflow-hidden rounded-lg border bg-[var(--surface-base)] transition-[width] duration-200 focus-within:w-full focus-within:border-[var(--primary)] motion-reduce:transition-none sm:w-32 sm:focus-within:w-full ${
+        className={`group absolute bottom-0 end-0 z-10 flex h-[30px] w-8 cursor-text items-center overflow-hidden rounded-lg border bg-[var(--surface-base)] transition-[width] duration-200 focus-within:w-full focus-within:border-[var(--primary)] motion-reduce:transition-none @2xl:w-32 @2xl:focus-within:w-full ${
           value
             ? "border-[var(--primary)] text-[var(--primary)]"
             : "border-[var(--surface-light)] text-[var(--text-muted)]"
@@ -62,7 +62,7 @@ export function FeedSearchBox({ value, onChange }: FeedSearchBoxProps) {
             }}
             aria-label={t("common.clearSearch")}
             title={t("common.clearSearch")}
-            className="hidden h-full shrink-0 items-center px-2 text-[var(--text-muted)] hover:text-[var(--text)] group-focus-within:flex sm:flex"
+            className="hidden h-full shrink-0 items-center px-2 text-[var(--text-muted)] hover:text-[var(--text)] group-focus-within:flex @2xl:flex"
           >
             <X size={13} />
           </button>

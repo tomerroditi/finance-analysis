@@ -74,7 +74,9 @@ async function expectSearchExpandsOverFilters(card: Locator): Promise<void> {
   };
   const resting = await widths();
   expect(resting.search).toBeLessThan(resting.row / 2);
+  // One line, whatever the card's width: a second would stretch its grid row.
   const rowHeight = (await filters.boundingBox())!.height;
+  expect(rowHeight).toBeLessThan(40);
 
   await box.click();
   await expect(input).toBeFocused();
