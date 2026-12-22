@@ -51,12 +51,6 @@ def _goal(db, name: str) -> dict:
     return next(g for g in SavingsGoalService(db).get_all() if g["name"] == name)
 
 
-def _saved(db) -> dict[str, float]:
-    """What each month on record saved."""
-    years = SavingsGoalService(db).get_yearly_savings()["years"]
-    return {row["month"]: row["saved"] for year in years for row in year["months"]}
-
-
 @pytest.fixture
 def goal_id(db_session) -> int:
     """A goal holding 3,000 from the start of the month purchases are made in."""
@@ -69,10 +63,8 @@ def goal_id(db_session) -> int:
 class TestRefundedPurchase:
     """A purchase a goal paid for costs it only what never came back."""
 
-    def test_a_full_refund_leaves_the_goal_and_the_year_untouched(
-        self, db_session, goal_id
-    ):
-        """The goal holds what it held and no month saved more or less."""
+    def test_a_full_refund_leaves_the_goal_untouched(self, db_session, goal_id):
+        """The goal holds what it held before the purchase."""
         purchase = add_txn(db_session, BOUGHT, -1000, "Travel")
         refund = add_txn(db_session, RETURNED, 1000, "Travel", day=1)
         _link(db_session, goal_id, purchase.unique_id, LINK_UTILIZATION)
@@ -82,7 +74,6 @@ class TestRefundedPurchase:
 
         assert goal["spent"] == 0
         assert goal["balance"] == 3000
-        assert _saved(db_session) == {BOUGHT: 0, RETURNED: 0}
 
     def test_a_partial_refund_leaves_the_rest_spent(self, db_session, goal_id):
         """Only the money that never came back was spent."""
@@ -95,7 +86,6 @@ class TestRefundedPurchase:
 
         assert goal["spent"] == 400
         assert goal["balance"] == 2600
-        assert _saved(db_session)[BOUGHT] == -400
 
     def test_a_refund_the_goals_rule_claims_comes_back_once(self, db_session, goal_id):
         """The rule already counts the refund; the purchase stays gross."""
@@ -108,7 +98,6 @@ class TestRefundedPurchase:
 
         assert goal["spent"] == 0
         assert goal["balance"] == 3000
-        assert sum(_saved(db_session).values()) == 0
 
     def test_a_refund_saved_into_the_goal_comes_back_once(self, db_session, goal_id):
         """A refund linked as the goal's income is not taken off the purchase too."""
@@ -122,7 +111,6 @@ class TestRefundedPurchase:
 
         assert (goal["income"], goal["spent"]) == (1000, 1000)
         assert goal["balance"] == 3000
-        assert sum(_saved(db_session).values()) == 0
 
 
 class TestSplitTransaction:

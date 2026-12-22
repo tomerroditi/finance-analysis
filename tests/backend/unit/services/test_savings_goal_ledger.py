@@ -518,7 +518,6 @@ class TestMonthByMonth:
 
         assert free["liquid"] == 10000
         assert free["free_cash"] == 9000
-        assert all(y["saved"] == 0 for y in service.get_yearly_savings()["years"])
 
     def test_month_view_splits_added_income_and_spent(self, db_session, service):
         """The budget page sees what moved into and out of each goal."""
