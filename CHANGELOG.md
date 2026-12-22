@@ -1,3 +1,9 @@
+## v2.24.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: scroll the page from the sides of the transactions list on phones (#495)
+
 ## v2.23.0 (2026-12-22)
 
 ### Feat
