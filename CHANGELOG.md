@@ -1,3 +1,9 @@
+## v2.21.0 (2026-12-22)
+
+### Feat
+
+- **fire**: settle tax once a year, as the reference calculator now does (#483)
+
 ## v2.20.0 (2026-12-22)
 
 ### Feat
