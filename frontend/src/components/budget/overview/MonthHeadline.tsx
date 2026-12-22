@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { BudgetOverview } from "../../../services/api";
-import { formatCurrency } from "../../../utils/numberFormatting";
+import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
 import { monthStatus, type MonthStatus } from "./overviewStatus";
 
 const HEADLINE_TONE: Record<MonthStatus["kind"], string> = {
@@ -24,7 +24,8 @@ interface MonthHeadlineProps {
  * the month is heading.
  *
  * Shared by the Budget page's hero and the dashboard's budget card, so the two
- * cannot lead with different numbers for the same month.
+ * cannot lead with different numbers for the same month. One ₪ for the block,
+ * carried by the headline: the figures around it are plainly the same currency.
  */
 export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
   const { t } = useTranslation();
@@ -44,7 +45,7 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
     status.kind === "free"
       ? {
           tone: "bg-emerald-500/15 text-emerald-400",
-          text: t("budget.overview.chipOnTrack", { amount: formatCurrency(status.delta) }),
+          text: t("budget.overview.chipOnTrack", { amount: formatAmount(status.delta) }),
         }
       : status.kind === "over"
         ? {
@@ -52,7 +53,7 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
             text:
               status.delta < 0
                 ? t("budget.overview.chipHeadingOver", {
-                    amount: formatCurrency(Math.abs(status.delta)),
+                    amount: formatAmount(Math.abs(status.delta)),
                   })
                 : t("budget.overview.chipCommittedOver"),
           }
@@ -76,8 +77,8 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
         <p className="text-xs text-[var(--text-muted)]">
           {budget > 0
             ? t("budget.overview.spentOfBudget", {
-                spent: formatCurrency(spent),
-                budget: formatCurrency(budget),
+                spent: formatAmount(spent),
+                budget: formatAmount(budget),
                 percent: status.spentPercent,
               })
             : t("budget.overview.noBudgetForMonth")}
@@ -85,7 +86,7 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
             <>
               {" · "}
               {t("budget.overview.perDayLeft", {
-                amount: formatCurrency(status.perDay),
+                amount: formatAmount(status.perDay),
                 count: daysLeft,
               })}
             </>
