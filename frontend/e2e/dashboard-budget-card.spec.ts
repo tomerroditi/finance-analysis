@@ -4,10 +4,10 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 /**
  * The dashboard's budget card, driven the way a phone user drives it.
  *
- * Six behaviours that only show up in a real browser: the tab strip has to
- * scroll on its own (the card sits in an `overflow-y-auto` grid cell, which
- * makes any horizontal overflow drag the whole card — figures and all —
- * sideways), the one-line rule rows have to survive a phone-width card
+ * Six behaviours that only show up in a real browser: nothing in
+ * the card may be wider than a phone (the card sits in an `overflow-y-auto`
+ * grid cell, which makes any horizontal overflow drag the whole card —
+ * figures and all — sideways), the one-line rule rows have to survive a phone-width card
  * without wrapping or overflowing, the total bar's "spent / ceiling" pair has
  * to stay in one left-to-right run under RTL, "open budget" has to land on
  * the tab the card was showing, closing a project from the card has to reach
@@ -32,14 +32,36 @@ test.describe("dashboard budget card", () => {
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 } });
 
-    test("the tabs scroll inside the card, and the card itself does not", async ({
+    test("the tabs and figures fit the card, with nothing to scroll sideways", async ({
       page,
     }) => {
+      // Five-digit figures beside the legend's longest label: the demo's
+      // smaller amounts fit on one line and would hide an overflow.
+      await page.route("**/api/budget/overview/**", async (route) => {
+        const response = await route.fetch();
+        const overview = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            ...overview,
+            fixed_spent: 12345,
+            variable_spent: 12345,
+            committed_remaining: 12345,
+            fixed_charge_count: 9,
+            monthly_spent: 24690,
+            monthly_budget: 40000,
+          },
+        });
+      });
       await navigateTo(page, "/");
       const card = budgetCard(page);
       await card.scrollIntoViewIfNeeded();
       const strip = card.getByTestId("dashboard-budget-tabs");
       await expect(strip).toBeVisible({ timeout: 30_000 });
+      await expect(card.getByTestId("budget-commitment-bar")).toContainText(
+        "12,345",
+        { timeout: 30_000 },
+      );
 
       const geometry = await card.evaluate((el) => {
         const tabs = el.querySelector<HTMLElement>(
@@ -53,17 +75,15 @@ test.describe("dashboard budget card", () => {
         };
       });
 
-      // The four tabs don't fit a 390px card — that's the whole point of the
-      // strip. They overflow it, not the card.
-      expect(geometry.stripOverflow).toBeGreaterThan(0);
+      expect(geometry.stripOverflow).toBe(0);
       expect(geometry.cardOverflow).toBe(0);
       expect(geometry.stripWidth).toBeLessThanOrEqual(geometry.cardWidth);
 
-      // And the strip is genuinely scrollable: the last tab can be reached.
+      // The visible label is one word; the full name is the accessible one.
       const projectsTab = card.getByRole("button", {
         name: /Project Budgets/i,
       });
-      await projectsTab.scrollIntoViewIfNeeded();
+      await expect(projectsTab).toHaveText("Projects");
       await projectsTab.click();
       await expect(projectsTab).toHaveAttribute("aria-pressed", "true");
 
@@ -71,7 +91,6 @@ test.describe("dashboard budget card", () => {
       // bar and two figures onto a single line, so a phone is exactly where it
       // would wrap to two lines or push the card sideways.
       const monthlyTab = card.getByRole("button", { name: /Monthly Budget/i });
-      await monthlyTab.scrollIntoViewIfNeeded();
       await monthlyTab.click();
       const rows = card.getByTestId("budget-rule-row");
       await expect(rows.first()).toBeVisible({ timeout: 30_000 });

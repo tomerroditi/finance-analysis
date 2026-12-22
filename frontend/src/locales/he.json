@@ -900,7 +900,9 @@
       "movedBadge": "נספר ב-{{to}} (הועבר מ-{{from}})"
     },
     "monthlyBudget": "תקציב חודשי",
+    "monthlyShort": "חודשי",
     "projectBudgets": "תקציבי פרויקטים",
+    "projectsShort": "פרויקטים",
     "addProject": "הוסף פרויקט",
     "totalBudget": "תקציב כולל",
     "editRule": "ערוך כלל",

@@ -860,7 +860,9 @@
       "movedBadge": "Counted in {{to}} (moved from {{from}})"
     },
     "monthlyBudget": "Monthly Budget",
+    "monthlyShort": "Monthly",
     "projectBudgets": "Project Budgets",
+    "projectsShort": "Projects",
     "addProject": "Add Project",
     "totalBudget": "Total Budget",
     "editRule": "Edit Rule",

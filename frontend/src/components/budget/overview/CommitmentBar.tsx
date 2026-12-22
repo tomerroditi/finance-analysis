@@ -208,7 +208,9 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
           <div key={segment.key} className="flex items-start gap-2 min-w-0">
             <Swatch style={segment.style} />
             <div className="flex flex-col gap-px min-w-0">
-              <span className="flex items-baseline gap-1.5">
+              {/* Wraps: a long label beside a five-digit amount is wider than
+                  a phone's half-card column, and pushed the card sideways. */}
+              <span className="flex flex-wrap items-baseline gap-x-1.5">
                 <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
                   {segment.label}
                 </span>
