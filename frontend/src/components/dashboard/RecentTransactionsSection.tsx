@@ -33,6 +33,7 @@ import { TransactionEditorModal } from "../modals/TransactionEditorModal";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { RuleQuickAction } from "../transactions/RuleQuickAction";
 import { compareFeedRows } from "./feedOrder";
+import { FeedSearchBox } from "./FeedSearchBox";
 import { GoalLinkAction } from "../transactions/GoalLinkAction";
 import { RecentTransactionDetails } from "./RecentTransactionDetails";
 import { NoteLine, TransactionNote } from "../transactions/TransactionNote";
@@ -45,6 +46,7 @@ import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { isWithoutRule as matchesNoRule } from "../../utils/taggingRuleEval";
+import { matchesSearch } from "../../utils/transactionSearch";
 import { matchesSource, sourceOptions } from "../../utils/transactionSources";
 import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
@@ -174,6 +176,7 @@ export function RecentTransactionsFeed({
     false,
   );
   const [sourceFilter, setSourceFilter] = useEntryState(entryName("source"), "");
+  const [searchText, setSearchText] = useEntryState(entryName("search"), "");
   const headerRef = useRef<HTMLDivElement>(null);
   const [editingTxKey, setEditingTxKey] = useState<string | null>(null);
   const [stagedCategory, setStagedCategory] = useState<string>("");
@@ -378,24 +381,29 @@ export function RecentTransactionsFeed({
   const activeSource = sources.some((option) => option.value === sourceFilter)
     ? sourceFilter
     : "";
-  const fromSource = useMemo(
-    () => (activeSource ? sorted.filter((tx) => matchesSource(tx, activeSource)) : sorted),
-    [sorted, activeSource],
+  // What the two chips filter, and count.
+  const inScope = useMemo(
+    () =>
+      sorted.filter(
+        (tx) =>
+          (!activeSource || matchesSource(tx, activeSource)) && matchesSearch(tx, searchText),
+      ),
+    [sorted, activeSource, searchText],
   );
 
   const filtered = useMemo(
     () =>
-      fromSource.filter(
+      inScope.filter(
         (tx) =>
           (!onlyUntagged || isUncategorized(tx)) &&
           (!onlyWithoutRule || !isWithoutRule || isWithoutRule(tx)),
       ),
-    [fromSource, onlyUntagged, onlyWithoutRule, isWithoutRule],
+    [inScope, onlyUntagged, onlyWithoutRule, isWithoutRule],
   );
-  const untaggedCount = useMemo(() => fromSource.filter(isUncategorized).length, [fromSource]);
+  const untaggedCount = useMemo(() => inScope.filter(isUncategorized).length, [inScope]);
   const withoutRuleCount = useMemo(
-    () => (isWithoutRule ? fromSource.filter(isWithoutRule).length : undefined),
-    [fromSource, isWithoutRule],
+    () => (isWithoutRule ? inScope.filter(isWithoutRule).length : undefined),
+    [inScope, isWithoutRule],
   );
 
   const visible = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
@@ -466,8 +474,13 @@ export function RecentTransactionsFeed({
     resetFeedPosition();
   };
 
+  const changeSearch = (next: string) => {
+    setSearchText(next);
+    resetFeedPosition();
+  };
+
   const emptyFilterMessage =
-    activeSource || (onlyUntagged && onlyWithoutRule)
+    activeSource || searchText.trim() || (onlyUntagged && onlyWithoutRule)
       ? t("dashboard.noFilteredTransactions")
       : onlyWithoutRule
         ? t("dashboard.noTransactionsWithoutRule")
@@ -536,7 +549,7 @@ export function RecentTransactionsFeed({
         )}
         {/* -ms-2 cancels the chips' px-2, so an inactive chip's icon lines up
             with the title above it. */}
-        <div data-testid="recent-tx-filters" className="flex flex-wrap items-center gap-2 -ms-2">
+        <div data-testid="recent-tx-filters" className="relative flex flex-wrap items-center gap-2 -ms-2">
           <button
             type="button"
             onClick={toggleOnlyUntagged}
@@ -584,6 +597,8 @@ export function RecentTransactionsFeed({
             </div>
           )}
           {filterExtras}
+          {/* Embedded hosts bring their own search or list only a few rows. */}
+          {!embedded && <FeedSearchBox value={searchText} onChange={changeSearch} />}
         </div>
       </div>
 

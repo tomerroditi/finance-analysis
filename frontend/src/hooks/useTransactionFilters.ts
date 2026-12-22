@@ -9,6 +9,7 @@ import type { Transaction } from "../types/transaction";
 import type { TaggingRule } from "../services/api";
 import { isWithoutRule } from "../utils/taggingRuleEval";
 import { humanizeService } from "../utils/textFormatting";
+import { matchesSearch } from "../utils/transactionSearch";
 import { isUncategorized } from "../utils/uncategorized";
 
 /** Which side of zero a row sits on: money out, money in, or either. */
@@ -51,10 +52,6 @@ export const DEFAULT_FILTERS: TransactionFilterState = {
   dateEnd: null,
   selectedCategories: [],
   selectedTags: [],
-};
-
-const getDescription = (tx: Transaction): string => {
-  return tx.description || tx.desc || "";
 };
 
 const buildAccountLabel = (tx: Transaction): string => {
@@ -146,16 +143,7 @@ export function useTransactionFilters(
     }
 
     if (filters.filterText.trim()) {
-      const lower = filters.filterText.toLowerCase();
-      result = result.filter(
-        (tx) =>
-          getDescription(tx).toLowerCase().includes(lower) ||
-          (tx.category ?? "").toLowerCase().includes(lower) ||
-          (tx.tag ?? "").toLowerCase().includes(lower) ||
-          (tx.provider ?? "").toLowerCase().includes(lower) ||
-          (tx.account_name ?? "").toLowerCase().includes(lower) ||
-          (tx.note ?? "").toLowerCase().includes(lower),
-      );
+      result = result.filter((tx) => matchesSearch(tx, filters.filterText));
     }
 
     if (filters.selectedAccounts.length > 0) {
