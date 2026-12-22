@@ -2206,6 +2206,8 @@
       "shortfall": "Unfunded",
       "state_pension": "State pension",
       "state_pension_partner": "State pension (partner)",
+      "tax_refund": "Annual tax refund",
+      "tax_settlement": "Annual tax settlement",
       "unplanned": "Left in checking",
       "work": "Work"
     },
