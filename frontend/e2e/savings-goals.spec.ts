@@ -217,7 +217,12 @@ test.describe("Savings goals", () => {
     // Filled but still holding its money: it stays in the list, not folded.
     await expect(achievedRow.locator("svg.lucide-check")).toHaveCount(1);
     await expect(inProgressRow.locator("svg.lucide-check")).toHaveCount(0);
-    await expect(achievedRow.locator("span.text-emerald-400")).toBeVisible();
+    const achievedLabel = achievedRow.locator("span.text-emerald-400");
+    await expect(achievedLabel).toBeVisible();
+    // It shares the figures' line rather than taking one of its own.
+    const labelBox = (await achievedLabel.boundingBox())!;
+    const figuresBox = (await achievedRow.getByTestId("goal-balance").boundingBox())!;
+    expect(Math.abs(labelBox.y - figuresBox.y)).toBeLessThan(6);
     await expect(page.getByTestId("goals-finished-toggle")).toHaveCount(0);
 
     // --- SQLite boolean guard ------------------------------------------

@@ -378,6 +378,16 @@ describe("GoalsSection", () => {
       expect(text).not.toContain("/mo");
     });
 
+    it("says achieved on the line of the figures, not on one of its own", async () => {
+      await renderGoals([makeGoal({ name: "Done", is_achieved: true })]);
+
+      const row = within(rowFor("Done"));
+      expect(row.getByText(/Achieved/).parentElement).toBe(
+        row.getByTestId("goal-balance").parentElement,
+      );
+      expect(row.getByTestId("goal-figures").querySelectorAll("p")).toHaveLength(1);
+    });
+
     it("prefers closed over achieved", async () => {
       await renderGoals([
         makeGoal({ name: "Spent", is_achieved: true, is_closed: true, status: "closed" }),

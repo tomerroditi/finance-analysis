@@ -71,6 +71,11 @@ export function GoalRow({
   // Once a goal pays for something, the headline is what it gathered rather
   // than what is left of it, and the bar marks the part already spent.
   const hasSpent = showsShekels(goal.spent);
+  const owes = showsShekels(goal.owed);
+  // Nothing is asked of such a goal any more: one word at the end of its
+  // figures says so, where a goal in progress has its "Fund" button.
+  const settled = closed || (!!goal.is_achieved && !owes);
+  const hasLeftToSpend = hasSpent && !closed && !owes;
 
   return (
     <div className="group border-t border-[var(--surface-light)] py-4 first:border-t-0">
@@ -122,24 +127,35 @@ export function GoalRow({
         <GoalBar goal={goal} hasSpent={hasSpent} />
 
         <div className="mt-2.5 flex items-center justify-between gap-3" data-testid="goal-figures">
-          <div className="min-w-0">
-            <p dir="ltr" className="text-xs md:text-sm rtl:text-end" data-testid="goal-balance">
-              <span className="font-bold">
-                {formatAmount(hasSpent ? goal.saved : goal.available)}
-              </span>
-              <span className="text-[var(--text-muted)]">
-                {" / "}
-                {formatCurrency(goal.target_amount)}
-              </span>
-            </p>
-            <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-[var(--text-muted)]">
-              <GoalStatus goal={goal} />
-              {hasSpent && !closed && !showsShekels(goal.owed) && (
-                <span data-testid="goal-left-to-spend">
-                  {t("dashboard.goals.leftToSpend", { amount: formatCurrency(goal.available) })}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline justify-between gap-3">
+              <p dir="ltr" className="text-xs md:text-sm rtl:text-end" data-testid="goal-balance">
+                <span className="font-bold">
+                  {formatAmount(hasSpent ? goal.saved : goal.available)}
+                </span>
+                <span className="text-[var(--text-muted)]">
+                  {" / "}
+                  {formatCurrency(goal.target_amount)}
+                </span>
+              </p>
+              {settled && (
+                <span
+                  className={`shrink-0 text-xs md:text-sm ${closed ? "text-[var(--text-muted)]" : "text-emerald-400"}`}
+                >
+                  {closed ? t("dashboard.goals.closed") : t("dashboard.goals.achieved")}
                 </span>
               )}
-            </p>
+            </div>
+            {(!settled || hasLeftToSpend) && (
+              <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-[var(--text-muted)]">
+                {!settled && <GoalStatus goal={goal} />}
+                {hasLeftToSpend && (
+                  <span data-testid="goal-left-to-spend">
+                    {t("dashboard.goals.leftToSpend", { amount: formatCurrency(goal.available) })}
+                  </span>
+                )}
+              </p>
+            )}
           </div>
           {!closed && showsShekels(goal.suggested_this_month) && (
             <PendingButton
@@ -269,20 +285,16 @@ function GoalBar({ goal, hasSpent }: { goal: SavingsGoal; hasSpent: boolean }) {
   );
 }
 
-/** Where the goal stands, in one phrase. */
+/** Where a goal still in progress stands, in one phrase. */
 function GoalStatus({ goal }: { goal: SavingsGoal }) {
   const { t } = useTranslation();
 
-  if (goal.is_closed) return <span>{t("dashboard.goals.closed")}</span>;
   if (showsShekels(goal.owed)) {
     return (
       <span className="text-amber-400">
         {t("dashboard.goals.owed", { amount: formatCurrency(goal.owed) })}
       </span>
     );
-  }
-  if (goal.is_achieved) {
-    return <span className="text-emerald-400">{t("dashboard.goals.achieved")}</span>;
   }
   if (goal.is_past_due) {
     return (
