@@ -9,7 +9,7 @@ import {
   type YearlyGrowthYear,
 } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { formatChange, formatCompactCurrency, formatCurrency } from "../../utils/numberFormatting";
+import { formatChange, formatCurrency, formatShortCurrency } from "../../utils/numberFormatting";
 import { InfoTooltip } from "../common/InfoTooltip";
 import { PendingButton } from "../common/PendingButton";
 import { Skeleton } from "../common/Skeleton";
@@ -88,8 +88,8 @@ export function NetWorthGrowthSection() {
             <span className="flex" data-testid="growth-split">
               <InfoTooltip
                 text={t("dashboard.goals.growth.split", {
-                  putAside: formatCompactCurrency(thisYear.put_aside),
-                  investments: formatCompactCurrency(thisYear.investment_growth),
+                  putAside: formatShortCurrency(thisYear.put_aside),
+                  investments: formatShortCurrency(thisYear.investment_growth),
                 })}
                 placement="bottom"
                 width={230}
@@ -105,7 +105,8 @@ export function NetWorthGrowthSection() {
             title={target ? t("dashboard.goals.growth.editTarget") : undefined}
             className="-my-2 -me-2 flex shrink-0 items-center gap-1.5 rounded-lg p-2 text-xs md:text-sm font-medium text-[var(--text-muted)] hover:text-[var(--primary)] transition-colors"
           >
-            <Pencil size={16} />
+            {/* On a narrow card the words alone leave the title its one line. */}
+            <Pencil size={16} className={target ? "" : "@max-[330px]:hidden"} />
             {!target && t("dashboard.goals.growth.setTarget")}
           </button>
         )}
@@ -159,7 +160,7 @@ export function NetWorthGrowthSection() {
           </p>
           {!!target && (
             <p className="mt-1 text-xs md:text-sm text-[var(--text-muted)]">
-              {t("dashboard.goals.growth.ofTarget", { amount: formatCurrency(target) })}
+              {t("dashboard.goals.growth.ofTarget", { amount: formatShortCurrency(target) })}
             </p>
           )}
         </div>
@@ -295,8 +296,11 @@ function LeftAfterGoals({ data }: { data: YearlyGrowth }) {
             width={230}
           />
         </p>
-        <p className={`${LEGEND_FIGURE} ${left < -0.5 ? "text-red-400" : ""}`}>
-          {formatCurrency(left)}
+        <p
+          className={`${LEGEND_FIGURE} ${left < -0.5 ? "text-red-400" : ""}`}
+          title={formatCurrency(left)}
+        >
+          {formatShortCurrency(left)}
         </p>
       </div>
       <div data-testid="growth-in-goals">
@@ -304,7 +308,9 @@ function LeftAfterGoals({ data }: { data: YearlyGrowth }) {
           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" aria-hidden />
           {t("dashboard.goals.growth.forGoals")}
         </p>
-        <p className={LEGEND_FIGURE}>{formatCurrency(data.in_goals)}</p>
+        <p className={LEGEND_FIGURE} title={formatCurrency(data.in_goals)}>
+          {formatShortCurrency(data.in_goals)}
+        </p>
       </div>
     </div>
   );
@@ -323,13 +329,13 @@ function TargetStatus({ left, pace }: { left: number; pace: YearlyGrowthPace }) 
   if (onPace || pace.months_left <= 1) {
     return (
       <p className={`${TARGET_STATUS} ${onPace ? "text-emerald-400" : "text-amber-400"}`}>
-        {t("dashboard.goals.growth.toGo", { amount: formatCurrency(left) })}
+        {t("dashboard.goals.growth.toGo", { amount: formatShortCurrency(left) })}
       </p>
     );
   }
   return (
     <p className={`${TARGET_STATUS} text-amber-400`}>
-      {t("dashboard.goals.growth.behind", { amount: formatCurrency(pace.needed_per_month) })}
+      {t("dashboard.goals.growth.behind", { amount: formatShortCurrency(pace.needed_per_month) })}
     </p>
   );
 }

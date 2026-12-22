@@ -211,6 +211,11 @@ Under the bar the section shows one thing per line: the target's status, then
 number, so it waits behind the title's info button; don't put it back beside
 them.
 
+**Figures on the card are short** (`formatShortCurrency`: 46.5K, 1.25M) with
+the exact amount in `title`; an open goal row shows its own to the shekel. The
+year's growth headline, "Fund" buttons, entries and confirmations stay exact:
+they are the number the card is about, or money being moved.
+
 Targets are one per calendar year (`yearly_savings_targets`, `year` primary
 key; `PUT /savings-goals/yearly/{year}/target` with `null` clears it, a
 non-positive amount is a 400). `pace` exists only for the current year with a

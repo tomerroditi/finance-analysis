@@ -80,8 +80,8 @@ describe("NetWorthGrowthSection", () => {
 
       expect(within(section).getByText("Net worth growth in 2026")).toBeInTheDocument();
       expect(within(section).getByTestId("yearly-growth-amount").textContent).toMatch(/\+90,000/);
-      expect(section.textContent).toMatch(/of a .*120,000.* target/);
-      expect(section.textContent).toMatch(/30,000.* to go/);
+      expect(section.textContent).toMatch(/of a .*120K.* target/);
+      expect(section.textContent).toMatch(/30K.* to go/);
       // The split waits behind the title's info button.
       const split = within(within(section).getByTestId("growth-split"));
       const panel = split.getByTestId("info-tooltip-panel");
@@ -107,7 +107,7 @@ describe("NetWorthGrowthSection", () => {
         ),
       );
 
-      expect(section.textContent).toMatch(/Behind pace.*10,000.*\/mo/);
+      expect(section.textContent).toMatch(/Behind pace.*10K.*\/mo/);
     });
 
     it("says only what is left in the year's last month", async () => {
@@ -125,7 +125,7 @@ describe("NetWorthGrowthSection", () => {
         ),
       );
 
-      expect(section.textContent).toMatch(/30,000.* to go/);
+      expect(section.textContent).toMatch(/30K.* to go/);
       expect(section.textContent).not.toContain("Behind pace");
     });
 
@@ -176,9 +176,9 @@ describe("NetWorthGrowthSection", () => {
       expect(widthOf(section, "growth-bar-free")).toBeCloseTo(50);
       expect(widthOf(section, "growth-bar-goals")).toBeCloseTo(25);
       expect(within(section).getByTestId("growth-left-after-goals").textContent).toMatch(
-        /Left after goals.*60,000/,
+        /Left after goals.*60K/,
       );
-      expect(within(section).getByTestId("growth-in-goals").textContent).toMatch(/30,000/);
+      expect(within(section).getByTestId("growth-in-goals").textContent).toMatch(/30K/);
     });
 
     it("splits the growth itself when there is no target", async () => {
@@ -196,7 +196,7 @@ describe("NetWorthGrowthSection", () => {
       );
 
       const left = within(section).getByTestId("growth-left-after-goals");
-      expect(left.querySelector(".text-red-400")?.textContent).toMatch(/-10,000/);
+      expect(left.querySelector(".text-red-400")?.textContent).toMatch(/-10K/);
       // The bar has no green part, so its legend names none.
       expect(left.querySelector(".bg-emerald-500")).toBeNull();
       expect(within(section).queryByTestId("growth-bar-free")).toBeNull();

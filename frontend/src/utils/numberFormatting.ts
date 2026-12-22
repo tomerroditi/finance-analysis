@@ -76,6 +76,42 @@ export function formatCompactCurrency(value: number): string {
   return wrapCurrency(sign, abs.toLocaleString("en-US", { maximumFractionDigits: 0 }));
 }
 
+/** Whole shekels below a thousand, then K to one decimal and M to two, without trailing zeros. */
+function shorten(magnitude: number): string {
+  const whole = Math.round(magnitude);
+  if (whole < 1_000) return String(whole);
+  const thousands = Math.round(magnitude / 100) / 10;
+  if (thousands < 1_000) return `${thousands}K`;
+  return `${Math.round(magnitude / 10_000) / 100}M`;
+}
+
+/**
+ * Format currency short, for a balance the user watches move ("46.5K ₪").
+ *
+ * `formatCompactCurrency` rounds to whole thousands from 10K up, which suits
+ * axes and badges but hides a 500 ₪ deposit into a 46,000 ₪ goal and prints
+ * "5.0K". This keeps one more digit and drops the empty ones: "46.5K ₪",
+ * "5K ₪", "1.25M ₪". Use the full `formatCurrency` for an amount the user is
+ * about to move or has moved.
+ * @param value - The numeric value to format
+ * @returns Short currency string
+ */
+export function formatShortCurrency(value: number): string {
+  const v = value || 0;
+  return wrapCurrency(Math.round(v) < 0 ? "-" : "", shorten(Math.abs(v)));
+}
+
+/**
+ * `formatShortCurrency` without the ₪, as `formatAmount` is to `formatCurrency`:
+ * only where a ₪ sits within a glance ("46.5K / 150K ₪").
+ * @param value - The numeric value to format
+ * @returns Short amount without currency
+ */
+export function formatShortAmount(value: number): string {
+  const v = value || 0;
+  return `${LRI}${Math.round(v) < 0 ? "-" : ""}${shorten(Math.abs(v))}${PDI}`;
+}
+
 /**
  * Format a delta/change value with explicit sign for KPI deltas and trend cards.
  * Canonical layout: sign-magnitude-currency (e.g., "+35K ₪", "-20K ₪", "+150 ₪").

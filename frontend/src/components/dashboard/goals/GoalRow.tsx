@@ -15,7 +15,12 @@ import {
 } from "lucide-react";
 import type { SavingsGoal } from "../../../services/api";
 import { formatMonthYearShort } from "../../../utils/dateFormatting";
-import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
+import {
+  formatAmount,
+  formatCurrency,
+  formatShortAmount,
+  formatShortCurrency,
+} from "../../../utils/numberFormatting";
 import { PendingButton, SavingSpinner } from "../../common/PendingButton";
 import { ROW_MENU_ITEM, RowActionsMenu } from "../../transactions/RowActionsMenu";
 import { EntryForm, EntryList } from "./GoalEntries";
@@ -76,6 +81,9 @@ export function GoalRow({
   // figures says so, where a goal in progress has its "Fund" button.
   const settled = closed || (!!goal.is_achieved && !owes);
   const hasLeftToSpend = hasSpent && !closed && !owes;
+  // A closed row is a summary; opening it gives the figures to the shekel.
+  const toAmount = open ? formatAmount : formatShortAmount;
+  const toCurrency = open ? formatCurrency : formatShortCurrency;
 
   return (
     <div className="group border-t border-[var(--surface-light)] py-4 first:border-t-0">
@@ -131,11 +139,11 @@ export function GoalRow({
             <div className="flex items-baseline justify-between gap-3">
               <p dir="ltr" className="text-xs md:text-sm rtl:text-end" data-testid="goal-balance">
                 <span className="font-bold">
-                  {formatAmount(hasSpent ? goal.saved : goal.available)}
+                  {toAmount(hasSpent ? goal.saved : goal.available)}
                 </span>
                 <span className="text-[var(--text-muted)]">
                   {" / "}
-                  {formatCurrency(goal.target_amount)}
+                  {toCurrency(goal.target_amount)}
                 </span>
               </p>
               {settled && (
@@ -148,10 +156,10 @@ export function GoalRow({
             </div>
             {(!settled || hasLeftToSpend) && (
               <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-[var(--text-muted)]">
-                {!settled && <GoalStatus goal={goal} />}
+                {!settled && <GoalStatus goal={goal} toCurrency={toCurrency} />}
                 {hasLeftToSpend && (
                   <span data-testid="goal-left-to-spend">
-                    {t("dashboard.goals.leftToSpend", { amount: formatCurrency(goal.available) })}
+                    {t("dashboard.goals.leftToSpend", { amount: toCurrency(goal.available) })}
                   </span>
                 )}
               </p>
@@ -299,20 +307,26 @@ function GoalBar({ goal, hasSpent }: { goal: SavingsGoal; hasSpent: boolean }) {
 }
 
 /** Where a goal still in progress stands, in one phrase. */
-function GoalStatus({ goal }: { goal: SavingsGoal }) {
+function GoalStatus({
+  goal,
+  toCurrency,
+}: {
+  goal: SavingsGoal;
+  toCurrency: (value: number) => string;
+}) {
   const { t } = useTranslation();
 
   if (showsShekels(goal.owed)) {
     return (
       <span className="text-amber-400">
-        {t("dashboard.goals.owed", { amount: formatCurrency(goal.owed) })}
+        {t("dashboard.goals.owed", { amount: toCurrency(goal.owed) })}
       </span>
     );
   }
   if (goal.is_past_due) {
     return (
       <span className="text-amber-400">
-        {t("dashboard.goals.pastDue", { amount: formatCurrency(goal.remaining) })}
+        {t("dashboard.goals.pastDue", { amount: toCurrency(goal.remaining) })}
       </span>
     );
   }
@@ -320,15 +334,15 @@ function GoalStatus({ goal }: { goal: SavingsGoal }) {
     return (
       <span>
         {goal.months_remaining === 0
-          ? t("dashboard.goals.dueThisMonth", { amount: formatCurrency(goal.monthly_needed) })
+          ? t("dashboard.goals.dueThisMonth", { amount: toCurrency(goal.monthly_needed) })
           : t("dashboard.goals.neededBy", {
-              amount: formatCurrency(goal.monthly_needed),
+              amount: toCurrency(goal.monthly_needed),
               date: formatMonthYearShort(goal.target_date),
             })}
       </span>
     );
   }
-  return <span>{t("dashboard.goals.remaining", { amount: formatCurrency(goal.remaining) })}</span>;
+  return <span>{t("dashboard.goals.remaining", { amount: toCurrency(goal.remaining) })}</span>;
 }
 
 /** The goal's occasional actions, each by name. */

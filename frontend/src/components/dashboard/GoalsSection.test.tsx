@@ -329,7 +329,7 @@ describe("GoalsSection", () => {
         }),
       ]);
       const text = rowFor("Dated").textContent ?? "";
-      expect(text).toMatch(/Needs .*1,500.*\/mo by Nov 2027/);
+      expect(text).toMatch(/Needs .*1\.5K.*\/mo by Nov 2027/);
       expect(text).not.toContain("to go");
     });
 
@@ -429,9 +429,11 @@ describe("GoalsSection", () => {
     it("shows what the goal holds against its target", async () => {
       await renderGoals([makeGoal({ name: "Trip", available: 2500, target_amount: 10000 })]);
 
-      const balance = within(rowFor("Trip")).getByTestId("goal-balance").textContent ?? "";
-      expect(balance).toMatch(/2,500/);
-      expect(balance).toMatch(/10,000/);
+      const balance = within(rowFor("Trip")).getByTestId("goal-balance");
+      expect(balance.textContent).toMatch(/2\.5K.*10K/);
+      // Opening the row gives the figures to the shekel.
+      toggleRow("Trip");
+      expect(balance.textContent).toMatch(/2,500.*10,000/);
     });
 
     it("shows what was saved, what is left to spend, and the spent part of the bar", async () => {
@@ -447,8 +449,8 @@ describe("GoalsSection", () => {
       ]);
 
       const row = within(rowFor("Wedding"));
-      expect(row.getByTestId("goal-balance").textContent).toMatch(/9,000.*10,000/);
-      expect(row.getByTestId("goal-left-to-spend").textContent).toMatch(/5,000.*left to spend/);
+      expect(row.getByTestId("goal-balance").textContent).toMatch(/9K.*10K/);
+      expect(row.getByTestId("goal-left-to-spend").textContent).toMatch(/5K.*left to spend/);
       expect(row.getByTestId("goal-bar-spent").style.width).toBe("40%");
 
       toggleRow("Wedding");
@@ -525,7 +527,7 @@ describe("GoalsSection", () => {
 
       expect(
         within(rowFor("Wedding")).getByText(/spent ahead of its income/i).textContent,
-      ).toMatch(/5,307/);
+      ).toMatch(/5\.3K/);
       // Nothing is left to spend, so the line does not say "0 left".
       expect(within(rowFor("Wedding")).queryByTestId("goal-left-to-spend")).toBeNull();
     });
@@ -793,9 +795,10 @@ describe("GoalsSection", () => {
       });
 
       const split = await screen.findByTestId("goals-free-cash");
-      expect(within(split).getByTestId("goals-earmarked-amount").textContent).toMatch(/2,500/);
+      expect(within(split).getByTestId("goals-earmarked-amount").textContent).toMatch(/2\.5K/);
       const free = within(split).getByTestId("goals-free-cash-amount");
-      expect(free.textContent).toMatch(/7,500/);
+      expect(free.textContent).toMatch(/7\.5K/);
+      expect(free.title).toMatch(/7,500/);
       expect(free.className).not.toContain("text-red-400");
       expect(width("cash-bar-goals")).toBe(25);
       expect(width("cash-bar-free")).toBe(75);
@@ -821,7 +824,7 @@ describe("GoalsSection", () => {
       const amount = within(split).getByTestId("goals-free-cash-amount");
       expect(amount.textContent).toContain("-");
       expect(amount.className).toContain("text-red-400");
-      expect(split.textContent).toMatch(/set aside .*2,000.* more than you have/);
+      expect(split.textContent).toMatch(/set aside .*2K.* more than you have/);
       expect(width("cash-bar-goals")).toBe(75);
       expect(width("cash-bar-short")).toBe(25);
       expect(within(split).queryByTestId("cash-bar-free")).toBeNull();

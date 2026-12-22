@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { SavingsGoalFreeCash } from "../../../services/api";
-import { formatCurrency } from "../../../utils/numberFormatting";
+import { formatCurrency, formatShortCurrency } from "../../../utils/numberFormatting";
 import { PendingButton } from "../../common/PendingButton";
 import { showsShekels } from "./goalState";
 
@@ -49,7 +49,9 @@ export function CashSplit({
         <span className="flex items-center gap-1.5">
           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" aria-hidden />
           <span className="text-[var(--text-muted)]">{t("dashboard.goals.inGoals")}</span>
-          <span data-testid="goals-earmarked-amount">{formatCurrency(pool.earmarked)}</span>
+          <span data-testid="goals-earmarked-amount" title={formatCurrency(pool.earmarked)}>
+            {formatShortCurrency(pool.earmarked)}
+          </span>
         </span>
         <span className="flex items-center gap-1.5">
           <span
@@ -59,16 +61,17 @@ export function CashSplit({
           <span className="text-[var(--text-muted)]">{t("dashboard.goals.freeCash")}</span>
           <span
             className={`font-bold ${pool.free_cash < -0.5 ? "text-red-400" : ""}`}
+            title={formatCurrency(pool.free_cash)}
             data-testid="goals-free-cash-amount"
           >
-            {formatCurrency(pool.free_cash)}
+            {formatShortCurrency(pool.free_cash)}
           </span>
         </span>
       </div>
       {short && showsShekels(pool.earmarked) && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs md:text-sm text-red-400">
-            {t("dashboard.goals.shortfall", { amount: formatCurrency(pool.shortfall) })}
+            {t("dashboard.goals.shortfall", { amount: formatShortCurrency(pool.shortfall) })}
           </p>
           {pool.cover_plan.length > 0 && (
             <PendingButton

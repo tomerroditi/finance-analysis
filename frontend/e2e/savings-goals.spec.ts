@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
+import { formatShortCurrency } from "../src/utils/numberFormatting";
 
 /**
  * The Goals card is default-visible since layout v5, but this spec asserts on
@@ -186,8 +187,9 @@ test.describe("Savings goals", () => {
     await expect(goalRows(page).nth(1)).toContainText("E2E Achieved Goal");
 
     // --- what a goal holds ---------------------------------------------
-    await expect(inProgressRow.getByTestId("goal-balance")).toContainText("2,500");
-    await expect(inProgressRow.getByTestId("goal-balance")).toContainText("10,000");
+    // Short while the row is closed, to the shekel once it is open.
+    await expect(inProgressRow.getByTestId("goal-balance")).toContainText("2.5K");
+    await expect(inProgressRow.getByTestId("goal-balance")).toContainText("10K");
 
     // --- a tap opens the row -------------------------------------------
     // Progress is all a closed row shows; its actions and entries are behind
@@ -198,6 +200,8 @@ test.describe("Savings goals", () => {
     // takes the tap — which is the point.
     await inProgressRow.getByTestId("goal-balance").click({ force: true });
     await expect(inProgressRow.getByRole("button", { name: /^Add money$/ })).toBeVisible();
+    await expect(inProgressRow.getByTestId("goal-balance")).toContainText("2,500");
+    await expect(inProgressRow.getByTestId("goal-balance")).toContainText("10,000");
     // The starting amount is the goal's first entry: it holds it now.
     await expect(inProgressRow.getByTestId("goal-entry")).toHaveCount(1);
     const menu = await openGoalMenu(page, "E2E In Progress Goal");
@@ -374,7 +378,7 @@ test.describe("Savings goals", () => {
     const row = goalRow(page, "E2E In Progress Goal");
     await expect(row).toBeVisible({ timeout: 30_000 });
     const balance = row.getByTestId("goal-balance");
-    await expect(balance).toContainText("2,500");
+    await expect(balance).toContainText("2.5K");
     await tapGoal(page, "E2E In Progress Goal");
 
     // --- add money -------------------------------------------------------
@@ -486,7 +490,7 @@ test.describe("Savings goals", () => {
       await openDashboardWithGoals(page);
       const row = goalRow(page, "E2E Spending Goal");
       await expect(row).toBeVisible({ timeout: 30_000 });
-      await expect(row.getByTestId("goal-balance")).toContainText("250,000");
+      await expect(row.getByTestId("goal-balance")).toContainText("250K");
       await expect(row.getByTestId("goal-left-to-spend")).toContainText(/left to spend/);
       const spentPart = row.getByTestId("goal-bar-spent");
       const heldPart = row.getByTestId("goal-bar-held");
@@ -635,7 +639,7 @@ test.describe("Savings goals", () => {
       await expect(dialog).toHaveCount(0);
       await expect(goalName(page, "E2E Stack B")).toBeVisible({ timeout: 30_000 });
       await expect(goalRow(page, "E2E Stack B").getByTestId("goal-balance")).toContainText(
-        "1,500",
+        "1.5K",
       );
 
       addedId = (await readGoal("E2E Stack B"))?.id;
@@ -693,9 +697,11 @@ test.describe("Savings goals", () => {
       await expect(section).toBeVisible({ timeout: 30_000 });
       await expect(section.getByText(`Net worth growth in ${year}`)).toBeVisible();
       await expect(section.getByTestId("yearly-growth-amount")).toContainText(shown(current.growth));
-      await expect(section.getByTestId("growth-in-goals")).toContainText(shown(reported.in_goals));
+      await expect(section.getByTestId("growth-in-goals")).toContainText(
+        formatShortCurrency(reported.in_goals),
+      );
       await expect(section.getByTestId("growth-left-after-goals")).toContainText(
-        shown(reported.left_after_goals),
+        formatShortCurrency(reported.left_after_goals),
       );
       // Two columns side by side, each a label over its figure.
       const leftBox = (await section.getByTestId("growth-left-after-goals").boundingBox())!;
@@ -705,7 +711,7 @@ test.describe("Savings goals", () => {
       const label = (await section.getByText("For goals").boundingBox())!;
       const figure = (await section
         .getByTestId("growth-in-goals")
-        .getByText(shown(reported.in_goals))
+        .getByText(formatShortCurrency(reported.in_goals))
         .boundingBox())!;
       expect(figure.y).toBeGreaterThanOrEqual(label.y + label.height);
 
@@ -722,7 +728,7 @@ test.describe("Savings goals", () => {
       await section.getByLabel(`Net worth growth target for ${year}`).fill("50000");
       await section.getByRole("button", { name: /save/i }).click();
 
-      await expect(section.getByText(/^of a .*50,000.* target$/)).toBeVisible();
+      await expect(section.getByText(/^of a .*50K.* target$/)).toBeVisible();
       await expect(status).toBeVisible();
       await expect(section.getByRole("button", { name: /edit target/i })).toBeVisible();
     } finally {
