@@ -548,15 +548,20 @@ test.describe("Dashboard recent transactions — row actions", () => {
     const pageTop = () => page.evaluate(() => window.scrollY);
     const listTop = () => feed.evaluate((el) => el.scrollTop);
     /**
-     * Back to the top of the list, centred on screen. Instantly: on phones the
-     * list scrolls smoothly, and a row measured mid-animation is gone by the tap.
+     * Back to the top of the list, centred on screen, and at rest there: a drag
+     * can leave the list or the page coasting, which carries on past a jump.
      */
     const rewind = async () => {
-      await feed.evaluate((el) => {
-        el.scrollTo({ top: 0, behavior: "instant" });
-        el.scrollIntoView({ block: "center", behavior: "instant" });
-      });
-      await expect.poll(listTop).toBe(0);
+      await expect(async () => {
+        await feed.evaluate((el) => {
+          el.scrollTo({ top: 0, behavior: "instant" });
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+        });
+        const settledAt = await pageTop();
+        await page.waitForTimeout(150);
+        expect(await listTop()).toBe(0);
+        expect(await pageTop()).toBe(settledAt);
+      }).toPass({ timeout: 15_000 });
     };
     /** Drag a finger 200px up the list at `x`, from the list centred on screen. */
     const dragUpAt = async (x: number) => {
@@ -573,6 +578,8 @@ test.describe("Dashboard recent transactions — row actions", () => {
           touchPoints: [{ x, y: y - step * 20 }],
         });
       }
+      // Lifting a finger that has stopped is a drag; lifting a moving one, a fling.
+      await page.waitForTimeout(150);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       return before;
     };
