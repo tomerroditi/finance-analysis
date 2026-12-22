@@ -133,7 +133,7 @@ const content: DataFlowContent = {
       sections: [
         { heading: "Transaction Routes", items: ["POST /transactions/ \u2014 create (cash, manual_investments)", "PUT /transactions/{id} \u2014 update fields", "DELETE /transactions/{id} \u2014 delete (manual only)", "POST /transactions/{id}/split \u2014 split into sub-transactions", "POST /transactions/bulk-tag \u2014 bulk category/tag update"] },
         { heading: "Balance Routes", items: ["POST /bank_balances/ \u2014 triggers prior wealth calculation", "POST /cash_balances/ \u2014 triggers prior wealth + balance recalc"] },
-        { heading: "Access Control", items: ["Every request needs an allowlisted Host header (DNS-rebinding guard)", "Non-loopback clients need Authorization: Bearer <token>", "Writes require a same-site Origin, or none at all \u2014 a cross-origin POST cannot reach the API from a browser", "A tailscale-relayed request is admitted by its verified tailnet login"] },
+        { heading: "Access Control", items: ["Every request needs an allowlisted Host header (DNS-rebinding guard)", "Non-loopback clients need Authorization: Bearer <token>, or the HttpOnly cookie a browser gets by opening the share link once", "Writes require a same-site Origin, or none at all \u2014 a cross-origin POST cannot reach the API from a browser", "A tailscale-relayed request is admitted by its verified tailnet login"] },
         { heading: "Errors", text: "Domain errors are raised in services and repositories \u2014 EntityNotFound (404), EntityAlreadyExists (409), Validation / BadRequest (400). Routes carry no try/except, and a 5xx body never echoes exception text." },
       ],
     },

@@ -133,7 +133,7 @@ const content: DataFlowContent = {
       sections: [
         { heading: "נתיבי תנועות", items: ["POST /transactions/ — יצירה (מזומן, השקעות ידניות)", "PUT /transactions/{id} — עדכון שדות", "DELETE /transactions/{id} — מחיקה (ידני בלבד)", "POST /transactions/{id}/split — פיצול לתת-תנועות", "POST /transactions/bulk-tag — עדכון קטגוריה/תגית מרובה"] },
         { heading: "נתיבי יתרות", items: ["POST /bank_balances/ — מפעיל חישוב הון קודם", "POST /cash_balances/ — מפעיל הון קודם + חישוב יתרה מחדש"] },
-        { heading: "בקרת גישה", items: ["כל בקשה חייבת כותרת Host מרשימה מורשית (הגנה מפני DNS rebinding)", "לקוח שאינו מקומי חייב Authorization: Bearer <token>", "כתיבה דורשת Origin מאותו אתר, או ללא Origin כלל — POST חוצה-מקור לא מגיע ל-API מהדפדפן", "בקשה שהועברה דרך tailscale מאומתת לפי זהות המשתמש ברשת"] },
+        { heading: "בקרת גישה", items: ["כל בקשה חייבת כותרת Host מרשימה מורשית (הגנה מפני DNS rebinding)", "לקוח שאינו מקומי חייב Authorization: Bearer <token>, או את עוגיית ה-HttpOnly שהדפדפן מקבל בפתיחה אחת של קישור השיתוף", "כתיבה דורשת Origin מאותו אתר, או ללא Origin כלל — POST חוצה-מקור לא מגיע ל-API מהדפדפן", "בקשה שהועברה דרך tailscale מאומתת לפי זהות המשתמש ברשת"] },
         { heading: "שגיאות", text: "שגיאות דומיין נזרקות בשירותים ובמאגרים — EntityNotFound (404), EntityAlreadyExists (409), Validation ו-BadRequest (400). הנתיבים נקיים מ-try/except, וגוף תשובת 5xx לעולם לא מחזיר טקסט חריגה." },
       ],
     },

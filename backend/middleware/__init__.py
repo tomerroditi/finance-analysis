@@ -15,6 +15,7 @@ from backend.middleware.demo import resolve_demo_mode
 _HTTP_MIDDLEWARE = (
     resolve_demo_mode,
     security.limit_request_size,
+    security.exchange_share_link_token,
     security.enforce_host_allowlist,
     security.require_token_for_remote_clients,
     security.enforce_same_origin_for_writes,

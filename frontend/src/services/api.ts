@@ -10,31 +10,34 @@ const api = axios.create({
   },
 });
 
-// Remote-access API token. When the backend is exposed beyond localhost
-// (./start.sh prod's tailnet share, or BIND_HOST set), non-local clients must send
-// `Authorization: Bearer <token>` on /api requests. The token is handed
-// over once via a `?apiToken=` URL parameter, persisted to localStorage,
-// and stripped from the URL so it doesn't linger in the address bar or
-// browser history. Local (loopback) clients never need it — the backend
-// trusts same-machine connections.
-const API_TOKEN_STORAGE_KEY = "fad_api_token";
+// Where builds before the session cookie kept the remote-access token. The
+// server now swaps the token in a `/?apiToken=` link for an HttpOnly cookie
+// (backend/middleware/security.py), which no script on this page can read.
+const LEGACY_API_TOKEN_KEY = "fad_api_token";
 
-export function captureApiTokenFromUrl(): void {
+/**
+ * Trade a token an earlier build left in localStorage for the cookie, then
+ * forget it. Until that has worked the token is still sent as a header, so a
+ * browser that is offline at its first start after the update keeps access.
+ */
+export async function exchangeStoredApiToken(): Promise<void> {
   if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  const token = url.searchParams.get("apiToken");
+  const token = localStorage.getItem(LEGACY_API_TOKEN_KEY);
   if (!token) return;
-  localStorage.setItem(API_TOKEN_STORAGE_KEY, token);
-  url.searchParams.delete("apiToken");
-  window.history.replaceState(null, "", url.toString());
+  try {
+    const response = await fetch(`/?${new URLSearchParams({ apiToken: token })}`);
+    if (response.ok) localStorage.removeItem(LEGACY_API_TOKEN_KEY);
+  } catch {
+    // Offline: the next start tries again.
+  }
 }
 
-captureApiTokenFromUrl();
+void exchangeStoredApiToken();
 
 api.interceptors.request.use((config) => {
   const token =
     typeof window !== "undefined"
-      ? localStorage.getItem(API_TOKEN_STORAGE_KEY)
+      ? localStorage.getItem(LEGACY_API_TOKEN_KEY)
       : null;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
