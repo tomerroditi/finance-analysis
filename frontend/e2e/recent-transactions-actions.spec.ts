@@ -547,12 +547,20 @@ test.describe("Dashboard recent transactions — row actions", () => {
     const cdp = await context.newCDPSession(page);
     const pageTop = () => page.evaluate(() => window.scrollY);
     const listTop = () => feed.evaluate((el) => el.scrollTop);
+    /**
+     * Back to the top of the list, centred on screen. Instantly: on phones the
+     * list scrolls smoothly, and a row measured mid-animation is gone by the tap.
+     */
+    const rewind = async () => {
+      await feed.evaluate((el) => {
+        el.scrollTo({ top: 0, behavior: "instant" });
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+      });
+      await expect.poll(listTop).toBe(0);
+    };
     /** Drag a finger 200px up the list at `x`, from the list centred on screen. */
     const dragUpAt = async (x: number) => {
-      await feed.evaluate((el) => {
-        el.scrollTop = 0;
-        el.scrollIntoView({ block: "center" });
-      });
+      await rewind();
       const y = 500;
       const before = await pageTop();
       await cdp.send("Input.dispatchTouchEvent", {
@@ -581,10 +589,7 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect.poll(listTop).toBeGreaterThan(100);
 
     // --- A tap on a side still opens the row under it ---
-    await feed.evaluate((el) => {
-      el.scrollTop = 0;
-      el.scrollIntoView({ block: "center" });
-    });
+    await rewind();
     const details = feed.getByRole("button", { name: "Details" });
     await expect(details).toHaveCount(0);
     const row = (await firstRow.boundingBox())!;
