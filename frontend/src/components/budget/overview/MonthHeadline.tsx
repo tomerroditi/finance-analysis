@@ -20,8 +20,8 @@ interface MonthHeadlineProps {
 }
 
 /**
- * The month's answer: the one figure, what it is measured against, and where
- * the month is heading.
+ * The month's answer: what is left of the budget (or how far past it), and
+ * where the month is heading. What was spent is the bar's legend to say.
  *
  * Shared by the Budget page's hero and the dashboard's budget card, so the two
  * cannot lead with different numbers for the same month. One ₪ for the block,
@@ -29,14 +29,14 @@ interface MonthHeadlineProps {
  */
 export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
   const { t } = useTranslation();
-  const { monthly_spent: spent, monthly_budget: budget } = overview;
   const status = monthStatus(overview);
+  const budget = formatAmount(overview.monthly_budget);
 
   const headlineLabel = {
-    free: t("budget.overview.freeToSpend"),
-    over: t("budget.overview.headlineOver"),
-    closedUnder: t("budget.overview.headlineClosedUnder"),
-    closedOver: t("budget.overview.headlineClosedOver"),
+    free: t("budget.overview.headlineLeft", { budget }),
+    over: t("budget.overview.headlineOver", { budget }),
+    closedUnder: t("budget.overview.headlineLeft", { budget }),
+    closedOver: t("budget.overview.headlineOver", { budget }),
     notStarted: t("budget.overview.headlineNotStarted"),
     noBudget: t("budget.overview.headlineNoBudget"),
   }[status.kind];
@@ -74,14 +74,11 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
           </span>
           <span className="text-sm font-semibold">{headlineLabel}</span>
         </p>
-        <p className="text-xs text-[var(--text-muted)]">
-          {budget > 0
-            ? t("budget.overview.spentOfBudget", {
-                spent: formatAmount(spent),
-                budget: formatAmount(budget),
-              })
-            : t("budget.overview.noBudgetForMonth")}
-        </p>
+        {status.kind === "noBudget" && (
+          <p className="text-xs text-[var(--text-muted)]">
+            {t("budget.overview.noBudgetForMonth")}
+          </p>
+        )}
       </div>
       {chip && (
         <span
