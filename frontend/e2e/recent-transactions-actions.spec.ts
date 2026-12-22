@@ -526,4 +526,71 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect(marked.getByTitle("Pending refund", { exact: true })).toBeVisible();
     await expect(marked.getByTitle("Mark as pending refund")).toHaveCount(0);
   });
+
+  test("on a phone the card's sides scroll the page and its middle the list", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    await enableDemoMode(page);
+    await navigateTo(page, "/");
+
+    const feed = recentCard(page).locator("[data-scroll-root]");
+    const firstRow = feed.getByTestId("recent-tx-row").first();
+    await expect(firstRow).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId("page-scroll-edge-left")).toBeAttached();
+
+    const cdp = await context.newCDPSession(page);
+    const pageTop = () => page.evaluate(() => window.scrollY);
+    const listTop = () => feed.evaluate((el) => el.scrollTop);
+    /** Drag a finger 200px up the list at `x`, from the list centred on screen. */
+    const dragUpAt = async (x: number) => {
+      await feed.evaluate((el) => {
+        el.scrollTop = 0;
+        el.scrollIntoView({ block: "center" });
+      });
+      const y = 500;
+      const before = await pageTop();
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+      for (let step = 1; step <= 10; step++) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: y - step * 20 }],
+        });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      return before;
+    };
+
+    // --- Either side moves the page and leaves the list where it was ---
+    for (const x of [50, 340]) {
+      const before = await dragUpAt(x);
+      await expect.poll(pageTop).toBeGreaterThan(before + 100);
+      expect(await listTop()).toBe(0);
+    }
+
+    // --- The middle still scrolls the list ---
+    await dragUpAt(195);
+    await expect.poll(listTop).toBeGreaterThan(100);
+
+    // --- A tap on a side still opens the row under it ---
+    await feed.evaluate((el) => {
+      el.scrollTop = 0;
+      el.scrollIntoView({ block: "center" });
+    });
+    const details = feed.getByRole("button", { name: "Details" });
+    await expect(details).toHaveCount(0);
+    const row = (await firstRow.boundingBox())!;
+    await page.touchscreen.tap(50, row.y + row.height / 2);
+    await expect(details).toBeVisible();
+
+    await context.close();
+  });
 });
