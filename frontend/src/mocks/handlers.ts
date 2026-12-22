@@ -458,7 +458,18 @@ export const handlers = [
     const year = new Date().getFullYear();
     return HttpResponse.json({
       current_year: year,
-      years: [{ year, saved: 0, target: null, is_current: true, months: [] }],
+      years: [
+        {
+          year,
+          growth: 0,
+          put_aside: 0,
+          investment_growth: 0,
+          target: null,
+          is_current: true,
+        },
+      ],
+      in_goals: 0,
+      left_after_goals: 0,
       pace: null,
     });
   }),

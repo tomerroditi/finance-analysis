@@ -150,7 +150,13 @@ test.describe("Early retirement plan", () => {
     // Legends name each row rather than leaking the engine's keys.
     const incomeChart = page.getByTestId("fire-chart-income");
     await expect(incomeChart.locator(".recharts-legend-item-text").first()).toBeVisible();
-    await expect(incomeChart.getByText(/portfolio\d|keren\d|state_pension/)).toHaveCount(0);
+    await expect(incomeChart.getByText(/portfolio\d|keren\d|state_pension|tax_refund/)).toHaveCount(0);
+    // Selling a portfolio withholds tax that each January hands part of back.
+    await expect(
+      incomeChart
+        .locator(".recharts-legend-item-text")
+        .filter({ hasText: /^(Annual tax refund|החזר מס שנתי)$/ }),
+    ).toBeVisible();
     const assetChart = page.getByTestId("fire-chart-assets");
     await expect(assetChart.locator(".recharts-legend-item-text").first()).toBeVisible();
     await expect(assetChart.getByText(/^(cash|portfolio\d|keren\d|pension\d|realestate\d)$/)).toHaveCount(0);
@@ -164,7 +170,11 @@ test.describe("Early retirement plan", () => {
 
     // Annuities and the drawdown read as tables.
     await expect(page.getByTestId("fire-annuities").locator("thead th")).toHaveCount(3);
-    await expect(page.getByTestId("fire-withdrawal-row").first()).toBeVisible();
+    const drawdown = page.getByTestId("fire-withdrawal-row");
+    await expect(drawdown.first()).toBeVisible();
+    // One row per account: a January refund does not cut an account's stretch in two.
+    const sources = await drawdown.locator("td:first-child").allTextContents();
+    expect(new Set(sources).size).toBe(sources.length);
 
     // --- a partner with no date of birth asks for setup, not an error -----
     await partnerSection.getByRole("checkbox").check();
@@ -255,6 +265,22 @@ test.describe("Early retirement plan", () => {
         page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
+      // Names what sticks out, so a failure says which element to look at.
+      const sticksOut = () =>
+        page.evaluate(() => {
+          const edge = document.documentElement.clientWidth;
+          return [...document.querySelectorAll("body *")]
+            .filter((el) => {
+              const box = el.getBoundingClientRect();
+              return box.width > 0 && (box.right > edge + 0.01 || box.left < -0.01);
+            })
+            .map((el) => {
+              const box = el.getBoundingClientRect();
+              const text = (el.textContent ?? "").slice(0, 30);
+              return `${el.tagName} "${el.getAttribute("class") ?? ""}" [${text}] ${box.left}..${box.right}`;
+            })
+            .join("\n");
+        });
 
       for (const lang of ["en", "he"]) {
         await page.addInitScript((l) => localStorage.setItem("language", l), lang);
@@ -267,7 +293,7 @@ test.describe("Early retirement plan", () => {
         }
         // Closed help panels used to keep their full width in layout, so every
         // icon near the end edge pushed the page wider than the screen.
-        expect(await overflow(), `${lang}: closed help`).toBe(0);
+        expect(await overflow(), `${lang}: closed help\n${await sticksOut()}`).toBe(0);
 
         for (const id of ["balance", "base_problem_max_age"]) {
           const help = page.getByTestId(`fire-help-${id}`);

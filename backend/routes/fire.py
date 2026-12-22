@@ -316,7 +316,7 @@ def _project(
                 to_age=w.to_age,
                 monthly_average=w.monthly_average,
             )
-            for w in result.simulation.withdrawal_plan()
+            for w in result.simulation.withdrawal_plan(fold_refunds=True)
         ],
         snapshots=[
             SnapshotRow(

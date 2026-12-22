@@ -39,6 +39,7 @@ from backend.services.fire.pension import (
     annuity_factor,
     contributions_on,
 )
+from backend.services.fire.settlement import PersonYear, TaxYear
 from backend.services.fire.taxation import TaxableAccount
 
 DUST = 1e-9
@@ -87,7 +88,8 @@ class MonthRecord:
     A closed decomposition, exactly as the reference charts it: pay and one-off
     income, each annuity, the state pension, and every withdrawal — from the
     checking account, from each portfolio (gross of the tax on the sale), and
-    from each study fund. `shortfall` is the reference's "missing piece": what
+    from each study fund. `tax_refund` is tax over-withheld last year, handed
+    back in January. `shortfall` is the reference's "missing piece": what
     the plan needed and could not fund."""
 
     expenses: dict[str, float] = field(default_factory=dict)
@@ -95,7 +97,8 @@ class MonthRecord:
 
     Balances `incomes` to the agora, because the reference's own two charts do:
     living costs and one-off spending, debt service, the tax on each portfolio
-    sale, income tax and national insurance on each annuity, every deposit
+    sale, income tax and national insurance on each annuity, `tax_settlement`
+    (tax still owed on last year, paid in January), every deposit
     routed into a portfolio, the top-up of the cash buffer, and finally
     `unplanned` — surplus that found no destination and stayed in checking."""
     assets: dict[str, float] = field(default_factory=dict)
@@ -171,41 +174,75 @@ class SimulationResult:
     annuities: list[Annuity] = field(default_factory=list)
     """The annuity list the reference prints, one row per component."""
 
-    def withdrawal_plan(self) -> list[Withdrawal]:
+    def withdrawal_plan(self, fold_refunds: bool = False) -> list[Withdrawal]:
         """Where the money came from, as the reference's drawdown plan.
 
-        One segment per bucket ever drawn: the ages of its first and last draw,
-        and the average over that span. Verified against the reference's own
-        prose — `baseline` draws from checking between 53.2 and 73.2 averaging
-        4,145.8, then from the broker account to 81.0 averaging 2,210.2.
+        One segment per unbroken stretch a bucket funded: the ages of its first
+        and last draw, and the average over that span. Verified against the
+        reference's own prose (`test_result_sections_parity`).
+
+        Parameters
+        ----------
+        fold_refunds : bool, optional
+            Read through the January tax refunds. A refund pays for a month or
+            more of the plan, so it splits the stretch it lands in and leaves a
+            little in checking to be drawn after it: one portfolio funding
+            thirty years becomes dozens of rows. Folded, a stretch a refund
+            interrupts carries on (the months it paid for count in the average),
+            and checking that only hands a refund back is not listed.
         """
-        segments: list[Withdrawal] = []
-        keys = {
-            key
+        refunds = {
+            (record.year, record.month): refund
             for record in self.months
-            for key, value in record.incomes.items()
-            if value and (key == "cash" or key.startswith(("portfolio", "keren")))
+            if fold_refunds and (refund := record.incomes.get("tax_refund"))
         }
-        for key in sorted(keys):
-            run: list[MonthRecord] = []
-            for record in [*self.months, None]:
-                if record is not None and record.incomes.get(key):
-                    run.append(record)
+        drawn: dict[str, list[MonthRecord]] = {}
+        for record in self.months:
+            for key, value in record.incomes.items():
+                if value and (key == "cash" or key.startswith(("portfolio", "keren"))):
+                    drawn.setdefault(key, []).append(record)
+
+        segments: list[Withdrawal] = []
+        for key, records in drawn.items():
+            stretches: list[list[MonthRecord]] = []
+            for record in records:
+                before = stretches[-1][-1] if stretches else None
+                if before and (
+                    record.index == before.index + 1
+                    or self._refund_gap(before, record, refunds)
+                ):
+                    stretches[-1].append(record)
+                else:
+                    stretches.append([record])
+            for stretch in stretches:
+                first, last = stretch[0], stretch[-1]
+                total = sum(r.incomes[key] for r in stretch)
+                if key == "cash" and total <= refunds.get((first.year, 1), 0.0):
                     continue
-                # A gap closes the segment: the reference reports each unbroken
-                # stretch a bucket funded, not the span from first draw to last.
-                if run and sum(r.incomes[key] for r in run) / len(run) >= 0.05:
+                average = total / (last.index - first.index + 1)
+                if average >= 0.05:
                     segments.append(
                         Withdrawal(
                             source=key,
                             description=self.labels.get(key, ""),
-                            from_age=run[0].age,
-                            to_age=run[-1].age,
-                            monthly_average=sum(r.incomes[key] for r in run) / len(run),
+                            from_age=first.age,
+                            to_age=last.age,
+                            monthly_average=average,
                         )
                     )
-                run = []
         return sorted(segments, key=lambda s: (s.from_age, s.source))
+
+    def _refund_gap(
+        self,
+        before: MonthRecord,
+        after: MonthRecord,
+        refunds: dict[tuple[int, int], float],
+    ) -> bool:
+        """Whether a tax refund is what stopped the draws between two months."""
+        opened = self.months[before.index + 1]
+        return (
+            after.index - before.index <= 12 and (opened.year, opened.month) in refunds
+        )
 
     labels: dict[str, str] = field(default_factory=dict)
     """Display name per asset key, where the user named the account."""
@@ -588,9 +625,10 @@ class Simulator:
         """Return the annuity from 60 net, the same past the statutory age, and the rest.
 
         All are valued on the balance at retirement, as the single-person
-        coverage is. The annuity claimed at 60 pays national insurance only
-        until the statutory age (`cp11_*_e12` read it 45.5 higher from 67);
-        the claim at the statutory age is counted gross.
+        coverage is. From the statutory age the annuity claimed at 60 stops
+        paying national insurance (`cp11_*_e12` read it 45.5 higher from 67)
+        and is taxed net of the pension exemption (`at_cpl_older`,
+        `at_cpl_younger`); the claim at the statutory age is counted gross.
         """
         if fund is None:
             return 0.0, 0.0, 0.0
@@ -641,8 +679,13 @@ class Simulator:
                 recognised = entitling = 0.0
                 later = per_statutory
         gross = recognised + entitling
-        past_statutory = gross - israeli_tax.monthly_income_tax(entitling)
-        return past_statutory - contributions_on(gross), past_statutory, later
+        before = (
+            gross - contributions_on(gross) - israeli_tax.monthly_income_tax(entitling)
+        )
+        past_statutory = gross - israeli_tax.monthly_income_tax(
+            entitling, israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION
+        )
+        return before, past_statutory, later
 
     def _coverage(self, retire_index: int, today: date) -> float:
         """Pension paid from 60 over the spending it has to carry then (bridge.py)."""
@@ -897,6 +940,7 @@ class Simulator:
         ]
         months: list[MonthRecord] = []
         solvent = True
+        tax_year = self._new_tax_year()
         income_recurring, income_one_time = self._flow_series(
             plan.incomes, retire_index, today, total_months
         )
@@ -925,6 +969,14 @@ class Simulator:
             expense = expense_recurring[t] + expense_one_time[t]
             debt_service = series.debt_service[t]
             surplus = income + state_pension - expense - debt_service
+
+            # January settles the calendar year that just ended (settlement.py).
+            if t > 0 and (today.month - 1 + t) % 12 == 0:
+                balance_due = tax_year.balance_due()
+                cash_in["tax_refund"] = max(-balance_due, 0.0)
+                cash_out["tax_settlement"] = max(balance_due, 0.0)
+                surplus -= balance_due
+                tax_year = self._new_tax_year()
 
             # A gemel portfolio earmarked as a recognised annuity converts in
             # full at 60 into a tax-free stream (notes/03). This runs *before*
@@ -1011,19 +1063,18 @@ class Simulator:
                     cash,
                     accounts,
                     funds,
-                    *self._tax_age(age, partner_age),
                     cash_in,
                     cash_out,
-                    taxable_income=self._taxable_income(cash_in, age, partner_age),
-                    exemption=self._gains_exemption(
-                        pensions, cash_in, age, partner_age
-                    ),
                 )
                 if shortfall > 0:
                     solvent = False
                     cash_in["shortfall"] = shortfall
                     if stop_on_shortfall and shortfall > SHORTFALL_TOLERANCE:
                         break
+
+            self._book_tax_month(
+                tax_year, pensions, cash_in, cash_out, age, partner_age, t
+            )
 
             retired = 0 <= retire_index <= t
             for i, account in enumerate(accounts):
@@ -1320,92 +1371,45 @@ class Simulator:
         months = (today.year - dob.year) * 12 + (today.month - dob.month)
         return (months + index) / 12
 
-    def _taxed_is_partner(self, age: float, partner_age: float | None) -> bool:
-        """Whether a couple's gains are taxed on the partner rather than the main person.
+    def _new_tax_year(self) -> TaxYear:
+        """Return an empty calendar year for this household."""
+        return TaxYear(partner=PersonYear() if self.plan.partner is not None else None)
 
-        On the older spouse while the main person is under 60:
-        `cp2_empty_1985` pays the flat 25% until the month after the
-        *partner's* 60th birthday and nothing after it, while the main person
-        is still 55. From the main person's 60th birthday on, the main person
-        is taxed: `cp6_g108_e20k` pays nothing between the older partner's 67th
-        birthday and the main person's 60th, then pays again until the main
-        person's 67th.
-        """
-        return (
-            partner_age is not None
-            and partner_age > age
-            and age <= israeli_tax.MARGINAL_TREATMENT_AGE
-        )
-
-    def _tax_age(self, age: float, partner_age: float | None) -> tuple[float, int]:
-        """`(age, statutory age)` of the spouse the gains are taxed on."""
-        if self._taxed_is_partner(age, partner_age):
-            return partner_age, national_insurance.STATUTORY_AGE[
-                self.plan.partner.gender
-            ]
-        return age, national_insurance.STATUTORY_AGE[self.plan.person.gender]
-
-    def _gains_exemption(
+    def _book_tax_month(
         self,
+        year: TaxYear,
         pensions: list[tuple[object, PensionAccount]],
         cash_in: dict[str, float],
+        cash_out: dict[str, float],
         age: float,
         partner_age: float | None,
-    ) -> float:
-        """Return the taxed spouse's monthly exemption from the statutory age.
-
-        Severance taken tax-free shrinks it for good, for gains as for the
-        pension: `cx2_035`'s redemption cut the cap by 1,223.1 and its gains
-        after 67 are taxed as if the exemption were 4,886.9, not 6,110.
-
-        And while the other spouse's taxable annuity is stacked under the
-        gain, the exemption covers the taxed spouse's own entitling annuity
-        and nothing more: `cx2_010`'s fits at 1,815.8 against an annuity of
-        1,816, and `tx2_couple_mainnone`, with no annuity of its own, gets
-        none. With nothing stacked the leftover shields the gain — a single
-        person (`tx2_single`, `cx2_035`), a couple whose other spouse has no
-        taxable annuity (`tx2_couple_nostack`), and pension-free couples
-        (`cp8_e25000`).
-        """
-        partner_taxed = self._taxed_is_partner(age, partner_age)
-        taxed = self.plan.partner if partner_taxed else self.plan.person
-        exemption = israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION
-        for owner, account in pensions:
-            if owner is taxed and account.severance is not None:
-                exemption -= account.severance.exemption_offset
-        own, other = (
-            ("entitling_partner", "entitling")
-            if partner_taxed
-            else ("entitling", "entitling_partner")
+        month_index: int,
+    ) -> None:
+        """Add one month's taxable flows, and the tax withheld on them, to `year`."""
+        plan = self.plan
+        year.months += 1
+        accounts = {id(owner): account for owner, account in pensions}
+        for person, person_age, suffix, booked in (
+            (plan.person, age, "", year.main),
+            (plan.partner, partner_age, "_partner", year.partner),
+        ):
+            if person is None or booked is None:
+                continue
+            account = accounts.get(id(person))
+            booked.age = person_age
+            booked.annuity_now = cash_in.get(f"entitling{suffix}", 0.0)
+            booked.entitling += cash_in.get(f"entitling{suffix}", 0.0)
+            booked.withheld += cash_out.get(f"income_tax{suffix}", 0.0)
+            if account is not None:
+                booked.exemption += account.exemption_at(person_age)
+                booked.severance += account.severance_income_at(month_index)
+            elif person_age > national_insurance.STATUTORY_AGE[person.gender]:
+                booked.exemption += israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION
+        withheld = sum(
+            tax for key, tax in cash_out.items() if key.startswith("capital_gains_tax")
         )
-        if partner_age is not None and cash_in.get(other, 0.0) > 0:
-            exemption = min(exemption, cash_in.get(own, 0.0))
-        return max(exemption, 0.0)
-
-    def _taxable_income(
-        self, cash_in: dict[str, float], age: float, partner_age: float | None
-    ) -> float:
-        """Return the entitling annuities that gains taxed at income rates stack on.
-
-        The author's blog: a taxable pension makes the same gain cost more.
-        The taxed spouse's own annuity counts in full (`capital_gains_tax`
-        applies their statutory exemption itself); the other spouse's counts
-        net of the exemption from *their* statutory age — `cx1_026` taxes the
-        main person's gains on top of the partner's 8,356 less 6,110.
-        """
-        if partner_age is None:
-            return cash_in.get("entitling", 0.0)
-        partner_taxed = self._taxed_is_partner(age, partner_age)
-        other, other_age, key = (
-            (self.plan.person, age, "entitling")
-            if partner_taxed
-            else (self.plan.partner, partner_age, "entitling_partner")
-        )
-        own = cash_in.get("entitling_partner" if partner_taxed else "entitling", 0.0)
-        theirs = cash_in.get(key, 0.0)
-        if other_age > national_insurance.STATUTORY_AGE[other.gender]:
-            theirs = max(theirs - israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION, 0.0)
-        return own + theirs
+        year.gains_withheld += withheld
+        year.gains += withheld / israeli_tax.CAPITAL_GAINS_FLAT_RATE
 
     def _withdraw(
         self,
@@ -1413,12 +1417,8 @@ class Simulator:
         cash: float,
         accounts: list[TaxableAccount],
         funds: list[KerenAccount],
-        age: float,
-        statutory_age: int,
         cash_in: dict[str, float] | None = None,
         cash_out: dict[str, float] | None = None,
-        taxable_income: float = 0.0,
-        exemption: float = israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION,
     ) -> tuple[float, float]:
         """Fund a monthly deficit, returning any unmet shortfall.
 
@@ -1447,13 +1447,7 @@ class Simulator:
                     break
                 if portfolio.designation != PortfolioDesignation.WITHDRAW:
                     continue
-                net, tax = account.withdraw_net(
-                    remaining,
-                    age=age,
-                    statutory_age=statutory_age,
-                    taxable_income=taxable_income,
-                    exemption=exemption,
-                )
+                net, tax = account.withdraw_net(remaining)
                 remaining -= net
                 drawn[f"portfolio{index}"] = (
                     drawn.get(f"portfolio{index}", 0.0) + net + tax

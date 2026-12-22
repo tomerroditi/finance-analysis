@@ -5,6 +5,8 @@ import {
   formatCompactCurrency,
   formatChange,
   formatPercentChange,
+  formatShortAmount,
+  formatShortCurrency,
   parseAmountInput,
 } from "./numberFormatting";
 
@@ -72,6 +74,45 @@ describe("formatCompactCurrency", () => {
 
   it("renders zero without a sign", () => {
     expect(formatCompactCurrency(0)).toBe(wrap("0"));
+  });
+});
+
+describe("formatShortCurrency", () => {
+  it("keeps one decimal of thousands, so a small deposit still shows", () => {
+    expect(formatShortCurrency(46_000)).toBe(wrap("46K"));
+    expect(formatShortCurrency(46_500)).toBe(wrap("46.5K"));
+    expect(formatShortCurrency(149_600)).toBe(wrap("149.6K"));
+  });
+
+  it("drops empty decimals", () => {
+    expect(formatShortCurrency(5_000)).toBe(wrap("5K"));
+    expect(formatShortCurrency(1_000_000)).toBe(wrap("1M"));
+  });
+
+  it("keeps two decimals of millions", () => {
+    expect(formatShortCurrency(1_254_000)).toBe(wrap("1.25M"));
+  });
+
+  it("rolls over to the next unit instead of printing 1000", () => {
+    expect(formatShortCurrency(999.6)).toBe(wrap("1K"));
+    expect(formatShortCurrency(999_960)).toBe(wrap("1M"));
+  });
+
+  it("renders small values in whole shekels", () => {
+    expect(formatShortCurrency(300)).toBe(wrap("300"));
+    expect(formatShortCurrency(0)).toBe(wrap("0"));
+  });
+
+  it("puts the minus first, and none on what rounds to zero", () => {
+    expect(formatShortCurrency(-54_708)).toBe(wrap("-54.7K"));
+    expect(formatShortCurrency(-0.3)).toBe(wrap("0"));
+  });
+});
+
+describe("formatShortAmount", () => {
+  it("is the same figure without the currency", () => {
+    expect(formatShortAmount(46_500)).toBe(bare("46.5K"));
+    expect(formatShortAmount(-2_000)).toBe(bare("-2K"));
   });
 });
 

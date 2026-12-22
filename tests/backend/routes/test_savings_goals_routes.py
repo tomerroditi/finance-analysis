@@ -571,8 +571,8 @@ class TestBudgetAnalysisCarriesGoalMoves:
         assert block["total_added"] == 100
 
 
-class TestYearlySavingsRoutes:
-    """The yearly savings view and its per-year target."""
+class TestYearlyGrowthRoutes:
+    """The yearly net worth growth view and its per-year target."""
 
     def test_get_returns_the_current_year(self, test_client):
         """GET /yearly lists the current year even with no transactions."""
@@ -581,6 +581,8 @@ class TestYearlySavingsRoutes:
         assert res.status_code == 200
         body = res.json()
         assert body["years"][-1]["is_current"] is True
+        assert body["years"][-1]["growth"] == 0
+        assert body["left_after_goals"] == 0
         assert body["pace"] is None
 
     def test_put_sets_and_clears_a_target(self, test_client):

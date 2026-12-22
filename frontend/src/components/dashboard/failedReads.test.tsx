@@ -8,7 +8,7 @@ import { EarlyRetirementCard } from "./EarlyRetirementCard";
 import { GoalsSection } from "./GoalsSection";
 import { NetWorthCard } from "./NetWorthCard";
 import { RefundsCard } from "./RefundsCard";
-import { YearlySavingsSection } from "./YearlySavingsSection";
+import { NetWorthGrowthSection } from "./NetWorthGrowthSection";
 
 /**
  * A card whose read failed says so and can be asked again. Each of these used
@@ -23,7 +23,7 @@ const CARDS: { name: string; path: string; card: ReactElement; insteadOf?: RegEx
     card: <GoalsSection />,
     insteadOf: /No savings goals yet/,
   },
-  { name: "yearly savings", path: "/api/savings-goals/yearly", card: <YearlySavingsSection /> },
+  { name: "net worth growth", path: "/api/savings-goals/yearly", card: <NetWorthGrowthSection /> },
   {
     name: "refunds",
     path: "/api/pending-refunds/",

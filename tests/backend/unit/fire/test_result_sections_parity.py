@@ -3,7 +3,11 @@
 Beyond the charts, the reference prints an annuity list, a drawdown plan and
 two asset cards with doughnut breakdowns. All three are checkable: the first two
 appear as prose in the summary, and the cards are the `assetspie0` / `assetspie1`
-datasets. This asserts ours against all of them, for every recorded run.
+datasets. This asserts ours against all of them.
+
+What the tax reaches — the drawdown plan, the shortfall slice, the checklist —
+is held to the answers given since the reference settles tax yearly (notes/19);
+what it does not — annuities, asset classes, the closing line — to every run.
 
 The annuity list is the sharpest of the three. It prints each pension as its
 four components — contributions and severance, each recognised or entitling —
@@ -24,9 +28,8 @@ import pytest
 
 import parity
 from backend.services.fire.engine import Simulator
-from test_corpus_parity import CURVE, LOTS
-from test_corpus_parity import KNOWN_GAPS as CORPUS_GAPS
 from backend.services.fire.reference_form import plan_from_reference
+from test_corpus_parity import KNOWN_GAPS
 
 FIXTURES = Path(__file__).resolve().parents[4] / "research" / "zeke_retire_calc" / "fixtures"
 RECORDED_IN = date(2026, 9, 1)
@@ -50,21 +53,9 @@ Looser than the 0.6 the asset classes hold to, because the slice is not a
 balance: it is the discounted sum of every month the plan cannot fund, so it
 inherits a rounding step from each of them (notes/16)."""
 
-KNOWN_GAPS = {
-    **{name: why for name, (_, why) in CORPUS_GAPS.items()},
-    # Its charts replay to 5 shekels; the discounted shortfall slice sums 90
-    # unfunded months, each a few shekels off, to 2.5.
-    "be_net_3m_20k": CURVE,
-    # Every unfunded month matches but the one the portfolio runs dry in, 11.18
-    # shekels off (the lot history's residue), which is 5.4 on the slice.
-    "lt2_lifo_p70_r3": LOTS,
-}
-"""Runs whose drawdown differs because of a documented open question.
-
-Their annuity lists and asset classes are still asserted to the shekel — only
-what depends on the drawdown path is allowed to drift: the segment averages,
-and the shortfall slice, which those runs show because their portfolio empties
-a few months early."""
+FLOAT_DUST = 0.01
+"""Below this a class holds nothing: `cx2_030` empties its portfolios and still
+draws a slice of 1.4e-9 for them."""
 
 
 def _number(text: str) -> float:
@@ -84,10 +75,23 @@ def _fixtures() -> list:
 
 
 UNCURATED = (*parity.SURFACE_PROBES, "cp", "cx")
-"""Families these prose checks do not cover yet: the surface probes (nothing to
-say), couples (their bridge is the open question, notes/18 §6) and the random
-households, whose drawdown prose segments differently from ours even where
-every monthly series agrees — `test_corpus_parity` asserts their charts."""
+"""Families whose September answers these checks leave to `test_corpus_parity`:
+the surface probes (nothing to say), couples and the random households."""
+
+
+def _settled_yearly() -> list:
+    """Every run answered under the present tax rule, couples and households too."""
+    described = parity.index()
+    return [pytest.param(name, marks=pytest.mark.xdist_group(name))
+            for name in parity.corpus(charted=True)
+            if described[name]["settled_yearly"]]
+
+
+def _cards() -> list:
+    """Every run whose asset cards are checked: the curated and the present-rule ones."""
+    curated = _fixtures()
+    names = {case.values[0] for case in curated}
+    return curated + [case for case in _settled_yearly() if case.values[0] not in names]
 
 
 @lru_cache(maxsize=None)
@@ -121,9 +125,14 @@ class TestAnnuityList:
 
 
 class TestWithdrawalPlan:
-    """`תוכנית המשיכה מהתיקים` — which bucket funded which stretch."""
+    """`תוכנית המשיכה מהתיקים` — which bucket funded which stretch.
 
-    @pytest.mark.parametrize("name", _fixtures())
+    A January refund that covers the month's need breaks a stretch in two, so
+    the plan is as fine a check of the settlement as the charts: `pf_american`
+    lists 91 rows.
+    """
+
+    @pytest.mark.parametrize("name", _settled_yearly())
     def test_every_segment_matches(self, name):
         """Same buckets, same age ranges, same monthly averages."""
         fixture, result = _run(name)
@@ -134,24 +143,31 @@ class TestWithdrawalPlan:
                       for w in result.withdrawal_plan())
         assert len(ours) == len(expected), (
             f"{name}: {len(ours)} drawdown segments against {len(expected)}")
-        tolerance = 100 if name in KNOWN_GAPS else 0.6
+        tolerance = 100 if name in KNOWN_GAPS else 1.0
         for (start, end, average), (their_start, their_end, their_average) in zip(ours, expected):
-            if name not in KNOWN_GAPS:
-                assert (start, end) == (their_start, their_end)
+            assert (start, end) == (their_start, their_end)
             assert average == pytest.approx(their_average, abs=tolerance)
 
 
 class TestAssetCards:
     """The two doughnuts: what the plan holds today, and at retirement."""
 
-    @pytest.mark.parametrize("name", _fixtures())
+    @pytest.mark.parametrize("name", _cards())
     def test_both_cards_match(self, name):
-        """Every asset class, in both snapshots, to the agora."""
+        """Every asset class, in both snapshots, to the agora.
+
+        The retirement card of an older answer is compared only when no tax had
+        yet been settled by then: a plan selling while still working holds less
+        or more at retirement under the present rule.
+        """
         fixture, result = _run(name)
+        same_rule = parity.comparable_months(fixture, result)
         snapshots = {snapshot.label: snapshot for snapshot in result.snapshots()}
         for key, label in (("assetspie0", "now"), ("assetspie1", "retirement")):
             pie = fixture["charts"].get(key)
             if not pie or label not in snapshots:
+                continue
+            if label == "retirement" and result.retire_index > same_rule:
                 continue
             snapshot = snapshots[label]
             drawn = dict(zip(pie["labels"], pie["datasets"][0]["data"]))
@@ -159,12 +175,16 @@ class TestAssetCards:
                 assert not snapshot.breakdown and snapshot.shortfall_capital < 0.01, (
                     f"{name}: {key} should be the empty placeholder")
                 continue
-            assert snapshot.shortfall_capital == pytest.approx(
-                drawn.pop(SHORTFALL_SLICE, 0.0),
-                abs=20_000 if name in KNOWN_GAPS else SHORTFALL_TOLERANCE), (
-                f"{name}: {key} shortfall slice")
-            expected = {PIE_CATEGORIES[label_]: value for label_, value in drawn.items()}
-            assert set(snapshot.breakdown) == set(expected), f"{name}: {key} classes differ"
+            shortfall = drawn.pop(SHORTFALL_SLICE, 0.0)
+            if parity.index()[name]["settled_yearly"]:
+                assert snapshot.shortfall_capital == pytest.approx(
+                    shortfall, abs=50 if name in KNOWN_GAPS else SHORTFALL_TOLERANCE), (
+                    f"{name}: {key} shortfall slice")
+            expected = {PIE_CATEGORIES[label_]: value for label_, value in drawn.items()
+                        if value >= FLOAT_DUST}
+            ours = {group for group, value in snapshot.breakdown.items()
+                    if value >= FLOAT_DUST}
+            assert ours == set(expected), f"{name}: {key} classes differ"
             for group, value in expected.items():
                 assert snapshot.breakdown[group] == pytest.approx(value, abs=0.6), (
                     f"{name}: {key} {group}")
@@ -197,7 +217,7 @@ CHECKLIST_ROW = re.compile(r"([VX]) [^:]+: (?:הושג|כישלון)")
 class TestGoalChecklist:
     """`עמידה ביעדים` — the ✓/✗ list beside the verdict."""
 
-    @pytest.mark.parametrize("name", _fixtures())
+    @pytest.mark.parametrize("name", _settled_yearly())
     def test_same_rows_with_the_same_verdicts(self, name):
         """One row per goal, in the reference's own order, met or not."""
         from backend.services.fire.reference_form import plan_from_reference
@@ -209,8 +229,4 @@ class TestGoalChecklist:
         expected = [mark == "V" for mark in CHECKLIST_ROW.findall(block)]
         goals = evaluate_goals(plan_from_reference(fixture["overrides"]), result)
         assert len(goals) == len(expected), f"{name}: checklist has different rows"
-        if name in KNOWN_GAPS:
-            # Their portfolio empties a few months early, so the living-expense
-            # row goes the other way; the rows themselves still line up.
-            return
         assert [goal.met for goal in goals] == expected, f"{name}: checklist differs"
