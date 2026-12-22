@@ -7,6 +7,10 @@ retirement month, with **nothing** fitted or supplied, and compares all of it �
 the asset chart, the income and expense charts (a closed decomposition of every
 shekel in and out, notes/16), and net worth — in every month to age 81.
 
+The reference began settling tax once a year in December 2026 (notes/19). A
+fixture recorded before that is compared up to the first month the two rules
+part; one recorded since is compared to the end (`parity.comparable_months`).
+
 One replay per fixture serves every assertion about it; the corpus is a couple
 of thousand runs, and replaying each once per module is what used to dominate
 the suite's time.
@@ -31,34 +35,17 @@ RELATIVE_TARGET = 0.001
 """The acceptance bar: no run may be off by more than 0.1% of its peak net worth
 on any series in any month — known gaps included."""
 
-LOTS = "synthetic FIFO/LIFO lot history: tens of shekels on 8-24M portfolios (notes/13)"
-CURVE = "coverage curve y(x) interpolated between its measured points"
-RESIDUE = "multi-feature residue under 0.1%, not yet traced"
+RESIDUE = "multi-feature residue well under 0.1%, not yet traced"
 
 KNOWN_GAPS: dict[str, tuple[float, str]] = {
-    "cp6_g108_e20k": (22, RESIDUE),  # 0.0005%
-    "cx1_000": (1404, RESIDUE),  # 0.0101%
-    "cx1_020": (36, RESIDUE),  # 0.0013%
-    "cx1_035": (1192, RESIDUE),  # 0.0183%
-    "cx2_001": (295, RESIDUE),  # 0.0034%
-    "cx2_002": (1239, RESIDUE),  # 0.0120%
-    "cx2_021": (85, RESIDUE),  # 0.0006%
-    "cx2_025": (5459, RESIDUE),  # 0.0460%
-    "cx2_033": (263, RESIDUE),  # 0.0027%
+    "cx1_000": (1302, RESIDUE),  # 0.0095%
+    "cx2_021": (63, RESIDUE),  # 0.0005%
+    "cx2_033": (235, RESIDUE),  # 0.0024%
     "cx2_037": (29, RESIDUE),  # 0.0002%
-    "cx2_041": (898, RESIDUE),  # 0.0231%
-    "cx2_042": (130, RESIDUE),  # 0.0011%
+    "cx2_041": (621, RESIDUE),  # 0.0159%
+    "cx2_042": (93, RESIDUE),  # 0.0008%
     "cx2_044": (73, RESIDUE),  # 0.0009%
-    "lt2_fifo_p90": (27, LOTS),  # 0.0002%
-    "lt2_lifo_p20": (22, LOTS),  # 0.0002%
-    "lt2_lifo_p50": (22, LOTS),  # 0.0002%
-    "lt2_lifo_p70": (29, LOTS),  # 0.0002%
-    "lt2_lifo_p70_big": (34, LOTS),  # 0.0001%
-    "lt2_lifo_p70_fee": (22, LOTS),  # 0.0002%
-    "lt2_lifo_p70_r8": (38, LOTS),  # 0.0003%
-    "lt2_lifo_p90": (29, LOTS),  # 0.0002%
-    "tx2_couple_nostack": (46, RESIDUE),  # 0.0003%
-    "tx2_couple_stack": (75, RESIDUE),  # 0.0004%
+    "tx2_couple_stack": (54, RESIDUE),  # 0.0003%
 }
 """Runs outside their tolerance, each bounded and named.
 

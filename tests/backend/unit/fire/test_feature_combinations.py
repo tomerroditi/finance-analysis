@@ -169,7 +169,7 @@ class TestEverythingAtOnce:
             seen.update(k for k, v in record.expenses.items() if v)
         for key in ("work", "one_time", "cash", "state_pension", "state_pension_partner",
                     "recognised", "entitling", "recognised_partner", "entitling_partner",
-                    "living", "loans", "unplanned"):
+                    "living", "loans", "unplanned", "tax_refund"):
             assert key in seen, f"{key} never moved"
         assert any(k.startswith("portfolio") for k in seen)
         assert any(k.startswith("deposit_portfolio") for k in seen)

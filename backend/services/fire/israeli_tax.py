@@ -30,25 +30,39 @@ CREDIT_POINT_MONTHLY_VALUE = 242.0
 MONTHLY_CREDIT = CREDIT_POINTS * CREDIT_POINT_MONTHLY_VALUE
 
 CAPITAL_GAINS_FLAT_RATE = 0.25
-"""Flat CGT rate, and the ceiling on the marginal-rate treatment after 60."""
+"""Withheld from the gain in every portfolio sale, at any age, and the ceiling on
+what the yearly settlement charges on it (settlement.py)."""
 
 MARGINAL_TREATMENT_AGE = 60.0
-"""From this age the reference stops applying the flat rate and taxes gains as
-ordinary income instead — usually a *reduction*, and zero for modest
-withdrawals, which is why it can look like an exemption."""
+"""From this age the settlement taxes the year's gains on the income brackets
+when that is less than the flat rate — usually nothing for modest withdrawals,
+which is why it can look like an exemption."""
+
+SETTLEMENT_SURTAX_THRESHOLD = 720_000.0
+SETTLEMENT_SURTAX_RATE = 0.03
+SETTLEMENT_GAINS_SURTAX_RATE = 0.02
+"""The yearly settlement charges the surtax on top of the bracket table's own top
+row, above a rounder threshold: 3% of everything taxable past 720,000, and 2%
+more of the gains alone past the same 720,000 (notes/19)."""
 
 STATUTORY_AGE_MONTHLY_EXEMPTION = 6_110.0
 """Additional monthly exemption from the statutory pension age (notes/05)."""
 
 
-def annual_tax(annual_income: float) -> float:
-    """Bracket tax on an annual income, before credit points."""
+def annual_tax(income: float, months: int = 12) -> float:
+    """Bracket tax on a year's income, before credit points.
+
+    `months` shorter than twelve narrows every bracket in proportion, which is
+    how the year a plan starts in is priced. A negative income is a negative
+    tax at the lowest rate, as the reference has it (settlement.py).
+    """
     tax = 0.0
     previous = 0.0
-    for ceiling, rate in ANNUAL_BRACKETS:
-        if annual_income <= previous:
+    for full_ceiling, rate in ANNUAL_BRACKETS:
+        ceiling = full_ceiling * months / 12
+        tax += (min(income, ceiling) - previous) * rate
+        if income <= ceiling:
             break
-        tax += (min(annual_income, ceiling) - previous) * rate
         previous = ceiling
     return tax
 
@@ -59,38 +73,9 @@ def monthly_income_tax(monthly_income: float, exemption: float = 0.0) -> float:
     return max(annual_tax(taxable * 12) / 12 - MONTHLY_CREDIT, 0.0)
 
 
-def capital_gains_tax(
-    gain: float,
-    age: float,
-    statutory_age: int,
-    taxable_income: float = 0.0,
-    exemption: float = STATUTORY_AGE_MONTHLY_EXEMPTION,
-    base_tax: float | None = None,
-) -> float:
-    """Tax on a realised monthly capital gain.
-
-    Below 60 the flat 25% applies. From 60 the gain is taxed as ordinary
-    income instead, capped at the flat rate — and from the statutory pension
-    age the monthly `exemption` applies on top (smaller once severance has
-    been taken tax-free, `cx2_035`). `base_tax` is the tax on `taxable_income`
-    alone, for a caller pricing many gains on the same income
-    (`stacked_base_tax`).
-    """
-    if gain <= 0:
-        return 0.0
-    flat = CAPITAL_GAINS_FLAT_RATE * gain
-    if age <= MARGINAL_TREATMENT_AGE:
-        return flat
-    exemption = exemption if age > statutory_age else 0.0
-    if base_tax is None:
-        base_tax = monthly_income_tax(taxable_income, exemption)
-    stacked = monthly_income_tax(taxable_income + gain, exemption) - base_tax
-    return min(flat, stacked)
-
-
-def stacked_base_tax(
-    age: float, statutory_age: int, taxable_income: float, exemption: float
-) -> float:
-    """Return the `base_tax` `capital_gains_tax` would compute for these arguments."""
-    exemption = exemption if age > statutory_age else 0.0
-    return monthly_income_tax(taxable_income, exemption)
+def settled_surtax(taxable: float, gains: float, months: int = 12) -> float:
+    """Surtax the January settlement adds on a year's taxable income and gains."""
+    threshold = SETTLEMENT_SURTAX_THRESHOLD * months / 12
+    return SETTLEMENT_SURTAX_RATE * max(
+        taxable - threshold, 0.0
+    ) + SETTLEMENT_GAINS_SURTAX_RATE * max(gains - threshold, 0.0)
