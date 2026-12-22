@@ -154,12 +154,20 @@ class TestAssetCards:
 
     @pytest.mark.parametrize("name", _cards())
     def test_both_cards_match(self, name):
-        """Every asset class, in both snapshots, to the agora."""
+        """Every asset class, in both snapshots, to the agora.
+
+        The retirement card of an older answer is compared only when no tax had
+        yet been settled by then: a plan selling while still working holds less
+        or more at retirement under the present rule.
+        """
         fixture, result = _run(name)
+        same_rule = parity.comparable_months(fixture, result)
         snapshots = {snapshot.label: snapshot for snapshot in result.snapshots()}
         for key, label in (("assetspie0", "now"), ("assetspie1", "retirement")):
             pie = fixture["charts"].get(key)
             if not pie or label not in snapshots:
+                continue
+            if label == "retirement" and result.retire_index > same_rule:
                 continue
             snapshot = snapshots[label]
             drawn = dict(zip(pie["labels"], pie["datasets"][0]["data"]))
