@@ -1,3 +1,9 @@
+## v2.22.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: search the recent transactions card (#493)
+
 ## v2.21.1 (2026-12-22)
 
 ### Fix
