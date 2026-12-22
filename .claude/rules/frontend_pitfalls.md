@@ -493,6 +493,13 @@ Two things stay exempt, and the scan knows both:
 what happens once the inner scroller is exhausted, not whether the gesture was
 taken in the first place.
 
+A capped list that fills a phone's screen leaves nowhere to scroll the page
+from. Put `<PageScrollEdges />` (`components/common/PageScrollEdges.tsx`)
+beside the scroll region, inside a `relative isolate` wrapper: on touch phones
+the outer 60px of each side of the screen scrolls the page, the middle scrolls
+the list, and taps pass through to the row. The transactions feed uses it.
+The strips must stay *outside* the scroller — inside it they would scroll it.
+
 Enforced by `frontend/src/cappedScrollRegions.test.ts` (a source scan, runs in
 `npm test`), with the behavioural half in `e2e/savings-goals.spec.ts`.
 

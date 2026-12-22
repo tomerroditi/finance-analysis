@@ -86,6 +86,7 @@ import i18n from "../../i18n";
 import { usePendingRows } from "../../hooks/usePendingRows";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { useScrollCap } from "../../hooks/useScrollCap";
+import { PageScrollEdges } from "../common/PageScrollEdges";
 import { ForwardArrow } from "../common/ForwardArrow";
 
 function formatTransactionDate(dateStr: string): string {
@@ -610,6 +611,7 @@ export function RecentTransactionsFeed({
         </div>
       </div>
 
+      <div className="relative isolate">
       <div
         ref={feedRef}
         {...(fullPage ? {} : { "data-scroll-root": "" })}
@@ -1113,6 +1115,8 @@ export function RecentTransactionsFeed({
             </div>
           </div>
         )}
+      </div>
+      {feedCapped && <PageScrollEdges />}
       </div>
 
       {/* Split Transaction Modal */}
