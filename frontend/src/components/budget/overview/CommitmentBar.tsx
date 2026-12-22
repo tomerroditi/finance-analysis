@@ -52,12 +52,11 @@ interface CommitmentBarProps {
   overview: BudgetOverview;
   /** Bar thickness in pixels. */
   height?: number;
-  /** Drop the per-segment sub-line, for the narrow dashboard card. */
+  /** One row per segment, amounts in a column, for the narrow dashboard card. */
   compact?: boolean;
   /**
-   * Hide the "free to spend" legend entry. The card states that figure in the
-   * chip beside its total, so repeating it there costs a whole legend row for
-   * nothing.
+   * Hide the "free to spend" legend entry, for a host whose headline already
+   * states that figure.
    */
   hideFreeInLegend?: boolean;
 }
@@ -203,30 +202,46 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
         )}
       </span>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(158px,1fr))] gap-x-4 gap-y-2.5 mt-2.5">
-        {legend.map((segment) => (
-          <div key={segment.key} className="flex items-start gap-2 min-w-0">
-            <Swatch style={segment.style} />
-            <div className="flex flex-col gap-px min-w-0">
-              {/* Wraps: a long label beside a five-digit amount is wider than
-                  a phone's half-card column, and pushed the card sideways. */}
-              <span className="flex flex-wrap items-baseline gap-x-1.5">
-                <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
-                  {segment.label}
-                </span>
-                <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
-                  {formatCurrency(segment.amount)}
-                </span>
+      {compact ? (
+        <div className="flex flex-col gap-1.5 mt-3">
+          {legend.map((segment) => (
+            <div key={segment.key} className="flex items-start gap-2">
+              <Swatch style={segment.style} />
+              <span className="flex-1 min-w-0 text-xs text-[var(--text-muted)]">
+                {segment.label}
               </span>
-              {!compact && segment.sub && (
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {segment.sub}
-                </span>
-              )}
+              <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
+                {formatCurrency(segment.amount)}
+              </span>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(158px,1fr))] gap-x-4 gap-y-2.5 mt-2.5">
+          {legend.map((segment) => (
+            <div key={segment.key} className="flex items-start gap-2 min-w-0">
+              <Swatch style={segment.style} />
+              <div className="flex flex-col gap-px min-w-0">
+                {/* Wraps: a long label beside a five-digit amount is wider than
+                    a phone's half-card column, and pushed the card sideways. */}
+                <span className="flex flex-wrap items-baseline gap-x-1.5">
+                  <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
+                    {segment.label}
+                  </span>
+                  <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
+                    {formatCurrency(segment.amount)}
+                  </span>
+                </span>
+                {segment.sub && (
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {segment.sub}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
