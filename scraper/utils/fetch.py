@@ -7,8 +7,13 @@ import httpx
 from playwright.async_api import Page
 
 from scraper.exceptions import AutomationBlockedError, ErrorType, ScraperError
+from scraper.utils.waiting import random_delay
 
 logger = logging.getLogger(__name__)
+
+# Pauses before each repeat of a request that got no usable reply. The second
+# is long because the usual cause is a rate limit, which a quick repeat feeds.
+_RETRY_DELAYS_SECONDS = (5.0, 15.0)
 
 JSON_CONTENT_TYPE = "application/json"
 
@@ -248,6 +253,48 @@ async def fetch_get_within_page(
                 ErrorType.GENERIC,
             )
         return None
+
+
+async def fetch_get_with_retry(page: Page, url: str) -> Any:
+    """GET a reply the scrape cannot do without, repeating a failed request.
+
+    For the month-by-month card providers: a month that got no reply is not a
+    month without charges. Passing it off as one records the scrape as a
+    success, and the next window starts after the charges that were lost.
+
+    Parameters
+    ----------
+    page : Page
+        The Playwright browser page.
+    url : str
+        The address to fetch.
+
+    Returns
+    -------
+    Any
+        The parsed JSON reply, never None.
+
+    Raises
+    ------
+    AutomationBlockedError
+        If the provider still answers with an anti-automation block.
+    ScraperError
+        If the request still fails, or its reply is empty or not JSON.
+    """
+    for delay in _RETRY_DELAYS_SECONDS:
+        try:
+            reply = await fetch_get_within_page(page, url)
+        except ScraperError as exc:
+            logger.warning("Data request failed; repeating it: %s", exc)
+        else:
+            if reply is not None:
+                return reply
+            logger.warning("Empty reply to a data request; repeating it")
+        await random_delay(delay, delay * 1.5)
+    reply = await fetch_get_within_page(page, url)
+    if reply is None:
+        raise ScraperError(f"Empty reply to a data request, url: {url}")
+    return reply
 
 
 async def fetch_post_within_page(

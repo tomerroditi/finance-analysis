@@ -466,6 +466,21 @@ class TestYearlyProjectCategoryExclusion:
             svc.update_rule(rid, category="Renovation", tags=["Materials"])
 
 
+    def test_a_rule_older_than_the_project_can_still_be_edited(self, db_session):
+        """An overlap that already exists does not freeze the rule's amount."""
+        from backend.services.budget import ProjectBudgetService, YearlyBudgetService
+
+        svc = YearlyBudgetService(db_session)
+        svc.create_rule("Reno Y", 3000.0, "Renovation", ["Materials"], 2026)
+        ProjectBudgetService(db_session).budget_repository.add(
+            "Total Budget", 5000.0, "Renovation", "all_tags", None, None, period_type="project")
+        rid = int(svc.get_year_rules(2026).iloc[0]["id"])
+
+        svc.update_rule(rid, amount=4000.0)
+
+        assert svc.get_year_rules(2026).iloc[0]["amount"] == 4000.0
+
+
 class TestClosingAYearlyRule:
     """A settled yearly envelope is retired, not deleted."""
 

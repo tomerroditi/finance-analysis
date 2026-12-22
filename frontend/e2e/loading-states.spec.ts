@@ -74,4 +74,28 @@ test.describe("Loading states", () => {
     await expect(page.getByTestId("loading-spinner")).toHaveCount(0);
     await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
   });
+
+  test("a card whose read failed says so, and 'Try Again' loads it", async ({ page }) => {
+    const failing = "**/api/analytics/net-worth-over-time*";
+    await page.route(failing, (route) =>
+      route.fulfill({ status: 500, json: { detail: "Internal server error" } }),
+    );
+    await navigateTo(page, "/");
+
+    const card = page.locator('[data-card-id="net_worth"]');
+    await expect(card).toBeVisible({ timeout: 45_000 });
+    await card.scrollIntoViewIfNeeded();
+    // The read is asked for twice before it counts as failed.
+    const failure = card.getByTestId("load-error");
+    await expect(failure).toBeVisible({ timeout: 15_000 });
+    await expect(card.getByText(/No net worth data/i)).toHaveCount(0);
+    await expect(card.getByTestId("loading-spinner")).toHaveCount(0);
+
+    await page.unroute(failing);
+    await failure.getByRole("button", { name: "Try Again" }).click();
+    await expect(card.locator(".recharts-wrapper").first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(failure).toHaveCount(0);
+  });
 });

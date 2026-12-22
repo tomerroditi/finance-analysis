@@ -678,6 +678,7 @@ test.describe("Income & Expenses dashboard card", () => {
         json: [
           { month: "2026-08", categories: { Loan: 5823, Food: 946, Shopping: -1000 } },
           { month: "2026-09", categories: { Food: 1000, Rent: 3000 } },
+          { month: "2026-10", categories: { Food: 200, Shopping: -900 } },
         ],
       }),
     );
@@ -710,6 +711,16 @@ test.describe("Income & Expenses dashboard card", () => {
     const september = card.locator('[data-testid="composition-row"][data-month="2026-09"]');
     await expect(september).toContainText("4,000");
     await expect(september.getByTestId("composition-credit")).toHaveCount(0);
+
+    // A month whose refunds outran all its spending has an empty meter. Its
+    // width used to come out negative, which the browser drops, so the month
+    // that cost the least was drawn as a full bar.
+    const october = card.locator('[data-testid="composition-row"][data-month="2026-10"]');
+    await expect(october).toContainText("-700");
+    const meterWidth = (row: typeof october) =>
+      row.getByTestId("composition-meter").evaluate((el) => el.getBoundingClientRect().width);
+    expect(await meterWidth(october)).toBe(0);
+    expect(await meterWidth(september)).toBeGreaterThan(0);
   });
 
   // Its own test on purpose: it needs Hebrew seeded before the app boots, so

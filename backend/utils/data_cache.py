@@ -114,6 +114,24 @@ def _version(path: str) -> _Version:
     return (counter, *fingerprint)
 
 
+def current_version(db: Session) -> _Version:
+    """Return the invalidation token of the database a session is bound to.
+
+    Parameters
+    ----------
+    db : Session
+        The session whose database to version.
+
+    Returns
+    -------
+    tuple
+        A token that changes whenever the data could have (see
+        :func:`_version`). An in-memory database is versioned by the write
+        counter alone.
+    """
+    return _version(_db_path(db))
+
+
 def _has_pending_state(db: Session) -> bool:
     """Whether the session holds uncommitted ORM changes.
 

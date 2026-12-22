@@ -435,7 +435,7 @@ class MonthlyBudgetService(BudgetService):
             # headroom no rule claims) and the actual (it drops the
             # "Other Expenses" catch-all).
             total = next(
-                (item for item in view if item["rule"][NAME] == TOTAL_BUDGET),
+                (item for item in view if item["rule"][CATEGORY] == TOTAL_BUDGET),
                 None,
             )
 
@@ -462,7 +462,7 @@ class MonthlyBudgetService(BudgetService):
             # monthly pool cost against a zero budget, so the history reaches
             # back past the first month anyone set a budget.
             actual = (
-                abs(total.get("current_amount") or 0)
+                max(total.get("current_amount") or 0, 0)
                 if total
                 else max(
                     ledger.spent(
@@ -830,9 +830,7 @@ class MonthlyBudgetService(BudgetService):
             {
                 "category": str(project_name),
                 "spent": ledger.spent(group),
-                "transactions": ledger.transaction_records(
-                    group.where(pd.notnull(group), None)
-                ),
+                "transactions": ledger.transaction_records(group),
             }
             for project_name, group in project_txns.groupby(
                 TransactionsTableFields.CATEGORY.value

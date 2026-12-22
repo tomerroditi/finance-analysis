@@ -55,6 +55,21 @@ test.describe("Liabilities loan types", () => {
       await expect(card.getByText("Prime-Linked")).toBeVisible();
       await expect(card.getByText(/Prime-0\.5%/)).toBeVisible();
       await expect(card.getByText(/% interest/)).toBeVisible();
+
+      // --- Emptying the lender clears it, on the card and on the server ---
+      await expect(card.getByText("E2E Bank")).toBeVisible();
+      await card.getByTitle("Edit").click();
+      const dialog = page.getByRole("dialog", { name: "Edit Liability" });
+      await dialog.getByRole("textbox").nth(1).fill("");
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(card.getByText("E2E Bank")).toHaveCount(0);
+      const saved = await request.get(`${API_BASE}/liabilities/`, {
+        headers: DEMO_HEADERS,
+      });
+      expect(
+        (await saved.json()).find((l: { name: string }) => l.name === "E2E Prime Loan").lender,
+      ).toBeNull();
     } finally {
       const list = await request.get(`${API_BASE}/liabilities/`, {
         headers: DEMO_HEADERS,

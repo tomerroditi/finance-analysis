@@ -211,6 +211,36 @@ class TestCommitments:
         assert [c["label"] for c in result["charges_due"]] == ["ELECTRIC CO"]
         assert result["free_to_spend"] == pytest.approx(20000.0 - 1000.0 - 780.0)
 
+    @pytest.mark.parametrize(
+        "yearly_year, committed", [(2026, 0.0), (2025, 780.0)], ids=["this-year", "last-year"]
+    )
+    def test_a_charge_a_yearly_envelope_pays_is_not_held_back(
+        self, db_session, frozen_today, yearly_year, committed
+    ):
+        """The monthly budget does not set money aside for another pool's bill.
+
+        Last year's envelope covers none of this year's charges, so there the
+        bill is the monthly pool's again.
+        """
+        MonthlyBudgetService(db_session).create_rule(
+            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
+        )
+        YearlyBudgetService(db_session).create_rule(
+            "Power", 10000.0, "Household", ["Utilities"], yearly_year
+        )
+        for seen in ("2025-12-22", "2026-01-22", "2026-02-22"):
+            _seed(
+                db_session, seen, "Household", "Utilities", -780.0,
+                description="ELECTRIC CO",
+            )
+        _confirm_recurring(db_session)
+
+        result = BudgetOverviewService(db_session).get_overview(2026, 3)
+
+        assert result["committed_remaining"] == committed
+        assert len(result["charges_due"]) == (1 if committed else 0)
+        assert result["free_to_spend"] == pytest.approx(20000.0 - committed)
+
     def test_a_bill_a_stale_sync_has_not_shown_is_still_committed(
         self, db_session, frozen_today, monkeypatch
     ):

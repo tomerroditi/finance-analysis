@@ -16,7 +16,6 @@ export interface ProjectSpendingItem {
 interface ProjectsThisMonthSummaryProps {
   projects: ProjectSpendingItem[];
   onViewAll: () => void;
-  onTransactionUpdated?: () => void;
 }
 
 /**
@@ -32,7 +31,6 @@ interface ProjectsThisMonthSummaryProps {
 export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> = ({
   projects,
   onViewAll,
-  onTransactionUpdated,
 }) => {
   const { t } = useTranslation();
   const isRtl = i18n.language === "he";
@@ -91,11 +89,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
 
               {isOpen && (
                 <div className="px-3 pb-3">
-                  <TransactionCollapsibleList
-                    transactions={transactions}
-                    isOpen
-                    onTransactionUpdated={onTransactionUpdated}
-                  />
+                  <TransactionCollapsibleList transactions={transactions} isOpen />
                 </div>
               )}
             </div>

@@ -76,6 +76,13 @@ told twice (`SplitTransactionModal`, `TransactionEditorModal`, the delete in
 `onError` that shows nothing is a bug: either show something or drop the
 `onError` and let the cache speak.
 
+**Why it was refused.** A refusal the user can act on (a category still used
+by a rule, a duplicate name) comes back as a sentence in `detail`.
+`serverMessage(error)` (`utils/serverMessage.ts`) returns it, or `undefined`
+when the server said nothing readable, so the pattern is
+`serverMessage(error) ?? t("…failed")`. The sentence is in English; put it
+under a translated title.
+
 ## Writes that wait
 
 The control that fires the write is a **`PendingButton`**

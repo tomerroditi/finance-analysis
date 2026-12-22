@@ -50,6 +50,10 @@ SUPERSEDED_INSURANCE_PROVIDERS = {"hafenix": "mislaka"}
 # ``scraper.providers.insurances.mislaka.CLEARING_HOUSE_REPORTS``).
 CLEARING_HOUSE_REPORTS_EXTRA = "clearing_house_reports"
 
+# ``ScrapingResult.extras`` flag a scraper raises when it could not read the
+# provider's pending charges, so their absence says nothing about them.
+PENDING_INCOMPLETE_EXTRA = "pending_incomplete"
+
 
 class Services(Enum):
     """Enum defining the types of financial services supported by the application.

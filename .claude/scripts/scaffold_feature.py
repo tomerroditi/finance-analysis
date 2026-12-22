@@ -373,7 +373,7 @@ def scaffold_feature(feature_name: str, output_dir: Path) -> None:
             continue
 
         filepath.parent.mkdir(parents=True, exist_ok=True)
-        filepath.write_text(content)
+        filepath.write_text(content, encoding="utf-8")
         print(f"  Created: {filepath}")
 
     print(generate_instructions(names))

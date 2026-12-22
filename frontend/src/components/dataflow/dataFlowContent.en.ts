@@ -47,7 +47,7 @@ const content: DataFlowContent = {
     "balance-mgmt": { title: "Balance Management", desc: "Bank balance entry (post-scrape), cash envelope CRUD. Triggers prior wealth recalculation." },
     "cat-mgmt": { title: "Category & Rules", desc: "Create/rename/delete categories and tags. Manage tagging rules. Changes cascade to all transactions." },
     "analysis-svc": { title: "Analysis", desc: "Overview, income/expenses, net balance, net worth, income by source, heatmap." },
-    "forecast-svc": { title: "Cash-Flow Forecast", desc: "Projects month end from trend + month-to-date. Safe-to-spend nets out committed charges." },
+    "forecast-svc": { title: "Cash-Flow Forecast", desc: "Projects month end from what has happened, what is still due and a typical month. Safe-to-spend nets out committed charges." },
     "recurring-svc": { title: "Recurring Detection", desc: "Finds commitments on cadence, regularity and amount stability. Scores each with a confidence." },
     "insights-svc": { title: "Insights", desc: "Only what the budget does not already explain \u2014 spikes, pace, big charges, repriced subscriptions." },
     "budget-svc": { title: "Budget", desc: "Budget vs actual across monthly, yearly and project rules. Fixed/variable split, alerts." },
@@ -57,7 +57,7 @@ const content: DataFlowContent = {
     "rates-svc": { title: "Rates", desc: "Bank of Israel key-rate history \u2192 prime. Re-prices prime-linked loans and savings at each step." },
     "retire-svc": { title: "Retirement", desc: "The user's early-retirement plan, filled from tracked data and run month by month through a clone of the reference calculator." },
     "onboarding-page": { title: "Onboarding", desc: "First-run gate \u2014 connect an account or add data before the app opens." },
-    dashboard: { title: "Dashboard", desc: "Reorderable, hideable cards: forecast, insights, budget, recurring, goals, net worth, heatmap\u2026" },
+    dashboard: { title: "Dashboard", desc: "Reorderable, hideable cards: forecast, insights, budget, recurring, goals, net worth, spending calendar\u2026" },
     "txn-page": { title: "Transactions", desc: "Filterable table, inline tagging, splits, bulk ops, refunds, budget-month override." },
     "budget-page": { title: "Budget", desc: "Overview, monthly, yearly and project tabs. Savings goals section, alerts, freshness badge." },
     "categories-page": { title: "Categories", desc: "Category/tag management, drag-and-drop reorder, tagging rules." },
@@ -288,8 +288,8 @@ const content: DataFlowContent = {
       sections: [
         { heading: "Resolution Order", items: ["1. Latest snapshot on/before today \u2192 use it", "2. No snapshots \u2192 fallback to \u2212sum(transactions)"] },
         { heading: "Sources", items: ["manual \u2014 user-entered, wins over the others", "calculated \u2014 daily compounding for fixed and prime-linked rates", "scraped \u2014 live Keren Hishtalmut policy values"] },
-        { heading: "Closing", text: "Closing auto-creates a 0-balance snapshot on the last transaction date \u2014 not the closure date." },
-        { heading: "The Closing Zero Follows", text: "A withdrawal that lands after the close would otherwise be carried past that zero and value the fund below zero in net worth. Every write path that can add, re-date or retag a transaction re-aligns closed investments." },
+        { heading: "Closing", text: "A closed investment is worth zero from its last transaction date, or its newest snapshot if that is later \u2014 not from the day it was closed." },
+        { heading: "The Closing Zero Follows", text: "The zero is worked out on every read and never stored, so a withdrawal that lands after the close simply moves it. Reopening the investment takes it away." },
       ],
     },
     "meta-tables": {
@@ -332,7 +332,7 @@ const content: DataFlowContent = {
     "forecast-svc": {
       title: "Cash-Flow Forecast", tag: "Safe To Spend",
       sections: [
-        { heading: "How It Projects", items: ["Month-to-date actuals + a trend estimate for the days that are left", "Expense trend: rolling 3-month average, falling back to 6 or 12 when sparse", "Income trend: the average of the last 3 complete months", "The projection never dips below money already spent"] },
+        { heading: "How It Projects", items: ["Month-to-date actuals, plus what is still due, plus an estimate for the days no sync has covered", "Expenses: confirmed recurring charges on their own due dates, everything else at the median of the last 6 complete months", "Income: what the detected income streams still owe this month \u2014 the 6-month median only when there are none", "The projection never dips below money already spent"] },
         { heading: "Safe To Spend", text: "expected income \u2212 actual expenses \u2212 committed remaining, floored at zero, and also given per remaining day. Committed remaining is the confirmed recurring charges still due before month end \u2014 the rent that has not left yet is not spending money." },
         { heading: "Outputs", items: ["Projected month-end bank balance and net", "A per-day trajectory: actual up to today, projected after", "The trend baselines themselves, so the number can be argued with"] },
       ],
@@ -412,9 +412,9 @@ const content: DataFlowContent = {
       ],
     },
     dashboard: {
-      title: "Dashboard", tag: "14 Cards",
+      title: "Dashboard", tag: "11 Cards",
       sections: [
-        { heading: "Cards", items: ["This-month forecast and safe-to-spend", "Insights strip \u2014 dismissible, deduplicated against the other cards", "Budget, recurring charges, savings goals, pending refunds", "Net worth, income vs expenses, income by source, category breakdown, spending heatmap, cash flow, early retirement"] },
+        { heading: "Cards", items: ["This-month forecast and safe-to-spend", "Insights strip \u2014 dismissible, deduplicated against the other cards", "Budget, recent transactions, recurring charges, savings goals, pending refunds", "Spending calendar, income & expenses (by source and by category too), net worth, early retirement"] },
         { heading: "Your Layout, Your Browser", text: "Card order and which cards are hidden is a per-browser preference. The pinned KPI header stays put; everything below it can be reordered or hidden from Settings \u2192 Dashboard." },
         { heading: "No Card Repeats Another", text: "The insights strip drops its pace cards while the forecast card is on screen, and its recurring cards while the recurring card is \u2014 which cards are visible is a browser-local preference the backend cannot see, so the strip does that filtering itself." },
       ],
@@ -609,7 +609,7 @@ const content: DataFlowContent = {
   ],
 
   callouts: [
-    { title: "Auto-sync from Israeli banks and credit cards.", text: "Connect your accounts once and let the app handle the rest \u2014 17 bank providers and 6 credit card providers supported, with 2FA out of the box. Credentials live in your OS keyring, never in plain text." },
+    { title: "Auto-sync from Israeli banks and credit cards.", text: "Connect your accounts once and let the app handle the rest \u2014 12 bank providers, 6 credit card providers and a pension provider supported, with 2FA out of the box. Credentials live in your OS keyring, never in plain text." },
     { title: "Categories that travel with your data.", text: "Rename a category and every transaction, split, rule, and budget updates automatically. Drag-and-drop to reorder. Custom tags inside each category give you finer control without cluttering the top level." },
     { title: "Net worth, cash flow, and FIRE projections.", text: "See where every shekel goes by category and income source, watch your net worth trend over time, and run early-retirement scenarios with the built-in FIRE calculator \u2014 all from the same data." },
     { title: "Try everything without risk via Demo Mode.", text: "Open Settings from the sidebar and toggle demo mode to switch to an isolated database with realistic sample data. Explore every feature, click every button, then switch back when you're done. Your real finances stay untouched." },

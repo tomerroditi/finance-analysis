@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from backend.constants.budget import ALL_TAGS
+from backend.constants.dates import MAX_YEAR, MIN_YEAR
 from backend.errors import EntityNotFoundException, ValidationException
 from backend.models.savings_goal import (
     ENTRY_CLOSE,
@@ -29,6 +30,18 @@ from backend.repositories.split_transactions_repository import (
 )
 from backend.services.savings_goals.claims import rules_overlap
 from backend.services.savings_goals.common import ROUNDING_EPSILON, month_key, month_str
+
+
+def _check_year(year: int, field_name: str) -> None:
+    """Reject a year outside the calendar bounds.
+
+    The ledger replays every month from the earliest one a goal names, so one
+    mistyped year would stretch it over centuries.
+    """
+    if not MIN_YEAR <= year <= MAX_YEAR:
+        raise ValidationException(
+            f"{field_name} must be between {MIN_YEAR} and {MAX_YEAR}"
+        )
 
 
 class GoalCrudMixin:
@@ -56,8 +69,9 @@ class GoalCrudMixin:
         Raises
         ------
         ValidationException
-            If ``start_month`` is not a parseable ``YYYY-MM`` string, or its
-            saved-into rule claims income another goal already claims.
+            If ``start_month`` is not a ``YYYY-MM`` string between
+            ``MIN_YEAR`` and ``MAX_YEAR``, or its saved-into rule claims
+            income another goal already claims.
         """
         self._validate_income_claims(None, fields)
         fields.setdefault("priority", self.repo.next_priority())
@@ -96,8 +110,9 @@ class GoalCrudMixin:
         EntityNotFoundException
             If the goal does not exist.
         ValidationException
-            If ``start_month`` is not a parseable ``YYYY-MM`` string, or its
-            saved-into rule would claim income another goal already claims.
+            If ``start_month`` is not a ``YYYY-MM`` string between
+            ``MIN_YEAR`` and ``MAX_YEAR``, or its saved-into rule would claim
+            income another goal already claims.
         """
         if "start_month" in fields:
             self._validate_month(fields["start_month"], "start_month")
@@ -266,6 +281,10 @@ class GoalCrudMixin:
     def delete_entry(self, entry_id: int) -> list[dict[str, Any]]:
         """Undo one entry.
 
+        Money put in can only be undone while the goal still holds it: once
+        some was taken out again, undoing the deposit alone would leave a goal
+        with no income of its own holding less than nothing.
+
         Parameters
         ----------
         entry_id : int
@@ -280,7 +299,23 @@ class GoalCrudMixin:
         ------
         EntityNotFoundException
             If the entry does not exist.
+        ValidationException
+            If the goal is closed, or its money was already taken out again.
         """
+        entry = self.repo.get_entry(entry_id)
+        if entry is None:
+            raise EntityNotFoundException(f"Savings goal entry {entry_id} not found")
+        goal = self._require(entry.goal_id)
+        if goal.status == GOAL_STATUS_CLOSED:
+            raise ValidationException("Reopen the goal to undo its entries")
+        if goal.id not in self._goals_owning_income():
+            before = self._state_of(goal).balance
+            after = self._compute_ledger(without_entry=entry_id).states[goal.id].balance
+            if after < min(before, 0.0) - ROUNDING_EPSILON:
+                raise ValidationException(
+                    f"{-after:,.2f} of this money was already taken out of "
+                    f"{goal.name!r}. Undo that withdrawal first."
+                )
         self.repo.delete_entry(entry_id)
         return self._after_write()
 
@@ -522,11 +557,15 @@ class GoalCrudMixin:
 
     @staticmethod
     def _validate_month(value: object, field_name: str) -> None:
-        """Reject a month string that does not parse."""
-        if value is not None and month_key(value) is None:
+        """Reject a month string that does not parse or lies outside the calendar bounds."""
+        if value is None:
+            return
+        key = month_key(value)
+        if key is None:
             raise ValidationException(
                 f"{field_name} must look like 'YYYY-MM', got {value!r}"
             )
+        _check_year(key[0], field_name)
 
     @staticmethod
     def _validate_date(value: str | None) -> str:
@@ -534,8 +573,10 @@ class GoalCrudMixin:
         if value is None:
             return date.today().isoformat()
         try:
-            return date.fromisoformat(str(value)[:10]).isoformat()
+            parsed = date.fromisoformat(str(value)[:10])
         except ValueError:
             raise ValidationException(
                 f"date must look like 'YYYY-MM-DD', got {value!r}"
             ) from None
+        _check_year(parsed.year, "date")
+        return parsed.isoformat()

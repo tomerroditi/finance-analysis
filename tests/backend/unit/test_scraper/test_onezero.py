@@ -13,6 +13,7 @@ from scraper.base.base_scraper import (
     OtpCanceledError,
     ScraperOptions,
 )
+from scraper.exceptions import AutomationBlockedError
 from scraper.models.result import LoginResult
 from scraper.providers.banks import onezero
 from scraper.providers.banks.onezero import IDENTITY_SERVER_URL, OneZeroScraper
@@ -69,6 +70,14 @@ class TestRefreshedOtpToken:
         assert scraper.refreshed_otp_long_term_token is None
 
 
+def _http_error(status: int) -> httpx.HTTPStatusError:
+    """Build the error an HTTP reply with ``status`` raises."""
+    request = httpx.Request("POST", "https://identity.example.invalid")
+    return httpx.HTTPStatusError(
+        f"HTTP {status}", request=request, response=httpx.Response(status)
+    )
+
+
 class TestStoredTokenFallback:
     """A rejected stored token falls back to the SMS flow once."""
 
@@ -87,7 +96,19 @@ class TestStoredTokenFallback:
         scraper.on_otp_request = on_otp
         return scraper
 
-    def test_rejected_token_asks_for_a_code_and_records_the_new_token(self):
+    @pytest.mark.parametrize(
+        "rejection",
+        [
+            _http_error(400),
+            _http_error(401),
+            _http_error(403),
+            onezero.OneZeroReplyError("API error — no resultData in response"),
+        ],
+        ids=["http-400", "http-401", "http-403", "no-token-in-reply"],
+    )
+    def test_rejected_token_asks_for_a_code_and_records_the_new_token(
+        self, rejection
+    ):
         """The stale token fails, a code is asked for, and the new token is kept."""
         scraper = self._scraper(AsyncMock(return_value="123456"))
         presented: list[str] = []
@@ -96,7 +117,7 @@ class TestStoredTokenFallback:
             """Reject the stale token, accept the fresh one."""
             presented.append(token)
             if token == "STALE":
-                raise RuntimeError("401")
+                raise rejection
 
         async def run():
             with patch.object(scraper, "_open_session", new=open_session), patch.object(
@@ -120,11 +141,48 @@ class TestStoredTokenFallback:
 
         async def run():
             with patch.object(
-                scraper, "_open_session", new=AsyncMock(side_effect=RuntimeError("401"))
+                scraper, "_open_session", new=AsyncMock(side_effect=_http_error(401))
             ):
                 return await scraper.login()
 
         assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+
+    @pytest.mark.parametrize(
+        "failure",
+        [httpx.ConnectError("offline"), httpx.ReadTimeout("slow"), _http_error(500)],
+        ids=["offline", "timeout", "http-500"],
+    )
+    def test_a_failure_that_says_nothing_of_the_token_sends_no_sms(self, failure):
+        """The stored token is kept for the next run instead of being replaced."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        trigger = AsyncMock(return_value={"success": True})
+
+        async def run():
+            with patch.object(
+                scraper, "_open_session", new=AsyncMock(side_effect=failure)
+            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
+                return await scraper.login()
+
+        assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+        trigger.assert_not_called()
+        assert scraper.credentials["otpLongTermToken"] == "STALE"
+
+    def test_an_edge_block_keeps_its_own_error_and_sends_no_sms(self):
+        """A block is recorded as one, whatever the token."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        trigger = AsyncMock(return_value={"success": True})
+
+        async def run():
+            with patch.object(
+                scraper,
+                "_open_session",
+                new=AsyncMock(side_effect=AutomationBlockedError("blocked")),
+            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
+                await scraper.login()
+
+        with pytest.raises(AutomationBlockedError):
+            asyncio.run(run())
+        trigger.assert_not_called()
 
 
 def _make_scraper() -> OneZeroScraper:

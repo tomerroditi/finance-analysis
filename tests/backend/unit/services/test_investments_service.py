@@ -1,8 +1,7 @@
 """Tests for InvestmentsService using real in-memory SQLite database."""
 
-from datetime import date
+from datetime import date, timedelta
 
-import pandas as pd
 import pytest
 
 from backend.errors import ValidationException
@@ -129,7 +128,37 @@ class TestInvestmentsServiceCalculations:
         assert metrics["current_balance"] == 0.0  # closed investment
         assert metrics["absolute_profit_loss"] == pytest.approx(160.0)
         assert metrics["roi_percentage"] == pytest.approx(3.2)
+        assert metrics["cagr_percentage"] == pytest.approx(3.2, abs=0.01)
         assert metrics["first_transaction_date"] == "2023-01-10"
+
+    @pytest.mark.parametrize(
+        ("held_days", "annualised"), [(0, False), (30, False), (364, False), (366, True)]
+    )
+    def test_cagr_needs_a_year_of_holding(self, db_session, held_days, annualised):
+        """Verify a return is annualised only once it was earned over a year."""
+        service = InvestmentsService(db_session)
+        service.create_investment(
+            category="Investments", tag="Young Fund", type_="etf", name="Young Fund"
+        )
+        inv_id = service.get_all_investments()[0]["id"]
+        today = date.today()
+        db_session.add(ManualInvestmentTransaction(
+            id="young_1", date=(today - timedelta(days=held_days)).isoformat(),
+            account_name="Broker", description="Deposit", amount=-1000.0,
+            category="Investments", tag="Young Fund",
+            source="manual_investment_transactions", type="normal",
+            status="completed", provider="manual_investments",
+        ))
+        db_session.commit()
+        service.create_balance_snapshot(inv_id, today.isoformat(), 1100.0)
+
+        metrics = service.calculate_profit_loss(inv_id)
+
+        assert metrics["roi_percentage"] == pytest.approx(10.0)
+        if annualised:
+            assert metrics["cagr_percentage"] == pytest.approx(10.0, abs=0.1)
+        else:
+            assert metrics["cagr_percentage"] is None
 
     def test_calculate_balance_over_time(self, db_session, seed_investments):
         """Verify balance series returns correct balances at key dates."""
@@ -458,6 +487,24 @@ class TestInvestmentsServicePriorWealth:
 
         db_session.refresh(inv)
         assert inv.prior_wealth_amount == 0.0
+
+    def test_creating_an_investment_counts_its_earlier_transactions(self, db_session):
+        """Verify manual deposits recorded before the investment set its prior wealth."""
+        db_session.add(ManualInvestmentTransaction(
+            id="early_1", date="2024-01-01", account_name="Broker",
+            description="Deposit", amount=-5000.0, category="Investments",
+            tag="Early Fund", source="manual_investment_transactions",
+            type="normal", status="completed", provider="manual_investments",
+        ))
+        db_session.commit()
+        service = InvestmentsService(db_session)
+
+        service.create_investment(
+            category="Investments", tag="Early Fund", type_="etf", name="Early Fund"
+        )
+
+        assert service.get_all_investments()[0]["prior_wealth_amount"] == 5000.0
+        assert service.get_total_prior_wealth() == 5000.0
 
     def test_get_total_prior_wealth_sums_all_investments(self, db_session, seed_investments):
         """Verify get_total_prior_wealth sums prior_wealth_amount for all investments."""
@@ -1322,7 +1369,26 @@ class TestProfitLossWithoutTransactions:
         assert metrics["total_withdrawals"] == 0.0
         assert metrics["net_invested"] == 0.0
         assert metrics["current_balance"] == 4321.0
+        assert metrics["cagr_percentage"] is None
         assert metrics["first_transaction_date"] is None
+
+    def test_portfolio_reads_on_a_leap_day(self, db_session, monkeypatch):
+        """The default one-year history opens on a real date on 29 February too."""
+
+        class LeapDay(date):
+            """A ``date`` whose today is a leap day."""
+
+            @classmethod
+            def today(cls):
+                """Return 2028-02-29."""
+                return cls(2028, 2, 29)
+
+        monkeypatch.setattr("backend.services.investments.valuation.date", LeapDay)
+        service = InvestmentsService(db_session)
+        service.create_investment(category="Investments", tag="Empty", type_="etf", name="Empty")
+
+        assert service._default_history_start({}) == "2027-03-01"
+        assert [i["name"] for i in service.get_portfolio_overview()["allocation"]] == ["Empty"]
 
 class TestInsuranceAndManualTransactionMerge:
     """Insurance deposits are merged with manual rows for a linked investment."""

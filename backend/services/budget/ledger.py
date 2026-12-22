@@ -284,4 +284,6 @@ def transaction_records(rows: pd.DataFrame) -> list[dict[str, Any]]:
     date = TransactionsTableFields.DATE.value
     if date in listed.columns:
         listed[date] = pd.to_datetime(listed[date]).dt.strftime("%Y-%m-%d")
+    # Cast first: ``where`` alone keeps NaN in a numeric column.
+    listed = listed.astype(object).where(listed.notna(), None)
     return listed.to_dict(orient="records")

@@ -251,7 +251,7 @@ class UpdateService:
         if (time.time() - stat.st_mtime) > self._cache_ttl:
             return None
         try:
-            data = json.loads(self._cache_path.read_text())
+            data = json.loads(self._cache_path.read_text(encoding="utf-8"))
             return UpdateInfo(**data)
         except Exception as exc:
             logger.debug("Couldn't read update cache: %s", exc)
@@ -260,6 +260,6 @@ class UpdateService:
     def _write_cache(self, info: UpdateInfo) -> None:
         """Persist ``info`` to the cache file, ignoring write failures."""
         try:
-            self._cache_path.write_text(json.dumps(info.as_dict()))
+            self._cache_path.write_text(json.dumps(info.as_dict()), encoding="utf-8")
         except Exception as exc:
             logger.debug("Couldn't persist update cache: %s", exc)

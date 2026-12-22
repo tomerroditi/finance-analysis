@@ -17,6 +17,7 @@ import {
 import type { BankBalance, CredentialAccount, SyncSchedule } from "../../services/api";
 import { AutoSyncChip } from "./AutoSyncSchedule";
 import type { ResendError, ScraperState } from "../../hooks/useScraping";
+import { PendingButton } from "../common/PendingButton";
 import { ProviderLogo } from "../common/ProviderLogo";
 import { ScrapeErrorTooltip } from "../common/ScrapeErrorTooltip";
 import { humanizeAccountType, humanizeProvider } from "../../utils/textFormatting";
@@ -43,6 +44,8 @@ interface AccountCardProps {
   onStartScrape: (opts?: { force2fa?: boolean }) => void;
   onAbortScrape: () => void;
   onOpenBalanceModal: () => void;
+  /** Which of the details buttons is waiting for the account's details. */
+  opening: "view" | "edit" | null;
   onView: () => void;
   onEdit: () => void;
   /** Requests disconnection — the page opens the keep-or-delete-data modal. */
@@ -72,6 +75,7 @@ export function AccountCard({
   onStartScrape,
   onAbortScrape,
   onOpenBalanceModal,
+  opening,
   onView,
   onEdit,
   onDelete,
@@ -306,20 +310,22 @@ export function AccountCard({
               </span>
             </button>
           )}
-          <button
+          <PendingButton
+            pending={opening === "view"}
+            icon={<Eye size={20} />}
+            spinnerSize={20}
             onClick={onView}
             className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
             title={t("dataSources.viewDetails")}
-          >
-            <Eye size={20} />
-          </button>
-          <button
+          />
+          <PendingButton
+            pending={opening === "edit"}
+            icon={<Edit2 size={20} />}
+            spinnerSize={20}
             onClick={onEdit}
             className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary)] transition-all"
             title={t("dataSources.editAccount")}
-          >
-            <Edit2 size={20} />
-          </button>
+          />
           <button
             // Confirmation lives in the page's DisconnectAccountModal — the
             // user must pick keep-data vs delete-data there, which a boolean
@@ -371,7 +377,7 @@ export function AccountCard({
         <div className="mt-3 md:mt-4 pt-3 md:pt-4 border-t border-amber-500/20">
           <div className="flex flex-col md:flex-row items-start md:items-center gap-3">
             <Smartphone className="text-amber-400 shrink-0" size={18} />
-            <span className="text-xs text-amber-100/70">
+            <span className="text-xs text-amber-300">
               {t("dataSources.enter2faCode")} <span className="text-white font-bold">{humanizeProvider(acc.provider)}</span>
             </span>
             <div className="flex items-center gap-2 ms-auto">

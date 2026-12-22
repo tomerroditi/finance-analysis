@@ -8,6 +8,8 @@ import {
 import type { Transaction } from "../types/transaction";
 import type { TaggingRule } from "../services/api";
 import { isWithoutRule } from "../utils/taggingRuleEval";
+import { humanizeService } from "../utils/textFormatting";
+import { isUncategorized } from "../utils/uncategorized";
 
 /** Which side of zero a row sits on: money out, money in, or either. */
 export type AmountDirection = "all" | "expense" | "income";
@@ -56,7 +58,7 @@ const getDescription = (tx: Transaction): string => {
 };
 
 const buildAccountLabel = (tx: Transaction): string => {
-  const provider = tx.provider || (tx.source?.includes("cash") ? "Cash" : "Manual");
+  const provider = tx.provider || humanizeService(tx.source ?? "");
   const account = tx.account_name || "";
   return `${provider} - ${account}`;
 };
@@ -136,7 +138,7 @@ export function useTransactionFilters(
     let result = transactions;
 
     if (filters.onlyUntagged) {
-      result = result.filter((tx) => !tx.tag || tx.tag === "-");
+      result = result.filter(isUncategorized);
     }
 
     if (filters.onlyWithoutRule && rules) {
@@ -203,18 +205,7 @@ export function useTransactionFilters(
 
   const updateFilters = useCallback(
     (updates: Partial<TransactionFilterState>) => {
-      setFilters((prev) => {
-        const next = { ...prev, ...updates };
-        // Clear selected tags that are no longer valid when categories change
-        if (updates.selectedCategories !== undefined && next.selectedTags.length > 0) {
-          const validCategories = updates.selectedCategories;
-          if (validCategories.length > 0) {
-            // We'll let the tags stay - they get filtered in the options derivation
-            // and the user can see they have stale selections
-          }
-        }
-        return next;
-      });
+      setFilters((prev) => ({ ...prev, ...updates }));
     },
     [setFilters],
   );

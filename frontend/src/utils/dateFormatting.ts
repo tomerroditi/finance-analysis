@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { differenceInCalendarDays, format, subMonths } from "date-fns";
 import { he } from "date-fns/locale/he";
 import i18n from "../i18n";
 
@@ -121,14 +121,25 @@ export function todayISO(): string {
 }
 
 /**
- * Whole calendar-agnostic days elapsed between `date` and now.
+ * The "YYYY-MM" key of the month `count` months before this one, in the
+ * user's LOCAL calendar — the same reason as {@link todayISO}: read as UTC,
+ * the first hours of a month still belong to the one before. Counted with
+ * `subMonths`, which stays in the target month where `setMonth` on the 31st
+ * spills into the next.
+ */
+export function monthsAgoKey(count: number): string {
+  return format(subMonths(new Date(), count), "yyyy-MM");
+}
+
+/**
+ * Calendar days between `date` and today, in local time: something from
+ * 23:00 last night is one day ago at 01:00, not zero.
  * @param date - Date string (ISO format) or Date object
- * @returns Number of full days since the given date (0 = today)
+ * @returns Number of days since the given date (0 = today)
  */
 export function daysSince(date: string | Date): number {
   const dateObj = typeof date === "string" ? new Date(date) : date;
-  const diffMs = Date.now() - dateObj.getTime();
-  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  return differenceInCalendarDays(new Date(), dateObj);
 }
 
 /**
@@ -142,8 +153,8 @@ export function formatRelativeDate(date: string | Date): string {
   const diffDays = daysSince(date);
   if (diffDays <= 0) return i18n.t("common.today");
   if (diffDays === 1) return i18n.t("common.yesterday");
-  if (diffDays < 7) return `${diffDays} ${i18n.t("common.daysAgo")}`;
-  if (diffDays < 30) return `${Math.floor(diffDays / 7)} ${i18n.t("common.weeksAgo")}`;
+  if (diffDays < 7) return i18n.t("common.daysAgo", { count: diffDays });
+  if (diffDays < 30) return i18n.t("common.weeksAgo", { count: Math.floor(diffDays / 7) });
   return formatShortDate(date);
 }
 

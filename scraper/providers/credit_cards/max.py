@@ -21,6 +21,7 @@ from scraper.models.transaction import (
 from scraper.utils import (
     click_button,
     element_present_on_page,
+    fetch_get_with_retry,
     fetch_get_within_page,
     fill_input,
     filter_old_transactions,
@@ -409,11 +410,11 @@ async def _fetch_transactions_for_month(
         Transactions grouped by card number.
     """
     url = _get_transactions_url(month_date)
-    data = await fetch_get_within_page(page, url, ignore_errors=True)
+    data = await fetch_get_with_retry(page, url)
 
     transactions_by_account: dict[str, list[Transaction]] = {}
 
-    if not data or not data.get("result"):
+    if not data.get("result"):
         return transactions_by_account
 
     raw_transactions = data["result"].get("transactions", [])
@@ -556,7 +557,11 @@ class MaxScraper(BrowserScraper):
         await _load_categories(self.page)
         home_page_cards = await _load_home_page_data(self.page)
 
-        all_results: dict[str, list[Transaction]] = {}
+        # Seeded with every card the login holds, so one without charges in
+        # the window is still a scraped card rather than a missing one.
+        all_results: dict[str, list[Transaction]] = {
+            card_number: [] for card_number in home_page_cards
+        }
         for month_date in all_months:
             result = await _fetch_transactions_for_month(self.page, month_date)
             for account_number, txns in result.items():
@@ -564,12 +569,14 @@ class MaxScraper(BrowserScraper):
                     all_results[account_number] = []
                 all_results[account_number].extend(txns)
 
-        # Prepare transactions for each account
+        # Prepare transactions for each account. Months are fetched whole, so
+        # charges are kept from the first one's first day: a charge can post
+        # after a scrape that already covered its purchase date.
         accounts = []
         for account_number, txns in all_results.items():
             prepared = _prepare_transactions(
                 txns,
-                effective_start,
+                effective_start.replace(day=1),
                 self.options.combine_installments,
                 True,
             )

@@ -260,18 +260,20 @@ def _project(
         return _empty("no_result", result.search_limit, result.inferred)
 
     recommendation = projection.recommendation
-    retired = (
-        result.simulation.months[result.retire_index - 1]
-        if result.retire_index
-        else None
-    )
+    retire_year, retire_month = None, None
+    if result.retire_index is not None:
+        # Counted from the first month, not looked up in the series: a pinned
+        # age can lie behind today or past the horizon.
+        first = result.simulation.months[0]
+        elapsed = first.year * 12 + first.month - 1 + result.retire_index - 1
+        retire_year, retire_month = elapsed // 12, elapsed % 12 + 1
 
     return FireProjection(
         status="success" if result.succeeded else "goals_not_met",
         retire_index=result.retire_index,
         retire_age=result.retire_age,
-        retire_year=retired.year if retired else None,
-        retire_month=retired.month if retired else None,
+        retire_year=retire_year,
+        retire_month=retire_month,
         search_limit_months=result.search_limit,
         inferred=result.inferred,
         goals=[

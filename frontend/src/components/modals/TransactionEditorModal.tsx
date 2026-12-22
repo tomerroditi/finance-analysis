@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { transactionsApi } from "../../services/api";
+import { tagRow, transactionsApi } from "../../services/api";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
@@ -15,9 +15,11 @@ import { PendingButton } from "../common/PendingButton";
 import { NoteField } from "../transactions/NoteField";
 import { NOTE_MAX_LENGTH, cleanNote, noteTarget } from "../../utils/transactionNote";
 import { patchTransactionNote } from "../../writePlans";
+import { isManualEntry, isOfSplit, isPart, wholeId } from "../../utils/rowAddress";
+import type { Transaction } from "../../types/transaction";
 
 interface TransactionEditorModalProps {
-  transaction: { unique_id: string; source?: string; description?: string; desc?: string; amount: number; date: string; category?: string; tag?: string; account_name?: string; provider?: string; note?: string | null };
+  transaction: Transaction;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -30,10 +32,11 @@ export function TransactionEditorModal({
   const { t } = useTranslation();
   const notify = useNotify();
   const queryClient = useQueryClient();
-  const isManual =
-    transaction.source?.includes("cash") ||
-    transaction.source?.includes("manual_investment");
-  const isCash = transaction.source?.includes("cash");
+  const part = isPart(transaction);
+  const isManual = isManualEntry(transaction);
+  const isCash = isManual && !!transaction.source?.includes("cash");
+  // Its parts add up to its amount, so a split transaction's amount is fixed.
+  const amountLocked = !isManual || isOfSplit(transaction);
 
   // `amount` is `number | ""` so clearing the field is representable. A bare
   // `parseFloat(e.target.value)` stored NaN, React rendered "NaN" back into
@@ -58,6 +61,7 @@ export function TransactionEditorModal({
   });
   const note = cleanNote(formData.note);
   const noteTooLong = note.length > NOTE_MAX_LENGTH;
+  const noteChanged = note !== (transaction.note ?? "");
 
   const { createCategory, createTag } = useCategoryTagCreate();
 
@@ -72,31 +76,35 @@ export function TransactionEditorModal({
   // plan — the touched budget month first.
   const updateMutation = useMutation({
     meta: { reportsOwnError: true },
-    mutationFn: (amount: number) =>
-      transactionsApi.update(transaction.unique_id, {
+    mutationFn: async (amount: number) => {
+      if (part) {
+        const tagged = await tagRow(transaction, formData.category, formData.tag);
+        const target = noteTarget(transaction);
+        if (target && noteChanged) {
+          await transactionsApi.update(target.unique_id, { source: target.source, note });
+        }
+        return tagged;
+      }
+      return transactionsApi.update(String(wholeId(transaction) ?? ""), {
         ...formData,
         note,
-        amount,
+        amount: amountLocked ? undefined : amount,
         source: transaction.source,
-      }),
+      });
+    },
     // A new date or amount changes the row's month or cost, which only the
     // server can place; a plain retag moves it in the budget right away, and
     // a note is on every list the moment it is saved.
     onMutate: (amount) => {
       const target = noteTarget(transaction);
       const restoreNote =
-        target && note !== (transaction.note ?? "")
+        target && noteChanged
           ? patchTransactionNote(queryClient, target, note)
           : undefined;
       const retag =
         formData.date === transaction.date && amount === transaction.amount
           ? patchBudgetForRetag(queryClient, [
-              {
-                source: transaction.source ?? "",
-                unique_id: transaction.unique_id,
-                category: formData.category,
-                tag: formData.tag,
-              },
+              { ...transaction, category: formData.category, tag: formData.tag },
             ])
           : undefined;
       if (!restoreNote) return retag;
@@ -137,9 +145,13 @@ export function TransactionEditorModal({
       titleId="transaction-editor-title"
     >
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 overflow-y-auto">
-          {!isManual && (
+          {amountLocked && (
             <div className="bg-blue-500/10 border border-blue-500/20 text-blue-400 p-3 rounded-xl text-xs mb-4">
-              {t("modals.transactionForm.readOnlyNote")}
+              {part
+                ? t("transactions.splitPart.readOnlyNote")
+                : isManual
+                  ? t("transactions.splitPart.amountLocked")
+                  : t("modals.transactionForm.readOnlyNote")}
             </div>
           )}
 
@@ -215,7 +227,7 @@ export function TransactionEditorModal({
                 <input
                   type="number"
                   step="0.01"
-                  disabled={!isManual}
+                  disabled={amountLocked}
                   value={formData.amount}
                   onChange={(e) =>
                     setFormData({
@@ -281,17 +293,13 @@ export function TransactionEditorModal({
             <RuleQuickAction
               transactions={[
                 {
-                  unique_id: transaction.unique_id,
-                  source: transaction.source,
+                  ...transaction,
                   description: formData.description,
                   // Rule preview needs a number; an in-progress empty field
                   // falls back to the transaction's own amount.
                   amount:
                     formData.amount === "" ? transaction.amount : formData.amount,
                   date: formData.date,
-                  category: transaction.category,
-                  tag: transaction.tag,
-                  provider: transaction.provider,
                   account_name: formData.account_name,
                 },
               ]}

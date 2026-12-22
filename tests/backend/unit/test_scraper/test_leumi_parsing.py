@@ -80,6 +80,14 @@ class TestLeumiExtractTransactions:
         )
         assert result[0].memo is None
 
+    def test_string_amount_becomes_a_number(self):
+        """An amount sent as text is parsed, not passed on as text."""
+        result = _extract_transactions_from_page(
+            [_raw_txn(Amount="-1,320.40")], TransactionStatus.COMPLETED
+        )
+        assert result[0].original_amount == -1320.4
+        assert result[0].charged_amount == -1320.4
+
     def test_missing_amount_defaults_to_zero(self):
         """A transaction without an Amount field defaults to 0."""
         raw = _raw_txn()

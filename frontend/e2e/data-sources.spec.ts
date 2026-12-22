@@ -95,6 +95,21 @@ test.describe("DataSources", () => {
     await expect(phoneInput).toHaveValue("501234567");
     await expect(page.getByText(/Enter an Israeli mobile number/)).toHaveCount(0);
     await expect(finishButton).toBeEnabled();
+
+    await page.getByRole("button", { name: "Back" }).click();
+
+    // --- another provider starts from an empty form ---
+    // Leumi and Mizrahi both ask for a username, so a login typed for one
+    // used to show up, and be saved, under the other. The display name is
+    // the first box and the username the second.
+    const usernameInput = page.locator(".modal-overlay").getByRole("textbox").nth(1);
+    await page.getByRole("img", { name: "Leumi" }).last().click();
+    await expect(page.getByText(/Enter details for/)).toContainText("Leumi");
+    await usernameInput.fill("leumi-user");
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("img", { name: "Mizrahi" }).last().click();
+    await expect(page.getByText(/Enter details for/)).toContainText("Mizrahi");
+    await expect(usernameInput).toHaveValue("");
     await page.getByRole("button", { name: "Back" }).click();
 
     // Bounce back to step 1 and try credit cards to make sure that grid wires
@@ -168,6 +183,26 @@ test.describe("DataSources", () => {
     const save = page.getByRole("button", { name: "Save Changes" });
     await save.scrollIntoViewIfNeeded();
     await expect(save).toBeInViewport();
+  });
+
+  test("account details that fail to load say so and leave the page usable", async ({
+    page,
+  }) => {
+    await page.route("**/api/credentials/banks/hapoalim/*", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 500, json: { detail: "Internal server error" } })
+        : route.continue(),
+    );
+    await navigateTo(page, "/data-sources");
+
+    await page.getByRole("button", { name: "View Details" }).first().click();
+    await expect(page.getByText(/Couldn't load this account's details/)).toBeVisible();
+    await expect(page.locator("body")).not.toHaveClass(/modal-open/);
+
+    // The wizard opens as a new account, not as the one that failed.
+    await page.getByRole("button", { name: "Connect Account", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /connect new account/i })).toBeVisible();
+    await expect(page.getByText("Choose Service Type")).toBeVisible();
   });
 
   test("opens the shared balance modal from the $ button and saves", async ({

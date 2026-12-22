@@ -1,14 +1,17 @@
-"""Tests for the shared httpx fetch helpers.
+"""Tests for the shared fetch helpers.
 
 Covers the general error-reporting behavior: failed HTTP requests raise an
 ``httpx.HTTPStatusError`` whose message includes the response body, so every
-API-based scraper surfaces the provider's stated failure reason.
+API-based scraper surfaces the provider's stated failure reason. Also covers
+the in-page request the card providers repeat before giving up on a month.
 """
 
 import asyncio
 
 import httpx
+import pytest
 
+from scraper.exceptions import AutomationBlockedError, ScraperError
 from scraper.utils import fetch
 
 
@@ -103,3 +106,76 @@ class TestFetchErrorBody:
                 await client.aclose()
 
         assert asyncio.run(run()) == {"ok": True}
+
+
+class _RepliesInTurn:
+    """Page stand-in whose in-page requests get one canned reply each."""
+
+    def __init__(self, *replies: dict):
+        self._replies = list(replies)
+
+    async def evaluate(self, _script, _arg=None) -> dict:
+        """Answer the next request."""
+        return self._replies.pop(0)
+
+
+_BLOCKED = {"__data": "block automation", "__status": 429}
+_EMPTY = {"__data": None, "__status": 204}
+_OK = {"__data": '{"ok": true}', "__status": 200}
+
+
+class TestFetchGetWithRetry:
+    """A month that got no reply must not pass for a month without charges."""
+
+    @pytest.fixture(autouse=True)
+    def pauses(self, monkeypatch) -> list[float]:
+        """Skip the pauses between tries, recording each one's lower bound."""
+        taken: list[float] = []
+
+        async def skip(minimum: float, _maximum: float) -> None:
+            """Record the pause instead of sleeping."""
+            taken.append(minimum)
+
+        monkeypatch.setattr(fetch, "random_delay", skip)
+        return taken
+
+    def test_a_block_that_lifts_is_retried_through(self, pauses):
+        """Two blocked tries and a good one give the reply."""
+        page = _RepliesInTurn(_BLOCKED, _BLOCKED, _OK)
+
+        reply = asyncio.run(fetch.fetch_get_with_retry(page, "https://x/y"))
+
+        assert reply == {"ok": True}
+        assert len(pauses) == 2
+
+    def test_a_good_first_reply_is_not_delayed(self, pauses):
+        """The ordinary case costs one request and no pause."""
+        page = _RepliesInTurn(_OK)
+
+        assert asyncio.run(fetch.fetch_get_with_retry(page, "https://x/y")) == {
+            "ok": True
+        }
+        assert pauses == []
+
+    def test_a_lasting_block_raises_its_own_error(self):
+        """The scrape fails as blocked by the site, not as an empty month."""
+        page = _RepliesInTurn(_BLOCKED, _BLOCKED, _BLOCKED)
+
+        with pytest.raises(AutomationBlockedError):
+            asyncio.run(fetch.fetch_get_with_retry(page, "https://x/y"))
+
+    def test_a_block_with_a_json_body_is_still_a_block(self):
+        """A 429 that happens to parse is not taken for the month's data."""
+        limited = {"__data": '{"message": "slow down"}', "__status": 429}
+        page = _RepliesInTurn(limited, _OK)
+
+        assert asyncio.run(fetch.fetch_get_with_retry(page, "https://x/y")) == {
+            "ok": True
+        }
+
+    def test_a_lasting_empty_reply_raises(self):
+        """A reply without content is a failure too."""
+        page = _RepliesInTurn(_EMPTY, _EMPTY, _EMPTY)
+
+        with pytest.raises(ScraperError, match="Empty reply"):
+            asyncio.run(fetch.fetch_get_with_retry(page, "https://x/y"))

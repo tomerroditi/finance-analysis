@@ -7,6 +7,7 @@ import { useScraping } from "./useScraping";
 import {
   useScrapingPoller,
   pollOnce,
+  ACTIVE_REFRESH_MS,
   POLL_INTERVAL_MS,
   SCRAPE_COMPLETION_PREFIXES,
 } from "./useScrapingPoller";
@@ -18,6 +19,7 @@ vi.mock("../services/api", () => ({
     start: vi.fn().mockResolvedValue({ data: 1 }),
     getStatus: vi.fn().mockResolvedValue({ data: { status: "in_progress" } }),
     getActive: vi.fn().mockResolvedValue({ data: [] }),
+    getLastScrapes: vi.fn().mockResolvedValue({ data: [] }),
     abort: vi.fn().mockResolvedValue({ data: { status: "aborted" } }),
     submit2fa: vi.fn().mockResolvedValue({ data: { status: "success" } }),
     resend2fa: vi
@@ -191,6 +193,132 @@ describe("useScrapingPoller — Demo Mode", () => {
 
     await waitFor(() => expect(useScrapingStore.getState().demo).toBe(false));
     expect(useScrapingStore.getState().runningScrapers[52]).toBeDefined();
+    unmount();
+  });
+});
+
+describe("useScrapingPoller — syncs this tab never saw running", () => {
+  const BEFORE = "2026-12-20T09:00:00";
+  const AFTER = "2026-12-22T09:01:00";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useScrapingStore.setState({ runningScrapers: {} });
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.mocked(scrapingApi.getLastScrapes).mockResolvedValue({ data: [] } as never);
+    vi.useRealTimers();
+  });
+
+  function lastSyncs(date: string | null) {
+    vi.mocked(scrapingApi.getLastScrapes).mockResolvedValue({
+      data: [{ ...acc, last_scrape_date: date }],
+    } as never);
+  }
+
+  /** Mount the poller and count the sweeps it starts. */
+  async function mountWatched() {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    const sweeps = () =>
+      invalidate.mock.calls.filter(([arg]) => arg?.queryKey?.[0] === "transactions").length;
+    const view = renderHook(({ isDemo }: { isDemo: boolean }) => useScrapingPoller(isDemo), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: qc }, children),
+      initialProps: { isDemo: false },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    return { ...view, sweeps };
+  }
+
+  it("refreshes when a later look shows a sync that came and went unseen", async () => {
+    // An automatic sync finished while the phone was asleep: it was never
+    // live in this tab, so nothing here ever saw it complete.
+    lastSyncs(BEFORE);
+    const { sweeps, unmount } = await mountWatched();
+    expect(sweeps()).toBe(0);
+
+    lastSyncs(AFTER);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sweeps()).toBe(1);
+
+    // The same answer again is old news.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTIVE_REFRESH_MS);
+    });
+    expect(sweeps()).toBe(1);
+    unmount();
+  });
+
+  it("notices one on the regular tick, an account's first sync included", async () => {
+    lastSyncs(null);
+    const { sweeps, unmount } = await mountWatched();
+
+    lastSyncs(AFTER);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTIVE_REFRESH_MS);
+    });
+
+    expect(sweeps()).toBe(1);
+    unmount();
+  });
+
+  it("does not refresh again for a sync the poller itself saw finish", async () => {
+    lastSyncs(BEFORE);
+    const { sweeps, unmount } = await mountWatched();
+    seedRunning(61);
+    vi.mocked(scrapingApi.getStatus).mockResolvedValueOnce({
+      data: { status: "success" },
+    } as never);
+    lastSyncs(AFTER);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    });
+    expect(sweeps()).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTIVE_REFRESH_MS);
+    });
+    expect(sweeps()).toBe(1);
+    unmount();
+  });
+
+  it("starts over when Demo Mode changes instead of comparing two databases", async () => {
+    lastSyncs(BEFORE);
+    const { sweeps, rerender, unmount } = await mountWatched();
+
+    lastSyncs(AFTER);
+    rerender({ isDemo: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(sweeps()).toBe(0);
+    unmount();
+  });
+
+  it("keeps what it knew when a look fails", async () => {
+    lastSyncs(BEFORE);
+    const { sweeps, unmount } = await mountWatched();
+    vi.mocked(scrapingApi.getLastScrapes).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTIVE_REFRESH_MS);
+    });
+    expect(sweeps()).toBe(0);
+
+    lastSyncs(AFTER);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTIVE_REFRESH_MS);
+    });
+    expect(sweeps()).toBe(1);
     unmount();
   });
 });

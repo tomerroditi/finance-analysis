@@ -1,6 +1,7 @@
 """Pending refunds service with business logic."""
 
 import logging
+from collections.abc import Iterable
 from typing import Any, Literal
 
 import pandas as pd
@@ -13,6 +14,37 @@ from backend.repositories.transactions import TransactionsRepository, TxRef
 from backend.services.refund_tag_alignment import RefundTagAlignmentService, Tagging
 
 logger = logging.getLogger(__name__)
+
+#: Amounts closer than this are the same amount: money is stored as floats, so
+#: 33.33 + 33.33 + 33.34 can fall a hair short of 100.
+_EPS = 0.005
+
+
+def refund_status(expected: float, refunded: float) -> str:
+    """
+    Tell how far an open refund has come back.
+
+    Parameters
+    ----------
+    expected : float
+        Amount expected back.
+    refunded : float
+        Amount linked so far.
+
+    Returns
+    -------
+    str
+        ``"pending"``, ``"partial"`` or ``"resolved"``.
+    """
+    if refunded <= _EPS:
+        return "pending"
+    return "resolved" if refunded >= expected - _EPS else "partial"
+
+
+def _remaining(expected: float, refunded: float) -> float:
+    """Return what is still owed, with a rounding crumb read as nothing."""
+    remaining = float(expected) - float(refunded)
+    return remaining if remaining > _EPS else 0.0
 
 
 class PendingRefundsService:
@@ -315,7 +347,7 @@ class PendingRefundsService:
         already_refunded = (
             existing_links["amount"].sum() if not existing_links.empty else 0
         )
-        remaining = max(0, pending.expected_amount - already_refunded)
+        remaining = _remaining(pending.expected_amount, already_refunded)
         actual_link_amount = min(amount, remaining) if remaining > 0 else amount
 
         # Store the canonical table name so links of the same transaction
@@ -332,14 +364,10 @@ class PendingRefundsService:
         links = self.repo.get_links_for_pending(pending_refund_id)
         total_refunded = links["amount"].sum() if not links.empty else 0
 
-        if total_refunded >= pending.expected_amount:
-            new_status = "resolved"
-        else:
-            new_status = "partial"
-
+        new_status = refund_status(pending.expected_amount, total_refunded)
         self.repo.update_status(pending_refund_id, new_status)
 
-        remaining = max(0, pending.expected_amount - total_refunded)
+        remaining = _remaining(pending.expected_amount, total_refunded)
 
         return {
             "id": pending_refund_id,
@@ -606,41 +634,43 @@ class PendingRefundsService:
 
             total_refunded = sum(link["amount"] for link in p["links"])
             p["total_refunded"] = total_refunded
-            p["remaining"] = max(0, p["expected_amount"] - total_refunded)
+            p["remaining"] = _remaining(p["expected_amount"], total_refunded)
 
-            # A link always points at a transaction (never a split).
-            link_sources: dict[str, list[int]] = {}
+        # A link always points at a transaction (never a split).
+        link_sources: dict[str, list[int]] = {}
+        for p in pending_list:
             for link in p["links"]:
                 link_sources.setdefault(link["refund_source"], []).append(
-                    link["refund_transaction_id"]
+                    int(link["refund_transaction_id"])
                 )
 
-            link_details_map: dict[tuple[str, int], dict[str, Any]] = {}
-            for table, ids in link_sources.items():
-                try:
-                    for tx in trans_repo.get_records(table, ids):
-                        # NOTE: the link's own `amount` is the allocated
-                        # portion — never overwrite it with the full
-                        # transaction amount.
-                        link_details_map[(table, tx.unique_id)] = {
-                            "date": tx.date,
-                            "description": tx.description,
-                            "account_name": tx.account_name,
-                            "provider": tx.provider,
-                            "transaction_amount": tx.amount,
-                            "note": tx.note,
-                            "original_currency": "ILS",
-                        }
-                except Exception:
-                    logger.warning(
-                        "Failed to enrich refund links from %s", table, exc_info=True
-                    )
+        link_details_map: dict[tuple[str, int], dict[str, Any]] = {}
+        for table, ids in link_sources.items():
+            try:
+                for tx in trans_repo.get_records(table, sorted(set(ids))):
+                    # NOTE: the link's own `amount` is the allocated portion —
+                    # never overwrite it with the full transaction amount.
+                    link_details_map[(table, tx.unique_id)] = {
+                        "date": tx.date,
+                        "description": tx.description,
+                        "account_name": tx.account_name,
+                        "provider": tx.provider,
+                        "transaction_amount": tx.amount,
+                        "note": tx.note,
+                        "original_currency": "ILS",
+                    }
+            except Exception:
+                logger.warning(
+                    "Failed to enrich refund links from %s", table, exc_info=True
+                )
 
+        for p in pending_list:
             for link in p["links"]:
-                details = link_details_map.get(
-                    (link["refund_source"], link["refund_transaction_id"]), {}
+                link.update(
+                    link_details_map.get(
+                        (link["refund_source"], link["refund_transaction_id"]), {}
+                    )
                 )
-                link.update(details)
 
         return pending_list
 
@@ -759,7 +789,7 @@ class PendingRefundsService:
             "notes": pending.notes,
             "links": links,
             "total_refunded": total_refunded,
-            "remaining": max(0, pending.expected_amount - total_refunded),
+            "remaining": _remaining(pending.expected_amount, total_refunded),
         }
 
     def get_budget_adjustment(self, year: int, month: int) -> float:
@@ -838,7 +868,7 @@ class PendingRefundsService:
             "status": "closed",
             "expected_amount": pending.expected_amount,
             "total_refunded": total_refunded,
-            "remaining": max(0, pending.expected_amount - total_refunded),
+            "remaining": _remaining(pending.expected_amount, total_refunded),
         }
 
     def unlink_refund(self, link_id: int) -> dict[str, Any]:
@@ -881,16 +911,10 @@ class PendingRefundsService:
         links = self.repo.get_links_for_pending(pending_refund_id)
         total_refunded = links["amount"].sum() if not links.empty else 0
 
-        if total_refunded <= 0:
-            new_status = "pending"
-        elif total_refunded >= pending.expected_amount:
-            new_status = "resolved"
-        else:
-            new_status = "partial"
-
+        new_status = refund_status(pending.expected_amount, total_refunded)
         self.repo.update_status(pending_refund_id, new_status)
 
-        remaining = max(0, pending.expected_amount - total_refunded)
+        remaining = _remaining(pending.expected_amount, total_refunded)
         return {
             "id": pending_refund_id,
             "status": new_status,
@@ -898,6 +922,28 @@ class PendingRefundsService:
             "total_refunded": total_refunded,
             "remaining": remaining,
         }
+
+    def refresh_statuses(self, pending_refund_ids: Iterable[int]) -> None:
+        """
+        Recompute the status of refunds whose links changed underneath them.
+
+        Deleting the transaction that paid a refund back leaves the refund owed
+        again. A closed refund stays closed: that was the user's own decision.
+
+        Parameters
+        ----------
+        pending_refund_ids : iterable of int
+            The refunds to recompute; ones that no longer exist are skipped.
+        """
+        for pending_refund_id in sorted(pending_refund_ids):
+            pending = self.repo.get_by_id(pending_refund_id)
+            if pending is None or pending.status == "closed":
+                continue
+            links = self.repo.get_links_for_pending(pending_refund_id)
+            refunded = float(links["amount"].sum()) if not links.empty else 0.0
+            status = refund_status(pending.expected_amount, refunded)
+            if status != pending.status:
+                self.repo.update_status(pending_refund_id, status)
 
     def get_active_pending_identifiers(self) -> dict[str, set[Any]]:
         """
@@ -946,8 +992,9 @@ class PendingRefundsService:
         """
         Build per-row amount adjustments netting matched refunds against purchases.
 
-        The netting applies whatever months the two landed in. A refund is not the receiving month's income, and the purchase it
-        cancels is not the spending month's expense. Netting by date — what an
+        The netting applies whatever months the two landed in. A refund is not
+        the receiving month's income, and the purchase it cancels is not the
+        spending month's expense. Netting by date — what an
         unlinked positive amount in an expense category does — only works when
         both fall in the same month; a January purchase refunded in March
         otherwise overstates January and understates March. Every
@@ -958,6 +1005,9 @@ class PendingRefundsService:
         Adjustments are signed values to **add** to a row's ``amount``: a
         -1,000 purchase refunded in full gets +1,000 and the +1,000 refund
         transaction gets -1,000, so neither month sees either.
+
+        A transaction split into parts is not in the frames its parts are in,
+        so an adjustment on it is shared out over them by size.
 
         Parameters
         ----------
@@ -1040,7 +1090,51 @@ class PendingRefundsService:
                 )
                 tx_adj[key] = tx_adj.get(key, 0.0) + credit
 
+        self._share_over_parts(tx_adj, split_adj)
         return {"transactions": tx_adj, "splits": split_adj}
+
+    def _share_over_parts(
+        self, tx_adj: dict[tuple[str, int], float], split_adj: dict[int, float]
+    ) -> None:
+        """
+        Add each split transaction's adjustment to its parts, by their size.
+
+        A credit goes to the parts that are spending and a debit to the ones
+        that are money in, each counted after its own adjustments, and never
+        takes a part past zero.
+
+        Parameters
+        ----------
+        tx_adj : dict
+            Adjustments keyed by ``(table, unique_id)``.
+        split_adj : dict
+            Adjustments keyed by split id; updated in place.
+        """
+        if not tx_adj:
+            return
+        parts = self.transactions_repo.split_repo.get_data()
+        if parts.empty:
+            return
+        keys = zip(
+            parts["source"].map(canonical_table), parts["transaction_id"], strict=True
+        )
+        parts_of: dict[tuple[str, int], list[tuple[int, float]]] = {}
+        for key, split_id, amount in zip(
+            keys, parts["id"], parts["amount"], strict=True
+        ):
+            if key in tx_adj:
+                net = float(amount) + split_adj.get(int(split_id), 0.0)
+                parts_of.setdefault(key, []).append((int(split_id), net))
+
+        for key, sized in parts_of.items():
+            adjustment = tx_adj[key]
+            taking = [(sid, net) for sid, net in sized if net * adjustment < 0]
+            total = abs(sum(net for _, net in taking))
+            if not total:
+                continue
+            share = min(1.0, abs(adjustment) / total)
+            for split_id, net in taking:
+                split_adj[split_id] = split_adj.get(split_id, 0.0) - net * share
 
 
 #: Column holding a row's pre-netting amount when netting is asked to keep it.

@@ -7,8 +7,10 @@ import {
   patchBudgetForSplit,
   patchBudgetNets,
   patchBudgetForRetag,
+  patchBudgetForUnsplit,
   widenForCascade,
   UNCHANGED_BY_RETAG,
+  type AnalysisRow,
   type ClaimContext,
   type MonthlyAnalysis,
 } from "./budgetOptimistic";
@@ -189,7 +191,18 @@ describe("applyRetag", () => {
     expect(byName(next, "Fun")!.current_amount).toBe(120);
   });
 
-  it("leaves split parts and unrelated months untouched", () => {
+  it("counts a renamed Total Budget as the Total, not as a rule", () => {
+    const start = month();
+    start.rules![0].rule.name = "Household ceiling";
+    start.rules = start.rules!.filter((i) => i.rule.name !== "Other Expenses");
+
+    const next = applyRetag(start, [edit(1, "", "")], NONE);
+
+    expect(byName(next, "Household ceiling")!.current_amount).toBe(200);
+    expect(byName(next, "Other Expenses")!.rule.amount).toBe(1000 - (300 + 200 + 100));
+  });
+
+  it("leaves a split part of another transaction and unrelated months untouched", () => {
     const start = month();
     start.rules![4].data[0] = { ...start.rules![4].data[0], split_id: 7 };
 
@@ -330,6 +343,105 @@ describe("patchBudgetForSplit", () => {
     expect(byName(next, "Fun")!.current_amount).toBe(30);
     // The whole amount stays in the pool, now in two places.
     expect(byName(next, "Total Budget")!.current_amount).toBe(200);
+  });
+});
+
+/** A part of card transaction 50, a ₪100 purchase that was tagged Food / Groceries. */
+const part = (splitId: number, amount: number, category: string, tag: string): AnalysisRow => ({
+  ...row(50, amount, category, tag),
+  unique_id: `split_${splitId}`,
+  split_id: splitId,
+  type: "split_child",
+  parent_unique_id: 50,
+  parent_category: "Food",
+  parent_tag: "Groceries",
+  parent_amount: -100,
+});
+
+/** October with that purchase in two parts: Groceries (₪70) and Fun (₪30). */
+function splitMonth(): MonthlyAnalysis {
+  const start = month();
+  start.rules![2].data.push(part(12, -70, "Food", "Groceries"));
+  start.rules![2].current_amount += 70;
+  start.rules![3].data.push(part(13, -30, "Entertainment", "Games"));
+  start.rules![3].current_amount += 30;
+  start.rules![0].current_amount += 100;
+  return start;
+}
+
+const partsOf50 = (analysis: MonthlyAnalysis) =>
+  analysis.rules!.flatMap((i) =>
+    i.data.filter((r) => r.parent_unique_id === 50).map((r) => [i.rule.name, r.amount]),
+  );
+
+describe("a split part", () => {
+  it("moves on its own when it is retagged", () => {
+    const client = new QueryClient();
+    client.setQueryData(OCTOBER, splitMonth());
+
+    const { refresh } = patchBudgetForRetag(client, [
+      { ...part(13, -30, "Entertainment", "Games"), category: "Food", tag: "Restaurants" },
+    ]);
+
+    const next = cached(client, OCTOBER);
+    expect(partsOf50(next)).toEqual([
+      ["Food Budget", -30],
+      ["Groceries", -70],
+    ]);
+    expect(byName(next, "Fun")!.current_amount).toBe(0);
+    expect(byName(next, "Food Budget")!.current_amount).toBe(90);
+    expect(refresh.first).toEqual([["budget", "analysis", 2026, 10]]);
+  });
+
+  it("stays put when a transaction with the same number is retagged", () => {
+    const client = new QueryClient();
+    client.setQueryData(OCTOBER, splitMonth());
+
+    patchBudgetForRetag(client, [edit(13, "Food", "Restaurants")]);
+
+    expect(cached(client, OCTOBER)).toEqual(splitMonth());
+  });
+
+  it("gives way with its sibling to the new parts when the split is changed", () => {
+    const client = new QueryClient();
+    client.setQueryData(OCTOBER, splitMonth());
+
+    const patch = patchBudgetForSplit(client, part(13, -30, "Entertainment", "Games"), [
+      { amount: -20, category: "Food", tag: "Groceries" },
+      { amount: -80, category: "Entertainment", tag: "Games" },
+    ]);
+
+    const next = cached(client, OCTOBER);
+    expect(partsOf50(next)).toEqual([
+      ["Groceries", -20],
+      ["Fun", -80],
+    ]);
+    expect(byName(next, "Groceries")!.current_amount).toBe(120);
+    expect(byName(next, "Total Budget")!.current_amount).toBe(300);
+    // An old part could have been moved to a month that is not cached.
+    expect(patch.placed).toBe(false);
+
+    patch.restore();
+    expect(cached(client, OCTOBER)).toEqual(splitMonth());
+  });
+
+  it("gives way with its sibling to the whole transaction when the split is undone", () => {
+    const client = new QueryClient();
+    client.setQueryData(OCTOBER, splitMonth());
+
+    patchBudgetForUnsplit(client, part(13, -30, "Entertainment", "Games"));
+
+    const next = cached(client, OCTOBER);
+    expect(partsOf50(next)).toEqual([]);
+    expect(ids(next, "Groceries")).toEqual([1, 50]);
+    expect(byName(next, "Groceries")!.data[1]).toMatchObject({
+      amount: -100,
+      category: "Food",
+      tag: "Groceries",
+      split_id: null,
+    });
+    expect(byName(next, "Fun")!.current_amount).toBe(0);
+    expect(byName(next, "Total Budget")!.current_amount).toBe(300);
   });
 });
 

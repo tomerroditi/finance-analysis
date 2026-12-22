@@ -184,7 +184,8 @@ class CredentialsService:
         Deleting the connection alone is non-destructive: the account's
         transactions, balances and scrape history all survive. Passing
         ``delete_data`` additionally removes the transactions and every record
-        that references them.
+        that references them. A scrape of the account still running is aborted
+        first, or it would save its rows again after the delete.
 
         Parameters
         ----------
@@ -215,6 +216,7 @@ class CredentialsService:
             If no credential exists for the account.
         """
         result = {"transactions_deleted": 0}
+        self._abort_running_scrape(service, provider, account)
 
         if delete_data:
             # Order matters: purge the data while the account's identity is
@@ -245,6 +247,15 @@ class CredentialsService:
 
         self._invalidate_cache()
         return result
+
+    def _abort_running_scrape(self, service: str, provider: str, account: str) -> None:
+        """Abort the account's scrape, where scraping is possible at all."""
+        try:
+            from backend.services.scraping_service import ScrapingService
+        except ImportError:
+            # The serverless demo ships without Playwright and never scrapes.
+            return
+        ScrapingService(self.db).abort_account_scrape(service, provider, account)
 
     def get_scraper_credentials(
         self,

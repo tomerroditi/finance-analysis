@@ -386,7 +386,6 @@ class ProjectBudgetService(BudgetService):
         # the closed state is read off the full set before that happens.
         rules_for_state = rules
         listed = self.get_project_transactions(project, include_split_parents)
-        listed = listed.where(pd.notnull(listed), None)
         counted = listed.loc[listed[ledger.CLAIM_KIND] != SPLIT_PARENT]
         total_spent = ledger.spent(counted)
 
@@ -431,7 +430,8 @@ class ProjectBudgetService(BudgetService):
 
             for tag, group in groups:
                 new_rule = new_rule_df[
-                    (new_rule_df[CATEGORY] == project) & (new_rule_df[NAME] == tag)
+                    (new_rule_df[CATEGORY] == project)
+                    & new_rule_df[TAGS].apply(lambda tags, tag=tag: tags == [tag])
                 ]
                 if not new_rule.empty:
                     rule_dict = new_rule.iloc[0].to_dict()

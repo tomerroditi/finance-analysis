@@ -57,6 +57,8 @@ test.describe("tag review queue", () => {
     await page.keyboard.press("1");
     expect((await tagged).ok()).toBeTruthy();
     await expect(queue.getByText("1 categorized")).toBeVisible();
+    // The only row behind this one is done, so there is nothing to go back to.
+    await expect(back).toBeHidden();
     await expect
       .poll(async () =>
         (await (await request.get(`${API_BASE}/transactions/uncategorized-count`, demo)).json())

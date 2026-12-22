@@ -15,6 +15,7 @@ from scraper.utils.browser import (
 from scraper.utils.dates import get_all_months
 from scraper.utils.fetch import (
     fetch_get,
+    fetch_get_with_retry,
     fetch_get_within_page,
     fetch_graphql,
     fetch_post,
@@ -23,7 +24,7 @@ from scraper.utils.fetch import (
 from scraper.utils.navigation import (
     get_current_url,
     is_bot_challenge_url,
-    wait_for_navigation,
+    navigate_after,
     wait_for_redirect,
     wait_for_url,
 )
@@ -57,13 +58,14 @@ __all__ = [
     "wait_until_iframe_found",
     "get_all_months",
     "fetch_get",
+    "fetch_get_with_retry",
     "fetch_get_within_page",
     "fetch_graphql",
     "fetch_post",
     "fetch_post_within_page",
     "get_current_url",
     "is_bot_challenge_url",
-    "wait_for_navigation",
+    "navigate_after",
     "wait_for_redirect",
     "wait_for_url",
     "convert_credit_debit_rows",

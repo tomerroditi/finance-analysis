@@ -14,6 +14,7 @@ from __future__ import annotations
 import http.server
 import importlib.util
 import itertools
+import json
 import socket
 import subprocess
 import sys
@@ -502,3 +503,109 @@ class TestTailnetIngress:
         port = prod.free_loopback_port()
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", port))
+
+
+class TestFrontendDepsStamp:
+    """Tests for knowing whether node_modules is a completed install."""
+
+    @pytest.fixture
+    def frontend(self, tmp_path, monkeypatch):
+        """A frontend directory whose ``npm ci`` succeeds without running."""
+        (tmp_path / "node_modules").mkdir()
+        self._write_lock(tmp_path, version="1.0.0", react="19.0.0")
+        monkeypatch.setattr(prod, "FRONTEND", tmp_path)
+        self.installs = []
+        monkeypatch.setattr(
+            prod, "run_step", lambda argv, cwd: self.installs.append(argv) or True
+        )
+        return tmp_path
+
+    @staticmethod
+    def _write_lock(frontend, version, react):
+        """Write a lockfile pinning one dependency."""
+        lock = {
+            "version": version,
+            "packages": {"": {"version": version}, "react": {"version": react}},
+        }
+        (frontend / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+
+    def test_existing_directory_without_a_stamp_is_reinstalled(self, frontend):
+        """An interrupted ``npm ci`` leaves a directory that must not be trusted."""
+        assert prod.frontend_deps_current() is False
+
+    def test_completed_install_is_current(self, frontend):
+        """A finished install is recorded, so the next start skips it."""
+        assert prod.install_frontend_deps("npm") is True
+        assert prod.frontend_deps_current() is True
+
+    def test_release_bump_does_not_reinstall(self, frontend):
+        """The app's own version in the lockfile pins nothing."""
+        prod.install_frontend_deps("npm")
+        self._write_lock(frontend, version="1.0.1", react="19.0.0")
+        assert prod.frontend_deps_current() is True
+
+    def test_changed_dependency_reinstalls(self, frontend):
+        """A lockfile pulled while prod was down is installed on the next start."""
+        prod.install_frontend_deps("npm")
+        self._write_lock(frontend, version="1.0.0", react="19.1.0")
+        assert prod.frontend_deps_current() is False
+
+    def test_failed_install_is_not_recorded(self, frontend, monkeypatch):
+        """A failed ``npm ci`` is tried again next time."""
+        monkeypatch.setattr(prod, "run_step", lambda argv, cwd: False)
+        assert prod.install_frontend_deps("npm") is False
+        assert prod.frontend_deps_current() is False
+
+
+class TestSupervisorCheckShare:
+    """Tests for Supervisor.check_share() — keeping the tailnet URL alive."""
+
+    class _Share:
+        """A ``tailscale serve`` child that is running or has exited."""
+
+        def __init__(self, exit_code=None):
+            self.exit_code = exit_code
+
+        def poll(self):
+            """Return the exit code, or None while running."""
+            return self.exit_code
+
+    def _supervisor(self, monkeypatch, serve_proc):
+        """Build a sharing Supervisor whose start_share only counts calls."""
+        monkeypatch.setattr(prod, "head_commit", lambda: "abc123")
+        supervisor = prod.Supervisor("127.0.0.1", 8080, 60, auto_pull=False)
+        supervisor.share = prod.TailnetShare("h", "https://h", "--https=443")
+        supervisor.serve_proc = serve_proc
+        self.starts = 0
+
+        def start_share():
+            self.starts += 1
+            supervisor.next_share_check = prod.time.monotonic() + 60
+            supervisor.serve_proc = None
+
+        monkeypatch.setattr(supervisor, "start_share", start_share)
+        return supervisor
+
+    def test_running_share_is_left_alone(self, monkeypatch):
+        """Nothing is restarted while the child runs."""
+        self._supervisor(monkeypatch, self._Share()).check_share()
+        assert self.starts == 0
+
+    def test_ended_share_is_restarted(self, monkeypatch):
+        """A child that exited is started again."""
+        self._supervisor(monkeypatch, self._Share(exit_code=1)).check_share()
+        assert self.starts == 1
+
+    def test_failed_restart_waits_before_the_next(self, monkeypatch):
+        """A share that will not start is retried on a delay, not every second."""
+        supervisor = self._supervisor(monkeypatch, self._Share(exit_code=1))
+        supervisor.check_share()
+        supervisor.check_share()
+        assert self.starts == 1
+
+    def test_unshared_server_never_starts_one(self, monkeypatch):
+        """A machine that was not sharing does not begin to."""
+        supervisor = self._supervisor(monkeypatch, None)
+        supervisor.share = None
+        supervisor.check_share()
+        assert self.starts == 0

@@ -95,6 +95,11 @@ timeout.
   and a request header does not vary that key, so a cached demo response
   could be served to a real-mode request. Any new caching layer keyed by URL
   must apply the same exclusion.
+- **Switching Demo Mode empties the query cache before the keys change**
+  (`enterMode` in `context/DemoModeContext.tsx`), so a read sent for one
+  database is never filed under the other's key. Every tab of the browser
+  shares the flag, so the others follow a toggle through the `storage` event
+  and remount.
 
 Mirror exclusions in **both** the SW filter and the persister — one without
 the other still leaks data.

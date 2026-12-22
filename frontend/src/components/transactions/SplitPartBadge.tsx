@@ -25,8 +25,10 @@ export function SplitPartBadge({
   const parentLabel = parentTagLabel(transaction) ?? t("transactions.splitPart.untagged");
   const parts = open ? splitSiblings(transactions, transaction) : [];
 
+  // The badge sits in a row that selects itself when clicked, and React passes
+  // the dialog's clicks up to that row as well.
   return (
-    <>
+    <span className="contents" onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
         data-testid="split-part-badge"
@@ -84,6 +86,6 @@ export function SplitPartBadge({
           </div>
         </div>
       </Modal>
-    </>
+    </span>
   );
 }

@@ -226,6 +226,11 @@ class TestOriginAllowed:
         assert self._check(None) is True
         assert self._check("") is True
 
+    @pytest.mark.parametrize("port", ["99999", "abc", "-1"])
+    def test_origin_with_an_impossible_port_is_rejected(self, port):
+        """A port no browser sends is refused rather than failing the request."""
+        assert self._check(f"http://localhost:{port}") is False
+
     def test_foreign_origin_is_rejected(self):
         """Verify a hostile site cannot drive state-changing requests."""
         assert self._check("https://evil.example.com") is False

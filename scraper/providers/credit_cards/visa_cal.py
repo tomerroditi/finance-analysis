@@ -7,9 +7,13 @@ from scraper.utils.dates import utc_to_israel_date_str
 from enum import Enum
 from typing import Optional
 
+import httpx
 from dateutil.relativedelta import relativedelta
 
 from scraper.base import BrowserScraper, LoginOptions
+from scraper.base.base_scraper import describe_exception
+from scraper.exceptions import AutomationBlockedError
+from scraper.exceptions import TimeoutError as ScraperTimeoutError
 from scraper.models.account import AccountResult, CardType
 from scraper.models.result import LoginResult
 from scraper.models.transaction import (
@@ -25,7 +29,6 @@ from scraper.utils import (
     filter_old_transactions,
     page_eval,
     to_amount,
-    wait_for_navigation,
     wait_until,
     wait_until_element_found,
     wait_until_iframe_found,
@@ -75,6 +78,11 @@ X_SITE_ID = "09031987-273E-2311-906C-8AF85B17C8D9"
 CHANGE_PASSWORD_URL = "/change-password"
 CHANGE_PASSWORD_SUBTITLE = "הגיע הזמן לסיסמה חדשה"
 CHANGE_PASSWORD_MESSAGE = "להחליף סיסמה"
+
+LOGIN_ERROR_SELECTOR = "div.general-error > div"
+
+# httpx gives up after 5 seconds by default, which a busy month exceeds.
+API_TIMEOUT_SECONDS = 30.0
 
 
 class TrnTypeCode(str, Enum):
@@ -297,16 +305,44 @@ async def _has_invalid_password_error(page) -> bool:
         True if invalid password error is shown.
     """
     frame = await _get_login_frame(page)
-    error_found = await element_present_on_page(frame, "div.general-error > div")
-    if not error_found:
-        return False
-    error_text = await page_eval(
-        frame,
-        "div.general-error > div",
-        "el => el.innerText",
-        "",
-    )
-    return error_text == INVALID_PASSWORD_MESSAGE
+    return await _login_error_text(frame) == INVALID_PASSWORD_MESSAGE
+
+
+async def _login_error_text(frame) -> str:
+    """Read the error the login iframe shows.
+
+    Parameters
+    ----------
+    frame : Frame
+        The login iframe.
+
+    Returns
+    -------
+    str
+        The message, or an empty string when none is shown.
+    """
+    if not await element_present_on_page(frame, LOGIN_ERROR_SELECTOR):
+        return ""
+    return await page_eval(frame, LOGIN_ERROR_SELECTOR, "el => el.innerText", "")
+
+
+async def _is_login_refused(page) -> bool:
+    """Tell whether the login iframe answered instead of the site moving on.
+
+    Parameters
+    ----------
+    page : Page
+        Playwright page instance.
+
+    Returns
+    -------
+    bool
+        True when the iframe shows an error or asks for a new password.
+    """
+    frame = await _get_login_frame(page)
+    return bool(
+        (await _login_error_text(frame)).strip()
+    ) or await _has_change_password_form(page)
 
 
 async def _has_change_password_form(page) -> bool:
@@ -475,19 +511,22 @@ class VisaCalScraper(BrowserScraper):
             await wait_until_element_found(frame, "regular-login")
             return frame
 
-        async def post_action():
+        async def is_routed() -> bool:
+            return page.url.endswith(("dashboard", "site-tutorial"))
+
+        async def is_tutorial_closed() -> bool:
+            return not page.url.endswith("site-tutorial")
+
+        async def reach_dashboard():
+            # The app picks its route only after its page has loaded. Ending up
+            # anywhere else is left for the login detection to report.
             try:
-                await wait_for_navigation(page)
-                current_url = page.url
-                if current_url.endswith("site-tutorial"):
+                await wait_until(is_routed, "the dashboard to open")
+                if not await is_tutorial_closed():
                     await click_button(page, "button.btn-close")
-            except Exception:
-                current_url = page.url
-                if current_url.endswith("dashboard"):
-                    return
-                if await _has_change_password_form(page):
-                    return
-                raise
+                    await wait_until(is_tutorial_closed, "the tutorial to close")
+            except ScraperTimeoutError as exc:
+                logger.debug("Cal login did not settle on the dashboard: %s", exc)
 
         return LoginOptions(
             login_url=LOGIN_URL,
@@ -507,7 +546,9 @@ class VisaCalScraper(BrowserScraper):
                 page, "#ccLoginDesktopBtn"
             ),
             pre_action=open_login_popup,
-            post_action=post_action,
+            submit_navigates=True,
+            login_refused=lambda: _is_login_refused(page),
+            post_action=reach_dashboard,
             user_agent=API_HEADERS["User-Agent"],
         )
 
@@ -573,12 +614,55 @@ class VisaCalScraper(BrowserScraper):
         token = auth_module["auth"]["calConnectToken"]
         return f"CALAuthScheme {token}"
 
+    async def _fetch_pending(
+        self, card_uid: str, headers: dict[str, str], client: httpx.AsyncClient
+    ) -> Optional[dict]:
+        """Fetch a card's pending transactions, which the scrape can do without.
+
+        A failure is reported through ``extras["pending_incomplete"]`` so that
+        ingestion does not take the missing rows for settled ones and delete
+        them.
+
+        Parameters
+        ----------
+        card_uid : str
+            The card's unique id.
+        headers : dict[str, str]
+            Authorized request headers.
+        client : httpx.AsyncClient
+            The connection the Cal API calls share.
+
+        Returns
+        -------
+        Optional[dict]
+            The reply, or None when the pending list could not be read.
+        """
+        logger.debug("Fetching pending transactions for card %s", card_uid)
+        try:
+            pending_data = await fetch_post(
+                PENDING_TRANSACTIONS_REQUEST_ENDPOINT,
+                {"cardUniqueIDArray": [card_uid]},
+                headers,
+                client,
+            )
+        except (httpx.HTTPError, AutomationBlockedError, ValueError) as exc:
+            failure = describe_exception(exc)
+        else:
+            if pending_data.get("statusCode") in (1, 96):
+                return pending_data
+            failure = pending_data.get("title", "")
+
+        logger.warning("Cal pending transactions could not be read: %s", failure)
+        self.extras["pending_incomplete"] = True
+        return None
+
     async def _fetch_card_data(
         self,
         card: dict,
         effective_start: date,
         future_months: int,
         headers: dict[str, str],
+        client: httpx.AsyncClient,
     ) -> AccountResult:
         """Fetch frames, pending and completed transactions for a single card.
 
@@ -587,11 +671,13 @@ class VisaCalScraper(BrowserScraper):
         card : dict
             Card descriptor with 'cardUniqueId' and 'last4Digits'.
         effective_start : date
-            Earliest transaction date to keep.
+            Start of the wanted window; whole months are fetched from its month.
         future_months : int
             How many months past the current one to fetch.
         headers : dict[str, str]
             Authorized request headers shared across the Cal API calls.
+        client : httpx.AsyncClient
+            The connection the Cal API calls share.
 
         Returns
         -------
@@ -606,6 +692,7 @@ class VisaCalScraper(BrowserScraper):
             FRAMES_REQUEST_ENDPOINT,
             {"cardsForFrameData": [{"cardUniqueId": card_uid}]},
             headers,
+            client,
         )
 
         frame, card_type, account_group = _resolve_card_frame(
@@ -621,12 +708,7 @@ class VisaCalScraper(BrowserScraper):
             - start_month.month
         )
 
-        logger.debug("Fetching pending transactions for card %s", card_uid)
-        pending_data = await fetch_post(
-            PENDING_TRANSACTIONS_REQUEST_ENDPOINT,
-            {"cardUniqueIDArray": [card_uid]},
-            headers,
-        )
+        pending_data = await self._fetch_pending(card_uid, headers, client)
 
         logger.debug("Fetching completed transactions for card %s", card_uid)
         all_months_data: list[dict] = []
@@ -640,6 +722,7 @@ class VisaCalScraper(BrowserScraper):
                     "year": str(month_date.year),
                 },
                 headers,
+                client,
             )
 
             if month_data.get("statusCode") != 1:
@@ -650,21 +733,15 @@ class VisaCalScraper(BrowserScraper):
 
             all_months_data.append(month_data)
 
-        if pending_data.get("statusCode") not in (1, 96):
-            logger.debug(
-                "Failed to fetch pending for card %s: %s",
-                last4,
-                pending_data.get("title", ""),
-            )
-            pending_data = None
-
         transactions = _convert_parsed_data_to_transactions(
             all_months_data, pending_data
         )
 
+        # Months are fetched whole, so charges are kept from the first one's
+        # first day: a charge can post after a scrape that covered its date.
         txns = filter_old_transactions(
             transactions,
-            effective_start,
+            start_month,
             self.options.combine_installments,
         )
 
@@ -711,9 +788,10 @@ class VisaCalScraper(BrowserScraper):
             **API_HEADERS,
         }
 
-        return [
-            await self._fetch_card_data(
-                card, effective_start, future_months, headers
-            )
-            for card in cards
-        ]
+        async with httpx.AsyncClient(timeout=API_TIMEOUT_SECONDS) as client:
+            return [
+                await self._fetch_card_data(
+                    card, effective_start, future_months, headers, client
+                )
+                for card in cards
+            ]

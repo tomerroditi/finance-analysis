@@ -6,7 +6,7 @@ import pandas as pd
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from backend.constants.budget import PERIOD_PROJECT
+from backend.constants.budget import PERIOD_PROJECT, TOTAL_BUDGET
 from backend.errors import EntityNotFoundException
 from backend.models.budget import BudgetRule
 from backend.utils.session_cache import session_cache_get, session_cache_set
@@ -297,6 +297,55 @@ class BudgetRepository:
             if old_tag in tags:
                 tags = [new_tag if t == old_tag else t for t in tags]
                 rule.tags = ";".join(tags)
+        self.db.commit()
+
+    def drop_category(self, category: str) -> None:
+        """Delete every rule on a deleted category, whatever its kind.
+
+        A month's Total Budget is stored under its own reserved category name
+        and is never a rule on a user's category.
+
+        Parameters
+        ----------
+        category : str
+            Category being deleted.
+        """
+        if category == TOTAL_BUDGET:
+            return
+        self.db.execute(delete(BudgetRule).where(BudgetRule.category == category))
+        self.db.commit()
+
+    def drop_tag(self, category: str, tag: str) -> None:
+        """Remove a deleted tag from every rule on ``category``.
+
+        A rule that budgets only this tag is deleted; one that budgets
+        several keeps its amount for the tags it has left.
+
+        Parameters
+        ----------
+        category : str
+            Category the tag belonged to.
+        tag : str
+            Tag being deleted.
+        """
+        rules = (
+            self.db.query(BudgetRule)
+            .filter(
+                BudgetRule.category == category,
+                BudgetRule.tags.isnot(None),
+                BudgetRule.tags.like(f"%{tag}%"),
+            )
+            .all()
+        )
+        for rule in rules:
+            tags = rule.tags.split(";")
+            if tag not in tags:
+                continue
+            remaining = [t for t in tags if t != tag]
+            if remaining:
+                rule.tags = ";".join(remaining)
+            else:
+                self.db.delete(rule)
         self.db.commit()
 
     def reallocate_tag(self, old_category: str, new_category: str, tag: str) -> None:

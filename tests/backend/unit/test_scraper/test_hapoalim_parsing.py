@@ -1,13 +1,20 @@
-"""Tests for the Bank Hapoalim provider's pure parsing helpers."""
+"""Tests for the Bank Hapoalim provider's parsing and transaction requests."""
 
+import asyncio
+import json
 import re
+from types import SimpleNamespace
 
+import pytest
+
+from scraper.exceptions import ScraperError
 from scraper.models.result import LoginResult
 from scraper.models.transaction import TransactionStatus, TransactionType
 from scraper.providers.banks.hapoalim import (
-    _convert_transactions,
-    _get_possible_login_results,
     _account_log_id,
+    _convert_transactions,
+    _get_account_transactions,
+    _get_possible_login_results,
 )
 
 
@@ -42,6 +49,12 @@ class TestHapoalimConvertTransactions:
             [_raw_txn(eventActivityTypeCode=1)]
         )
         assert result[0].original_amount == 250.5
+
+    def test_string_amount_becomes_a_number(self):
+        """An amount sent as text is parsed instead of failing on the minus."""
+        result = _convert_transactions([_raw_txn(eventAmount="1,250.50")])
+        assert result[0].original_amount == -1250.5
+        assert result[0].charged_amount == -1250.5
 
     def test_dates_parsed_from_yyyymmdd(self):
         """eventDate/valueDate in YYYYMMDD form become ISO timestamps."""
@@ -122,6 +135,66 @@ class TestHapoalimConvertTransactions:
     def test_empty_input_gives_empty_output(self):
         """No raw transactions yields an empty list."""
         assert _convert_transactions([]) == []
+
+
+class _BankPage:
+    """Page stand-in whose in-page requests all get one canned reply."""
+
+    def __init__(self, status: int, body: object):
+        self._reply = {
+            "__data": None if body is None else json.dumps(body),
+            "__status": status,
+        }
+
+        async def cookies():
+            """Return a session without cookies."""
+            return []
+
+        self.context = SimpleNamespace(cookies=cookies)
+
+    async def evaluate(self, _script, _args) -> dict:
+        """Answer one in-page request."""
+        return self._reply
+
+
+class TestHapoalimTransactionsReply:
+    """A reply that carries no transactions is not an account without any."""
+
+    @staticmethod
+    def _fetch(status: int, body: object):
+        """Read one account's transactions from a canned reply."""
+        return asyncio.run(
+            _get_account_transactions(
+                "https://bank.example.invalid",
+                "https://bank.example.invalid/api",
+                _BankPage(status, body),
+                "12-345-678",
+                "20240301",
+                "20240331",
+            )
+        )
+
+    def test_listed_transactions_are_converted(self):
+        """A normal reply yields its rows."""
+        assert len(self._fetch(200, {"transactions": [_raw_txn()]})) == 1
+
+    def test_an_empty_list_is_an_account_without_activity(self):
+        """An empty list in a normal reply is a real answer."""
+        assert self._fetch(200, {"transactions": []}) == []
+
+    def test_no_content_is_an_account_without_activity(self):
+        """The bank answers 204 when the window holds nothing."""
+        assert self._fetch(204, None) == []
+
+    def test_an_error_status_fails_the_scrape(self):
+        """Its JSON error body used to read as an empty account."""
+        with pytest.raises(ScraperError, match="HTTP 500"):
+            self._fetch(500, {"messageCode": 1})
+
+    def test_a_reply_without_a_list_fails_the_scrape(self):
+        """An error body under status 200 names the keys it did carry."""
+        with pytest.raises(ScraperError, match="messageCode"):
+            self._fetch(200, {"messageCode": 1})
 
 
 class TestHapoalimLoginResults:

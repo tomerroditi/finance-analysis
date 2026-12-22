@@ -17,6 +17,7 @@ import importlib
 import logging
 import os
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import date
 from types import ModuleType
@@ -36,6 +37,7 @@ from backend.utils.log_sanitize import scrub
 
 if TYPE_CHECKING:
     from scraper.base.base_scraper import BaseScraper, ScraperOptions
+    from scraper.models.result import ScrapingResult
 
 logger = logging.getLogger(__name__)
 
@@ -46,15 +48,17 @@ logger = logging.getLogger(__name__)
 SCRAPE_TIMEOUT_SECONDS = 300
 
 # Recorded when a scraper reports success but returned no accounts at all.
-# Isracard (:299, :361) and Max (:120, :320) pass ignore_errors=True on every
-# data fetch, and HaPhoenix catches per-account failures — so an expired
-# session or a changed API silently yields zero accounts. Recording that as
+# A provider can answer an expired session, or a request its API no longer
+# understands, with a well-formed reply that lists nothing. Recording that as
 # SUCCESS both hid the breakage and advanced the last-successful-scrape
 # watermark that the next scrape window is computed from.
 NO_ACCOUNTS_ERROR = (
     "Scrape returned no accounts — the session may have expired or the "
     "provider's API may have changed. Try reconnecting the account."
 )
+
+# Every way a provider names the currency amounts are stored in.
+_SHEKEL_NAMES = frozenset({"ILS", "NIS", "₪", 'ש"ח'})
 
 # NOTE: these two dicts are plain in-process state — every scrape runs on the
 # one scraper event loop (``scraping_service.get_scraper_loop``), and the app
@@ -365,6 +369,7 @@ class ScraperAdapter:
 
                 if result.success:
                     self._accounts_fetched = len(result.accounts)
+                    self._warn_about_foreign_charges(result)
                     # Blocking sync DB writes: they stall the scraper loop —
                     # and so any concurrent scrape — but never the server,
                     # which runs on its own loop (see ScrapeIngestion.ingest).
@@ -447,6 +452,31 @@ class ScraperAdapter:
                     scrub(self._log_id),
                 )
 
+    def _warn_about_foreign_charges(self, result: "ScrapingResult") -> None:
+        """Log the charges billed in another currency.
+
+        Their amounts are stored as they came, so every figure built on them
+        reads dollars as shekels.
+
+        Parameters
+        ----------
+        result : ScrapingResult
+            The successful scrape about to be saved.
+        """
+        foreign = Counter(
+            txn.charged_currency
+            for account in result.accounts
+            for txn in account.transactions
+            if txn.charged_currency and txn.charged_currency not in _SHEKEL_NAMES
+        )
+        for currency, count in foreign.items():
+            logger.warning(
+                "%s: %d transaction(s) billed in %s are stored as if they were shekels",
+                scrub(self._log_id),
+                count,
+                scrub(currency),
+            )
+
     def _unregister_from_2fa_waiting(self) -> None:
         """Pop this adapter from the 2FA-waiting and active-scraper registries.
 
@@ -488,9 +518,11 @@ class ScraperAdapter:
         writer, so nothing else could save it. The result was an SMS prompt on
         every single scrape unless the user happened to use the force-2FA path.
 
-        Merges the new token into the existing credentials (so non-sensitive DB
-        fields are preserved, not wiped) and upserts via CredentialsRepository.
-        Any failure is logged and swallowed — it must never fail the scrape.
+        Merges the new token into the credentials as they are stored now, so
+        an edit made while the scrape ran is kept, and writes nothing when the
+        account has been disconnected in the meantime — saving would bring it
+        back. Any failure is logged and swallowed — it must never fail the
+        scrape.
 
         Parameters
         ----------
@@ -506,21 +538,31 @@ class ScraperAdapter:
             # same secret on every scrape.
             return
         try:
-            # The password is deliberately left out: ``get_credentials`` always
-            # materialises a ``password`` key (empty when none is stored), and
-            # re-sending it would rewrite — or blank — the Keyring entry on
-            # every token refresh. Omitted fields leave the Keyring untouched.
-            merged = {k: v for k, v in self.credentials.items() if k != "password"}
-            merged["otpLongTermToken"] = token
             with get_db_context() as db:
-                CredentialsRepository(db).save_credentials(
-                    self.service_name, self.provider_name, self.account_name, merged
-                )
+                repo = CredentialsRepository(db)
+                account = (self.service_name, self.provider_name, self.account_name)
+                # The password is deliberately left out: ``get_credentials``
+                # always materialises a ``password`` key (empty when none is
+                # stored), and re-sending it would rewrite — or blank — the
+                # Keyring entry on every token refresh. Omitted fields leave
+                # the Keyring untouched.
+                merged = {
+                    k: v
+                    for k, v in repo.get_credentials(*account).items()
+                    if k != "password"
+                }
+                merged["otpLongTermToken"] = token
+                repo.save_credentials(*account, merged)
             # Written past the service, whose cache would go on holding the old
             # token.
             CredentialsService.clear_cache()
             logger.info(
                 "%s: Persisted long-term token; later scrapes can skip the SMS",
+                scrub(self._log_id),
+            )
+        except EntityNotFoundException:
+            logger.info(
+                "%s: Account was disconnected; its long-term token is not saved",
                 scrub(self._log_id),
             )
         except Exception as exc:

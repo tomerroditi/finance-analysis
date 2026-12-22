@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../common/Modal";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
@@ -39,6 +40,9 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   analysisData: AnalysisData | undefined;
+  /** The analysis could not be read, so there is nothing to wait for. */
+  loadFailed: boolean;
+  onRetry: () => unknown;
   onGenerate: () => void;
   isGenerating: boolean;
 }
@@ -48,6 +52,8 @@ export function LiabilityAnalysisModal({
   isOpen,
   onClose,
   analysisData,
+  loadFailed,
+  onRetry,
   onGenerate,
   isGenerating,
 }: Props) {
@@ -262,6 +268,8 @@ export function LiabilityAnalysisModal({
               </div>
             )}
           </>
+        ) : loadFailed ? (
+          <LoadError onRetry={onRetry} />
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

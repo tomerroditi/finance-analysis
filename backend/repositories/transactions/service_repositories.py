@@ -71,6 +71,9 @@ class ServiceRepository:
     table: str
 
     unique_columns: ClassVar[list[str]] = ["id", "provider", "date", "amount"]
+    #: Whether a matching row scraped through another login must also name the
+    #: same account number to count as the same transaction.
+    dedup_by_account: ClassVar[bool] = True
 
     def __init__(self, db: Session) -> None:
         """Initialize the repository with a database session.
@@ -92,6 +95,28 @@ class ServiceRepository:
         """
         stmt = select(self.model)
         return pd.read_sql(stmt, self.db.bind)
+
+    def oldest_pending_date(self, provider: str, account_name: str) -> str | None:
+        """Return the date of an account's oldest charge still waiting to post.
+
+        Parameters
+        ----------
+        provider : str
+            Provider the account belongs to.
+        account_name : str
+            The user's label of the account.
+
+        Returns
+        -------
+        str or None
+            ``YYYY-MM-DD``, or ``None`` when nothing is pending.
+        """
+        stmt = select(func.min(self.model.date)).where(
+            self.model.provider == provider,
+            self.model.account_name == account_name,
+            self.model.status == "pending",
+        )
+        return self.db.execute(stmt).scalar()
 
     def sum_amount(
         self,
@@ -534,6 +559,7 @@ class InsuranceRepository(ServiceRepository):
     table = Tables.INSURANCE.value
 
     unique_columns: ClassVar[list[str]] = ["id", "date", "amount"]
+    dedup_by_account: ClassVar[bool] = False
 
     def get_latest_for_policy(self, policy_id: str) -> InsuranceTransaction | None:
         """Return a policy's most recent transaction.

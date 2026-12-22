@@ -41,10 +41,10 @@ async function sidebarWidths(page: Page) {
  */
 async function settledKnobOffset(page: Page, labelText: string) {
   return page.evaluate(async (label) => {
-    const el = Array.from(document.querySelectorAll("label")).find(
-      (l) => l.textContent?.trim() === label,
+    const row = Array.from(document.querySelectorAll('[role="switch"]')).find(
+      (el) => el.textContent?.trim() === label,
     );
-    const track = el?.parentElement?.querySelector("div.w-9");
+    const track = row?.querySelector(".w-9");
     const knob = track?.firstElementChild;
     if (!track || !knob) return null;
     await Promise.all(knob.getAnimations().map((a) => a.finished));
@@ -57,10 +57,10 @@ async function settledKnobOffset(page: Page, labelText: string) {
 /** Whether a settings toggle currently reads as on (knob at the inline-end). */
 async function knobIsOn(page: Page, labelText: string) {
   return page.evaluate((label) => {
-    const el = Array.from(document.querySelectorAll("label")).find(
-      (l) => l.textContent?.trim() === label,
+    const row = Array.from(document.querySelectorAll('[role="switch"]')).find(
+      (el) => el.textContent?.trim() === label,
     );
-    const knob = el?.parentElement?.querySelector("div.w-9")?.firstElementChild;
+    const knob = row?.querySelector(".w-9")?.firstElementChild;
     return knob ? knob.className.includes("calc(") : null;
   }, labelText);
 }
@@ -120,11 +120,9 @@ test.describe("logical inset utilities", () => {
     // --- Toggle knob travels between states (LTR) ---
     // Budget Alerts defaults to on and persists to localStorage only, so
     // toggling it performs no backend write (this spec is read-only).
-    const alertsRow = page
-      .locator("label")
-      .filter({ hasText: /^Budget Alerts$/ })
-      .locator("..");
+    const alertsRow = page.getByRole("switch", { name: "Budget Alerts" });
 
+    await expect(alertsRow).toBeChecked();
     const ltrOn = await settledKnobOffset(page, "Budget Alerts");
     await alertsRow.click();
     // Confirm React actually re-rendered the off state before measuring, so a
@@ -140,15 +138,11 @@ test.describe("logical inset utilities", () => {
     expect(ltrOn!).toBeGreaterThan(ltrOff!);
 
     // --- Flip to Hebrew and re-check, mirrored ---
-    await page.getByText("עברית", { exact: true }).click();
+    await page.getByRole("button", { name: "עברית", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
     const rtlOff = await settledKnobOffset(page, "התראות תקציב");
-    await page
-      .locator("label")
-      .filter({ hasText: /^התראות תקציב$/ })
-      .locator("..")
-      .click();
+    await page.getByRole("switch", { name: "התראות תקציב" }).click();
     await expect.poll(() => knobIsOn(page, "התראות תקציב")).toBe(true);
     const rtlOn = await settledKnobOffset(page, "התראות תקציב");
 

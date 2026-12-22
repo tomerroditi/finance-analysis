@@ -1,8 +1,16 @@
-"""Tests for the Mizrahi Tefahot provider's pure parsing helpers."""
+"""Tests for the Mizrahi Tefahot provider's parsing and account fetching."""
 
 import asyncio
+from contextlib import asynccontextmanager
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from scraper.models.transaction import TransactionStatus, TransactionType
+from scraper.providers.banks import mizrahi
 from scraper.providers.banks.mizrahi import (
     _convert_transactions,
     _extract_pending_transactions,
@@ -92,6 +100,14 @@ class TestMizrahiConvertTransactions:
         )
         assert result == []
 
+    def test_string_amount_becomes_a_number(self):
+        """An amount sent as text is parsed, not passed on as text."""
+        result = asyncio.run(
+            _convert_transactions([_raw_row(MC02SchumEZ="-1,234.56")])
+        )
+        assert result[0].original_amount == -1234.56
+        assert result[0].charged_amount == -1234.56
+
     def test_empty_input_gives_empty_output(self):
         """No rows in, no transactions out."""
         assert asyncio.run(_convert_transactions([])) == []
@@ -176,3 +192,118 @@ class TestMizrahiPendingTransactions:
         """Rows without the expected column count are skipped."""
         frame = _FakeFrame([_pending_row("15/03/24", "x")])
         assert asyncio.run(_extract_pending_transactions(frame)) == []
+
+
+class _PendingFrame(_FakeFrame):
+    """The pending iframe, optionally failing while it is read."""
+
+    url = "https://mto.example.invalid/p420.aspx"
+
+    def __init__(self, rows=None, error=None):
+        super().__init__(rows or [])
+        self._error = error
+
+    async def wait_for_selector(self, _selector, **_kwargs):
+        """Find the pending panel, or fail the way the frame is set to."""
+        if self._error is not None:
+            raise self._error
+
+
+class _AccountPage:
+    """The logged-in site, whose transactions page sends one request.
+
+    Parameters
+    ----------
+    request_url : str
+        The address the page's own transactions request goes to.
+    pending_frame : _PendingFrame
+        The iframe the pending link opens.
+    """
+
+    def __init__(self, request_url: str, pending_frame: _PendingFrame):
+        self.frames = [pending_frame]
+        self._request = SimpleNamespace(
+            url=request_url, post_data='{"table": {}}', headers={}
+        )
+
+    async def wait_for_selector(self, _selector, **_kwargs):
+        """Find every element at once."""
+
+    async def evaluate(self, _script, _arg=None):
+        """Accept every scripted click."""
+
+    async def query_selector(self, _selector):
+        """Return the element whose title is the account number."""
+
+        async def get_attribute(_name):
+            """Return the account number."""
+            return "123-456"
+
+        return SimpleNamespace(get_attribute=get_attribute)
+
+    @asynccontextmanager
+    async def expect_request(self, matches):
+        """Hand over the page's request, or time out when nobody wants it."""
+        value = asyncio.get_running_loop().create_future()
+        yield SimpleNamespace(value=value)
+        if not matches(self._request):
+            raise PlaywrightTimeoutError("no matching request")
+        value.set_result(self._request)
+
+
+class TestMizrahiFetchAccount:
+    """Reading one account: its transactions request and its pending frame."""
+
+    @staticmethod
+    def _fetch(monkeypatch, request_url=None, pending_frame=None):
+        """Fetch one account holding a single completed row dated today."""
+        asked: list[str] = []
+
+        async def fake_post(_page, url, _data, _headers):
+            """Answer the repeated transactions request."""
+            asked.append(url)
+            row = _raw_row(
+                MC02PeulaTaaEZ=f"{date.today().isoformat()}T00:00:00",
+                RecTypeSpecified=True,
+            )
+            return {
+                "header": {"success": True},
+                "body": {"table": {"rows": [row]}, "fields": {"Yitra": "10.5"}},
+            }
+
+        monkeypatch.setattr(mizrahi, "fetch_post_within_page", fake_post)
+        scraper = mizrahi.MizrahiScraper("mizrahi", {})
+        scraper.page = _AccountPage(
+            request_url or mizrahi.TRANSACTIONS_REQUEST_URLS[0],
+            pending_frame or _PendingFrame(),
+        )
+        return scraper, asyncio.run(scraper._fetch_account()), asked
+
+    @pytest.mark.parametrize("url", mizrahi.TRANSACTIONS_REQUEST_URLS)
+    def test_either_request_address_is_accepted(self, monkeypatch, url):
+        """The bank uses one of two addresses; both lead to the account."""
+        _, account, asked = self._fetch(monkeypatch, request_url=url)
+
+        assert asked == [url]
+        assert account.account_number == "123-456"
+        assert len(account.transactions) == 1
+
+    def test_a_broken_pending_frame_is_admitted(self, monkeypatch):
+        """The completed rows are kept and the gap is flagged."""
+        scraper, account, _ = self._fetch(
+            monkeypatch,
+            pending_frame=_PendingFrame(error=PlaywrightError("frame detached")),
+        )
+
+        assert scraper.extras["pending_incomplete"] is True
+        assert len(account.transactions) == 1
+
+    def test_no_pending_panel_means_nothing_is_pending(self, monkeypatch):
+        """The panel is absent when there are no pending rows to show."""
+        scraper, account, _ = self._fetch(
+            monkeypatch,
+            pending_frame=_PendingFrame(error=PlaywrightTimeoutError("no panel")),
+        )
+
+        assert "pending_incomplete" not in scraper.extras
+        assert len(account.transactions) == 1

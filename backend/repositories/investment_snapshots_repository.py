@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.errors import EntityNotFoundException
+from backend.errors import EntityAlreadyExistsException, EntityNotFoundException
 from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
 from backend.utils.session_cache import session_cache_get, session_cache_set
 
@@ -88,6 +88,47 @@ class InvestmentSnapshotsRepository:
                 self.db.rollback()
                 _try_update()
 
+        self.db.commit()
+
+    def replace_snapshots_from_source(
+        self, investment_id: int, source: str, balances: dict[str, float]
+    ) -> None:
+        """Swap an investment's snapshots from one source for a new set.
+
+        The old rows and the new ones change over in a single commit, so no
+        reader sees the investment without either. A date held by a snapshot
+        from another source keeps it.
+
+        Parameters
+        ----------
+        investment_id : int
+            Primary key of the investment.
+        source : str
+            The source being replaced, also stamped on the new rows.
+        balances : dict[str, float]
+            New balances keyed by date in ``YYYY-MM-DD`` format. Empty just
+            clears the source.
+        """
+        self.db.execute(
+            delete(InvestmentBalanceSnapshot).where(
+                InvestmentBalanceSnapshot.investment_id == investment_id,
+                InvestmentBalanceSnapshot.source == source,
+            )
+        )
+        held = set(
+            self.db.scalars(
+                select(InvestmentBalanceSnapshot.date).where(
+                    InvestmentBalanceSnapshot.investment_id == investment_id
+                )
+            )
+        )
+        self.db.add_all(
+            InvestmentBalanceSnapshot(
+                investment_id=investment_id, date=date, balance=balance, source=source
+            )
+            for date, balance in balances.items()
+            if date not in held
+        )
         self.db.commit()
 
     def get_snapshots_for_investment(self, investment_id: int) -> pd.DataFrame:
@@ -178,6 +219,8 @@ class InvestmentSnapshotsRepository:
         ------
         EntityNotFoundException
             If no snapshot with the given ID exists.
+        EntityAlreadyExistsException
+            If the new date already holds another snapshot of the investment.
         """
         if not fields:
             return
@@ -187,8 +230,14 @@ class InvestmentSnapshotsRepository:
             .where(InvestmentBalanceSnapshot.id == snapshot_id)
             .values(**fields)
         )
-        result = self.db.execute(stmt)
-        self.db.commit()
+        try:
+            result = self.db.execute(stmt)
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            raise EntityAlreadyExistsException(
+                "This investment already has a balance on that date"
+            ) from None
 
         if result.rowcount == 0:
             raise EntityNotFoundException(f"No snapshot found with ID {snapshot_id}")
@@ -214,26 +263,3 @@ class InvestmentSnapshotsRepository:
 
         if result.rowcount == 0:
             raise EntityNotFoundException(f"No snapshot found with ID {snapshot_id}")
-
-    def delete_snapshots_for_investment(
-        self, investment_id: int, source: str | None = None
-    ) -> None:
-        """Delete all snapshots for an investment, optionally filtered by source.
-
-        Parameters
-        ----------
-        investment_id : int
-            Primary key of the investment whose snapshots should be removed.
-        source : str, optional
-            When provided, only snapshots with this source value are deleted.
-            When ``None``, all snapshots for the investment are removed.
-        """
-        stmt = delete(InvestmentBalanceSnapshot).where(
-            InvestmentBalanceSnapshot.investment_id == investment_id
-        )
-
-        if source is not None:
-            stmt = stmt.where(InvestmentBalanceSnapshot.source == source)
-
-        self.db.execute(stmt)
-        self.db.commit()

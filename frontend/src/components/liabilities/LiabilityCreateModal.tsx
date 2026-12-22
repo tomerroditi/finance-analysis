@@ -27,6 +27,8 @@ export interface TagDetection {
   has_receipt: boolean;
   receipt: { date: string; amount: number } | null;
   payments: Array<{ date: string; amount: number }>;
+  /** The lookup itself failed, so nothing is known about the tag. */
+  failed?: boolean;
 }
 
 interface Props {
@@ -111,7 +113,11 @@ export function LiabilityCreateModal({
               <div className="flex items-start gap-2 mt-2 p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-sm">
                 <AlertTriangle size={16} className="text-amber-400 shrink-0 mt-0.5" />
                 <span className="text-amber-300">
-                  {t("liabilities.noReceiptWarning")}
+                  {t(
+                    tagDetection.failed
+                      ? "liabilities.detectionFailed"
+                      : "liabilities.noReceiptWarning",
+                  )}
                 </span>
               </div>
             )}
@@ -190,7 +196,7 @@ export function LiabilityCreateModal({
           {primeBased && !!currentRates?.prime && (
             <div className="flex items-start gap-2 p-3 bg-sky-500/10 border border-sky-500/30 rounded-xl text-sm">
               <TrendingUp size={16} className="text-sky-400 shrink-0 mt-0.5" />
-              <span className="text-sky-300">
+              <span className="text-sky-400">
                 {t("liabilities.currentPrimeHint", {
                   prime: currentRates.prime,
                   boi: currentRates.boi_rate,

@@ -60,7 +60,19 @@ class TestParseAmount:
 
     def test_unstripped_symbol_yields_default(self):
         """A symbol not listed in strip_symbols makes the string unparseable."""
-        assert math.isnan(parse_amount("₪123"))
+        assert math.isnan(parse_amount("$123"))
+
+    @pytest.mark.parametrize(
+        "cell",
+        ["\u200f1,234.56", "\u200e1,234.56\u200e", "₪1,234.56", " \u200f₪ 1,234.56 "],
+    )
+    def test_marks_around_a_hebrew_amount_are_ignored(self, cell):
+        """Bidi marks, padding and the shekel sign never hide the number.
+
+        A mark in the cell used to give NaN, which a caller drops as an
+        unreadable row or adds up as nothing.
+        """
+        assert parse_amount(cell) == 1234.56
 
     def test_unparseable_returns_nan_by_default(self):
         """Garbage input returns NaN when no default is given."""
@@ -103,6 +115,10 @@ class TestCreditDebitAmount:
         assert credit_debit_amount(
             "₪10", "₪4", strip_symbols=("₪",)
         ) == 6.0
+
+    def test_bidi_marks_handled(self):
+        """A debit cell with a direction mark is still a debit."""
+        assert credit_debit_amount("", "\u200f1,250.00") == -1250.0
 
     def test_commas_handled(self):
         """Comma-formatted amounts are parsed in both columns."""
@@ -455,6 +471,31 @@ class TestWaitForFirst:
             return state["slow_finished"]
 
         assert asyncio.run(run()) is False
+
+    def test_cancelling_the_race_cancels_its_tasks(self):
+        """A race stopped by its own timeout leaves no poller running."""
+
+        async def run():
+            started = asyncio.Event()
+            state = {"cancelled": False}
+
+            async def poller():
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    state["cancelled"] = True
+                    raise
+
+            race = asyncio.create_task(wait_for_first(poller()))
+            await started.wait()
+            race.cancel()
+            await asyncio.gather(race, return_exceptions=True)
+            # The poller unwinds on the loop's next pass.
+            await asyncio.sleep(0)
+            return state["cancelled"]
+
+        assert asyncio.run(run()) is True
 
     def test_exception_in_first_completed_is_not_raised(self):
         """A failing awaitable (e.g. a timed-out wait) does not propagate."""

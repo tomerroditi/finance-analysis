@@ -12,7 +12,7 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.dependencies import get_database
-from backend.routes.schemas import ApiRequestModel
+from backend.routes.schemas import ApiRequestModel, IsoDateStr
 from backend.services.savings_goals import SavingsGoalService
 
 router = APIRouter()
@@ -27,7 +27,7 @@ class SavingsGoalCreate(ApiRequestModel):
     priority: int | None = Field(None, ge=0)
     monthly_amount: float | None = Field(None, gt=0)
     start_month: str | None = None
-    target_date: str | None = None
+    target_date: IsoDateStr | None = None
     contribution_category: str | None = None
     contribution_tags: str | None = None
     utilization_category: str | None = None
@@ -42,7 +42,7 @@ class SavingsGoalUpdate(ApiRequestModel):
     target_amount: float | None = Field(None, gt=0)
     monthly_amount: float | None = Field(None, gt=0)
     start_month: str | None = None
-    target_date: str | None = None
+    target_date: IsoDateStr | None = None
     contribution_category: str | None = None
     contribution_tags: str | None = None
     utilization_category: str | None = None

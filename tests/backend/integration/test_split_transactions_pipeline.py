@@ -10,10 +10,12 @@ TransactionsService.
 import pandas as pd
 from sqlalchemy.orm import Session
 
+from backend.constants.budget import ALL_TAGS, TOTAL_BUDGET
 from backend.repositories.split_transactions_repository import (
     SplitTransactionsRepository,
 )
 from backend.repositories.transactions import TransactionsRepository, TxRef
+from backend.services.budget import MonthlyBudgetService
 from backend.services.transactions_service import TransactionsService
 
 
@@ -218,6 +220,52 @@ class TestSplitTransactionsPipeline:
         # Verify all amounts are distinct
         amounts = sorted(children["amount"].tolist())
         assert amounts == [-1500.0, -1000.0, -500.0]
+
+    def test_budget_parts_say_what_they_were_split_from(
+        self, db_session: Session, seed_base_transactions: list
+    ):
+        """A budget month lists each part with its parent's category, tag and amount.
+
+        Undoing a split from the budget puts the whole transaction back from
+        these before the server answers. Without them it came back with no
+        category and the part's amount, under Other Expenses.
+        """
+        repo = TransactionsRepository(db_session)
+        cc_df = repo.cc_repo.get_table()
+        parent_id = int(cc_df[cc_df["id"] == "cc_jan_1"].iloc[0]["unique_id"])
+        repo.split_transaction(
+            TxRef("credit_card_transactions", parent_id),
+            [
+                {"amount": -100.0, "category": "Food", "tag": "Groceries"},
+                {"amount": -50.0, "category": "Home", "tag": "Cleaning"},
+            ],
+        )
+        budget = MonthlyBudgetService(db_session)
+        budget.rules.insert(
+            "Total Budget",
+            15000,
+            TOTAL_BUDGET,
+            [ALL_TAGS],
+            month=1,
+            year=2024,
+            kind="monthly",
+        )
+
+        rows = [
+            row
+            for rule in budget.get_monthly_analysis(2024, 1)["rules"]
+            for row in rule["data"]
+        ]
+
+        parts = [row for row in rows if row["parent_unique_id"] == parent_id]
+        assert sorted(row["amount"] for row in parts) == [-100.0, -50.0]
+        for part in parts:
+            assert part["parent_category"] == "Food"
+            assert part["parent_tag"] == "Groceries"
+            assert part["parent_amount"] == -150.0
+        whole = [row for row in rows if row["parent_unique_id"] is None]
+        assert whole
+        assert all(row["parent_category"] is None for row in whole)
 
     def test_split_raises_when_parent_unique_id_does_not_exist(
         self, db_session: Session, seed_base_transactions: list

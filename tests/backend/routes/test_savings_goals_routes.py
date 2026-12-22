@@ -72,6 +72,43 @@ class TestSavingsGoalsRoutes:
         assert goal["monthly_needed"] > 0
         assert goal["suggested_this_month"] > 0
 
+    def test_a_target_date_that_is_not_a_date_is_422(self, test_client):
+        """It is refused before it is stored, so the goal list stays readable."""
+        res = test_client.post(
+            "/api/savings-goals/",
+            json={"name": "Trip", "target_amount": 100, "target_date": "next year"},
+        )
+        assert res.status_code == 422
+        assert test_client.get("/api/savings-goals/").json() == []
+
+        goal = _create(test_client, name="Trip", target_amount=100)
+        res = test_client.put(
+            f"/api/savings-goals/{goal['id']}", json={"target_date": "2026-13-01"}
+        )
+        assert res.status_code == 422
+
+    def test_a_target_date_can_be_cleared(self, test_client):
+        """An explicit null removes the deadline."""
+        goal = _create(
+            test_client, name="Trip", target_amount=100, target_date="2090-01-01"
+        )
+
+        res = test_client.put(
+            f"/api/savings-goals/{goal['id']}", json={"target_date": None}
+        )
+
+        assert res.status_code == 200, res.text
+        assert _goal(res.json(), goal["id"])["target_date"] is None
+
+    def test_a_start_month_outside_the_calendar_is_400(self, test_client):
+        """A mistyped year is refused and nothing is stored."""
+        res = test_client.post(
+            "/api/savings-goals/",
+            json={"name": "Trip", "target_amount": 100, "start_month": "1026-12"},
+        )
+        assert res.status_code == 400
+        assert test_client.get("/api/savings-goals/").json() == []
+
     def test_update_sets_monthly_amount(self, test_client):
         """The monthly amount drives the month's suggestion."""
         goal = _create(test_client, name="Laptop", target_amount=5000)
@@ -195,6 +232,21 @@ class TestEntryRoutes:
         updated = _goal(res.json(), goal["id"])
         assert updated["available"] == 0
         assert updated["entries"] == []
+
+    def test_undoing_a_deposit_already_taken_out_is_400(self, test_client):
+        """The undo is refused and both entries stay."""
+        goal = _create(test_client, name="Trip", target_amount=1000, initial_amount=100)
+        url = f"/api/savings-goals/{goal['id']}/entries"
+        test_client.post(url, json={"amount": -80})
+
+        res = test_client.delete(
+            f"/api/savings-goals/entries/{goal['entries'][0]['id']}"
+        )
+
+        assert res.status_code == 400
+        left = _goal(test_client.get("/api/savings-goals/").json(), goal["id"])
+        assert left["balance"] == 20
+        assert len(left["entries"]) == 2
 
     def test_delete_missing_entry_is_404(self, test_client):
         """Deleting an entry that does not exist is a 404."""

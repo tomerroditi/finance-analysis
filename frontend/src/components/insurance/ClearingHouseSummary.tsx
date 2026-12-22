@@ -192,7 +192,7 @@ export function SubscriptionNotice({ reports }: { reports: ClearingHouseReport[]
     <div
       role="status"
       data-testid="clearing-house-subscription-notice"
-      className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+      className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
     >
       <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-400" />
       <span>

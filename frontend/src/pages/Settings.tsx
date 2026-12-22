@@ -21,6 +21,86 @@ import { NumberInput } from "../components/common/NumberInput";
 const CARD =
   "rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-5";
 
+/** Each language under its own name, so it is readable whichever is on. */
+const LANGUAGES = [
+  { code: "en", name: "English" },
+  { code: "he", name: "עברית" },
+];
+
+const MIN_ALERT_PERCENT = 50;
+
+/** A settings row that is on or off: the whole row is the switch. */
+function SwitchRow({
+  label,
+  checked,
+  onToggle,
+  onColor = "bg-[var(--primary)]",
+}: {
+  label: string;
+  checked: boolean;
+  onToggle: () => void;
+  onColor?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={onToggle}
+      className="flex w-full items-center justify-between gap-3 text-start"
+    >
+      <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+        {label}
+      </span>
+      <span
+        className={`block shrink-0 w-9 h-5 rounded-full relative transition-colors ${
+          checked ? onColor : "bg-[var(--surface-light)]"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all shadow-sm ${
+            checked ? "start-[calc(100%-18px)]" : "start-0.5"
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The share of a budget at which its alert fires, as a percentage.
+ *
+ * Every keystroke of "85" passes through "8", so what is typed is kept apart
+ * from what is stored: a value under the minimum never becomes the setting,
+ * and leaving the box on one brings the stored value back.
+ */
+function AlertThresholdInput({
+  threshold,
+  onChange,
+}: {
+  threshold: number;
+  onChange: (threshold: number) => void;
+}) {
+  const [typed, setTyped] = useState<number | null>(null);
+  return (
+    <NumberInput
+      min={MIN_ALERT_PERCENT}
+      max={100}
+      step={5}
+      inputMode="numeric"
+      allowNegative={false}
+      value={typed ?? Math.round(threshold * 100)}
+      onValueChange={(value) => {
+        const percent = Math.min(100, value);
+        setTyped(percent);
+        if (percent >= MIN_ALERT_PERCENT) onChange(percent / 100);
+      }}
+      onBlur={() => setTyped(null)}
+      className="w-16 bg-[var(--surface)] border border-[var(--surface-light)] rounded-md px-2 py-1 text-white text-sm outline-none text-end"
+    />
+  );
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -74,10 +154,6 @@ export function Settings() {
     onError: () => notify.error(t("settings.resetDemoDataFailed")),
   });
 
-  const changeLanguage = (lng: string) => {
-    i18n.changeLanguage(lng);
-  };
-
   const handleToggleDemoMode = async () => {
     try {
       await toggleDemoMode(!isDemoMode);
@@ -127,30 +203,26 @@ export function Settings() {
           <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
             {t("settings.language")}
           </label>
-          <div
-            className="relative flex bg-[var(--surface-light)] rounded-lg p-1 cursor-pointer select-none"
-            dir="ltr"
-            onClick={() => changeLanguage(i18n.language === "en" ? "he" : "en")}
-          >
+          <div className="relative flex bg-[var(--surface-light)] rounded-lg p-1" dir="ltr">
             {/* Sliding highlight - always uses left/right to avoid RTL flip */}
             <div
               className="absolute top-1 bottom-1 w-[calc(50%-2px)] bg-[var(--primary)] rounded-md shadow-sm transition-all duration-200"
               style={{ left: i18n.language === "en" ? "4px" : "calc(50% + 2px)" }}
             />
-            <span
-              className={`relative z-10 flex-1 py-1.5 text-sm font-medium text-center rounded-md transition-colors ${
-                i18n.language === "en" ? "text-white" : "text-[var(--text-muted)]"
-              }`}
-            >
-              English
-            </span>
-            <span
-              className={`relative z-10 flex-1 py-1.5 text-sm font-medium text-center rounded-md transition-colors ${
-                i18n.language === "he" ? "text-white" : "text-[var(--text-muted)]"
-              }`}
-            >
-              עברית
-            </span>
+            {LANGUAGES.map(({ code, name }) => (
+              <button
+                key={code}
+                type="button"
+                lang={code}
+                aria-pressed={i18n.language === code}
+                onClick={() => void i18n.changeLanguage(code)}
+                className={`relative z-10 flex-1 py-1.5 text-sm font-medium text-center rounded-md transition-colors ${
+                  i18n.language === code ? "text-white" : "text-[var(--text-muted)]"
+                }`}
+              >
+                {name}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -183,25 +255,12 @@ export function Settings() {
           <section data-testid="settings-demo" className={CARD}>
         {/* Demo Mode Toggle */}
         <div>
-          <div
-            className="flex items-center justify-between cursor-pointer"
-            onClick={() => void handleToggleDemoMode()}
-          >
-            <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider cursor-pointer">
-              {t("settings.demoMode")}
-            </label>
-            <div
-              className={`w-9 h-5 rounded-full relative transition-colors ${
-                isDemoMode ? "bg-amber-500" : "bg-[var(--surface-light)]"
-              }`}
-            >
-              <div
-                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all shadow-sm ${
-                  isDemoMode ? "start-[calc(100%-18px)]" : "start-0.5"
-                }`}
-              />
-            </div>
-          </div>
+          <SwitchRow
+            label={t("settings.demoMode")}
+            checked={isDemoMode}
+            onToggle={() => void handleToggleDemoMode()}
+            onColor="bg-amber-500"
+          />
           {isDemoMode && (
             <PendingButton
               pending={resetDemoDataMutation.isPending}
@@ -222,27 +281,11 @@ export function Settings() {
           <section data-testid="settings-alerts" className={CARD}>
         {/* Budget Alerts */}
         <div className="space-y-3">
-          <div
-            className="flex items-center justify-between cursor-pointer"
-            onClick={() => setAlertsEnabled(!alertsEnabled)}
-          >
-            <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider cursor-pointer">
-              {t("settings.budgetAlertsEnabled")}
-            </label>
-            <div
-              className={`w-9 h-5 rounded-full relative transition-colors ${
-                alertsEnabled ? "bg-[var(--primary)]" : "bg-[var(--surface-light)]"
-              }`}
-            >
-              <div
-                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all shadow-sm ${
-                  alertsEnabled
-                    ? "start-[calc(100%-18px)]"
-                    : "start-0.5"
-                }`}
-              />
-            </div>
-          </div>
+          <SwitchRow
+            label={t("settings.budgetAlertsEnabled")}
+            checked={alertsEnabled}
+            onToggle={() => setAlertsEnabled(!alertsEnabled)}
+          />
           {alertsEnabled && (
             <>
               <label className="flex items-center justify-between gap-3 rounded-lg bg-[var(--surface-light)] p-3">
@@ -250,15 +293,9 @@ export function Settings() {
                   {t("settings.budgetAlertsThreshold")}
                 </span>
                 <span className="flex items-center gap-1" dir="ltr">
-                  <NumberInput
-                    min={50}
-                    max={100}
-                    step={5}
-                    inputMode="numeric"
-                    allowNegative={false}
-                    value={Math.round(alertsThreshold * 100)}
-                    onValueChange={(pct) => setAlertsThreshold(Math.min(100, pct) / 100)}
-                    className="w-16 bg-[var(--surface)] border border-[var(--surface-light)] rounded-md px-2 py-1 text-white text-sm outline-none text-end"
+                  <AlertThresholdInput
+                    threshold={alertsThreshold}
+                    onChange={setAlertsThreshold}
                   />
                   <span className="text-sm text-[var(--text-muted)]">%</span>
                 </span>

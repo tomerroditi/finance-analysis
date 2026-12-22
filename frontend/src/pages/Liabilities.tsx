@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
@@ -27,6 +27,7 @@ import {
 import { liabilitiesApi, ratesApi, type Liability } from "../services/api";
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
+import { LoadError } from "../components/common/LoadError";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 import { formatCurrency } from "../utils/numberFormatting";
 import { formatDate, formatShortDate, todayISO } from "../utils/dateFormatting";
@@ -38,8 +39,14 @@ import { qkPrefix } from "../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../components/budget/budgetOptimistic";
 import {
   LiabilityCreateModal,
+  type NewLiabilityForm,
   type TagDetection,
 } from "../components/liabilities/LiabilityCreateModal";
+import {
+  debtChart,
+  TOTAL_DEBT_KEY,
+  type DebtOverTimeData,
+} from "../components/liabilities/debtOverTime";
 import { LiabilityEditModal } from "../components/liabilities/LiabilityEditModal";
 import { LiabilityPayOffModal } from "../components/liabilities/LiabilityPayOffModal";
 import {
@@ -48,15 +55,20 @@ import {
 } from "../components/liabilities/LiabilityAnalysisModal";
 import { PendingButton } from "../components/common/PendingButton";
 
-interface DebtPoint {
-  date: string;
-  balance: number;
-}
-
-interface DebtOverTimeData {
-  series: Array<{ name: string; points: DebtPoint[] }>;
-  total: DebtPoint[];
-}
+const EMPTY_LIABILITY: NewLiabilityForm = {
+  name: "",
+  lender: "",
+  tag: "",
+  principal_amount: "",
+  interest_rate: "",
+  loan_type: "fixed_unlinked",
+  amortization_method: "shpitzer",
+  rate_spread: "",
+  rate_reset_months: "",
+  term_months: "",
+  start_date: "",
+  notes: "",
+};
 
 function LiabilityCard({
   liability,
@@ -301,43 +313,38 @@ export function Liabilities() {
   }>({ id: null, date: todayISO() });
 
   // Create form
-  const [newLiability, setNewLiability] = useState({
-    name: "",
-    lender: "",
-    tag: "",
-    principal_amount: "",
-    interest_rate: "",
-    loan_type: "fixed_unlinked",
-    amortization_method: "shpitzer",
-    rate_spread: "",
-    rate_reset_months: "",
-    term_months: "",
-    start_date: "",
-    notes: "",
-  });
+  const [newLiability, setNewLiability] = useState(EMPTY_LIABILITY);
 
   // Detection result for tag transactions
   const [tagDetection, setTagDetection] = useState<TagDetection | null>(null);
+  /** The tag the form is on now; an answer about any other came too late. */
+  const detectingTag = useRef("");
 
   const handleTagChange = useCallback(async (tag: string) => {
-    setNewLiability((prev) => ({ ...prev, tag }));
+    detectingTag.current = tag;
+    // The amount and date belong to the tag they were found (or typed) for.
+    setNewLiability((prev) => ({ ...prev, tag, principal_amount: "", start_date: "" }));
     setTagDetection(null);
     if (!tag) return;
 
+    let detection: TagDetection;
     try {
-      const res = await liabilitiesApi.detectTransactions(tag);
-      const data = res.data;
-      setTagDetection(data);
-      if (data.has_receipt && data.receipt) {
-        setNewLiability((prev) => ({
-          ...prev,
-          tag,
-          principal_amount: String(data.receipt.amount),
-          start_date: data.receipt.date,
-        }));
-      }
+      detection = (await liabilitiesApi.detectTransactions(tag)).data;
     } catch {
-      // Detection is best-effort
+      // The form opens its own amount and date fields instead: without a
+      // detection it would show neither and never let the loan be saved.
+      detection = { has_receipt: false, receipt: null, payments: [], failed: true };
+    }
+    if (detectingTag.current !== tag) return;
+
+    setTagDetection(detection);
+    const { receipt } = detection;
+    if (detection.has_receipt && receipt) {
+      setNewLiability((prev) => ({
+        ...prev,
+        principal_amount: String(receipt.amount),
+        start_date: receipt.date,
+      }));
     }
   }, []);
 
@@ -361,7 +368,12 @@ export function Liabilities() {
   });
 
   // Queries
-  const { data: liabilities, isLoading } = useQuery({
+  const {
+    data: liabilities,
+    isLoading,
+    isLoadingError: listFailed,
+    refetch: refetchLiabilities,
+  } = useQuery({
     queryKey: qk.liabilities.list(true),
     queryFn: () => liabilitiesApi.getAll(true).then((r) => r.data),
   });
@@ -375,7 +387,11 @@ export function Liabilities() {
     enabled: isAddOpen,
   });
 
-  const { data: analysisData } = useQuery<AnalysisData>({
+  const {
+    data: analysisData,
+    isLoadingError: analysisFailed,
+    refetch: refetchAnalysis,
+  } = useQuery<AnalysisData>({
     queryKey: qk.liabilities.analysis(analysisModalId ?? 0),
     queryFn: () =>
       liabilitiesApi.getAnalysis(analysisModalId!).then((r) => r.data),
@@ -406,20 +422,9 @@ export function Liabilities() {
     onMutate: liabilityPlan,
     onSuccess: () => {
       setIsAddOpen(false);
-      setNewLiability({
-        name: "",
-        lender: "",
-        tag: "",
-        principal_amount: "",
-        interest_rate: "",
-        loan_type: "fixed_unlinked",
-        amortization_method: "shpitzer",
-        rate_spread: "",
-        rate_reset_months: "",
-        term_months: "",
-        start_date: "",
-        notes: "",
-      });
+      detectingTag.current = "";
+      setTagDetection(null);
+      setNewLiability(EMPTY_LIABILITY);
     },
   });
 
@@ -514,30 +519,10 @@ export function Liabilities() {
     queryKey: qk.liabilities.debtOverTime(),
     queryFn: () => liabilitiesApi.getDebtOverTime().then((r) => r.data),
   });
-  const debtOverTimeData = debtOverTimeRaw?.series || [];
-
-  // Unified rows keyed by date: one key per liability series + "__total",
-  // so every line renders on a single shared x-axis.
-  const debtRows = useMemo(() => {
-    const byDate = new Map<string, Record<string, number | string>>();
-    const ensure = (date: string) => {
-      let row = byDate.get(date);
-      if (!row) {
-        row = { date };
-        byDate.set(date, row);
-      }
-      return row;
-    };
-    for (const s of debtOverTimeRaw?.series ?? []) {
-      for (const p of s.points) ensure(p.date)[s.name] = p.balance;
-    }
-    for (const p of debtOverTimeRaw?.total ?? []) {
-      ensure(p.date).__total = p.balance;
-    }
-    return [...byDate.values()].sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)),
-    );
-  }, [debtOverTimeRaw]);
+  const { lines: debtLines, rows: debtRows } = useMemo(
+    () => debtChart(debtOverTimeRaw),
+    [debtOverTimeRaw],
+  );
 
   // Shared card callbacks
   const handleEdit = useCallback((l: Liability) => {
@@ -574,6 +559,8 @@ export function Liabilities() {
         </div>
       </div>
     );
+
+  if (listFailed) return <LoadError onRetry={refetchLiabilities} />;
 
   return (
     <div className="space-y-1.5 animate-in fade-in duration-500 pb-20">
@@ -626,11 +613,11 @@ export function Liabilities() {
                     content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
                   />
                   <Legend content={<ChartLegend fontSize={10} />} />
-                  {debtOverTimeData.map((s, i) => (
+                  {debtLines.map((line, i) => (
                     <Line
-                      key={s.name}
-                      dataKey={s.name}
-                      name={s.name}
+                      key={line.key}
+                      dataKey={line.key}
+                      name={line.name}
                       type="monotone"
                       stroke={CHART_COLORS[i % CHART_COLORS.length]}
                       strokeWidth={2}
@@ -639,9 +626,9 @@ export function Liabilities() {
                       isAnimationActive={false}
                     />
                   ))}
-                  {debtOverTimeData.length > 1 && (
+                  {debtLines.length > 1 && (
                     <Line
-                      dataKey="__total"
+                      dataKey={TOTAL_DEBT_KEY}
                       name={t("liabilities.totalDebt")}
                       type="monotone"
                       stroke="var(--text)"
@@ -664,7 +651,8 @@ export function Liabilities() {
             <div className="h-[300px]">
               <DonutChart
                 data={activeLiabilities.map((l: Liability) => ({
-                  name: l.name,
+                  name: String(l.id),
+                  label: l.name,
                   value: l.remaining_balance,
                 }))}
                 sorted
@@ -825,7 +813,9 @@ export function Liabilities() {
             id: editForm.id!,
             data: {
               name: editForm.name,
-              lender: editForm.lender || undefined,
+              // An emptied box is sent as null: a field left out of the
+              // request keeps its old value.
+              lender: editForm.lender || null,
               interest_rate:
                 editForm.loan_type === "fixed_unlinked" && editForm.interest_rate
                   ? Number(editForm.interest_rate)
@@ -834,7 +824,7 @@ export function Liabilities() {
                 editForm.loan_type !== "fixed_unlinked" && editForm.rate_spread !== ""
                   ? Number(editForm.rate_spread)
                   : undefined,
-              notes: editForm.notes || undefined,
+              notes: editForm.notes || null,
             },
           })
         }
@@ -854,6 +844,8 @@ export function Liabilities() {
         isOpen={analysisModalId != null}
         onClose={() => setAnalysisModalId(null)}
         analysisData={analysisData}
+        loadFailed={analysisFailed}
+        onRetry={refetchAnalysis}
         onGenerate={() => generateMutation.mutate(analysisModalId!)}
         isGenerating={generateMutation.isPending}
       />

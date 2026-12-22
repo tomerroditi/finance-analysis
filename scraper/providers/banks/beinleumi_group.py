@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from playwright.async_api import Frame, Page
 
 from scraper.base import BrowserScraper, LoginOptions
+from scraper.exceptions import ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus
@@ -15,12 +16,12 @@ from scraper.utils import (
     convert_credit_debit_rows,
     element_present_on_page,
     fill_input,
+    navigate_after,
     page_eval,
     page_eval_all,
     parse_amount,
     parse_int_identifier,
     sleep,
-    wait_for_navigation,
     wait_until_element_found,
 )
 
@@ -138,14 +139,12 @@ async def _get_transactions_cols_type_classes(
     dict[str, int]
         Mapping of column class name to column index.
     """
-    type_classes = await page_eval_all(
-        page_or_frame,
+    type_classes = await page_or_frame.eval_on_selector_all(
         f"{table_locator} tbody tr:first-of-type td",
         """tds => tds.map((td, index) => ({
             colClass: td.getAttribute('class'),
             index: index
         }))""",
-        [],
     )
     result: dict[str, int] = {}
     for item in type_classes:
@@ -222,13 +221,11 @@ async def _extract_transactions(
     """
     cols_types = await _get_transactions_cols_type_classes(page_or_frame, table_locator)
 
-    rows = await page_eval_all(
-        page_or_frame,
+    rows = await page_or_frame.eval_on_selector_all(
         f"{table_locator} tbody tr",
         """trs => trs.map(tr => ({
             innerTds: Array.from(tr.getElementsByTagName('td')).map(td => td.innerText)
         }))""",
-        [],
     )
 
     txns: list[dict] = []
@@ -275,6 +272,12 @@ async def _search_by_dates(page_or_frame: Page | Frame, start_date: date) -> Non
         Active page or iframe.
     start_date : date
         Start date for the transaction search.
+
+    Raises
+    ------
+    ScraperError
+        If the search loads no results page: the rows on screen would be the
+        bank's default window rather than the requested one.
     """
     await click_button(page_or_frame, "a#tabHeader4")
     await wait_until_element_found(page_or_frame, "div#fibi_dates")
@@ -285,11 +288,14 @@ async def _search_by_dates(page_or_frame: Page | Frame, start_date: date) -> Non
         page_or_frame,
         f"button[class*={CLOSE_SEARCH_BY_DATES_BUTTON_CLASS}]",
     )
-    await click_button(
+    searched = await navigate_after(
         page_or_frame,
-        f"input[value={SHOW_SEARCH_BY_DATES_BUTTON_VALUE}]",
+        lambda: click_button(
+            page_or_frame, f"input[value={SHOW_SEARCH_BY_DATES_BUTTON_VALUE}]"
+        ),
     )
-    await wait_for_navigation(page_or_frame)
+    if not searched:
+        raise ScraperError("The transaction search by dates loaded no results page")
 
 
 async def _get_account_number(page_or_frame: Page | Frame) -> str:
@@ -359,9 +365,17 @@ async def _navigate_to_next_page(page_or_frame: Page | Frame) -> None:
     ----------
     page_or_frame : Page | Frame
         Active page or iframe.
+
+    Raises
+    ------
+    ScraperError
+        If the link leads nowhere: reading on would repeat the current page.
     """
-    await click_button(page_or_frame, NEXT_PAGE_LINK)
-    await wait_for_navigation(page_or_frame)
+    moved = await navigate_after(
+        page_or_frame, lambda: click_button(page_or_frame, NEXT_PAGE_LINK)
+    )
+    if not moved:
+        raise ScraperError("The next page of transactions did not load")
 
 
 async def _scrape_transactions(

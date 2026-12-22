@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { TransactionNote } from "./TransactionNote";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
-import { taggingApi, transactionsApi, type ConditionNode, type TaggingRule } from "../../services/api";
+import { taggingApi, tagRow, type ConditionNode, type TaggingRule } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { Modal } from "../common/Modal";
 import { SelectDropdown } from "../common/SelectDropdown";
@@ -32,6 +32,8 @@ import {
 } from "./ruleConflicts";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
+import { rowKey } from "../../utils/rowAddress";
+import { isUncategorized } from "../../utils/uncategorized";
 import { suggestTags, type TagSuggestion } from "./tagSuggestions";
 
 interface TagReviewQueueProps {
@@ -72,8 +74,6 @@ function amountWording(option: AmountResolution, tx: Transaction): string {
 const amountShown = (option: AmountResolution, tx: Transaction) =>
   formatCurrency(isExpenseSplit(option, tx) ? Math.abs(option.threshold) : option.threshold);
 
-const keyOf = (tx: Transaction) => `${tx.source ?? ""}:${tx.unique_id ?? tx.id ?? ""}`;
-const isUntagged = (tx: Transaction) => !tx.category || tx.category === "Uncategorized";
 const describe = (tx: Transaction) => (tx.description ?? tx.desc ?? "").trim();
 
 /**
@@ -120,13 +120,14 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     kind: ConflictResolution["kind"];
   } | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
+  const queueRef = useRef<HTMLDivElement>(null);
 
   // Snapshot the queue as the dialog opens (state adjusted during render,
   // not in an effect, so the first paint already has it).
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
-      setQueue(transactions.filter(isUntagged).map(keyOf));
+      setQueue(transactions.filter(isUncategorized).map(rowKey));
       setIndex(0);
       setTaggedCount(0);
       setCategory("");
@@ -135,18 +136,27 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     }
   }
 
-  const byKey = useMemo(() => new Map(transactions.map((tx) => [keyOf(tx), tx])), [transactions]);
+  const byKey = useMemo(() => new Map(transactions.map((tx) => [rowKey(tx), tx])), [transactions]);
 
   // The current row: the first from `index` on that is still untagged — a
   // rule saved for one merchant tags its other rows behind the queue's back.
   const position = useMemo(() => {
     for (let i = index; i < queue.length; i += 1) {
       const tx = byKey.get(queue[i]);
-      if (tx && isUntagged(tx)) return i;
+      if (tx && isUncategorized(tx)) return i;
     }
     return queue.length;
   }, [index, queue, byKey]);
   const current = position < queue.length ? byKey.get(queue[position]) : undefined;
+  // What Back returns to: the last row passed over that still waits. The ones
+  // tagged on the way are done, and stepping onto one would only bounce back.
+  const previous = useMemo(() => {
+    for (let i = position - 1; i >= 0; i -= 1) {
+      const tx = byKey.get(queue[i]);
+      if (tx && isUncategorized(tx)) return i;
+    }
+    return -1;
+  }, [position, queue, byKey]);
 
   // The pairs the rules matching this row assign, one each. A single pair
   // is the strongest suggestion there is — rules only tag rows when applied,
@@ -172,9 +182,9 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   const tagMutation = useMutation({
     mutationFn: ({ tx, category, tag }: { tx: Transaction; category: string; tag: string }) =>
-      transactionsApi.updateTag(String(tx.unique_id ?? tx.id), category, tag, tx.source || ""),
+      tagRow(tx, category, tag),
     onMutate: ({ tx, category, tag }) => {
-      const edit = { source: tx.source || "", unique_id: tx.unique_id ?? tx.id ?? "", category, tag };
+      const edit = { ...tx, category, tag };
       const budget = patchBudgetForRetag(queryClient, [edit]);
       const restoreLists = patchTransactionLists(queryClient, [edit]);
       return {
@@ -232,7 +242,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   // What the saved rule matches on. It starts as the whole description and
   // can be trimmed to the merchant ("UBER TRIP 1234" → "UBER"); an edit
   // belongs to the transaction it was typed for, so moving on starts afresh.
-  const currentKey = current ? keyOf(current) : "";
+  const currentKey = current ? rowKey(current) : "";
   const matchText =
     matchEdit && matchEdit.key === currentKey ? matchEdit.text : current ? describe(current) : "";
   const matchNeedle = matchText.trim().toLowerCase();
@@ -301,7 +311,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     for (const tx of transactions) {
       if (!isRuleApplicable(tx) || !evalConditionTree(ruleBranch, tx)) continue;
       total += 1;
-      if (isUntagged(tx)) untagged += 1;
+      if (isUncategorized(tx)) untagged += 1;
     }
     return { total, untagged };
   }, [ruleOn, ruleBranch, transactions]);
@@ -315,9 +325,16 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   const apply = useCallback(
     (pickedCategory: string, pickedTag: string) => {
-      if (!current || !pickedCategory || !pickedTag) return;
+      if (!current || !pickedCategory) return;
       if (always && canMakeRule) {
         if (!matchValid) return;
+        // A merchant can have been given a category alone, but a rule needs a
+        // tag: stage the category and leave the tag to be picked.
+        if (!pickedTag) {
+          setCategory(pickedCategory);
+          setTag("");
+          return;
+        }
         // A suggestion's pair may conflict where the staged one did not (or
         // nothing was staged yet): stage it, so the conflict and its ways
         // round are shown for the pair actually being saved.
@@ -366,29 +383,26 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   );
 
   const back = useCallback(() => {
-    setIndex(Math.max(0, position - 1));
+    setIndex(previous);
     setCategory("");
     setTag("");
     setAlways(false);
-  }, [position]);
+  }, [previous]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      // An open picker owns its own keys, Escape included.
-      if (target?.closest("input, textarea, select, [role='listbox'], [contenteditable='true']")) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
+      // An open picker owns its own keys, and so does anything over the queue.
+      if (target !== document.body && !queueRef.current?.closest("[role='dialog']")?.contains(target)) return;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (!current) return;
       const digit = Number(e.key);
       if (digit >= 1 && digit <= suggestions.length) {
         e.preventDefault();
         apply(suggestions[digit - 1].category, suggestions[digit - 1].tag);
-      } else if (e.key === "Enter" && category && tag) {
+      } else if (e.key === "Enter" && category && tag && !target?.closest("button")) {
         e.preventDefault();
         apply(category, tag);
       } else if (e.key.toLowerCase() === "s") {
@@ -398,7 +412,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, current, suggestions, category, tag, apply, advance, onClose]);
+  }, [isOpen, current, suggestions, category, tag, apply, advance]);
 
   const categoryOptions = Object.keys(categories ?? {}).map((name) => ({
     value: name,
@@ -410,7 +424,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={t("transactions.review.title")} maxWidth="lg">
-      <div data-testid="tag-review-queue" className="space-y-4 p-4 sm:p-6">
+      <div ref={queueRef} data-testid="tag-review-queue" className="space-y-4 p-4 sm:p-6">
         {!current ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <CheckCircle2 size={40} className="text-emerald-400" />
@@ -714,9 +728,9 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
               <button
                 type="button"
                 onClick={back}
-                disabled={position === 0}
+                disabled={previous === -1}
                 className={`flex items-center gap-1 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/40 px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-light)] active:bg-[var(--surface-light)]/80 ${
-                  position === 0 ? "invisible" : ""
+                  previous === -1 ? "invisible" : ""
                 }`}
               >
                 <Back size={16} /> {t("common.back")}

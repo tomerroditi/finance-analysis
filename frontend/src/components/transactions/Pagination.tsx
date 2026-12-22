@@ -63,6 +63,7 @@ export function Pagination({
             </span>
             <select
               value={rowsPerPage}
+              aria-label={t("transactions.pagination.rowsPerPage")}
               onChange={(e) => {
                 onRowsPerPageChange(Number(e.target.value));
                 onPageChange(1);
@@ -82,6 +83,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(1)}
           disabled={currentPage === 1}
+          aria-label={t("transactions.pagination.first")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
           {isRtl ? <ChevronsRight size={iconSize} /> : <ChevronsLeft size={iconSize} />}
@@ -89,6 +91,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
           disabled={currentPage === 1}
+          aria-label={t("transactions.pagination.previous")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
           {isRtl ? <ChevronRight size={iconSize} /> : <ChevronLeft size={iconSize} />}
@@ -101,6 +104,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
           disabled={currentPage === totalPages || totalPages === 0}
+          aria-label={t("transactions.pagination.next")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
           {isRtl ? <ChevronLeft size={iconSize} /> : <ChevronRight size={iconSize} />}
@@ -108,6 +112,7 @@ export function Pagination({
         <button
           onClick={() => onPageChange(totalPages)}
           disabled={currentPage === totalPages || totalPages === 0}
+          aria-label={t("transactions.pagination.last")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
           {isRtl ? <ChevronsLeft size={iconSize} /> : <ChevronsRight size={iconSize} />}

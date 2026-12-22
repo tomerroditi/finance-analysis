@@ -7,12 +7,23 @@ import {
   patchBudgetForMonthMove,
   patchBudgetNets,
   splitRows,
+  wholeOf,
   type AnalysisRow,
   type MonthlyAnalysis,
+  type RetagEdit,
   type SplitPart,
 } from "./components/budget/budgetOptimistic";
 import type { RefreshPlan } from "./queryInvalidation";
 import type { NoteTarget } from "./utils/transactionNote";
+import {
+  isPart,
+  rowAddress,
+  rowKey,
+  sourceAddress,
+  sourceRowKey,
+  wholeRowKey,
+  type RowIdentity,
+} from "./utils/rowAddress";
 
 /**
  * Reads a transaction-row write (create, edit, delete) cannot change: the
@@ -51,19 +62,6 @@ export const REFUND_LINK_PLAN: RefreshPlan = {
   skip: [...UNCHANGED_BY_RETAG, qkPrefix.investments, qkPrefix.liabilities, qkPrefix.cashBalances],
 };
 
-/** What a write puts on a row; `undefined` keeps a field, `""` clears it. */
-export interface RowEdit {
-  source: string;
-  unique_id: string | number;
-  category?: string | null;
-  tag?: string | null;
-}
-
-const sameRow = (edit: { source?: string; unique_id?: string | number }) => (row: Transaction) =>
-  row.split_id == null &&
-  (row.source ?? "") === (edit.source ?? "") &&
-  String(row.unique_id ?? row.id ?? "") === String(edit.unique_id ?? "");
-
 /** Restore every cached list to what it held before a patch. */
 function snapshotLists(client: QueryClient): () => void {
   const before = client.getQueriesData<Transaction[]>({ queryKey: qkPrefix.transactionsList });
@@ -75,22 +73,23 @@ function snapshotLists(client: QueryClient): () => void {
 /**
  * Show a category/tag write on every cached transaction list, now.
  *
- * Only whole rows are patched — a split part carries its own tag, and a write
- * addressed to its parent's `(source, unique_id)` does not change it — so the
- * patch matches exactly the rows `patchBudgetForRetag` moves.
+ * A split part carries its own tag: an edit naming the part changes it and
+ * nothing else, and one naming its parent leaves it alone — exactly the rows
+ * `patchBudgetForRetag` moves.
  *
  * @param client - The app's query client.
  * @param edits - The writes being sent.
  * @returns A function that puts every list back, for a failed write.
  */
-export function patchTransactionLists(client: QueryClient, edits: readonly RowEdit[]): () => void {
+export function patchTransactionLists(client: QueryClient, edits: readonly RetagEdit[]): () => void {
   const restore = snapshotLists(client);
   if (edits.length === 0) return restore;
+  const byRow = new Map(edits.map((edit) => [rowKey(edit), edit]));
   client.setQueriesData<Transaction[]>({ queryKey: qkPrefix.transactionsList }, (old) => {
     if (!Array.isArray(old)) return old;
     let changed = false;
     const next = old.map((row) => {
-      const edit = edits.find((candidate) => sameRow(candidate)(row));
+      const edit = byRow.get(rowKey(row));
       if (!edit) return row;
       changed = true;
       const category = edit.category === undefined ? row.category : edit.category || undefined;
@@ -108,8 +107,8 @@ function carriesNoteOf(value: Record<string, unknown>, target: NoteTarget): bool
     return String(value.refund_transaction_id ?? "") === target.unique_id;
   }
   if (value.source !== target.source) return false;
-  const isPart = value.split_id != null || value.type === "split_child";
-  const id = isPart ? value.parent_unique_id : (value.unique_id ?? value.id);
+  const part = value.split_id != null || value.type === "split_child";
+  const id = part ? value.parent_unique_id : (value.unique_id ?? value.id);
   return id != null && String(id) === target.unique_id;
 }
 
@@ -182,53 +181,75 @@ export function patchTransactionNote(
  */
 export function removeFromTransactionLists(
   client: QueryClient,
-  rows: readonly { source?: string; unique_id?: string | number; id?: number }[],
+  rows: readonly RowIdentity[],
 ): () => void {
   const restore = snapshotLists(client);
-  const targets = rows.map((row) => ({ source: row.source, unique_id: row.unique_id ?? row.id }));
+  const targets = new Set(rows.map(rowKey));
   client.setQueriesData<Transaction[]>({ queryKey: qkPrefix.transactionsList }, (old) => {
     if (!Array.isArray(old)) return old;
-    const next = old.filter((row) => !targets.some((target) => sameRow(target)(row)));
+    const next = old.filter((row) => !targets.has(rowKey(row)));
     return next.length === old.length ? old : next;
   });
   return restore;
 }
 
 /**
- * Show a split on every cached transaction list, now: the parent gives way to
- * its parts, or — in a list that keeps split parents — is marked as one with
- * its parts after it.
- *
- * @param client - The app's query client.
- * @param parent - The row being split.
- * @param parts - The parts being sent.
- * @returns A function that puts every list back, for a failed write.
+ * Replace a transaction — listed whole, as its split parts, or both — in
+ * every cached list.
  */
-export function splitInTransactionLists(
+function replaceInTransactionLists(
   client: QueryClient,
-  parent: { source?: string; unique_id?: string | number },
-  parts: readonly SplitPart[],
+  row: RowIdentity,
+  replacement: (whole: Transaction, keepsParents: boolean) => Transaction[],
 ): () => void {
   const restore = snapshotLists(client);
+  const whole = wholeRowKey(row);
+  const isListed = (listed: Transaction) => wholeRowKey(listed) === whole;
   for (const [key, old] of client.getQueriesData<Transaction[]>({
     queryKey: qkPrefix.transactionsList,
   })) {
     if (!Array.isArray(old)) continue;
-    const index = old.findIndex(sameRow(parent));
+    const index = old.findIndex(isListed);
     if (index === -1) continue;
-    const row = old[index];
-    const keepsParents = key[3] === true;
-    const replacement = keepsParents
-      ? [{ ...row, type: "split_parent" }, ...splitRows(row, parts)]
-      : splitRows(row, parts);
     client.setQueryData<Transaction[]>(key, [
       ...old.slice(0, index),
-      ...replacement,
-      ...old.slice(index + 1),
+      ...replacement(wholeOf(old[index]), key[3] === true),
+      ...old.slice(index + 1).filter((listed) => !isListed(listed)),
     ]);
   }
   return restore;
 }
+
+/**
+ * Show a split on every cached transaction list, now: the parent gives way to
+ * its parts, or — in a list that keeps split parents — is marked as one with
+ * its parts after it. Splitting again replaces the parts already there.
+ *
+ * @param client - The app's query client.
+ * @param row - The row being split, or any part of a split being changed.
+ * @param parts - The parts being sent.
+ * @returns A function that puts every list back, for a failed write.
+ */
+export const splitInTransactionLists = (
+  client: QueryClient,
+  row: RowIdentity,
+  parts: readonly SplitPart[],
+): (() => void) =>
+  replaceInTransactionLists(client, row, (whole, keepsParents) => [
+    ...(keepsParents ? [{ ...whole, type: "split_parent" }] : []),
+    ...splitRows(whole, parts),
+  ]);
+
+/**
+ * Show an undone split on every cached transaction list, now: the parts give
+ * way to the transaction they were cut from.
+ *
+ * @param client - The app's query client.
+ * @param row - The split transaction, or any of its parts.
+ * @returns A function that puts every list back, for a failed write.
+ */
+export const unsplitInTransactionLists = (client: QueryClient, row: RowIdentity): (() => void) =>
+  replaceInTransactionLists(client, row, (whole) => [{ ...whole, type: "normal" }]);
 
 /** A row moved to another budget month: from where it is counted now, to where. */
 export interface MonthMove {
@@ -262,24 +283,24 @@ export function planMonthMove(
   { tx, fromYear, fromMonth, year, month }: MonthMove,
 ): { restore: () => void; refresh: RefreshPlan } {
   const before = client.getQueryData<BudgetMonthOverride[]>(overridesKey);
-  if (before) {
+  const address = rowAddress(tx);
+  if (before && address) {
     const date = new Date(tx.date);
     const ownMonth = date.getFullYear() === year && date.getMonth() + 1 === month;
-    const source = tx.source || "unknown";
-    const others = before.filter(
-      (o) => !(o.source_table === source && String(o.source_id) === String(tx.unique_id)),
-    );
+    const others = before.filter((o) => sourceRowKey(o) !== rowKey(tx));
+    // A part without a move of its own follows its parent's, so sending it
+    // home needs an entry of its own to say so until the refetch.
+    const followsParent =
+      isPart(tx) && others.some((o) => sourceRowKey(o) === wholeRowKey(tx));
     client.setQueryData<BudgetMonthOverride[]>(
       overridesKey,
-      ownMonth
+      ownMonth && !followsParent
         ? others
         : [
             ...others,
             {
               id: -1,
-              source_type: "transaction",
-              source_id: tx.unique_id || "",
-              source_table: source,
+              ...sourceAddress(address),
               override_year: year,
               override_month: month,
             },
@@ -417,10 +438,6 @@ const findRefund = (client: QueryClient, listKey: QueryKey, target: number | Pen
   );
 };
 
-/** The `rowKey` the budget lists a refund's purchase under, for a whole-row refund. */
-const purchaseKey = (refund: PendingRefund) =>
-  refund.source_type === "transaction" ? `${refund.source_table}_${refund.source_id}` : undefined;
-
 /**
  * Show a new pending refund at once: the row's badge, the budget's
  * awaiting-refunds section, and the purchase's cost, which drops by what is
@@ -428,7 +445,7 @@ const purchaseKey = (refund: PendingRefund) =>
  *
  * @param client - The app's query client.
  * @param listKey - The cached refund list's key (`qk.pendingRefunds.all()`).
- * @param tx - The purchase being marked.
+ * @param tx - The purchase being marked, or the part of it that is.
  * @param expected - The amount expected back (positive).
  * @returns A function that puts every cache back, for a failed write.
  */
@@ -438,11 +455,11 @@ export function markPendingRefund(
   tx: Transaction,
   expected: number,
 ): () => void {
+  const address = rowAddress(tx);
+  if (!address) return () => {};
   const refund: PendingRefund = {
     id: standInId(),
-    source_type: "transaction",
-    source_id: tx.unique_id ?? "",
-    source_table: tx.source ?? "",
+    ...sourceAddress(address),
     expected_amount: expected,
     status: "pending",
     links: [],
@@ -457,7 +474,7 @@ export function markPendingRefund(
   };
   const budget = patchBudgetNets(
     client,
-    new Map([[purchaseKey(refund)!, (row: AnalysisRow) => Math.min(0, row.amount + expected)]]),
+    new Map([[rowKey(tx), (row: AnalysisRow) => Math.min(0, row.amount + expected)]]),
   );
   const restore = patchRefundCaches(client, listKey, undefined, refund);
   return () => {
@@ -482,12 +499,11 @@ export function cancelPendingRefund(
 ): () => void {
   const refund = findRefund(client, listKey, target);
   if (!refund) return () => {};
-  const key = purchaseKey(refund);
-  const budget = key ? patchBudgetNets(client, new Map([[key, () => null]])) : undefined;
+  const budget = patchBudgetNets(client, new Map([[sourceRowKey(refund), () => null]]));
   const restore = patchRefundCaches(client, listKey, refund, null);
   return () => {
     restore();
-    budget?.restore();
+    budget.restore();
   };
 }
 
@@ -508,14 +524,14 @@ export function closePendingRefund(
   const refund = findRefund(client, listKey, target);
   if (!refund) return () => {};
   const refunded = refund.total_refunded ?? 0;
-  const key = purchaseKey(refund);
-  const budget = key
-    ? patchBudgetNets(client, new Map([[key, (row: AnalysisRow) => Math.min(0, row.amount + refunded)]]))
-    : undefined;
+  const budget = patchBudgetNets(
+    client,
+    new Map([[sourceRowKey(refund), (row: AnalysisRow) => Math.min(0, row.amount + refunded)]]),
+  );
   const restore = patchRefundCaches(client, listKey, refund, { ...refund, status: "closed" });
   return () => {
     restore();
-    budget?.restore();
+    budget.restore();
   };
 }
 

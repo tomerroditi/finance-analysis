@@ -407,6 +407,7 @@ def origin_allowed(
 
     try:
         parts = urlsplit(origin)
+        origin_port = parts.port
     except ValueError:
         return False
     origin_hostname = (parts.hostname or "").lower()
@@ -423,7 +424,6 @@ def origin_allowed(
     # it that way keeps ``https://localhost`` -- a different origin the
     # backend cannot have served -- from passing as same-origin.
     origin_scheme = (parts.scheme or "").lower()
-    origin_port = parts.port
     if origin_port is None:
         origin_port = 443 if origin_scheme == "https" else 80
     host_port = port_from_host_header(host_header)

@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import i18n from "../../i18n";
-import { budgetApi, pendingRefundsApi, budgetMonthOverridesApi, type PendingRefund, type RefundLink, type BudgetMonthOverride } from "../../services/api";
+import { budgetApi } from "../../services/api";
 import { Skeleton } from "../common/Skeleton";
 import { EmptyState } from "../common/EmptyState";
 import { DemoModeConfirmPopover } from "../common/DemoModeConfirmPopover";
@@ -83,10 +83,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     "budget.showTotal",
     false,
   );
-  const [includeSplitParents, setIncludeSplitParents] = useEntryState(
-    "budget.splitParents",
-    false,
-  );
   const [ruleSort, setRuleSort] = useRuleSort();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
 
@@ -96,9 +92,8 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const isAnyScraping = useIsAnyScraping();
 
   const { data: analysis, isLoading, isPlaceholderData } = useQuery({
-    queryKey: qk.budget.analysis(year, month, includeSplitParents),
-    queryFn: () =>
-      budgetApi.getAnalysis(year, month, includeSplitParents).then((res) => res.data),
+    queryKey: qk.budget.analysis(year, month, false),
+    queryFn: () => budgetApi.getAnalysis(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
   });
 
@@ -111,10 +106,10 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const trendEndYear = Math.floor(trendEnd / 12);
   const trendEndMonth = (trendEnd % 12) + 1;
   const { data: trendPoints } = useQuery({
-    queryKey: qk.budget.trend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents),
+    queryKey: qk.budget.trend(trendEndYear, trendEndMonth, TREND_MONTHS, false),
     queryFn: () =>
       budgetApi
-        .getTrend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents)
+        .getTrend(trendEndYear, trendEndMonth, TREND_MONTHS)
         .then((res) => res.data),
     placeholderData: keepPreviousData,
   });
@@ -126,10 +121,10 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   useEffect(() => {
     if (!viewedMonthReady) return;
     return prefetchNeighbourMonths(queryClient, year, month, (y, m) => ({
-      queryKey: qk.budget.analysis(y, m, includeSplitParents),
-      queryFn: () => budgetApi.getAnalysis(y, m, includeSplitParents).then((res) => res.data),
+      queryKey: qk.budget.analysis(y, m, false),
+      queryFn: () => budgetApi.getAnalysis(y, m).then((res) => res.data),
     }));
-  }, [viewedMonthReady, year, month, includeSplitParents, queryClient, qk]);
+  }, [viewedMonthReady, year, month, queryClient, qk]);
 
   // An auto-fill is a write: other cached months may predate it (a later
   // month filled before this one was). Mark them stale; only the ones on
@@ -168,56 +163,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     queryKey: qk.budget.projectsStatus(),
     queryFn: () => budgetApi.getProjectsStatus().then((res) => res.data),
   });
-
-  // Pending refunds and month overrides only decorate the transaction
-  // lists, which stay collapsed until a rule (or the month's list) is opened.
-  const anyListOpen = expandedRuleId !== null || showTotalTransactions;
-
-  // Pending refunds — for transaction badges/links across rule lists.
-  const { data: pendingRefunds } = useQuery({
-    queryKey: qk.pendingRefunds.all(),
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-    enabled: anyListOpen,
-  });
-
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      map.set(`${pr.source_table}_${pr.source_id}`, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  const refundLinksMap = useMemo(() => {
-    const map = new Map<string, RefundLink[]>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      pr.links?.forEach((link: RefundLink) => {
-        const key = `${link.refund_source}_${link.refund_transaction_id}`;
-        const existing = map.get(key);
-        if (existing) {
-          existing.push(link);
-        } else {
-          map.set(key, [link]);
-        }
-      });
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  // Budget month overrides — for the per-row "move to prev/next month" actions.
-  const { data: budgetMonthOverrides } = useQuery({
-    queryKey: qk.budget.monthOverrides(),
-    queryFn: () => budgetMonthOverridesApi.getAll().then((res) => res.data),
-    enabled: anyListOpen,
-  });
-
-  const budgetMonthOverridesMap = useMemo(() => {
-    const map = new Map<string, BudgetMonthOverride>();
-    budgetMonthOverrides?.forEach((o: BudgetMonthOverride) => {
-      map.set(`${o.source_table}_${o.source_id}`, o);
-    });
-    return map;
-  }, [budgetMonthOverrides]);
 
   // Rule writes refresh along a plan the mutation cache follows: this
   // month's analysis first, then only what a rule can reach. Row writes in
@@ -445,14 +390,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         <TransactionCollapsibleList
           transactions={item.data}
           isOpen={expandedRuleId === String(item.rule.id)}
-          pendingRefundsMap={pendingRefundsMap}
-          refundLinksMap={refundLinksMap}
-          budgetMonthOverridesMap={budgetMonthOverridesMap}
-          budgetViewYear={year}
-          budgetViewMonth={month}
-          showSplitParentsFilter
-          includeSplitParents={includeSplitParents}
-          onIncludeSplitParentsChange={setIncludeSplitParents}
+          monthMoves
         />
       </div>
     </BudgetLedgerRow>
@@ -519,14 +457,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
             <TransactionCollapsibleList
               transactions={monthTransactions<Transaction>(rules)}
               isOpen
-              pendingRefundsMap={pendingRefundsMap}
-              refundLinksMap={refundLinksMap}
-              budgetMonthOverridesMap={budgetMonthOverridesMap}
-              budgetViewYear={year}
-              budgetViewMonth={month}
-              showSplitParentsFilter
-              includeSplitParents={includeSplitParents}
-              onIncludeSplitParentsChange={setIncludeSplitParents}
+              monthMoves
             />
           )}
         </BudgetStatusBand>

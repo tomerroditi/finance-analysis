@@ -182,12 +182,13 @@ function ConfirmDialog({
   useScrollLock(isOpen);
   useBackToClose(isOpen, () => onClose(false));
 
-  // Close on Escape
+  // Escape cancels from anywhere. Enter is left to the focused button: the
+  // confirm button takes focus on open, and a window-level Enter answered
+  // "yes" even with Cancel or the close button focused.
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose(false);
-      if (e.key === "Enter") onClose(true);
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
@@ -267,22 +268,22 @@ const VARIANT_STYLES: Record<
   { ring: string; iconClass: string; Icon: typeof Info }
 > = {
   success: {
-    ring: "ring-1 ring-[var(--success)]/40 border-l-4 border-[var(--success)]",
+    ring: "ring-1 ring-[var(--success)]/40 border-s-4 border-[var(--success)]",
     iconClass: "text-[var(--success)]",
     Icon: CheckCircle2,
   },
   error: {
-    ring: "ring-1 ring-[var(--danger)]/40 border-l-4 border-[var(--danger)]",
+    ring: "ring-1 ring-[var(--danger)]/40 border-s-4 border-[var(--danger)]",
     iconClass: "text-[var(--danger)]",
     Icon: XCircle,
   },
   warning: {
-    ring: "ring-1 ring-[var(--warning)]/40 border-l-4 border-[var(--warning)]",
+    ring: "ring-1 ring-[var(--warning)]/40 border-s-4 border-[var(--warning)]",
     iconClass: "text-[var(--warning)]",
     Icon: AlertTriangle,
   },
   info: {
-    ring: "ring-1 ring-[var(--primary)]/40 border-l-4 border-[var(--primary)]",
+    ring: "ring-1 ring-[var(--primary)]/40 border-s-4 border-[var(--primary)]",
     iconClass: "text-[var(--primary)]",
     Icon: Info,
   },

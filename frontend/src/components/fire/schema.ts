@@ -341,9 +341,11 @@ export const SECTIONS: SectionSpec[] = [
     key: "realestate",
     titleKey: "fire.section.realEstate",
     repeatable: { countKey: "realestate", addLabelKey: "fire.action.addProperty", max: 20 },
+    sourceField: "realestateSource",
     fields: [
       { name: "realestateValue", kind: "number", labelKey: "fire.field.currentValue", default: "0", min: 0 },
       { name: "realestateRise", kind: "number", labelKey: "fire.field.annualAppreciation", default: "0.0", step: "any" },
+      sourceField("realestateSource"),
     ],
   },
 ];

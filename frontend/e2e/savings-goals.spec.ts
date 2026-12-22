@@ -336,7 +336,10 @@ test.describe("Savings goals", () => {
     expect(groupTops).toHaveLength(2);
     expect(Math.abs(groupTops[0] - groupTops[1])).toBeLessThan(2);
     await history.scrollIntoViewIfNeeded();
-    const lastBar = await history.locator(".recharts-bar-rectangle").last().boundingBox();
+    const lastBarShape = history.locator(".recharts-bar-rectangle").last();
+    // `boundingBox` does not wait: it answers null while the chart redraws.
+    await expect(lastBarShape).toBeVisible();
+    const lastBar = await lastBarShape.boundingBox();
     await page.mouse.move(lastBar!.x + lastBar!.width / 2, lastBar!.y + 2);
     const tooltipBox = history.locator(".recharts-tooltip-wrapper");
     await expect(tooltipBox.getByText(/:/).first()).toBeVisible();

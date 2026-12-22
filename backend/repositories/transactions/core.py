@@ -16,7 +16,12 @@ from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from backend.constants.providers import Services
-from backend.constants.tables import Tables, TransactionsTableFields, canonical_table
+from backend.constants.tables import (
+    Tables,
+    TransactionsTableFields,
+    canonical_table,
+    table_aliases,
+)
 from backend.errors import EntityNotFoundException, ValidationException
 from backend.models.transaction import SplitTransaction, TransactionBase
 from backend.repositories._sql import chunked, orm_to_dict
@@ -396,6 +401,8 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
 
         These are the fields a transaction's balance-bearing holding is keyed
         by: a cash account by its name, an investment by its category and tag.
+        A split transaction answers for its parts too, which are what counts
+        towards an investment.
 
         Parameters
         ----------
@@ -407,7 +414,8 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
         Returns
         -------
         list[tuple[str or None, str or None, str or None]]
-            One entry per matched row (unordered, may repeat).
+            One entry per matched row and per split part (unordered, may
+            repeat).
 
         Raises
         ------
@@ -423,6 +431,21 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
                 for row in self.db.execute(
                     select(model.account_name, model.category, model.tag).where(
                         model.unique_id.in_(chunk)
+                    )
+                ).all()
+            )
+            keys.extend(
+                tuple(row)
+                for row in self.db.execute(
+                    select(
+                        model.account_name,
+                        SplitTransaction.category,
+                        SplitTransaction.tag,
+                    )
+                    .join(model, model.unique_id == SplitTransaction.transaction_id)
+                    .where(
+                        SplitTransaction.source.in_(table_aliases(repo.table)),
+                        SplitTransaction.transaction_id.in_(chunk),
                     )
                 ).all()
             )

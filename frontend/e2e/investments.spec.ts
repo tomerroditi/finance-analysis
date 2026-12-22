@@ -103,11 +103,16 @@ test.describe("Investments", () => {
     await expect(page.getByText(/Deposit fee/i).first()).toBeVisible();
     await expect(page.getByText(/^Liquid \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
 
+    // The analysis is a dialog like any other: named, and closed by Escape.
+    const analysisDialog = page.getByRole("dialog", { name: "Investment Analysis" });
+    await expect(analysisDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(analysisDialog).toHaveCount(0);
+
     // --- KH analysis: pre-window capital and scraped deposits ---
     // A synced policy's first snapshot holds more than its scraped deposits
     // explain; that money is shown as an opening balance (not profit), and
     // the scraped deposits reach the snapshot table instead of reading "—".
-    await page.locator(".modal-overlay").getByRole("button").first().click();
     await page
       .locator("div.group")
       .filter({ hasText: "Keren Hishtalmut - Tech Company" })
@@ -127,7 +132,7 @@ test.describe("Investments", () => {
     // --- Closed investment: the closing zero is derived and read-only ---
     // A closed fund's zero is computed from its transactions, not stored, so
     // its row carries a lock instead of the edit / delete actions.
-    await page.locator(".modal-overlay").getByRole("button").first().click();
+    await khModal.getByRole("button", { name: "Close", exact: true }).click();
     await page
       .locator("div.group")
       .filter({ hasText: "Corporate Bond" })
@@ -139,5 +144,39 @@ test.describe("Investments", () => {
       .filter({ has: page.getByTestId("snapshot-closing-zero") });
     await expect(closingRow).toHaveCount(1, { timeout: 15_000 });
     await expect(closingRow.getByRole("button")).toHaveCount(0);
+  });
+
+  test("a refused create says why, and the form forgets it once closed", async ({ page }) => {
+    const refusal = "An investment tagged 'Gold Bars' already exists";
+    // A tag no investment uses, so the form can be opened; both answers are
+    // stubbed, so nothing reaches the shared demo database.
+    await page.route("**/api/tagging/categories", async (route) => {
+      const response = await route.fetch();
+      const categories = await response.json();
+      categories.Investments = [...(categories.Investments ?? []), "Gold Bars"];
+      await route.fulfill({ response, json: categories });
+    });
+    await page.route("**/api/investments/", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 409, json: { detail: refusal } })
+        : route.fallback(),
+    );
+    await navigateTo(page, "/investments");
+
+    await page.getByRole("button", { name: "New Investment" }).click();
+    const form = page.getByRole("dialog", { name: "New Investment" });
+    await form.getByPlaceholder("e.g. S&P 500 Index Fund").fill("Gold bars");
+    await form.getByRole("button", { name: "Select Category" }).click();
+    await page.getByRole("option", { name: "Investments", exact: true }).click();
+    await form.getByRole("button", { name: "Select Tag" }).click();
+    await page.getByRole("option", { name: "Gold Bars", exact: true }).click();
+    await form.getByRole("button", { name: "Create Investment" }).click();
+    await expect(form.getByText(refusal)).toBeVisible();
+
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+    await page.getByRole("button", { name: "New Investment" }).click();
+    await expect(form.getByPlaceholder("e.g. S&P 500 Index Fund")).toBeVisible();
+    await expect(form.getByText(refusal)).toHaveCount(0);
   });
 });

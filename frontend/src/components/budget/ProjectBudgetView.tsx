@@ -1,13 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, Trash2, PenSquare } from "lucide-react";
-import {
-  budgetApi,
-  pendingRefundsApi,
-  type PendingRefund,
-  type ProjectStatus,
-} from "../../services/api";
+import { budgetApi, type ProjectStatus } from "../../services/api";
 import { ProjectModal } from "../modals/ProjectModal";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
 import { useConfirm, useNotify } from "../../context/DialogContext";
@@ -80,6 +75,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   );
 
   const qk = useQueryKeys();
+  const queryClient = useQueryClient();
 
   // One read answers both "which projects" and "which are finished" — the
   // picker has to label the closed ones, so a plain name list is not enough.
@@ -94,21 +90,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   const isSelectedClosed = Boolean(
     projectsStatus.find((p: ProjectStatus) => p.name === selectedProject)?.closed,
   );
-
-  // Refund badges for the rows a rule expands to show — only once one is open.
-  const { data: pendingRefunds } = useQuery({
-    queryKey: qk.pendingRefunds.all(),
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-    enabled: expandedRuleId !== null,
-  });
-
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      map.set(`${pr.source_table}_${pr.source_id}`, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
 
   // Auto-select a project when none is selected yet: the first *open* one,
   // since a closed project is a finished one and landing on it means the tab
@@ -158,7 +139,14 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   const deleteMutation = useMutation({
     mutationFn: budgetApi.deleteProject,
     onMutate: () => ({ refresh: projectPlan(undefined, "structure") }),
-    onSuccess: () => setSelectedProject(""),
+    onSuccess: (_, name) => {
+      // The list is refetched after this, and the auto-select above would pick
+      // the deleted project straight back out of the old one.
+      queryClient.setQueryData<ProjectStatus[]>(qk.budget.projectsStatus(), (cached) =>
+        cached?.filter((project) => project.name !== name),
+      );
+      setSelectedProject("");
+    },
   });
 
   const closedMutation = useMutation({
@@ -435,7 +423,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
             monthKeys={monthKeys}
             expandedRuleId={expandedRuleId}
             toggleExpand={toggleExpand}
-            pendingRefundsMap={pendingRefundsMap}
             includeSplitParents={includeSplitParents}
             onIncludeSplitParentsChange={setIncludeSplitParents}
             onEditTagRule={(rule) => {

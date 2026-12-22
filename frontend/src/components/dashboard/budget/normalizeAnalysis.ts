@@ -1,3 +1,4 @@
+import { isTotalBudget } from "../../budget/monthTransactions";
 import type { BudgetRule } from "./types";
 
 export interface AnalysisEntry {
@@ -11,8 +12,6 @@ export interface NormalizedAnalysis {
   totalSpent: number;
 }
 
-const TOTAL_BUDGET_RULE = "Total Budget";
-
 /**
  * Fold a monthly or project analysis payload into what the card renders.
  *
@@ -20,11 +19,9 @@ const TOTAL_BUDGET_RULE = "Total Budget";
  * not appear as a tile. Yearly analysis has no such row and does not use this —
  * its totals come from the server's roll-up instead.
  *
- * Matched by name here, unlike the Budget page's `ProjectBudgetView`, which
- * matches the same row via `isAllTagsRule`. Both hold because
- * `backend/services/budget/project.py` creates the anchor with
- * `name=TOTAL_BUDGET` and `tags=[ALL_TAGS]` together — the name check is used
- * here only because this mapped shape drops `tags`.
+ * Matched with the Budget page's `isTotalBudget`: a monthly total by its
+ * category, so one the user renamed is still the total, and a project's by its
+ * name, because its category is the project's own.
  */
 export function normalizeAnalysis(
   entries: AnalysisEntry[],
@@ -37,10 +34,10 @@ export function normalizeAnalysis(
     budget_amount: item.rule.amount,
     spent_amount: item.current_amount,
   }));
-  const totalRule = rules.find((r) => r.name === TOTAL_BUDGET_RULE);
+  const totalRule = rules.find(isTotalBudget);
   return {
     rules: rules
-      .filter((r) => r.name !== TOTAL_BUDGET_RULE)
+      .filter((r) => !isTotalBudget(r))
       .sort((a, b) => b.spent_amount - a.spent_amount),
     totalBudget:
       totalRule?.budget_amount ?? rules.reduce((sum, r) => sum + r.budget_amount, 0),

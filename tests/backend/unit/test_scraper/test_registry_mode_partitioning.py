@@ -23,7 +23,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import backend.services.scraping_service as ss
 from backend.config import AppConfig
 from backend.scraper.adapter import (
     ScraperAdapter,
@@ -161,12 +160,12 @@ class TestRegistriesTrackModesIndependently:
 class TestSingleFlightCheckIsModeScoped:
     """The single-flight guard must not see the other mode's run."""
 
-    @patch("backend.services.scraping_service.asyncio")
+    @patch("backend.services.scraping_service._launch_adapter")
     @patch("backend.services.scraping_service.create_adapter")
     @patch("backend.services.scraping_service.get_db_context")
     @patch("backend.services.scraping_service.is_2fa_required")
     def test_demo_start_ignores_a_real_run_for_the_same_account(
-        self, mock_is_2fa, mock_get_db_ctx, mock_create_adapter, mock_asyncio, service
+        self, mock_is_2fa, mock_get_db_ctx, mock_create_adapter, mock_launch, service
     ):
         """Verify a demo client launches its own scrape and gets its own id.
 
@@ -207,6 +206,7 @@ class TestSingleFlightCheckIsModeScoped:
 
         assert returned == 99
         mock_create_adapter.assert_called_once()
+        mock_launch.assert_called_once_with(demo_adapter)
         assert (
             _active_scrapers[
                 scraper_registry_key(True, "credit_cards", "isracard", "Family Card")

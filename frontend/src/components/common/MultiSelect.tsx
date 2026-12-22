@@ -106,6 +106,15 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     ]);
   };
 
+  // Escape puts away the panel only: a dialog around it reads a prevented
+  // Escape as already answered.
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!isOpen || e.key !== "Escape") return;
+    e.preventDefault();
+    closeDropdown();
+    buttonRef.current?.focus();
+  };
+
   const clearAll = (e: React.MouseEvent) => {
     e.stopPropagation();
     onChange([]);
@@ -116,6 +125,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
       <button
         ref={buttonRef}
         onClick={() => (isOpen ? closeDropdown() : setIsOpen(true))}
+        onKeyDown={handleKeyDown}
         type="button"
         className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg hover:border-[var(--primary)]/50 transition-colors text-start"
       >
@@ -180,6 +190,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
           <div
             ref={dropdownRef}
             data-testid="multiselect-panel"
+            onKeyDown={handleKeyDown}
             className="fixed bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg shadow-xl flex flex-col outline-none overflow-hidden"
             style={{ ...panelStyle, zIndex: 9999 }}
           >

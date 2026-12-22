@@ -1,8 +1,9 @@
 import type { Transaction } from "../types/transaction";
+import { isPart, wholeRowKey } from "./rowAddress";
 
-/** Whether a row is one part of a split transaction. */
+/** Whether a row is a split part that says what it was cut from. */
 export function isSplitPart(tx: Transaction): boolean {
-  return tx.type === "split_child" && tx.parent_unique_id != null;
+  return isPart(tx) && tx.parent_unique_id != null;
 }
 
 /** "Category / Tag", or the category alone, or null when the parent had neither. */
@@ -12,17 +13,13 @@ export function parentTagLabel(tx: Transaction): string | null {
 }
 
 /**
- * Every part of the split a row belongs to, itself included, largest first.
- * `unique_id` is per table, so a part is matched on its source as well.
+ * Every part of the split a row belongs to — a part, itself included, or the
+ * split parent — largest first. `unique_id` is per table, so a part is matched
+ * on its source as well.
  */
 export function splitSiblings(transactions: Transaction[], tx: Transaction): Transaction[] {
-  if (!isSplitPart(tx)) return [];
+  const whole = wholeRowKey(tx);
   return transactions
-    .filter(
-      (other) =>
-        isSplitPart(other) &&
-        other.parent_unique_id === tx.parent_unique_id &&
-        other.source === tx.source,
-    )
+    .filter((other) => isSplitPart(other) && wholeRowKey(other) === whole)
     .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
 }

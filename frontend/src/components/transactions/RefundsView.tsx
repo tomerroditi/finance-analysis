@@ -264,24 +264,9 @@ const RefundsView: React.FC = () => {
   };
 
   const handleLinkMatch = (refund: PendingRefund, match: RefundMatch) => {
-    const txn = match.transaction;
     void linkRefund(
-      {
-        pendingId: refund.id,
-        refundId: txn.unique_id ?? txn.id ?? 0,
-        refundSource: txn.source ?? "unknown",
-        amount: match.amount,
-        refundSplitId: txn.split_id ?? null,
-        preview: {
-          description: txn.description ?? txn.desc,
-          date: txn.date,
-          provider: txn.provider,
-          account_name: txn.account_name,
-          transaction_amount: txn.amount,
-        },
-      },
+      { pendingId: refund.id, refund: match.transaction, amount: match.amount },
       refund,
-      { category: txn.category ?? null, tag: txn.tag ?? null },
     );
   };
 
@@ -487,10 +472,11 @@ const RefundsView: React.FC = () => {
           isOpen={!!linkingSource}
           onClose={() => setLinkingSource(null)}
           refundTransaction={{
-            id: linkingSource.refund_transaction_id,
+            unique_id: String(linkingSource.refund_transaction_id),
             source: linkingSource.refund_source,
             amount: linkingSource.transaction_amount ?? linkingSource.total_allocated,
-            description: linkingSource.description ?? "",
+            description: linkingSource.description,
+            date: linkingSource.date ?? "",
           }}
         />
       )}

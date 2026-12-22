@@ -13,6 +13,21 @@ import { savingsGoalPlan } from "../budget/budgetPlans";
 import { Modal } from "../common/Modal";
 import type { Transaction } from "../../types/transaction";
 import { usePendingRows } from "../../hooks/usePendingRows";
+import {
+  isPart,
+  rowAddress,
+  rowKey,
+  sourceAddress,
+  sourceRowKey,
+  wholeRowKey,
+  writableAddress,
+} from "../../utils/rowAddress";
+
+/** The row as a goal link names it: by its stored id, a number. */
+function linkSource(transaction: Transaction) {
+  const source = sourceAddress(writableAddress(transaction));
+  return { ...source, source_id: Number(source.source_id) };
+}
 
 /**
  * Row action for attaching one transaction to a savings goal.
@@ -23,6 +38,10 @@ import { usePendingRows } from "../../hooks/usePendingRows";
  * back). Only incoming money can be a contribution — putting money aside by
  * hand is the goal's "Add money", not a link — so spending is offered the
  * utilization alone.
+ *
+ * A split part takes a link of its own. Without one it follows the link of
+ * the transaction it was cut from, which the ledger applies to every part —
+ * so the popover shows that link and says whose it is.
  *
  * The button hides itself when the user keeps no goals, so the actions column
  * stays uncluttered for everyone who does not use the feature.
@@ -68,29 +87,20 @@ export function GoalLinkAction({
     },
   });
 
-  const sourceTable = transaction.source ?? "";
-  const sourceId = Number(transaction.unique_id ?? transaction.id ?? NaN);
   const isIncoming = transaction.amount > 0;
 
-  const existing = links?.find(
-    (link) =>
-      link.source_table === sourceTable &&
-      String(link.source_id) === String(sourceId),
-  );
+  const linkOn = (key: string) => links?.find((link) => sourceRowKey(link) === key);
+  const ownLink = linkOn(rowKey(transaction));
+  const existing =
+    ownLink ?? (isPart(transaction) ? linkOn(wholeRowKey(transaction)) : undefined);
 
   const linksKey = qk.savingsGoals.links();
 
   /** Show the row's new link state now; hand back how to undo it. */
-  const patchLinks = async (next: SavingsGoalLink | null) => {
+  const patchLinks = async (change: (links: SavingsGoalLink[]) => SavingsGoalLink[]) => {
     await queryClient.cancelQueries({ queryKey: linksKey });
     const before = queryClient.getQueryData<SavingsGoalLink[]>(linksKey);
-    if (before) {
-      const others = before.filter(
-        (link) =>
-          !(link.source_table === sourceTable && String(link.source_id) === String(sourceId)),
-      );
-      queryClient.setQueryData<SavingsGoalLink[]>(linksKey, next ? [...others, next] : others);
-    }
+    if (before) queryClient.setQueryData<SavingsGoalLink[]>(linksKey, change(before));
     return () => queryClient.setQueryData(linksKey, before);
   };
 
@@ -114,22 +124,19 @@ export function GoalLinkAction({
       goalId: number;
       linkType: SavingsGoalLinkType;
     }) =>
-      savingsGoalsApi.link(goalId, {
-        source_type: "transaction",
-        source_id: sourceId,
-        source_table: sourceTable,
-        link_type: linkType,
-      }),
+      savingsGoalsApi.link(goalId, { ...linkSource(transaction), link_type: linkType }),
     onMutate: async ({ goalId, linkType }) => {
       linking.begin(goalId);
-      const restore = await patchLinks({
+      const next = {
         id: -1,
         goal_id: goalId,
-        source_type: "transaction",
-        source_id: sourceId,
-        source_table: sourceTable,
+        ...linkSource(transaction),
         link_type: linkType,
-      });
+      };
+      const restore = await patchLinks((all) => [
+        ...all.filter((link) => sourceRowKey(link) !== rowKey(transaction)),
+        next,
+      ]);
       return { refresh: plan(), restore };
     },
     onSettled: (_data, _error, { goalId }) => linking.end(goalId),
@@ -142,16 +149,19 @@ export function GoalLinkAction({
 
   const unlinkMutation = useMutation({
     mutationFn: (linkId: number) => savingsGoalsApi.unlink(linkId),
-    onMutate: async () => ({ refresh: plan(), restore: await patchLinks(null) }),
+    onMutate: async (linkId) => ({
+      refresh: plan(),
+      restore: await patchLinks((all) => all.filter((link) => link.id !== linkId)),
+    }),
     onSuccess: () => setIsOpen(false),
     onError: (_error, _variables, context) => context?.restore(),
   });
 
   const openGoals = (goals ?? []).filter((goal) => !goal.is_closed);
-  // Without a goal to attach to, or without a resolvable transaction key, the
-  // action can't do anything useful. An unknown goal list (not cached, not
+  // Without a goal to attach to, or without a stored id to name the row by,
+  // the action can't do anything useful. An unknown goal list (not cached, not
   // yet fetched) keeps the button: the popover fetches it.
-  if (!sourceTable || Number.isNaN(sourceId)) return null;
+  if (!transaction.source || !Number(rowAddress(transaction)?.unique_id)) return null;
   if (goals !== undefined && openGoals.length === 0 && !isOpen) return null;
 
   const linkedGoal = existing
@@ -208,6 +218,12 @@ export function GoalLinkAction({
                 ? t("transactions.goalLink.explainer")
                 : t("transactions.goalLink.explainerSpending")}
             </p>
+
+            {existing && !ownLink && (
+              <p className="text-xs text-[var(--text-muted)]" data-testid="goal-link-inherited">
+                {t("transactions.goalLink.onWholeTransaction")}
+              </p>
+            )}
 
             {goals === undefined && (
               <p className="text-xs text-[var(--text-muted)]">{t("common.loading")}</p>

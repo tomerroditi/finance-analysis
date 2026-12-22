@@ -1,6 +1,7 @@
 import axios from "axios";
 import { readOrCreateDemoSessionId, readStoredDemoMode } from "./demoMode";
 import type { Transaction } from "../types/transaction";
+import { writableAddress, type RowIdentity } from "../utils/rowAddress";
 
 const api = axios.create({
   baseURL: "/api",
@@ -115,8 +116,13 @@ export const transactionsApi = {
     api.put<TagWriteResult>(`/transactions/${encodeURIComponent(id)}/tag`, null, {
       params: { category, tag, service },
     }),
+  /** Retag one part of a split transaction; `""` clears a field. */
+  updateSplit: (splitId: number, data: { category?: string; tag?: string }) =>
+    api.put<TagWriteResult>(`/transactions/splits/${splitId}`, data),
+  /** `split_ids` names parts of split transactions in the same `source`. */
   bulkTag: (data: {
     transaction_ids: (string | number)[];
+    split_ids?: number[];
     source: string;
     category?: string;
     tag?: string;
@@ -136,15 +142,27 @@ export const transactionsApi = {
     api.delete(`/transactions/${encodeURIComponent(String(uniqueId))}/split`, { params: { source } }),
 };
 
+/**
+ * Write a category and tag on one listed row, a split part included: a part
+ * is tagged through its own route, a whole transaction through its table's.
+ *
+ * @param row - The row as it is listed.
+ * @param category - The new category; `""` clears it.
+ * @param tag - The new tag; `""` clears it.
+ */
+export async function tagRow(row: RowIdentity, category: string, tag: string) {
+  const address = writableAddress(row);
+  return address.split_id != null
+    ? transactionsApi.updateSplit(address.split_id, { category, tag })
+    : transactionsApi.updateTag(String(address.unique_id), category, tag, address.source);
+}
+
 // Budget API
 export const budgetApi = {
-  getRules: () => api.get("/budget/rules"),
   createRule: (rule: object) => api.post("/budget/rules", rule),
   updateRule: (id: number, rule: object) =>
     api.put(`/budget/rules/${id}`, rule),
   deleteRule: (id: number) => api.delete(`/budget/rules/${id}`),
-  copyRules: (year: number, month: number) =>
-    api.post(`/budget/rules/${year}/${month}/copy`),
   getAnalysis: (year: number, month: number, includeSplitParents = false) =>
     api.get(`/budget/analysis/${year}/${month}`, {
       params: { include_split_parents: includeSplitParents },
@@ -158,7 +176,6 @@ export const budgetApi = {
     api.get<BudgetTrendPointResponse[]>(`/budget/trend/${year}/${month}`, {
       params: { months, include_split_parents: includeSplitParents },
     }),
-  getProjects: () => api.get("/budget/projects"),
   getProjectsStatus: () =>
     api.get<ProjectStatus[]>("/budget/projects/status"),
   getAvailableProjects: () => api.get("/budget/projects/available"),
@@ -194,7 +211,6 @@ export const budgetApi = {
   deleteYearlyRule: (id: number) => api.delete(`/budget/yearly/rules/${id}`),
   setYearlyRuleClosed: (id: number, closed: boolean) =>
     api.put(`/budget/yearly/rules/${id}/closed`, { closed }),
-  copyYearlyRules: (year: number) => api.post(`/budget/yearly/${year}/copy`),
   getCategoryConflicts: () => api.get("/budget/category-conflicts"),
   getOverview: (year: number, month: number, includeSplitParents = false) =>
     api.get<BudgetOverview>(`/budget/overview/${year}/${month}`, {
@@ -215,7 +231,6 @@ export type RefundMode = "none" | "linked" | "pending";
  */
 export type SplitFrom = Record<string, Record<string, number>>;
 
-/** One recurring charge the month still owes. */
 /** One month of `GET /budget/trend/{year}/{month}`. */
 export interface BudgetTrendPointResponse {
   year: number;
@@ -395,13 +410,11 @@ export const taggingApi = {
   createTag: (category: string, name: string) =>
     api.post("/tagging/tags", { category, name }),
   deleteTag: (category: string, name: string) =>
-    api.delete(
-      `/tagging/tags/${encodeURIComponent(category)}/${encodeURIComponent(name)}`,
-    ),
+    api.delete("/tagging/tags", { params: { category, name } }),
   renameCategory: (name: string, newName: string) =>
     api.put(`/tagging/categories/${encodeURIComponent(name)}`, { new_name: newName }),
   renameTag: (category: string, name: string, newName: string) =>
-    api.put(`/tagging/tags/${encodeURIComponent(category)}/${encodeURIComponent(name)}`, { new_name: newName }),
+    api.put("/tagging/tags", { category, name, new_name: newName }),
   relocateTag: (oldCategory: string, newCategory: string, tag: string) =>
     api.post("/tagging/tags/relocate", {
       old_category: oldCategory,
@@ -452,7 +465,6 @@ export interface CredentialDeleteResult {
 }
 
 export const credentialsApi = {
-  getAll: () => api.get("/credentials/"),
   getAccounts: () => api.get<CredentialAccount[]>("/credentials/accounts"),
   getProviders: () => api.get<Record<string, string[]>>("/credentials/providers"),
   getFields: (provider: string) =>
@@ -621,10 +633,29 @@ export interface Investment {
   created_date?: string;
 }
 
+export interface InvestmentMetrics {
+  total_deposits: number;
+  total_withdrawals: number;
+  opening_balance: number;
+  net_invested: number;
+  current_balance: number;
+  absolute_profit_loss: number;
+  roi_percentage: number;
+  total_years: number;
+  /** `null` for a holding younger than a year, or with no return to annualise. */
+  cagr_percentage: number | null;
+  first_transaction_date: string | null;
+}
+
+export interface InvestmentAnalysis {
+  metrics: InvestmentMetrics;
+  history: { date: string; balance: number }[];
+  flows: { date: string; deposits: number; withdrawals: number }[];
+}
+
 export const investmentsApi = {
   getAll: (includeClosed = false) =>
     api.get<Investment[]>("/investments/", { params: { include_closed: includeClosed } }),
-  getById: (id: number) => api.get(`/investments/${id}`),
   create: (investment: object) => api.post("/investments/", investment),
   update: (id: number, investment: object) =>
     api.put(`/investments/${id}`, investment),
@@ -640,7 +671,7 @@ export const investmentsApi = {
       params: { include_closed: includeClosed },
     }),
   getInvestmentAnalysis: (id: number, startDate?: string, endDate?: string) =>
-    api.get(`/investments/${id}/analysis`, {
+    api.get<InvestmentAnalysis>(`/investments/${id}/analysis`, {
       params: { start_date: startDate, end_date: endDate },
     }),
   // Balance snapshots
@@ -694,7 +725,6 @@ export interface Liability {
 export const liabilitiesApi = {
   getAll: (includePaidOff = false) =>
     api.get<Liability[]>("/liabilities/", { params: { include_paid_off: includePaidOff } }),
-  getById: (id: number) => api.get(`/liabilities/${id}`),
   getDebtOverTime: () => api.get("/liabilities/debt-over-time"),
   create: (liability: object) => api.post("/liabilities/", liability),
   update: (id: number, liability: object) =>
@@ -706,7 +736,6 @@ export const liabilitiesApi = {
   reopen: (id: number) => api.post(`/liabilities/${id}/reopen`),
   delete: (id: number) => api.delete(`/liabilities/${id}`),
   getAnalysis: (id: number) => api.get(`/liabilities/${id}/analysis`),
-  getTransactions: (id: number) => api.get(`/liabilities/${id}/transactions`),
   detectTransactions: (tag: string) =>
     api.get("/liabilities/detect-transactions", { params: { tag } }),
   generateTransactions: (id: number) =>
@@ -722,27 +751,10 @@ export interface CurrentRates {
 
 export const ratesApi = {
   getCurrent: () => api.get<CurrentRates>("/rates/current"),
-  getHistory: (series: "boi_rate" | "prime" = "boi_rate") =>
-    api.get<{ date: string; value: number }[]>("/rates/history", {
-      params: { series },
-    }),
-  refresh: () => api.post("/rates/refresh"),
 };
 
 // Analytics API
 export const analyticsApi = {
-  getOverview: () =>
-    api.get<{
-      latest_data_date: string | null;
-      total_income: number;
-      total_expenses: number;
-      total_investments: number;
-      net_balance_change: number;
-    }>("/analytics/overview"),
-  getNetBalanceOverTime: () =>
-    api.get<{ month: string; net_change: number; cumulative_balance: number }[]>(
-      "/analytics/net-balance-over-time"
-    ),
   getDebtPaymentsOverTime: () =>
     api.get<{ month: string; amount: number; tags: Record<string, number> }[]>(
       "/analytics/debt-payments-over-time"
@@ -1026,7 +1038,6 @@ export const pendingRefundsApi = {
   }) => api.post<PendingRefund>("/pending-refunds/", data),
   getAll: (status?: string) =>
     api.get<PendingRefund[]>("/pending-refunds/", { params: { status } }),
-  getById: (id: number) => api.get<PendingRefund>(`/pending-refunds/${id}`),
   cancel: (id: number) => api.delete(`/pending-refunds/${id}`),
   linkRefund: (
     pendingId: number,
@@ -1082,7 +1093,6 @@ export const budgetMonthOverridesApi = {
     override_year: number;
     override_month: number;
   }) => api.post("/budget-month-overrides/", data),
-  remove: (id: number) => api.delete(`/budget-month-overrides/${id}`),
 };
 
 /** Where an entry came from: by hand, a "cover it" plan, the move to manual goals, or closing the goal. */
@@ -1280,7 +1290,7 @@ export type SavingsGoalLinkType = "contribution" | "utilization";
 export interface SavingsGoalLink {
   id: number;
   goal_id: number;
-  source_type: string;
+  source_type: "transaction" | "split";
   source_id: number;
   source_table: string;
   link_type: SavingsGoalLinkType;
@@ -1330,7 +1340,7 @@ export const savingsGoalsApi = {
   link: (
     goalId: number,
     payload: {
-      source_type: string;
+      source_type: "transaction" | "split";
       source_id: number;
       source_table: string;
       link_type: SavingsGoalLinkType;

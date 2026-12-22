@@ -22,7 +22,6 @@ frontend/src/components/
 ├── fire/                # Early-retirement calculator: form schema, sections, results, tracked-data links
 ├── layout/              # App layout shell (Layout, Sidebar, TopBar)
 ├── modals/              # Shared modals used across multiple features (ConfirmationModal, LinkRefundModal, SplitTransactionModal, etc.)
-├── DateRangePicker.tsx        # Shared date range selector
 ├── ErrorBoundary.tsx          # Error boundary wrapper
 └── TransactionsTable.tsx      # Core transaction table (used by Transactions page + budget views)
 ```
@@ -30,7 +29,7 @@ frontend/src/components/
 ### Where to Place New Components
 - **Used by one page only?** → In that page's feature directory (e.g., `components/dashboard/`)
 - **Used across multiple features?** → In `components/common/` (generic UI) or `components/modals/` (shared modals)
-- **Top-level `components/` root** — only for widely shared feature components like `TransactionsTable.tsx` and `DateRangePicker.tsx`
+- **Top-level `components/` root** — only for widely shared feature components like `TransactionsTable.tsx`
 
 ## Core Principles
 
@@ -59,8 +58,8 @@ import { Modal } from "../common/Modal";
 ```
 - `maxWidth` options: `"sm"` | `"md"` | `"lg"` | `"xl"` | `"2xl"` | `"3xl"` | `"4xl"`
 - Use `zIndex="z-[60]"` for modals that open on top of other modals
-- Modal handles: backdrop, close button, `aria-modal`, `aria-labelledby`, `useScrollLock`, `useBackToClose` (Back closes it), unique `useId()`
-- A hand-rolled overlay must call `useBackToClose(open, close)` itself — see `frontend_navigation.md`
+- Modal handles: backdrop, close button, `aria-modal`, `aria-labelledby`, `useScrollLock`, `useBackToClose` (Back closes it), Escape (`useEscapeToClose`), focus in and back out (`useDialogFocus`), unique `useId()`
+- A hand-rolled overlay must call `useBackToClose(open, close)`, `useEscapeToClose(dialogRef, close)` and `useDialogFocus(dialogRef, open)` itself, and carry `role="dialog"`, `aria-modal` and a name — see `frontend_navigation.md`
 
 ### Data Fetching with Custom Hooks
 Use shared hooks instead of inline `useQuery` calls for commonly fetched data:
@@ -224,8 +223,10 @@ Use as: `bg-[var(--surface)]`, `text-[var(--text-muted)]`, `border-[var(--surfac
 ### Transaction Lists
 Two components render transaction rows:
 - `TransactionsTable.tsx` — the Transactions page only (sortable, paginated, bulk selection).
-- `dashboard/RecentTransactionsSection.tsx` → `RecentTransactionsFeed` — the dashboard card, and (with `embedded`) every budget pool's list via `budget/TransactionCollapsibleList.tsx`. Date-grouped rows that mount in batches as the list scrolls, so a long pool never renders all its rows up front. The budget-only actions (refund status/cancel, unlink, month move, the "after refunds" note) are driven by its optional props, so the dashboard card is unaffected when they are omitted.
-- Ensure data fetching (e.g., pending refunds) is consistent across `MonthlyBudgetView` and `ProjectBudgetView`
+- `dashboard/RecentTransactionsSection.tsx` → `RecentTransactionsFeed` — the dashboard card, and (with `embedded`) every budget pool's list via `budget/TransactionCollapsibleList.tsx`. Date-grouped rows that mount in batches as the list scrolls, so a long pool never renders all its rows up front. Moving a row to another budget month is offered only where the host passes `monthMoves` (the Monthly tab).
+- Both fetch what decorates their rows themselves: refund state and its actions through `useRowRefunds()`, drawn by `transactions/refunds/RefundState.tsx`. A host never builds a refund map or passes one down.
+- A row's actions go through `utils/rowAddress.ts`, so a split part is written by its split id. A part offers "Edit split" and "Undo split", and no Delete (`split_transactions.md`).
+- A **closed** refund shows a plain, non-interactive mark: its record is settled, and removing it from a row would rewrite the budget. Any other can be dropped from the row, after a confirm.
 
 ### SQLite Boolean Fields in JSX
 SQLite stores booleans as `0`/`1` integers. In JSX, `{0 && <Component />}` renders the string "0".

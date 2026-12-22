@@ -85,12 +85,29 @@ paid out of a goal like bank rows. Only **incoming** money can be a
 contribution link (`link_transaction` 400s on an outgoing one): setting money
 aside is an entry, never a link on a transfer.
 
+**A link follows its transaction.** Once a linked transaction is split, the
+link reaches every part of it, except a part with a link of its own (split
+links are applied last). A transaction that is purged takes its links with it
+(`SavingsGoalRepository.delete_links_for_sources`): ids are reused, so a link
+left behind would attach itself to a stranger.
+
+**A refund linked to a purchase the goal paid for comes off that purchase**,
+in the purchase's month (`InputsMixin._refunds_no_goal_claims`) — a goal does
+not go on paying for something that was returned. The exception is a refund some goal already claims, by a link or
+a rule: it counts there as it arrives, and netting it as well would hand the
+money back twice.
+
 ## Free cash
 
 `liquid` at a month's end = bank + cash prior wealth + every bank and cash
 transaction up to then (`_opening_liquid` + `context["liquid"]`); free cash
 = liquid − Σ `available`. It can go **negative** — goals hold more than there
 is — and the card shows it red with the shortfall.
+
+"Every" includes the rows tagged `Prior Wealth`. They are not income, so no goal
+can claim them, but an account's stored prior wealth is derived net of all its
+transactions, those included: dropping them from `liquid` too loses that money
+altogether.
 
 Nothing covers a shortfall on its own. `cover_plan()` proposes taking it back
 from the goals **lowest in the list first**, each giving at most what it
@@ -127,6 +144,15 @@ never touches the past.
   entry and stops its rules after that month; **reopening** deletes the
   `close` entries, restoring exactly that money. Money cannot move into or
   out of a closed goal.
+- **Undoing an entry** is refused where it would leave a state no user action
+  can reach: on a closed goal (its `close` entry handed back exactly what the
+  entries added up to — reopen first), and on a goal without income of its own
+  when part of that deposit was already taken out again (undo the withdrawal
+  first). Otherwise the goal would hold less than nothing.
+- **Start months and entry dates are bounded** to `MIN_YEAR`–`MAX_YEAR`
+  (`backend/constants/dates.py`). The ledger replays every month from the
+  earliest one a goal names, so a mistyped year (1026) turned each read into
+  tens of seconds.
 - **Deleting** a goal drops its entries and links: what it held is free cash
   again.
 

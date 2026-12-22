@@ -2,13 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Archive, X, Plus } from "lucide-react";
-import {
-  budgetApi,
-  pendingRefundsApi,
-  type PendingRefund,
-  type RefundLink,
-  type YearlyAnalysis,
-} from "../../services/api";
+import { budgetApi, type YearlyAnalysis } from "../../services/api";
 import { YearlyRuleModal } from "../modals/YearlyRuleModal";
 import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 import { useConfirm, useNotify } from "../../context/DialogContext";
@@ -69,39 +63,6 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });
-
-  // Refund badges for the transactions a rule expands to show — fetched
-  // once a rule is opened. Shares its cache entry with the monthly and
-  // project views, so opening the tab after either of them costs no request.
-  const { data: pendingRefunds } = useQuery({
-    queryKey: qk.pendingRefunds.all(),
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-    enabled: expandedRuleId !== null,
-  });
-
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      map.set(`${pr.source_table}_${pr.source_id}`, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  const refundLinksMap = useMemo(() => {
-    const map = new Map<string, RefundLink[]>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      pr.links?.forEach((link: RefundLink) => {
-        const key = `${link.refund_source}_${link.refund_transaction_id}`;
-        const existing = map.get(key);
-        if (existing) {
-          existing.push(link);
-        } else {
-          map.set(key, [link]);
-        }
-      });
-    });
-    return map;
-  }, [pendingRefunds]);
 
   const { deleteMutation, closedMutation } = useYearlyRuleMutations(year, (kind) =>
     notify.error(t(kind === "closed" ? "budget.yearly.closeFailed" : "budget.yearly.deleteFailed")),
@@ -418,8 +379,6 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
                     <TransactionCollapsibleList
                       transactions={entry.data}
                       isOpen
-                      pendingRefundsMap={pendingRefundsMap}
-                      refundLinksMap={refundLinksMap}
                     />
                   </div>
                 </BudgetLedgerRow>

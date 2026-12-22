@@ -11,6 +11,7 @@ import {
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { formatChange, formatCurrency, formatShortCurrency } from "../../utils/numberFormatting";
 import { InfoTooltip } from "../common/InfoTooltip";
+import { LoadError } from "../common/LoadError";
 import { PendingButton } from "../common/PendingButton";
 import { Skeleton } from "../common/Skeleton";
 
@@ -43,7 +44,7 @@ export function NetWorthGrowthSection() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoadingError, refetch } = useQuery({
     queryKey: qk.savingsGoals.yearly(),
     queryFn: async () => (await savingsGoalsApi.getYearly()).data,
   });
@@ -60,7 +61,10 @@ export function NetWorthGrowthSection() {
     },
   });
 
-  if (isLoading || !data) {
+  if (isLoadingError) {
+    return <LoadError onRetry={refetch} size="inline" />;
+  }
+  if (!data) {
     return <Skeleton variant="card" className="h-36" />;
   }
 

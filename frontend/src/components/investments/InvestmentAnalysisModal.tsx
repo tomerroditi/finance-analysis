@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import {
   X,
   Wallet,
@@ -28,11 +29,14 @@ import { AXIS_DEFAULTS, formatAxisNumber } from "../../utils/chartStyle";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { AreaGradientDef } from "../charts/AreaGradientDef";
 import { formatDate, formatShortDate } from "../../utils/dateFormatting";
-import { formatCurrency } from "../../utils/numberFormatting";
+import { formatCurrency, formatPercentChange } from "../../utils/numberFormatting";
 import { InfoTooltip } from "../common/InfoTooltip";
+import { LoadError } from "../common/LoadError";
+import { LoadingSpinner } from "../common/LoadingSpinner";
 import { Skeleton } from "../common/Skeleton";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { investmentPlan } from "./investmentPlans";
+import { StatCard } from "./StatCard";
 import { PendingButton } from "../common/PendingButton";
 
 interface Investment {
@@ -43,23 +47,12 @@ interface Investment {
   rate_spread?: number | null;
 }
 
-interface BalancePoint {
-  date: string;
-  balance: number;
-}
-
 interface Snapshot {
   /** ``null`` for a closed investment's closing zero, which is derived, not stored. */
   id: number | null;
   date: string;
   balance: number;
   source: string;
-}
-
-interface Flow {
-  date: string;
-  deposits: number;
-  withdrawals: number;
 }
 
 interface MonthRow {
@@ -72,60 +65,6 @@ interface MonthRow {
   profit: number | null;
   profitPct: number | null;
 }
-
-function StatCard({
-  title,
-  value,
-  icon: Icon,
-  color,
-  tooltip,
-}: {
-  title: string;
-  value: string | number;
-  icon: React.ComponentType<{ size: number }>;
-  color: string;
-  tooltip?: string;
-}) {
-  return (
-    <div
-      data-testid="analysis-kpi"
-      className="bg-[var(--surface)] rounded-xl p-4 border border-[var(--surface-light)] flex items-center justify-between gap-3 lg:gap-2 shadow-sm"
-    >
-      <div className="min-w-0 flex-1">
-        <p className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold flex items-center gap-1.5">
-          <span className="min-w-0">{title}</span>
-          {tooltip && (
-            <InfoTooltip
-              text={tooltip}
-              iconSize={12}
-              width={220}
-              className="shrink-0"
-            />
-          )}
-        </p>
-        {/* The modal caps at `max-w-4xl`, so the four-up tier gets ~196px per
-            card however wide the screen is — the amount steps down a size
-            there to stay on one line beside the icon. `break-words` over
-            `truncate` is the backstop: a card too narrow for the amount wraps
-            it, never hides digits or spills it under the icon. */}
-        <p
-          data-testid="analysis-kpi-value"
-          className="text-xl lg:text-lg font-black mt-1 text-white break-words"
-          dir="ltr"
-        >
-          {value}
-        </p>
-      </div>
-      <div data-testid="analysis-kpi-icon" className={`p-2.5 rounded-xl shrink-0 ${color}`}>
-        <Icon size={20} />
-      </div>
-    </div>
-  );
-}
-
-const formatPercent = (val: number) =>
-  `${val >= 0 ? "+" : "-"}${Math.abs(val).toFixed(2)}%`;
-
 
 interface InvestmentAnalysisModalProps {
   investmentId: number;
@@ -141,6 +80,8 @@ export function InvestmentAnalysisModal({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   useScrollLock(true);
   useBackToClose(true, onClose);
 
@@ -150,7 +91,11 @@ export function InvestmentAnalysisModal({
     balance: "",
   });
 
-  const { data: selectedAnalysis, isLoading: isLoadingAnalysis } = useQuery({
+  const {
+    data: selectedAnalysis,
+    isLoadingError: analysisFailed,
+    refetch: refetchAnalysis,
+  } = useQuery({
     queryKey: qk.investments.analysis(investmentId),
     queryFn: () =>
       investmentsApi
@@ -158,7 +103,12 @@ export function InvestmentAnalysisModal({
         .then((res) => res.data),
   });
 
-  const { data: selectedSnapshots } = useQuery({
+  const {
+    data: selectedSnapshots,
+    isPending: snapshotsLoading,
+    isLoadingError: snapshotsFailed,
+    refetch: refetchSnapshots,
+  } = useQuery({
     queryKey: qk.investments.snapshots(investmentId),
     queryFn: () =>
       investmentsApi
@@ -218,6 +168,7 @@ export function InvestmentAnalysisModal({
     setEditForm({ date: snap.date, balance: String(snap.balance) });
   };
   const cancelEdit = () => setEditingSnapshotId(null);
+  useEscapeToClose(dialogRef, editingSnapshotId !== null ? cancelEdit : onClose);
   const saveEdit = (snapshotId: number) => {
     const balance = parseFloat(editForm.balance);
     if (!editForm.date || Number.isNaN(balance)) return;
@@ -226,16 +177,23 @@ export function InvestmentAnalysisModal({
 
   return (
     <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col shadow-2xl animate-in zoom-in-95 duration-200">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl w-full max-w-4xl max-h-[90dvh] overflow-hidden flex flex-col shadow-2xl animate-in zoom-in-95 duration-200"
+      >
         {/* The panel clips; the body scrolls. A scroll container paints its
             scrollbar outside its own border radius. */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
         <div className="sticky top-0 z-10 bg-[var(--surface)]/95 backdrop-blur border-b border-[var(--surface-light)] p-6 flex justify-between items-center">
-          <h2 className="text-2xl font-bold flex items-center gap-3">
+          <h2 id={titleId} className="text-2xl font-bold flex items-center gap-3">
             <BarChart2 className="text-[var(--primary)]" /> {t("investments.investmentAnalysis")}
           </h2>
           <button
             onClick={onClose}
+            aria-label={t("common.close")}
             className="p-2 hover:bg-[var(--surface-light)] rounded-full transition-colors"
           >
             <X size={24} />
@@ -243,7 +201,9 @@ export function InvestmentAnalysisModal({
         </div>
 
         <div className="p-4 md:p-8 space-y-6 md:space-y-8">
-          {isLoadingAnalysis || !selectedAnalysis ? (
+          {analysisFailed ? (
+            <LoadError onRetry={refetchAnalysis} />
+          ) : !selectedAnalysis ? (
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Skeleton variant="card" className="h-24" />
@@ -269,6 +229,7 @@ export function InvestmentAnalysisModal({
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
+                  compact
                   title={t("investments.currentBalance")}
                   value={formatCurrency(
                     selectedAnalysis.metrics.current_balance,
@@ -278,6 +239,7 @@ export function InvestmentAnalysisModal({
                   tooltip={t("investments.tooltips.currentBalance")}
                 />
                 <StatCard
+                  compact
                   title={t("investments.profitLoss")}
                   value={formatCurrency(
                     selectedAnalysis.metrics.absolute_profit_loss,
@@ -291,10 +253,9 @@ export function InvestmentAnalysisModal({
                   tooltip={t("investments.tooltips.profitLoss")}
                 />
                 <StatCard
+                  compact
                   title={t("investments.roi")}
-                  value={formatPercent(
-                    selectedAnalysis.metrics.roi_percentage,
-                  )}
+                  value={formatPercentChange(selectedAnalysis.metrics.roi_percentage, 2)}
                   icon={Percent}
                   color={
                     selectedAnalysis.metrics.roi_percentage >= 0
@@ -304,10 +265,13 @@ export function InvestmentAnalysisModal({
                   tooltip={t("investments.tooltips.roi")}
                 />
                 <StatCard
+                  compact
                   title={t("investments.cagr")}
-                  value={formatPercent(
-                    selectedAnalysis.metrics.cagr_percentage,
-                  )}
+                  value={
+                    selectedAnalysis.metrics.cagr_percentage == null
+                      ? "—"
+                      : formatPercentChange(selectedAnalysis.metrics.cagr_percentage, 2)
+                  }
                   icon={TrendingUp}
                   color="bg-purple-500/10 text-purple-400"
                   tooltip={t("investments.tooltips.cagr")}
@@ -319,7 +283,7 @@ export function InvestmentAnalysisModal({
                 <div className="h-[400px]">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
-                      data={selectedAnalysis.history as BalancePoint[]}
+                      data={selectedAnalysis.history}
                       margin={{ top: 8, bottom: 4, left: 0, right: 8 }}
                     >
                       <AreaGradientDef id="investment-balance" color="#3b82f6" />
@@ -414,7 +378,10 @@ export function InvestmentAnalysisModal({
 
               {/* Snapshots + Deposits */}
               {(() => {
-                const flows: Flow[] = selectedAnalysis.flows ?? [];
+                if (snapshotsLoading) return <LoadingSpinner />;
+                if (snapshotsFailed) return <LoadError onRetry={refetchSnapshots} />;
+
+                const flows = selectedAnalysis.flows;
                 const snapshotRows: MonthRow[] = [...(selectedSnapshots ?? [])]
                   .sort((a: Snapshot, b: Snapshot) => a.date.localeCompare(b.date))
                   .map((snap: Snapshot) => ({

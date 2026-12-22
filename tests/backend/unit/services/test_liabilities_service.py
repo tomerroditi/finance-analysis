@@ -224,6 +224,62 @@ class TestLiabilitiesService:
         assert service.generate_missing_transactions(car_loan.id) == 0
 
     @patch("backend.services.liabilities_service.date", _FakeDate)
+    @pytest.mark.parametrize(
+        ("paid_off_date", "expected_dates"),
+        [
+            ("2023-11-01", ["2023-10-01", "2023-11-01"]),
+            ("2023-11-20", ["2023-10-01", "2023-11-01"]),
+            ("2023-10-31", ["2023-10-01"]),
+            ("2023-09-15", []),
+        ],
+    )
+    def test_generate_stops_when_the_loan_was_paid_off(
+        self, db_session, seed_liabilities, paid_off_date, expected_dates
+    ):
+        """Verify a paid-off loan gets no payment dated after it was settled."""
+        _FakeDate._today = date(2024, 6, 15)
+        service = LiabilitiesService(db_session)
+        car_loan = seed_liabilities["liabilities"][0]
+        service.mark_paid_off(car_loan.id, paid_off_date)
+
+        assert service.generate_missing_transactions(car_loan.id) == len(expected_dates)
+
+        generated = service.liabilities_repo.get_liability_transactions(car_loan.id)
+        assert [t.date for t in generated] == expected_dates
+
+    def test_rows_of_both_kinds_carry_no_nan(self, db_session, seed_liabilities):
+        """Verify a column only one kind of row fills reads None in the other."""
+        service = LiabilitiesService(db_session)
+        car_loan = seed_liabilities["liabilities"][0]
+        service.liabilities_repo.add_liability_transaction(
+            liability_id=car_loan.id, date="2023-10-01", amount=-1140.0,
+            payment_number=4, description="Payment #4",
+        )
+        service.liabilities_repo.commit()
+
+        transactions = service.get_liability_transactions(car_loan.id)
+
+        assert [t["payment_number"] for t in transactions] == [None] * 4 + [4]
+        assert transactions[-1]["unique_id"] is None
+        assert not any(value != value for t in transactions for value in t.values())
+
+    @pytest.mark.parametrize(
+        "fields", [{"interest_rate": -1.0}, {"interest_rate": None}, {"name": None}]
+    )
+    def test_update_rejects_what_would_break_the_loan(
+        self, db_session, seed_liabilities, fields
+    ):
+        """Verify a negative rate and a cleared name or rate leave the loan as it was."""
+        service = LiabilitiesService(db_session)
+        car_loan = seed_liabilities["liabilities"][0]
+
+        with pytest.raises(ValidationException):
+            service.update_liability(car_loan.id, **fields)
+
+        record = service.get_liability(car_loan.id)
+        assert (record["name"], record["interest_rate"]) == ("Car Loan", 4.5)
+
+    @patch("backend.services.liabilities_service.date", _FakeDate)
     def test_get_liability_transactions_includes_generated(self, db_session, seed_liabilities):
         """Verify get_liability_transactions merges real and generated transactions."""
         _FakeDate._today = date(2023, 11, 15)
