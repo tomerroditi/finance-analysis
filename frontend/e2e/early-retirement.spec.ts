@@ -223,6 +223,22 @@ test.describe("Early retirement plan", () => {
         page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
+      // Names what sticks out, so a failure says which element to look at.
+      const sticksOut = () =>
+        page.evaluate(() => {
+          const edge = document.documentElement.clientWidth;
+          return [...document.querySelectorAll("body *")]
+            .filter((el) => {
+              const box = el.getBoundingClientRect();
+              return box.width > 0 && (box.right > edge + 0.01 || box.left < -0.01);
+            })
+            .map((el) => {
+              const box = el.getBoundingClientRect();
+              const text = (el.textContent ?? "").slice(0, 30);
+              return `${el.tagName} "${el.getAttribute("class") ?? ""}" [${text}] ${box.left}..${box.right}`;
+            })
+            .join("\n");
+        });
 
       for (const lang of ["en", "he"]) {
         await page.addInitScript((l) => localStorage.setItem("language", l), lang);
@@ -235,7 +251,7 @@ test.describe("Early retirement plan", () => {
         }
         // Closed help panels used to keep their full width in layout, so every
         // icon near the end edge pushed the page wider than the screen.
-        expect(await overflow(), `${lang}: closed help`).toBe(0);
+        expect(await overflow(), `${lang}: closed help\n${await sticksOut()}`).toBe(0);
 
         for (const id of ["balance", "base_problem_max_age"]) {
           const help = page.getByTestId(`fire-help-${id}`);
