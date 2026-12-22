@@ -20,6 +20,10 @@ const YEARS_SHOWN = 4;
 /** The room the year bars have between them, above and below zero (px). */
 const YEAR_BARS_PX = 52;
 
+const LEGEND_FIGURE = "mt-1 text-base md:text-lg font-bold leading-tight";
+
+const TARGET_STATUS = "mt-2.5 text-xs md:text-sm font-semibold";
+
 /** Whether an amount survives rounding to whole shekels. */
 const shows = (amount: number) => Math.abs(amount) >= 0.5;
 
@@ -76,9 +80,23 @@ export function NetWorthGrowthSection() {
   return (
     <div className="@container" data-testid="yearly-growth">
       <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 text-sm md:text-base font-bold">
-          {t("dashboard.goals.growth.title", { year: thisYear.year })}
-        </p>
+        <div className="flex min-w-0 items-center gap-2">
+          <p className="min-w-0 text-sm md:text-base font-bold">
+            {t("dashboard.goals.growth.title", { year: thisYear.year })}
+          </p>
+          {shows(thisYear.investment_growth) && (
+            <span className="flex" data-testid="growth-split">
+              <InfoTooltip
+                text={t("dashboard.goals.growth.split", {
+                  putAside: formatCompactCurrency(thisYear.put_aside),
+                  investments: formatCompactCurrency(thisYear.investment_growth),
+                })}
+                placement="bottom"
+                width={230}
+              />
+            </span>
+          )}
+        </div>
         {!editing && (
           <button
             type="button"
@@ -150,21 +168,11 @@ export function NetWorthGrowthSection() {
 
       <GrowthBar growth={thisYear.growth} target={target} inGoals={data.in_goals} />
 
-      {shows(data.in_goals) && <LeftAfterGoals data={data} />}
+      {!!target && data.pace && (
+        <TargetStatus left={target - thisYear.growth} pace={data.pace} />
+      )}
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs md:text-sm">
-        {!!target && data.pace && (
-          <TargetStatus left={target - thisYear.growth} pace={data.pace} />
-        )}
-        {shows(thisYear.investment_growth) && (
-          <span className="text-[var(--text-muted)]" data-testid="growth-split">
-            {t("dashboard.goals.growth.split", {
-              putAside: formatCompactCurrency(thisYear.put_aside),
-              investments: formatCompactCurrency(thisYear.investment_growth),
-            })}
-          </span>
-        )}
-      </div>
+      {shows(data.in_goals) && <LeftAfterGoals data={data} />}
     </div>
   );
 }
@@ -264,24 +272,40 @@ function GrowthBar({
   );
 }
 
-/** The bar's legend: what is left once the goals are paid for, and what waits in them. */
+/**
+ * The bar's legend: what is left once the goals are paid for, and what waits in them.
+ *
+ * Two columns, each a label over its figure. The green dot goes when nothing is
+ * left, as the bar then has no green part for it to name.
+ */
 function LeftAfterGoals({ data }: { data: YearlyGrowth }) {
   const { t } = useTranslation();
+  const left = data.left_after_goals;
   return (
-    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs md:text-sm">
-      <span className="flex items-center gap-1.5" data-testid="growth-left-after-goals">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
-        <span className="text-[var(--text-muted)]">{t("dashboard.goals.growth.leftAfterGoals")}</span>
-        <span className={`font-bold ${data.left_after_goals < -0.5 ? "text-red-400" : ""}`}>
-          {formatCurrency(data.left_after_goals)}
-        </span>
-        <InfoTooltip text={t("dashboard.goals.growth.leftAfterGoalsHint")} iconSize={13} width={230} />
-      </span>
-      <span className="flex items-center gap-1.5" data-testid="growth-in-goals">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" aria-hidden />
-        <span className="text-[var(--text-muted)]">{t("dashboard.goals.growth.forGoals")}</span>
-        <span>{formatCurrency(data.in_goals)}</span>
-      </span>
+    <div className="mt-4 grid grid-cols-2 gap-x-4">
+      <div data-testid="growth-left-after-goals">
+        <p className="flex items-center gap-1.5 text-xs md:text-sm text-[var(--text-muted)]">
+          {left >= 0.5 && (
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
+          )}
+          {t("dashboard.goals.growth.leftAfterGoals")}
+          <InfoTooltip
+            text={t("dashboard.goals.growth.leftAfterGoalsHint")}
+            iconSize={13}
+            width={230}
+          />
+        </p>
+        <p className={`${LEGEND_FIGURE} ${left < -0.5 ? "text-red-400" : ""}`}>
+          {formatCurrency(left)}
+        </p>
+      </div>
+      <div data-testid="growth-in-goals">
+        <p className="flex items-center gap-1.5 text-xs md:text-sm text-[var(--text-muted)]">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" aria-hidden />
+          {t("dashboard.goals.growth.forGoals")}
+        </p>
+        <p className={LEGEND_FIGURE}>{formatCurrency(data.in_goals)}</p>
+      </div>
     </div>
   );
 }
@@ -291,21 +315,21 @@ function TargetStatus({ left, pace }: { left: number; pace: YearlyGrowthPace }) 
   const { t } = useTranslation();
   if (left < 0.5) {
     return (
-      <span className="font-semibold text-emerald-400">{t("dashboard.goals.growth.reached")}</span>
+      <p className={`${TARGET_STATUS} text-emerald-400`}>{t("dashboard.goals.growth.reached")}</p>
     );
   }
   const onPace = pace.ahead_by >= 0;
   // In the last month "per month" is just what is left.
   if (onPace || pace.months_left <= 1) {
     return (
-      <span className={`font-semibold ${onPace ? "text-emerald-400" : "text-amber-400"}`}>
+      <p className={`${TARGET_STATUS} ${onPace ? "text-emerald-400" : "text-amber-400"}`}>
         {t("dashboard.goals.growth.toGo", { amount: formatCurrency(left) })}
-      </span>
+      </p>
     );
   }
   return (
-    <span className="font-semibold text-amber-400">
+    <p className={`${TARGET_STATUS} text-amber-400`}>
       {t("dashboard.goals.growth.behind", { amount: formatCurrency(pace.needed_per_month) })}
-    </span>
+    </p>
   );
 }

@@ -205,6 +205,12 @@ with `left_after_goals = growth − in_goals` named under it:
 Putting money into a goal or taking it out moves `in_goals` and
 `left_after_goals`, never growth.
 
+Under the bar the section shows one thing per line: the target's status, then
+`left_after_goals` and `in_goals` as two columns, a label over its figure. The
+`put_aside` / `investment_growth` split is a second breakdown of the same
+number, so it waits behind the title's info button; don't put it back beside
+them.
+
 Targets are one per calendar year (`yearly_savings_targets`, `year` primary
 key; `PUT /savings-goals/yearly/{year}/target` with `null` clears it, a
 non-positive amount is a 400). `pace` exists only for the current year with a

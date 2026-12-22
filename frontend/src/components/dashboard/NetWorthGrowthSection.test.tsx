@@ -82,9 +82,13 @@ describe("NetWorthGrowthSection", () => {
       expect(within(section).getByTestId("yearly-growth-amount").textContent).toMatch(/\+90,000/);
       expect(section.textContent).toMatch(/of a .*120,000.* target/);
       expect(section.textContent).toMatch(/30,000.* to go/);
-      expect(within(section).getByTestId("growth-split").textContent).toMatch(
-        /70K.*put aside.*20K.*investment growth/,
-      );
+      // The split waits behind the title's info button.
+      const split = within(within(section).getByTestId("growth-split"));
+      const panel = split.getByTestId("info-tooltip-panel");
+      expect(panel.className).toMatch(/(^| )hidden( |$)/);
+      fireEvent.click(split.getByRole("button"));
+      expect(panel.className).not.toMatch(/(^| )hidden( |$)/);
+      expect(panel.textContent).toMatch(/70K.*put aside.*20K.*investment growth/);
       expect(widthOf(section, "growth-bar-free")).toBeCloseTo(75);
     });
 
@@ -193,6 +197,8 @@ describe("NetWorthGrowthSection", () => {
 
       const left = within(section).getByTestId("growth-left-after-goals");
       expect(left.querySelector(".text-red-400")?.textContent).toMatch(/-10,000/);
+      // The bar has no green part, so its legend names none.
+      expect(left.querySelector(".bg-emerald-500")).toBeNull();
       expect(within(section).queryByTestId("growth-bar-free")).toBeNull();
       expect(widthOf(section, "growth-bar-goals")).toBeCloseTo(16.67, 1);
     });

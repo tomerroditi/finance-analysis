@@ -697,6 +697,24 @@ test.describe("Savings goals", () => {
       await expect(section.getByTestId("growth-left-after-goals")).toContainText(
         shown(reported.left_after_goals),
       );
+      // Two columns side by side, each a label over its figure.
+      const leftBox = (await section.getByTestId("growth-left-after-goals").boundingBox())!;
+      const goalsBox = (await section.getByTestId("growth-in-goals").boundingBox())!;
+      expect(Math.abs(leftBox.y - goalsBox.y)).toBeLessThanOrEqual(1);
+      expect(goalsBox.x).toBeGreaterThanOrEqual(leftBox.x + leftBox.width);
+      const label = (await section.getByText("For goals").boundingBox())!;
+      const figure = (await section
+        .getByTestId("growth-in-goals")
+        .getByText(shown(reported.in_goals))
+        .boundingBox())!;
+      expect(figure.y).toBeGreaterThanOrEqual(label.y + label.height);
+
+      // Where the growth came from waits behind the title's info button.
+      const split = section.getByTestId("growth-split");
+      await expect(split.getByTestId("info-tooltip-panel")).toBeHidden();
+      await split.getByRole("button").click();
+      await expect(split.getByTestId("info-tooltip-panel")).toBeVisible();
+      await expect(split.getByTestId("info-tooltip-panel")).toContainText(/put aside/);
       const status = section.getByText(/to go$|Behind pace|Target reached/);
       await expect(status).toHaveCount(0);
 

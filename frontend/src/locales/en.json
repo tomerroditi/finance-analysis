@@ -409,7 +409,7 @@
         "toGo": "{{amount}} to go",
         "behind": "Behind pace · needs {{amount}}/mo",
         "reached": "Target reached 🎉",
-        "split": "{{putAside}} put aside · {{investments}} investment growth",
+        "split": "Where it came from: {{putAside}} put aside, {{investments}} investment growth.",
         "leftAfterGoals": "Left after goals",
         "leftAfterGoalsHint": "This year's growth less what you set aside in goals this year and haven't spent yet. What a goal has already spent has left your net worth, so it isn't taken off again.",
         "forGoals": "For goals"
