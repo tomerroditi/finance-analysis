@@ -160,7 +160,7 @@ export function GoalsHistoryPanel() {
 
   return (
     <div
-      className="mt-4 pt-4 border-t border-[var(--surface-light)]"
+      className="pt-4 border-t border-[var(--surface-light)]"
       data-testid="goals-history"
     >
       <div

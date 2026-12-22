@@ -161,7 +161,9 @@ test.describe("Paying for a budget out of a savings goal", () => {
       .getByTestId("goals-list")
       .getByText(goal.name, { exact: true })
       .locator("xpath=ancestor::div[contains(@class,'group')][1]");
-    await row.getByRole("button", { name: /^Edit$/i }).click();
+    await row.getByRole("button", { name: goal.name, exact: true }).click();
+    await row.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: /^Edit$/i }).click();
 
     // The editor is taller than a laptop screen. Scrolling over it must move
     // the form, never the dashboard behind it.
@@ -228,12 +230,12 @@ test.describe("Paying for a budget out of a savings goal", () => {
     );
     await page.goto("/");
 
-    const edit = page
-      .getByTestId("goals-list")
-      .getByRole("button", { name: /^Edit$/i })
-      .first();
-    await edit.scrollIntoViewIfNeeded();
-    await edit.click();
+    // A tap opens the goal's row; Edit is in the menu it reveals.
+    const row = page.getByTestId("goals-list").locator("> div.group").first();
+    await row.scrollIntoViewIfNeeded();
+    await row.getByRole("button").first().tap();
+    await row.getByRole("button", { name: "More actions" }).tap();
+    await page.getByRole("menuitem", { name: /^Edit$/i }).tap();
     const dialog = page.getByRole("dialog");
     const body = dialog.locator(":scope > div").last();
     await expect(body).toBeVisible();

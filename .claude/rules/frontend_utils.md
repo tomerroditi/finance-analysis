@@ -29,7 +29,7 @@ Pure helper functions — stateless, no React, no side effects.
 
 | File | Purpose | Key Exports |
 |------|---------|-------------|
-| `numberFormatting.ts` | Currency display — canonical `<sign><magnitude><NBSP>₪` layout, wrapped in U+2066 (LRI) / U+2069 (PDI) so output is bidi-stable under RTL | `formatCurrency(value, maxDigits?)`, `formatCompactCurrency(value)`, `formatChange(value)`, `formatPercentChange(value)` |
+| `numberFormatting.ts` | Currency display — canonical `<sign><magnitude><NBSP>₪` layout, wrapped in U+2066 (LRI) / U+2069 (PDI) so output is bidi-stable under RTL | `formatCurrency(value, maxDigits?)`, `formatCompactCurrency(value)` (whole K from 10K up: axes, badges), `formatShortCurrency(value)` / `formatShortAmount(value)` (46.5K, 1.25M: balances the user watches move), `formatChange(value)`, `formatPercentChange(value)` |
 | `dateFormatting.ts` | Date display (date-fns, Hebrew locale) | `formatDate()`, `formatMonth()` |
 | `textFormatting.ts` | Provider/service labels (bilingual) | `humanizeProvider()`, `humanizeService()`, `PROVIDER_LABELS`, `PROVIDER_LABELS_HE` |
 | `taggingRuleEval.ts` | Evaluate tagging rule conditions against transactions | `findMatchingRule()`, `evalConditionTree()` |

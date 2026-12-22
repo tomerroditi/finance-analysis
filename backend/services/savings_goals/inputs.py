@@ -1,10 +1,9 @@
 """Transaction inputs of the savings-goal service.
 
 Provides ``InputsMixin``: the goals in list order, and everything the
-service reads off transactions (the *context*) — each month's realized
-surplus for the yearly savings figure, the dated income and spending each
-goal's rules and links claim, and the money moving through the bank and cash
-accounts that free cash is measured against. Mixed into
+service reads off transactions (the *context*) — the dated income and spending
+each goal's rules and links claim, and the money moving through the bank and
+cash accounts that free cash is measured against. Mixed into
 ``SavingsGoalService`` (see ``core.py``).
 """
 
@@ -27,16 +26,16 @@ from backend.services.savings_goals.claims import (
     in_span,
     rule_mask,
 )
-from backend.services.transaction_views import INVESTMENT, TransactionViews
 from backend.utils import data_cache
 
 # Rows synthesised from prior-wealth balances are opening capital, not income.
-# Counting them would hand one month an enormous phantom surplus.
+# Counting them would hand one month an enormous phantom deposit.
 _PRIOR_WEALTH_SOURCES = {"bank_balances", "investments"}
 
 # Insurance rows are not cash flow. Same exclusion the cashflow analysis applies.
+_NOT_CASH_FLOW = {"insurance_transactions"}
+
 _CREDIT_CARD_SOURCE = "credit_card_transactions"
-_SURPLUS_EXCLUDED_SOURCES = {"insurance_transactions"}
 
 #: The accounts whose money goals and free cash divide between them.
 _LIQUID_SOURCES = {"bank_transactions", "cash_transactions"}
@@ -77,22 +76,16 @@ class InputsMixin:
         Returns
         -------
         dict
-            ``surplus`` — ``{(year, month): float}``, income less spending and
-            investing of the rows no goal claims; ``direct`` (income a goal
-            claims) and ``utilized`` (spending paid out of a goal, refunds
-            netted) — ``{(year, month): {goal_id: amount}}``; ``invested`` —
-            ``{(year, month): float}``, the net money moved into investments
-            outside any goal (withdrawals negative), which the surplus already
-            took out; ``events`` — ``[(date, goal_id, link_type, amount)]``,
-            the dated rows behind ``direct`` and ``utilized``; and ``liquid``
-            — ``{(year, month): float}``, the net of every bank and cash
-            transaction that month.
+            ``events`` — ``[(date, goal_id, link_type, amount)]``, the dated
+            income a goal claims and the spending paid out of it (refunds
+            negative); and ``liquid`` — ``{(year, month): float}``, the net of
+            every bank and cash transaction that month.
 
         Notes
         -----
         The context is a pure function of the stored rows (it reads no clock),
         so it is shared across requests through ``data_cache`` and rebuilt
-        only after a write: the goal list, the yearly figure and every
+        only after a write: the goal list, the yearly growth and every
         ``/budget/analysis`` month all read it. The value is shared — callers
         must treat it as read-only. It sits above the transaction reads in
         the cache's lock order (it calls them; they never call it).
@@ -111,14 +104,7 @@ class InputsMixin:
     def _compute_context(self) -> dict[str, Any]:
         """Do the actual transaction scan behind :meth:`_build_context`."""
         df = self.transactions_service.get_data_for_analysis()
-        empty: dict[str, Any] = {
-            "surplus": {},
-            "direct": {},
-            "utilized": {},
-            "invested": {},
-            "events": [],
-            "liquid": {},
-        }
+        empty: dict[str, Any] = {"events": [], "liquid": {}}
         if df.empty:
             return empty
 
@@ -127,7 +113,7 @@ class InputsMixin:
         amount_col = TransactionsTableFields.AMOUNT.value
         tag_col = TransactionsTableFields.TAG.value
 
-        df = df[~df[source_col].isin(_SURPLUS_EXCLUDED_SOURCES | _PRIOR_WEALTH_SOURCES)]
+        df = df[~df[source_col].isin(_NOT_CASH_FLOW | _PRIOR_WEALTH_SOURCES)]
         if tag_col in df.columns:
             df = df[df[tag_col] != PRIOR_WEALTH_TAG]
         if df.empty:
@@ -161,61 +147,17 @@ class InputsMixin:
         card_income = is_card & (df["_link_type"] == LINK_CONTRIBUTION)
         linked = df[df["_goal_id"].notna() & ~card_income]
 
-        # The surplus measures a month the way the Income & Expenses card
-        # does — the spending view, card purchases on the day they were made
-        # and a matched refund in its purchase's month — less what the goals
-        # claim for themselves.
-        surplus: dict[tuple[int, int], float] = {}
-        invested: dict[tuple[int, int], float] = {}
-        spending = TransactionViews(self.db).spending(exclude_pending_refunds=False)
-        unlinked = spending.rows[
-            [k not in goal_of for k in self._row_keys(spending.rows)]
-        ]
-        if not unlinked.empty:
-            parsed_unlinked = pd.to_datetime(unlinked[date_col])
-            unlinked = unlinked.assign(
-                _ym=list(
-                    zip(parsed_unlinked.dt.year, parsed_unlinked.dt.month, strict=True)
-                )
-            )
-            # Expenses and investments are negative in the raw convention, so
-            # summing every kind straight through already nets them out.
-            combined = unlinked.groupby("_ym")[amount_col].sum()
-            investments = (
-                unlinked[unlinked["kind"] == INVESTMENT]
-                .groupby("_ym")[amount_col]
-                .sum()
-            )
-            surplus = {(int(y), int(m)): float(v) for (y, m), v in combined.items()}
-            invested = {
-                (int(y), int(m)): -float(v) for (y, m), v in investments.items()
-            }
-
-        direct: dict[tuple[int, int], dict[int, float]] = {}
-        utilized: dict[tuple[int, int], dict[int, float]] = {}
         events: list[tuple[str, int, str, float]] = []
         for _, row in linked.iterrows():
-            key = (int(row["_year"]), int(row["_month"]))
-            goal_id = int(row["_goal_id"])
             raw = float(row[amount_col])
             # Income counts as it arrives and spending by what it cost, so a
             # refund nets against the purchase it repays.
-            if row["_link_type"] == LINK_CONTRIBUTION:
-                bucket, amount = direct, raw
-            else:
-                bucket, amount = utilized, -raw
-            bucket.setdefault(key, {})
-            bucket[key][goal_id] = bucket[key].get(goal_id, 0.0) + amount
-            events.append((row["_date"], goal_id, row["_link_type"], amount))
+            amount = raw if row["_link_type"] == LINK_CONTRIBUTION else -raw
+            events.append(
+                (row["_date"], int(row["_goal_id"]), row["_link_type"], amount)
+            )
 
-        return {
-            "surplus": surplus,
-            "direct": direct,
-            "utilized": utilized,
-            "invested": invested,
-            "events": events,
-            "liquid": liquid,
-        }
+        return {"events": events, "liquid": liquid}
 
     @staticmethod
     def _row_keys(df: pd.DataFrame) -> list[_RowKey]:

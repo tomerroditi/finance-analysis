@@ -370,7 +370,7 @@ const content: DataFlowContent = {
         { heading: "Funding", text: "A goal can carry a monthly amount; the card suggests the month\u2019s remainder and \u201cFund all\u201d puts it in, top of the list first, never past free cash." },
         { heading: "Spending Ahead of Income", text: "A goal fed by its own income may pay bills before that income lands \u2014 a loan from free cash the income repays. Any other goal pays only with what it holds." },
         { heading: "Closed Goals", text: "Closing hands what the goal still holds back to free cash; reopening restores it." },
-        { heading: "This Year\u2019s Savings", text: "Above the goals, the card measures what each year saved \u2014 income minus spending, with money moved into investments counted as saved \u2014 against a target you set for the year, with the pace an even year would be at today and what each remaining month needs. A goal\u2019s own income and the bills it pays are left out of it; a withdrawal that is spent can make a month, or a year, negative." },
+        { heading: "Net Worth Growth", text: "Above the goals, the card measures how much net worth — bank, cash and investments — grew each year, split into what you put aside and what the investments earned, against a target you set for the year. The part of this year’s growth goals still hold is marked on the bar, and what is left after them is named beside it. What a goal’s tagged purchases already paid for has left net worth, so it is not taken off twice." },
       ],
     },
     "invest-svc": {

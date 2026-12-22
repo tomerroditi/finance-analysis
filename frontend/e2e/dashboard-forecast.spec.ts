@@ -107,8 +107,8 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
       timeout: 45_000,
     });
 
-    // The savings goals panel and spending calendar.
-    await expect(page.getByText(/Savings Goals/i).first()).toBeVisible({
+    // The net worth growth & goals panel and spending calendar.
+    await expect(page.getByText(/Cash goals/i).first()).toBeVisible({
       timeout: 45_000,
     });
     await page.locator('[data-card-id="heatmap"]').scrollIntoViewIfNeeded();
