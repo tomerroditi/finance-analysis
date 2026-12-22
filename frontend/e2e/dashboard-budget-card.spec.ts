@@ -80,6 +80,7 @@ test.describe("dashboard budget card", () => {
       await expect(card.getByTestId("overview-headline")).toContainText("₪");
       // One ₪ for the whole headline block, on the big figure.
       await expect(card.getByTestId("overview-status-chip")).not.toContainText("₪");
+      await expect(card.getByText(/spent of/)).toHaveText(/^\W*[\d,]+\W* spent of \W*[\d,]+\W*$/);
       const amountEdges = await card
         .getByTestId("budget-commitment-bar")
         .getByText("12,345")

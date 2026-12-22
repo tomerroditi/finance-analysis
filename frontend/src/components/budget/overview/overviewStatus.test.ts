@@ -26,18 +26,12 @@ const base: BudgetOverview = {
 };
 
 describe("monthStatus", () => {
-  it("leads a live month with what is free, and a per-day figure", () => {
+  it("leads a live month with what is free", () => {
     expect(monthStatus(base)).toMatchObject({
       kind: "free",
       amount: 5_000,
       delta: 1_000,
-      spentPercent: 40,
-      perDay: 250,
     });
-  });
-
-  it("drops the per-day figure on the last day, where it repeats the total", () => {
-    expect(monthStatus({ ...base, days_left: 1 }).perDay).toBeNull();
   });
 
   it("turns to the overspend when the projection passes the budget", () => {
@@ -59,7 +53,6 @@ describe("monthStatus", () => {
     expect(monthStatus({ ...closed, monthly_spent: 12_000 })).toMatchObject({
       kind: "closedOver",
       amount: 2_000,
-      spentPercent: 120,
     });
   });
 
@@ -73,7 +66,6 @@ describe("monthStatus", () => {
     expect(monthStatus({ ...base, monthly_budget: 0 })).toMatchObject({
       kind: "noBudget",
       amount: 4_000,
-      spentPercent: 0,
     });
   });
 });

@@ -29,7 +29,7 @@ interface MonthHeadlineProps {
  */
 export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
   const { t } = useTranslation();
-  const { monthly_spent: spent, monthly_budget: budget, days_left: daysLeft } = overview;
+  const { monthly_spent: spent, monthly_budget: budget } = overview;
   const status = monthStatus(overview);
 
   const headlineLabel = {
@@ -79,18 +79,8 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
             ? t("budget.overview.spentOfBudget", {
                 spent: formatAmount(spent),
                 budget: formatAmount(budget),
-                percent: status.spentPercent,
               })
             : t("budget.overview.noBudgetForMonth")}
-          {status.perDay !== null && (
-            <>
-              {" · "}
-              {t("budget.overview.perDayLeft", {
-                amount: formatAmount(status.perDay),
-                count: daysLeft,
-              })}
-            </>
-          )}
         </p>
       </div>
       {chip && (
