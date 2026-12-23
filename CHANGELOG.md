@@ -1,3 +1,9 @@
+## v2.28.0 (2026-12-23)
+
+### Feat
+
+- **wealth**: show the summary figures two by two on phones (#496)
+
 ## v2.27.0 (2026-12-23)
 
 ### Feat
