@@ -123,6 +123,22 @@ test.describe("mobile navigation", () => {
     await expect(summary.getByTestId("wealth-net-worth")).toContainText("₪", { timeout: 45_000 });
     await expect(summary.getByTestId("wealth-pension")).toContainText(/\d+ polic/);
 
+    // Two by two on a phone, with every figure readable in full.
+    const tiles = await Promise.all(
+      ["net-worth", "investments", "pension", "debt"].map((name) =>
+        summary.getByTestId(`wealth-${name}`).boundingBox(),
+      ),
+    );
+    const [topStart, topEnd, bottomStart, bottomEnd] = tiles.map((box) => box!);
+    expect(topEnd.y).toBeCloseTo(topStart.y, 0);
+    expect(topEnd.x).toBeGreaterThan(topStart.x);
+    expect(bottomStart.y).toBeGreaterThan(topStart.y);
+    expect(bottomEnd.y).toBeCloseTo(bottomStart.y, 0);
+    const clipped = await summary
+      .locator(".tabular-nums")
+      .evaluateAll((figures) => figures.filter((el) => el.scrollWidth > el.clientWidth).length);
+    expect(clipped).toBe(0);
+
     // The net-worth history draws on a phone. Recharts sizes to 100% of its
     // box, so the card needs a definite height below `md`: with only a
     // min-height the box grew but the chart inside it measured zero.
