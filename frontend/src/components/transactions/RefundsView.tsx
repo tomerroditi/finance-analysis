@@ -55,6 +55,11 @@ const matchesQuery = (refund: PendingRefund, query: string) =>
     ...(refund.links?.map((link) => link.description) ?? []),
   ].some((field) => field?.toLowerCase().includes(query));
 
+interface RefundsViewProps {
+  /** Where "Go to transactions" leads outside the Transactions page, which switches its own tab. */
+  onBrowseTransactions?: () => void;
+}
+
 /**
  * The Refunds view: a to-do list of the money still owed back.
  *
@@ -64,7 +69,7 @@ const matchesQuery = (refund: PendingRefund, query: string) =>
  * shows what is owed, what came back and how long it has been, so nothing
  * needs expanding or hovering to be read.
  */
-const RefundsView: React.FC = () => {
+const RefundsView: React.FC<RefundsViewProps> = ({ onBrowseTransactions }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
@@ -291,7 +296,7 @@ const RefundsView: React.FC = () => {
           </p>
           <button
             type="button"
-            onClick={() => setSelectedService("all")}
+            onClick={onBrowseTransactions ?? (() => setSelectedService("all"))}
             className="mt-4 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             {t("transactions.refunds.goToTransactions")}
