@@ -1,3 +1,9 @@
+## v2.27.0 (2026-12-23)
+
+### Feat
+
+- **rates**: let existing loans and bank deposits follow prime (#499)
+
 ## v2.26.0 (2026-12-23)
 
 ### Feat
