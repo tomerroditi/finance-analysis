@@ -1,3 +1,9 @@
+## v2.26.0 (2026-12-23)
+
+### Feat
+
+- **navigation**: show what the Setup count is asking for (#497)
+
 ## v2.25.0 (2026-12-23)
 
 ### Feat
