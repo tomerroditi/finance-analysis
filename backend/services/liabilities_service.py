@@ -205,9 +205,6 @@ class LiabilitiesService:
         EntityAlreadyExistsException
             When a liability already uses ``tag`` (raised by the repository).
         """
-        valid_types = {t.value for t in LoanType}
-        if loan_type not in valid_types:
-            raise ValidationException(f"Unknown loan type: {loan_type}")
         valid_methods = {m.value for m in AmortizationMethod}
         if amortization_method not in valid_methods:
             raise ValidationException(
@@ -222,23 +219,10 @@ class LiabilitiesService:
                 f"term_months cannot exceed {MAX_TERM_MONTHS} (100 years)"
             )
 
+        self._check_rate_terms(loan_type, rate_spread, rate_reset_months)
         if loan_type in PRIME_BASED_LOAN_TYPES:
-            if rate_spread is None:
-                raise ValidationException(
-                    "rate_spread is required for prime-based loan types"
-                )
-            if loan_type == LoanType.VARIABLE_UNLINKED.value and (
-                rate_reset_months is None or rate_reset_months < 1
-            ):
-                raise ValidationException(
-                    "rate_reset_months (>= 1) is required for variable loans"
-                )
             if interest_rate is None:
-                # Anchored like the schedule itself: a loan predating the
-                # rate series prices off the earliest known prime, not 0.
-                prime_steps = self.rates_service.get_prime_steps(start_date)
-                prime = prime_steps[0]["value"] if prime_steps else 0.0
-                interest_rate = round(prime + rate_spread, 4)
+                interest_rate = self._rate_at_start(start_date, rate_spread)
         elif interest_rate is None:
             raise ValidationException("interest_rate is required for fixed-rate loans")
         if interest_rate < 0:
@@ -260,9 +244,59 @@ class LiabilitiesService:
             insurance_loan_key=insurance_loan_key,
         )
 
+    @staticmethod
+    def _check_rate_terms(
+        loan_type: str, rate_spread: float | None, rate_reset_months: float | None
+    ) -> None:
+        """Refuse a loan type that lacks the terms its rate is worked out from.
+
+        Parameters
+        ----------
+        loan_type : str
+            A :class:`backend.constants.loans.LoanType` value.
+        rate_spread : float, optional
+            Percentage points over prime.
+        rate_reset_months : float, optional
+            Months between the resets of a variable loan.
+
+        Raises
+        ------
+        ValidationException
+            When the type is unknown, a prime-based loan has no spread, or a
+            variable loan has no reset period.
+        """
+        if loan_type not in {t.value for t in LoanType}:
+            raise ValidationException(f"Unknown loan type: {loan_type}")
+        if loan_type not in PRIME_BASED_LOAN_TYPES:
+            return
+        if rate_spread is None:
+            raise ValidationException(
+                "rate_spread is required for prime-based loan types"
+            )
+        if loan_type == LoanType.VARIABLE_UNLINKED.value and (
+            rate_reset_months is None or rate_reset_months < 1
+        ):
+            raise ValidationException(
+                "rate_reset_months (>= 1) is required for variable loans"
+            )
+
+    def _rate_at_start(self, start_date: str, rate_spread: float) -> float:
+        """Prime plus the spread on the day a loan started.
+
+        Anchored like the schedule itself: a loan predating the rate series
+        prices off the earliest known prime, not 0.
+        """
+        prime_steps = self.rates_service.get_prime_steps(start_date)
+        prime = prime_steps[0]["value"] if prime_steps else 0.0
+        return round(prime + rate_spread, 4)
+
     def update_liability(self, liability_id: int, **fields: Any) -> None:
         """
         Update a liability record.
+
+        The loan type can change too — a loan entered at a fixed rate that in
+        fact follows prime is re-priced over its whole history on the next
+        read, since the schedule is never stored.
 
         Parameters
         ----------
@@ -274,14 +308,28 @@ class LiabilitiesService:
         Raises
         ------
         ValidationException
-            When ``name`` or ``interest_rate`` is cleared, or the rate is
-            negative.
+            When ``name``, ``interest_rate`` or ``loan_type`` is cleared, the
+            rate is negative, or the loan type lacks its rate terms.
         """
-        for required in ("name", "interest_rate"):
+        for required in ("name", "interest_rate", "loan_type"):
             if required in fields and fields[required] is None:
                 raise ValidationException(f"{required} cannot be cleared")
         if fields.get("interest_rate", 0) < 0:
             raise ValidationException("interest_rate must not be negative")
+        if fields.keys() & {"loan_type", "rate_spread", "rate_reset_months"}:
+            stored = self.liabilities_repo.get_by_id(liability_id).iloc[0].to_dict()
+            terms = {**stored, **fields}
+            loan_type = terms.get("loan_type") or LoanType.FIXED_UNLINKED.value
+            spread = _optional_number(terms.get("rate_spread"))
+            self._check_rate_terms(
+                loan_type, spread, _optional_number(terms.get("rate_reset_months"))
+            )
+            if (
+                loan_type in PRIME_BASED_LOAN_TYPES
+                and spread is not None
+                and self._rate_at_start(str(terms["start_date"]), spread) < 0
+            ):
+                raise ValidationException("interest_rate must not be negative")
 
         self.liabilities_repo.update_liability(liability_id, **fields)
 
@@ -928,14 +976,13 @@ class LiabilitiesService:
             else 0.0
         )
 
-        # Effective annual rate today (last schedule entry not in the future)
+        # The rate in force today, which a payment only reflects a month later.
         today_str = date.today().strftime("%Y-%m-%d")
         current_rate = _optional_number(record.get("interest_rate")) or 0.0
-        for entry in schedule:
-            if entry["date"] <= today_str:
-                current_rate = entry["annual_rate"]
-            else:
+        for step in self._get_rate_steps(record) or []:
+            if step["date"] > today_str:
                 break
+            current_rate = step["value"]
 
         percent_paid = (total_paid / total_cost * 100) if total_cost > 0 else 0.0
 

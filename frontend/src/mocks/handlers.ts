@@ -698,6 +698,9 @@ export const handlers = [
   http.post("/api/liabilities/:id/reopen", () =>
     HttpResponse.json({ status: "ok" }),
   ),
+  http.get("/api/rates/current", () =>
+    HttpResponse.json({ boi_rate: 3.25, prime: 4.75, as_of: "2026-09-01" }),
+  ),
   http.get("/api/liabilities/:id/analysis", () =>
     HttpResponse.json({
       schedule: [
@@ -708,6 +711,7 @@ export const handlers = [
           principal_portion: 1442,
           interest_portion: 1458,
           remaining_balance: 498558,
+          annual_rate: 3.5,
         },
         {
           payment_number: 2,
@@ -716,6 +720,7 @@ export const handlers = [
           principal_portion: 1446,
           interest_portion: 1454,
           remaining_balance: 497112,
+          annual_rate: 3.5,
         },
       ],
       transactions: [],

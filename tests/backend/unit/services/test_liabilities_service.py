@@ -480,6 +480,58 @@ class TestPrimeBasedLoans:
         rates = {e["annual_rate"] for e in schedule}
         assert rates == {4.0, 5.0}
 
+    def test_a_fixed_loan_can_be_switched_to_follow_prime(self, db_session):
+        """Verify the switch re-prices the loan and reports the rate in force today."""
+        self._seed_rates(
+            db_session,
+            [
+                {"date": "2023-01-01", "value": 3.0},  # prime 4.5
+                {"date": "2024-06-10", "value": 4.0},  # prime 5.5
+            ],
+        )
+        service = LiabilitiesService(db_session)
+        service.create_liability(
+            name="Loan",
+            tag="Mortgage",
+            principal_amount=100000.0,
+            term_months=1200,
+            start_date="2024-01-01",
+            interest_rate=7.0,
+        )
+        loan_id = service.get_all_liabilities()[0]["id"]
+
+        service.update_liability(loan_id, loan_type="prime_linked", rate_spread=0.5)
+
+        loan = service.get_liability(loan_id)
+        assert loan["current_rate"] == 6.0
+        schedule = service.get_liability_analysis(loan_id)["schedule"]
+        assert {e["annual_rate"] for e in schedule} == {5.0, 6.0}
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"loan_type": "prime_linked"},
+            {"loan_type": "variable_unlinked", "rate_spread": 1.0},
+            {"loan_type": "prime_linked", "rate_spread": -50.0},
+            {"loan_type": "nonsense"},
+            {"loan_type": None},
+        ],
+    )
+    def test_switching_type_needs_its_rate_terms(self, db_session, fields):
+        """Verify a type change without usable rate terms is refused."""
+        service = LiabilitiesService(db_session)
+        service.create_liability(
+            name="Loan",
+            tag="Mortgage",
+            principal_amount=1000.0,
+            term_months=1200,
+            start_date="2024-01-01",
+            interest_rate=7.0,
+        )
+        loan_id = service.get_all_liabilities()[0]["id"]
+        with pytest.raises(ValidationException):
+            service.update_liability(loan_id, **fields)
+
     def test_variable_rate_locks_between_resets(self, db_session):
         """Verify a variable loan only picks up prime changes at its reset dates."""
         self._seed_rates(

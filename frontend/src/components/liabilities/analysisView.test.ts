@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { paymentRows, scheduleByYear } from "./analysisView";
+import { paymentRows, rateHistory, scheduleByYear } from "./analysisView";
 
 const month = (date: string, expected: number, actual: number) => ({
   date,
@@ -17,6 +17,7 @@ describe("scheduleByYear", () => {
       principal_portion: 100,
       interest_portion: 10,
       remaining_balance: balance,
+      annual_rate: 5,
     });
     const years = scheduleByYear([
       entry(1, "2025-11-01", 200),
@@ -55,5 +56,36 @@ describe("paymentRows", () => {
       "2026-02-01",
     );
     expect(rows.map((row) => row.date)).toEqual(["2026-02-01"]);
+  });
+});
+
+describe("rateHistory", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 5, 15));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("lists each change up to today, newest first", () => {
+    const entry = (date: string, annual_rate: number, payment: number) => ({
+      payment_number: 1,
+      date,
+      payment,
+      principal_portion: 0,
+      interest_portion: 0,
+      remaining_balance: 0,
+      annual_rate,
+    });
+    expect(
+      rateHistory([
+        entry("2026-03-01", 5, 100),
+        entry("2026-04-01", 5, 100),
+        entry("2026-05-01", 4.75, 98),
+        entry("2026-07-01", 4.5, 96),
+      ]),
+    ).toEqual([
+      { date: "2026-05-01", rate: 4.75, payment: 98, change: -0.25 },
+      { date: "2026-03-01", rate: 5, payment: 100, change: null },
+    ]);
   });
 });

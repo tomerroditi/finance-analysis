@@ -72,16 +72,18 @@ class RatesService:
 
         A database is seeded once, so decisions bundled with a later version
         would never reach it: the live rate alone gives today's value, not the
-        steps between. Run daily by the background scheduler.
+        steps between. Prime-linked investments are brought up to today either
+        way: they earn interest on days the rate does not move. Run daily by
+        the background scheduler.
 
         Returns
         -------
         dict[str, Any]
             The :meth:`refresh_from_boi` result.
         """
-        added = self._load_bundled_points()
+        self._load_bundled_points()
         result = self.refresh_from_boi()
-        if added and result["status"] != "updated":
+        if result["status"] != "updated":
             self._recalculate_investments()
         return result
 

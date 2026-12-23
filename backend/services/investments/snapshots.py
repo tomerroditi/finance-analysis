@@ -130,8 +130,9 @@ class SnapshotsMixin:
 
         Replays the transaction timeline with daily compounding to produce
         monthly snapshots, which replace the existing ``"calculated"`` ones in a
-        single commit; manual/scraped snapshots are preserved. The replayed
-        balance never drops below zero — an over-withdrawal empties the holding
+        single commit; manual/scraped snapshots are preserved, and compounding
+        carries on from them: what the bank said beats what was worked out. The
+        replayed balance never drops below zero — an over-withdrawal empties the holding
         instead of producing negative snapshots.
 
         Supports two rate types:
@@ -216,6 +217,12 @@ class SnapshotsMixin:
             .to_dict()
         )
 
+        known_balances: dict[str, float] = {}
+        snapshots = self.snapshots_repo.get_snapshots_for_investment(investment_id)
+        if not snapshots.empty:
+            real = snapshots[snapshots["source"] != "calculated"]
+            known_balances = dict(zip(real["date"], real["balance"], strict=True))
+
         # Simulate daily compounding, advancing along the rate curve
         calculated: dict[str, float] = {}
         balance = 0.0
@@ -239,6 +246,9 @@ class SnapshotsMixin:
             if balance > 0:
                 balance *= 1 + daily_rate
 
+            # A recorded balance already includes its day's flows and interest.
+            balance = known_balances.get(current.isoformat(), balance)
+
             # Monthly snapshots: first of each month, plus the end date.
             if current.day == 1 or current == end:
                 calculated[current.strftime("%Y-%m-%d")] = round(balance, 2)
@@ -252,9 +262,8 @@ class SnapshotsMixin:
     def recalculate_prime_linked_snapshots(self) -> int:
         """Regenerate calculated snapshots for every open prime-linked investment.
 
-        Called after a Bank of Israel rate refresh appends a new decision,
-        so prime-linked balances pick up the change without waiting for the
-        next manual recalculation.
+        Run daily with the Bank of Israel rate check, so the balances keep
+        growing and pick up new deposits and rate decisions on their own.
 
         Returns
         -------

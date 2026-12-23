@@ -92,6 +92,32 @@ describe("Liabilities", () => {
     });
   });
 
+  describe("editing a loan", () => {
+    it("switches a fixed loan to follow prime", async () => {
+      const update = vi.spyOn(liabilitiesApi, "update");
+      renderWithProviders(<Liabilities />);
+      fireEvent.click(await screen.findByTitle("Edit"));
+      const dialog = await screen.findByRole("dialog", { name: "Edit Liability" });
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Fixed Rate" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Prime-Linked" }));
+      const save = within(dialog).getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+      fireEvent.change(within(dialog).getByLabelText("Spread vs Prime"), {
+        target: { value: "-0.5" },
+      });
+      fireEvent.click(save);
+
+      await waitFor(() =>
+        expect(update).toHaveBeenCalledWith(
+          1,
+          expect.objectContaining({ loan_type: "prime_linked", rate_spread: -0.5 }),
+        ),
+      );
+      update.mockRestore();
+    });
+  });
+
   describe("closing a loan", () => {
     it("starts from the date of its last payment", async () => {
       renderWithProviders(<Liabilities />);

@@ -37,7 +37,8 @@ import {
   TOTAL_DEBT_KEY,
   type DebtOverTimeData,
 } from "../components/liabilities/debtOverTime";
-import { LiabilityEditModal } from "../components/liabilities/LiabilityEditModal";
+import { LiabilityEditModal, type EditLiabilityForm } from "../components/liabilities/LiabilityEditModal";
+import { isPrimeBased } from "../components/liabilities/loanTypes";
 import { LiabilityPayOffModal } from "../components/liabilities/LiabilityPayOffModal";
 import { LiabilityAnalysisModal } from "../components/liabilities/LiabilityAnalysisModal";
 import type { AnalysisData } from "../components/liabilities/analysisView";
@@ -60,6 +61,17 @@ const EMPTY_LIABILITY: NewLiabilityForm = {
   rate_reset_months: "",
   term_months: "",
   start_date: "",
+  notes: "",
+};
+
+const NOT_EDITING: EditLiabilityForm = {
+  id: null,
+  name: "",
+  lender: "",
+  loan_type: "fixed_unlinked",
+  interest_rate: "",
+  rate_spread: "",
+  rate_reset_months: "",
   notes: "",
 };
 
@@ -112,23 +124,7 @@ export function Liabilities() {
   }, []);
 
   // Edit form
-  const [editForm, setEditForm] = useState<{
-    id: number | null;
-    name: string;
-    lender: string;
-    loan_type: string;
-    interest_rate: string;
-    rate_spread: string;
-    notes: string;
-  }>({
-    id: null,
-    name: "",
-    lender: "",
-    loan_type: "fixed_unlinked",
-    interest_rate: "",
-    rate_spread: "",
-    notes: "",
-  });
+  const [editForm, setEditForm] = useState(NOT_EDITING);
 
   // Queries
   const {
@@ -147,7 +143,7 @@ export function Liabilities() {
   const { data: currentRates } = useQuery({
     queryKey: qk.rates.current(),
     queryFn: () => ratesApi.getCurrent().then((r) => r.data),
-    enabled: isAddOpen,
+    enabled: isAddOpen || editForm.id != null,
   });
 
   const {
@@ -196,15 +192,7 @@ export function Liabilities() {
       liabilitiesApi.update(id, data),
     onMutate: liabilityPlan,
     onSuccess: () => {
-      setEditForm({
-        id: null,
-        name: "",
-        lender: "",
-        loan_type: "fixed_unlinked",
-        interest_rate: "",
-        rate_spread: "",
-        notes: "",
-      });
+      setEditForm(NOT_EDITING);
     },
   });
 
@@ -307,6 +295,7 @@ export function Liabilities() {
       loan_type: l.loan_type || "fixed_unlinked",
       interest_rate: String(l.interest_rate),
       rate_spread: l.rate_spread != null ? String(l.rate_spread) : "",
+      rate_reset_months: l.rate_reset_months ? String(l.rate_reset_months) : "",
       notes: l.notes || "",
     });
   }, []);
@@ -567,17 +556,8 @@ export function Liabilities() {
       <LiabilityEditModal
         form={editForm}
         setForm={setEditForm}
-        onClose={() =>
-          setEditForm({
-            id: null,
-            name: "",
-            lender: "",
-            loan_type: "fixed_unlinked",
-            interest_rate: "",
-            rate_spread: "",
-            notes: "",
-          })
-        }
+        onClose={() => setEditForm(NOT_EDITING)}
+        currentRates={currentRates}
         isPending={updateMutation.isPending}
         onSubmit={() =>
           updateMutation.mutate({
@@ -587,14 +567,16 @@ export function Liabilities() {
               // An emptied box is sent as null: a field left out of the
               // request keeps its old value.
               lender: editForm.lender || null,
-              interest_rate:
-                editForm.loan_type === "fixed_unlinked" && editForm.interest_rate
-                  ? Number(editForm.interest_rate)
-                  : undefined,
-              rate_spread:
-                editForm.loan_type !== "fixed_unlinked" && editForm.rate_spread !== ""
-                  ? Number(editForm.rate_spread)
-                  : undefined,
+              loan_type: editForm.loan_type,
+              ...(isPrimeBased(editForm.loan_type)
+                ? {
+                    rate_spread: Number(editForm.rate_spread),
+                    rate_reset_months:
+                      editForm.loan_type === "variable_unlinked"
+                        ? Number(editForm.rate_reset_months)
+                        : undefined,
+                  }
+                : { interest_rate: Number(editForm.interest_rate) }),
               notes: editForm.notes || null,
             },
           })

@@ -1263,6 +1263,7 @@
       "bonds": "אגרות חוב",
       "realEstate": "נדל\"ן",
       "pension": "פנסיה",
+      "deposit": "פיקדון בנקאי (פק״מ)",
       "brokerageAccount": "חשבון ברוקר",
       "p2pLending": "הלוואות P2P",
       "kerenHishtalmut": "קרן השתלמות",
@@ -1270,7 +1271,7 @@
     },
     "primeLinkedRate": "צמוד פריים",
     "spreadVsPrime": "מרווח מהפריים (%)",
-    "spreadPlaceholder": "לדוגמה -1.5",
+    "spreadPlaceholder": "לדוגמה ‎-1.5",
     "currentPrimeHint": "ריבית הפריים הנוכחית: {{prime}}%",
     "calculatePrimeLinked": "חישוב יתרות צמודות פריים"
   },
@@ -1593,9 +1594,13 @@
       "equal_principal": "קרן שווה",
       "balloon": "בלון (ריבית בלבד)"
     },
+    "rateToday": "ריבית ההלוואה היום: {{rate}}%",
+    "rateHistory": "היסטוריית ריבית",
+    "rateFrom": "מ{{date}}",
+    "paymentOf": "תשלום: {{amount}}",
     "rateSpread": "מרווח מהפריים",
     "rateResetMonths": "עדכון ריבית (חודשים)",
-    "spreadPlaceholder": "לדוגמה -0.5",
+    "spreadPlaceholder": "לדוגמה ‎-0.5",
     "primeLabel": "פריים",
     "currentPrimeHint": "ריבית הפריים הנוכחית: {{prime}}% (ריבית בנק ישראל {{boi}}%, נכון ל-{{date}})"
   },

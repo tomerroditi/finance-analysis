@@ -16,13 +16,9 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * `enableDemoMode(page)`) is showing, instead of the real one.
  *
  * Demo data ships all three of the "Investments" category's tags already
- * claimed by existing investments (two manual + a corporate bond), so
- * `filteredCategories` in Investments.tsx is empty and the "New Investment"
- * button renders disabled — confirmed by driving the real UI before writing
- * this spec. A brand-new tag is seeded via the tagging API first (exactly
- * what a user would do from the Categories page) so the button unlocks and
- * the create flow can be driven for real, matching how a fresh account with
- * an unused tag behaves.
+ * claimed by existing investments (two manual + a corporate bond), so a
+ * brand-new tag is seeded via the tagging API first, exactly what a user would
+ * do from the Categories page.
  */
 const DEMO_HEADERS = { "X-FAD-Demo": "1" };
 const SEED_TAG_NAME = "E2E Manual KH Fund";

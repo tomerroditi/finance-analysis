@@ -16,8 +16,18 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { AmortizationTable } from "./AmortizationTable";
 import { PaymentHistory } from "./PaymentHistory";
-import { paymentRows, type AnalysisData } from "./analysisView";
+import { RateHistory } from "./RateHistory";
+import { paymentRows, rateHistory, type AnalysisData } from "./analysisView";
+import { isPrimeBased } from "./loanTypes";
 import { plannedEnd } from "./debtSummary";
+
+type AnalysisTab = "payments" | "schedule" | "rates";
+
+const TAB_LABELS: Record<AnalysisTab, string> = {
+  payments: "liabilities.payments",
+  schedule: "liabilities.amortizationSchedule",
+  rates: "liabilities.rateHistory",
+};
 
 interface Props {
   liability: Liability;
@@ -32,9 +42,13 @@ interface Props {
  */
 export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }: Props) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<"payments" | "schedule">("payments");
+  const [tab, setTab] = useState<AnalysisTab>("payments");
   const { schedule, summary } = data;
   const isPaidOff = !!liability.is_paid_off;
+
+  const tabs: AnalysisTab[] = isPrimeBased(liability.loan_type)
+    ? ["payments", "schedule", "rates"]
+    : ["payments", "schedule"];
 
   const remaining = isPaidOff ? 0 : summary.remaining_balance;
   const percentPaid = isPaidOff ? 100 : Math.min(summary.percent_paid, 100);
@@ -188,7 +202,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
           role="tablist"
           className="mb-3 flex gap-1 rounded-xl bg-[var(--surface-base)] p-1"
         >
-          {(["payments", "schedule"] as const).map((key) => (
+          {tabs.map((key) => (
             <button
               key={key}
               type="button"
@@ -201,7 +215,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
             >
-              {t(key === "payments" ? "liabilities.payments" : "liabilities.amortizationSchedule")}
+              {t(TAB_LABELS[key])}
             </button>
           ))}
         </div>
@@ -214,8 +228,10 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
             onGenerate={onGenerate}
             isGenerating={isGenerating}
           />
-        ) : (
+        ) : tab === "schedule" ? (
           <AmortizationTable schedule={schedule} paymentsMade={summary.payments_made} />
+        ) : (
+          <RateHistory periods={rateHistory(schedule)} />
         )}
       </section>
     </div>

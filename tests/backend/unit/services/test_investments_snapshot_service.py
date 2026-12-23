@@ -398,6 +398,42 @@ class TestPrimeLinkedCalculation:
         assert len(service.get_balance_snapshots(prime_id)) > 0
         assert service.get_balance_snapshots(fixed_id) == []
 
+    def test_a_recorded_balance_restarts_the_compounding(self, db_session: Session):
+        """Verify the months after a recorded balance grow from it, not past it."""
+        inv_id = _create_investment(db_session, tag="Anchored", interest_rate=10.0)
+        txn_df = pd.DataFrame(
+            [{"date": "2025-01-01", "amount": -1000, "description": "Deposit"}]
+        )
+        service = _make_service(db_session, transactions_df=txn_df)
+        service.create_balance_snapshot(inv_id, "2025-06-01", 5000.0)
+
+        service.calculate_fixed_rate_snapshots(inv_id, end_date="2025-07-01")
+
+        balances = {s["date"]: s for s in service.get_balance_snapshots(inv_id)}
+        assert balances["2025-06-01"]["source"] == "manual"
+        assert 5000 < balances["2025-07-01"]["balance"] < 5060
+
+    def test_balances_follow_the_rate_terms_on_save(self, db_session: Session):
+        """Verify starting to follow prime fills the balances, and stopping drops them."""
+        self._seed_rates(db_session, [{"date": "2024-01-01", "value": 4.0}])
+        inv_id = _create_investment(
+            db_session, tag="Pakam", interest_rate_type="variable"
+        )
+        txn_df = pd.DataFrame(
+            [{"date": "2025-01-01", "amount": -1000, "description": "Deposit"}]
+        )
+        service = _make_service(db_session, transactions_df=txn_df)
+
+        service.update_investment(
+            inv_id, interest_rate_type="prime_linked", rate_spread=-1.5
+        )
+        at_first = service.get_balance_snapshots(inv_id)[-1]["balance"]
+        service.update_investment(inv_id, rate_spread=1.0)
+        assert service.get_balance_snapshots(inv_id)[-1]["balance"] > at_first > 1000
+
+        service.update_investment(inv_id, interest_rate_type="variable")
+        assert service.get_balance_snapshots(inv_id) == []
+
 
 class TestOrphanSnapshots:
     """Snapshots must not survive their investment.
