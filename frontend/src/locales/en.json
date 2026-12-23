@@ -1619,8 +1619,7 @@
     "headline": {
       "saved": "You've saved",
       "atRetirement": "Expected pension",
-      "aMonth": "a month",
-      "ifDepositsContinue": "If deposits continue until retirement",
+      "ifDepositsContinue": "If deposits continue",
       "goesIn": "Goes in each month"
     },
     "folds": {

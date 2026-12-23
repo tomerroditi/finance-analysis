@@ -1685,8 +1685,7 @@
     "headline": {
       "saved": "חסכת עד היום",
       "atRetirement": "קצבה צפויה",
-      "aMonth": "לחודש",
-      "ifDepositsContinue": "אם ההפקדות יימשכו עד הפרישה",
+      "ifDepositsContinue": "אם ההפקדות יימשכו",
       "goesIn": "נכנס בכל חודש"
     },
     "folds": {

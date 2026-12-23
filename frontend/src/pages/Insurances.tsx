@@ -16,6 +16,13 @@ import { useQueryKeys } from "../hooks/useQueryKeys";
 import { computePensionKpis } from "../utils/pensionKpis";
 import { trackShares, type InsuranceTransaction } from "../utils/insurancePolicy";
 
+/** Below `lg` the page's two columns take turns behind these tabs. */
+const PHONE_TABS = [
+  { id: "funds", label: "insurance.yourFunds" },
+  { id: "topics", label: "insurance.goodToKnow" },
+] as const;
+type PhoneTab = (typeof PHONE_TABS)[number]["id"];
+
 /**
  * Pension savings, read top down: how much there is and what it should pay,
  * then each fund, then the topics behind the figures. Funds and topics open
@@ -26,6 +33,7 @@ export function Insurances() {
   const navigate = useNavigate();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [openFunds, setOpenFunds] = useEntryState<string[]>("pension-funds", []);
+  const [tab, setTab] = useEntryState<PhoneTab>("pension-tab", "funds");
   const qk = useQueryKeys();
   const {
     data: accountsData,
@@ -83,9 +91,28 @@ export function Insurances() {
       <SubscriptionNotice reports={reports} />
       <PensionHeadline kpis={kpis} report={reports[reports.length - 1]} />
 
-      <div className="grid grid-cols-1 items-start gap-x-1.5 gap-y-4 pt-3 lg:grid-cols-2">
-        <section className="min-w-0">
-          <h2 className="mb-2 px-1 text-sm font-bold text-[var(--text)]">{t("insurance.yourFunds")}</h2>
+      <div className="flex w-full gap-1 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-1 lg:hidden">
+        {PHONE_TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            data-testid={`pension-tab-${id}`}
+            aria-pressed={tab === id}
+            onClick={() => setTab(id)}
+            className={`min-h-10 flex-1 rounded-lg px-2 text-sm font-semibold transition-colors ${
+              tab === id
+                ? "bg-[var(--surface-light)] text-[var(--text)]"
+                : "text-[var(--text-muted)] hover:text-[var(--text)]"
+            }`}
+          >
+            {t(label)}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-1.5 lg:grid-cols-2 lg:pt-3">
+        <section className={`min-w-0 ${tab === "funds" ? "" : "max-lg:hidden"}`}>
+          <h2 className="mb-2 max-lg:hidden px-1 text-sm font-bold text-[var(--text)]">{t("insurance.yourFunds")}</h2>
           <div className="divide-y divide-[var(--surface-light)] overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)]">
             {accounts.map((account) => (
               <FundCard
@@ -104,8 +131,8 @@ export function Insurances() {
             ))}
           </div>
         </section>
-        <section className="min-w-0">
-          <h2 className="mb-2 px-1 text-sm font-bold text-[var(--text)]">{t("insurance.goodToKnow")}</h2>
+        <section className={`min-w-0 ${tab === "topics" ? "" : "max-lg:hidden"}`}>
+          <h2 className="mb-2 max-lg:hidden px-1 text-sm font-bold text-[var(--text)]">{t("insurance.goodToKnow")}</h2>
           <PensionExplainers
             kpis={kpis}
             reports={reports}

@@ -62,6 +62,11 @@ test.describe("Insurances", () => {
     await expect(details).toContainText("Cohen Family Insurance Agency");
     await expect(details.getByTestId("policy-loan-row")).toContainText("40,000");
 
+    // --- on a phone the topics wait behind their own tab ---
+    await expect(page.getByTestId("pension-kpi-costs")).toBeHidden();
+    await page.getByTestId("pension-tab-topics").click();
+    await expect(funds.first()).toBeHidden();
+
     // --- the topics answer in their closed row, and explain when opened ---
     // Demo: risk 2,700 + fees 1,240 = 3,940; disability pays 29,250 a month.
     await expect(page.getByTestId("pension-kpi-costs")).toContainText("3,940");
@@ -76,7 +81,7 @@ test.describe("Insurances", () => {
     await page.getByTestId("pension-fold-invested").getByRole("button").click();
     await expect(page.getByTestId("pension-track-share").first()).toBeVisible();
 
-    // --- the phone never scrolls sideways, and a refresh keeps what was open ---
+    // --- the phone never scrolls sideways, and a refresh keeps the tab and what was open ---
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -84,7 +89,14 @@ test.describe("Insurances", () => {
     ).toBeLessThanOrEqual(0);
     await page.reload();
     await expect(page.getByTestId("clearing-house-disability")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("pension-tab-funds").click();
     await expect(page.getByTestId("insurance-risk-cost").first()).toBeVisible();
+
+    // --- a wide screen shows both at once, without tabs ---
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByTestId("pension-tab-funds")).toBeHidden();
+    await expect(funds.first()).toBeVisible();
+    await expect(page.getByTestId("pension-kpi-costs")).toBeVisible();
   });
 
   /**

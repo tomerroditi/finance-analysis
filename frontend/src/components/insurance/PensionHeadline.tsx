@@ -25,13 +25,13 @@ export function PensionHeadline({
       data-testid="pension-headline"
       className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-6"
     >
-      <div className={`grid grid-cols-1 gap-5 ${pension != null ? "sm:grid-cols-2" : ""}`}>
+      <div className={`grid gap-3 sm:gap-5 ${pension != null ? "grid-cols-2" : "grid-cols-1"}`}>
         <div data-testid="pension-kpi-balance">
           <p className="flex items-center gap-1.5 text-sm text-[var(--text-muted)]">
             <PiggyBank size={16} className="shrink-0 text-blue-400" />
             {t("insurance.headline.saved")}
           </p>
-          <p className="mt-1 whitespace-nowrap text-3xl font-black text-[var(--text)] md:text-4xl">
+          <p className="mt-1 whitespace-nowrap text-2xl font-black text-[var(--text)] md:text-4xl">
             {formatCurrency(kpis.totalBalance)}
           </p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -49,21 +49,21 @@ export function PensionHeadline({
               <Sunrise size={16} className="shrink-0 text-amber-400" />
               {t("insurance.headline.atRetirement")}
             </p>
-            <p className="mt-1 flex flex-wrap items-baseline gap-1.5">
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
               <span
                 data-testid="clearing-house-monthly-pension"
-                className="whitespace-nowrap text-3xl font-black text-[var(--text)] md:text-4xl"
+                className="whitespace-nowrap text-2xl font-black text-[var(--text)] md:text-4xl"
               >
                 {formatCurrency(pension)}
               </span>
-              <span className="text-sm text-[var(--text-muted)]">{t("insurance.headline.aMonth")}</span>
+              <span className="text-sm text-[var(--text-muted)]">{t("insurance.perMonth")}</span>
             </p>
             <p className="mt-1 text-xs text-[var(--text-muted)]">{t("insurance.headline.ifDepositsContinue")}</p>
           </div>
         )}
       </div>
       {(kpis.monthlyDepositAvg != null || kpis.ytdProfit != null) && (
-        <div className="mt-5 grid grid-cols-2 gap-5 border-t border-[var(--surface-light)] pt-4">
+        <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--surface-light)] pt-3 sm:gap-5">
           {kpis.monthlyDepositAvg != null && (
             <div data-testid="pension-kpi-deposits">
               <p className="text-xs text-[var(--text-muted)]">{t("insurance.headline.goesIn")}</p>
