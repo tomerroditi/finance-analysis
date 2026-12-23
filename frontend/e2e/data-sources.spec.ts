@@ -185,6 +185,40 @@ test.describe("DataSources", () => {
     await expect(save).toBeInViewport();
   });
 
+  test("the count in the navigation leads to the accounts that need a sync", async ({
+    page,
+  }) => {
+    await page.route("**/api/scraping/last-scrapes", async (route) => {
+      const response = await route.fetch();
+      const scrapes: { provider: string }[] = await response.json();
+      const now = new Date().toISOString();
+      await route.fulfill({
+        response,
+        json: scrapes.map((s) => ({
+          ...s,
+          last_scrape_date: s.provider === "hapoalim" ? "2020-01-01T00:00:00" : now,
+        })),
+      });
+    });
+    const started: { provider: string }[] = [];
+    await page.route("**/api/scraping/start", async (route) => {
+      started.push(route.request().postDataJSON());
+      await route.fulfill({ status: 500, json: { detail: "Internal server error" } });
+    });
+    await navigateTo(page, "/data-sources");
+
+    await expect(
+      page.locator("aside").getByRole("link", { name: /Data Sources/ }),
+    ).toContainText("1");
+    const notice = page.getByTestId("stale-sources-notice");
+    await expect(notice).toContainText("1 account needs a sync");
+    await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
+
+    // The button syncs the account that needs it, and only that one.
+    await notice.getByRole("button", { name: "Sync now" }).click();
+    await expect.poll(() => started.map((s) => s.provider)).toEqual(["hapoalim"]);
+  });
+
   test("account details that fail to load say so and leave the page usable", async ({
     page,
   }) => {

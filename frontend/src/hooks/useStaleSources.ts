@@ -1,10 +1,8 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { scrapingApi } from "../services/api";
+import { isStaleScrape } from "../utils/lastScrapes";
 import { useQueryKeys } from "./useQueryKeys";
-
-const STALE_AFTER_DAYS = 7;
-const DAY_MS = 1000 * 60 * 60 * 24;
 
 /**
  * How many connected accounts have not synced in over a week (or ever).
@@ -21,12 +19,9 @@ export function useStaleSourceCount(): number {
 
   return useMemo(
     () =>
-      lastScrapes?.filter((s: { last_scrape_date: string | null }) => {
-        if (!s.last_scrape_date) return true;
-        // eslint-disable-next-line react-hooks/purity
-        const age = Date.now() - new Date(s.last_scrape_date).getTime();
-        return age / DAY_MS > STALE_AFTER_DAYS;
-      }).length ?? 0,
+      lastScrapes?.filter((s: { last_scrape_date: string | null }) =>
+        isStaleScrape(s.last_scrape_date),
+      ).length ?? 0,
     [lastScrapes],
   );
 }

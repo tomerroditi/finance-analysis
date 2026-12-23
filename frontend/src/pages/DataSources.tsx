@@ -36,7 +36,7 @@ import { AccountCard } from "../components/dataSources/AccountCard";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
-import { isScrapedToday } from "../utils/lastScrapes";
+import { isScrapedToday, isStaleScrape } from "../utils/lastScrapes";
 import { useLatestRequest } from "../hooks/useLatestRequest";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
@@ -362,6 +362,25 @@ export function DataSources() {
     selectedKeys.has(accountKey(acc)),
   );
 
+  const lastScrapeOf = (acc: CredentialAccount) =>
+    lastScrapes?.find(
+      (s) =>
+        s.service === acc.service &&
+        s.provider === acc.provider &&
+        s.account_name === acc.account_name,
+    );
+
+  // The accounts behind the count on the navigation's Data Sources entry.
+  const needsSync = (acc: CredentialAccount) => {
+    const last = lastScrapeOf(acc);
+    return !!last && isStaleScrape(last.last_scrape_date);
+  };
+  const staleAccounts = (accounts ?? []).filter(needsSync);
+  const isSyncing = (acc: CredentialAccount) => {
+    const status = currentScraper(acc)?.status;
+    return status === "in_progress" || status === "waiting_for_2fa";
+  };
+
   const handleScrape = () => {
     if (!accounts?.length) return;
     if (selectedAccounts.length > 0) {
@@ -455,6 +474,32 @@ export function DataSources() {
           </button>
       </div>
 
+      {staleAccounts.length > 0 && (
+        <div
+          data-testid="stale-sources-notice"
+          className="flex w-full items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5"
+        >
+          <AlertCircle size={18} className="shrink-0 text-amber-400" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">
+              {t("dataSources.staleNotice", { count: staleAccounts.length })}
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {t("dataSources.staleNoticeDetail")}
+            </p>
+          </div>
+          <PendingButton
+            pending={staleAccounts.every(isSyncing)}
+            icon={<RefreshCw size={14} />}
+            spinnerSize={14}
+            onClick={() => scrapeAll(staleAccounts, scrapingPeriodDays)}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400 disabled:opacity-50"
+          >
+            {t("dataSources.syncStale")}
+          </PendingButton>
+        </div>
+      )}
+
       {selectedAccounts.length > 0 && (
         <div
           data-testid="selection-bar"
@@ -505,9 +550,6 @@ export function DataSources() {
 
             const renderAccountCard = (acc: CredentialAccount, idx: number) => {
               const scraper = currentScraper(acc);
-              const lastScrape = lastScrapes?.find(
-                (s) => s.service === acc.service && s.provider === acc.provider && s.account_name === acc.account_name,
-              );
               const tfaKey = `${acc.service}_${acc.provider}_${acc.account_name}`;
               const bal = getAccountBalance(acc.provider, acc.account_name);
 
@@ -516,9 +558,10 @@ export function DataSources() {
                   key={`${acc.service}-${acc.provider}-${acc.account_name}-${idx}`}
                   acc={acc}
                   scraper={scraper}
-                  lastScrapeDate={lastScrape?.last_scrape_date}
+                  lastScrapeDate={lastScrapeOf(acc)?.last_scrape_date}
                   balance={bal}
                   scrapedToday={isScrapedToday(lastScrapes, acc.provider, acc.account_name)}
+                  needsSync={needsSync(acc)}
                   selected={selectedKeys.has(accountKey(acc))}
                   onToggleSelected={(isSelected) => toggleSelected(acc, isSelected)}
                   tfaIsPending={tfaIsPending}

@@ -31,6 +31,8 @@ interface AccountCardProps {
   balance: BankBalance | undefined;
   /** Whether this account was scraped today (gates balance entry + badge). */
   scrapedToday: boolean;
+  /** Whether this account is one the navigation badge counts as due a sync. */
+  needsSync: boolean;
   /** Whether this source is picked for the toolbar's multi-source scrape. */
   selected: boolean;
   onToggleSelected: (selected: boolean) => void;
@@ -63,6 +65,7 @@ export function AccountCard({
   lastScrapeDate,
   balance,
   scrapedToday,
+  needsSync,
   selected,
   onToggleSelected,
   tfaIsPending,
@@ -91,7 +94,13 @@ export function AccountCard({
   };
 
   return (
-    <div className="group bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-3 md:p-5 hover:border-[var(--primary)]/30 hover:shadow-xl transition-all">
+    <div
+      className={`group bg-[var(--surface)] rounded-2xl border p-3 md:p-5 hover:shadow-xl transition-all ${
+        needsSync
+          ? "border-amber-500/50"
+          : "border-[var(--surface-light)] hover:border-[var(--primary)]/30"
+      }`}
+    >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-0">
       <div className="flex items-center gap-3 md:gap-5">
         <div className="w-14 h-14 shrink-0 rounded-2xl bg-white flex items-center justify-center p-2 text-gray-700">
@@ -129,6 +138,15 @@ export function AccountCard({
             {humanizeAccountType(acc.service)}
           </p>
           <AutoSyncChip schedule={schedule} onEdit={onEditSchedule} />
+          {needsSync && (
+            <span
+              data-testid="needs-sync-badge"
+              className="mt-1.5 me-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400"
+            >
+              <AlertTriangle size={12} />
+              <span className="text-[10px] font-semibold">{t("dataSources.needsSync")}</span>
+            </span>
+          )}
           {!!acc.needs_reentry && (
             <button
               onClick={onEdit}
