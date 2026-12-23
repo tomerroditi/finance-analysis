@@ -39,7 +39,7 @@ export function DebtPaymentsCard({ months, loans }: Props) {
       className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-6"
     >
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="text-sm font-bold uppercase tracking-widest text-[var(--text-muted)]">
+        <h2 className="type-card-title">
           {t("liabilities.paymentsByMonth")}
         </h2>
         <p className="text-sm text-[var(--text-muted)]">

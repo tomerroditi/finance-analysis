@@ -29,10 +29,10 @@ function Badge({
 }) {
   if (count == null) return null;
   const shape = {
-    tab: "absolute top-0 start-full -translate-y-1/2 -ms-1 min-w-[16px] h-4 text-[9px] leading-none px-[3px] ring-2 ring-[var(--surface)]",
-    sidebar: "absolute -top-1 -end-1 min-w-[18px] h-[18px] text-[10px] px-1",
+    tab: "absolute top-0 start-full -translate-y-1/2 -ms-1 min-w-[16px] h-4 text-2xs leading-none px-[3px] ring-2 ring-[var(--surface)]",
+    sidebar: "absolute -top-1 -end-1 min-w-[18px] h-[18px] text-2xs px-1",
     // The page tabs scroll sideways, which clips anything hung off a corner.
-    inline: "min-w-[16px] h-4 text-[9px] leading-none px-[3px]",
+    inline: "min-w-[16px] h-4 text-2xs leading-none px-[3px]",
   }[variant];
   return (
     <span
@@ -157,7 +157,7 @@ export function Sidebar() {
             {sidebarOpen && (
               <>
                 <span className="flex-1 text-start">{t("commandPalette.open")}</span>
-                <kbd className="rounded border border-[var(--surface-light)] px-1.5 text-[10px]">Ctrl K</kbd>
+                <kbd className="rounded border border-[var(--surface-light)] px-1.5 text-2xs">Ctrl K</kbd>
               </>
             )}
           </button>
@@ -175,7 +175,7 @@ export function Sidebar() {
               }
             >
               {sidebarOpen && (
-                <p className="px-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]/70">
+                <p className="type-label px-4 pb-1 text-[var(--text-muted)]/70">
                   {t(SECTION_LABEL_KEY[section.id])}
                 </p>
               )}
@@ -267,7 +267,7 @@ export function Sidebar() {
               to={target}
               onPointerDown={() => handlePrefetch(target)}
               aria-current={isActive ? "page" : undefined}
-              className={`flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+              className={`flex h-14 flex-col items-center justify-center gap-0.5 text-2xs font-semibold transition-colors ${
                 isActive ? "text-[var(--primary)]" : "text-[var(--text-muted)]"
               }`}
             >

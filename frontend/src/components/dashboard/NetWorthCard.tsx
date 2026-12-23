@@ -17,6 +17,7 @@ import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useTranslation } from "react-i18next";
 import { formatCurrency, formatChange, formatPercentChange } from "../../utils/numberFormatting";
 import {
+  CHART_FONT_SIZE,
   AXIS_DEFAULTS,
   BAR_RADIUS,
   CHART_TEXT_COLOR,
@@ -158,7 +159,7 @@ export function NetWorthCard() {
                 value: t("dashboard.monthlyDebtPayment"),
                 angle: -90,
                 position: "insideLeft",
-                style: { fill: CHART_TEXT_COLOR, fontSize: 11 },
+                style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
               }}
             />
             <YAxis
@@ -166,14 +167,14 @@ export function NetWorthCard() {
               orientation="right"
               axisLine={false}
               tickLine={false}
-              tick={{ fill: DEBT_TOTAL_COLOR, fontSize: 11 }}
+              tick={{ fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE }}
               tickFormatter={formatAxisNumber}
               width={56}
               label={{
                 value: t("dashboard.outstandingDebt"),
                 angle: 90,
                 position: "insideRight",
-                style: { fill: DEBT_TOTAL_COLOR, fontSize: 11 },
+                style: { fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE },
               }}
             />
             <Tooltip cursor={false} content={chartTooltip} />
@@ -225,7 +226,7 @@ export function NetWorthCard() {
                 value: t("dashboard.amountILS"),
                 angle: -90,
                 position: "insideLeft",
-                style: { fill: CHART_TEXT_COLOR, fontSize: 11 },
+                style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
               }}
             />
             <Tooltip content={chartTooltip} />
@@ -262,7 +263,7 @@ export function NetWorthCard() {
               value: t("dashboard.monthlyChange"),
               angle: -90,
               position: "insideLeft",
-              style: { fill: CHART_TEXT_COLOR, fontSize: 11 },
+              style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
             }}
           />
           <YAxis
@@ -270,14 +271,14 @@ export function NetWorthCard() {
             orientation="right"
             axisLine={false}
             tickLine={false}
-            tick={{ fill: config.color, fontSize: 11 }}
+            tick={{ fill: config.color, fontSize: CHART_FONT_SIZE }}
             tickFormatter={formatAxisNumber}
             width={56}
             label={{
               value: config.label,
               angle: 90,
               position: "insideRight",
-              style: { fill: config.color, fontSize: 11 },
+              style: { fill: config.color, fontSize: CHART_FONT_SIZE },
             }}
           />
           <Tooltip cursor={false} content={chartTooltip} />
@@ -316,7 +317,7 @@ export function NetWorthCard() {
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] overflow-hidden flex flex-col">
       <div className="px-3 md:px-6 pt-4 md:pt-5">
-        <h2 className="text-sm md:text-base font-bold">{t("dashboard.netWorth")}</h2>
+        <h2 className="type-card-title">{t("dashboard.netWorth")}</h2>
       </div>
       <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 h-[480px] md:h-[600px] overflow-y-auto flex flex-col">
         <div className="flex flex-col flex-1 min-h-0">
@@ -353,12 +354,12 @@ export function NetWorthCard() {
                     const isPositive = delta >= 0;
                     return (
                       <div key={label} className="bg-[var(--surface-light)] rounded-lg px-2.5 py-1.5 text-center shrink-0 whitespace-nowrap" title={`${isPositive ? "+" : ""}${formatCurrency(delta)}`}>
-                        <p className="text-[var(--text-muted)] text-[9px] leading-tight">{label}</p>
+                        <p className="text-[var(--text-muted)] text-2xs leading-tight">{label}</p>
                         <p dir="ltr" className={`text-xs font-bold leading-tight ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                           {formatChange(delta)}
                         </p>
                         {pct !== null && (
-                          <p dir="ltr" className={`text-[9px] leading-tight ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
+                          <p dir="ltr" className={`text-2xs leading-tight ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                             {formatPercentChange(pct)}
                           </p>
                         )}
@@ -381,7 +382,7 @@ export function NetWorthCard() {
                     <button
                       key={key}
                       onClick={() => setNetWorthView(key)}
-                      className={`px-2 md:px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap ${
+                      className={`px-2 md:px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                         netWorthView === key
                           ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
                           : "text-[var(--text-muted)] hover:text-[var(--text-default)]"

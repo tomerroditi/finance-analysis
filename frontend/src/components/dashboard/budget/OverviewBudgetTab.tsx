@@ -75,7 +75,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
         >
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center">
+        <p data-testid="dashboard-budget-month" className="text-sm font-semibold w-32 sm:w-36 text-center">
           {monthName}
         </p>
         <button
@@ -87,7 +87,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
         </button>
       </div>
       {overview && (
-        <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap text-2xs sm:text-xs text-[var(--text-muted)]">
           {overview.is_current_month ? (
             <>
               <Clock size={12} />
@@ -161,11 +161,11 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
       {shown.length > 0 && (
         <div className="mt-4 pt-3 border-t border-[var(--surface-light)]">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 mb-1">
-            <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
+            <span className="type-label text-[var(--text-muted)]">
               {t("budget.overview.longRulesShort")}
             </span>
             {/* The standing is always today's, whatever month is on screen. */}
-            <span className="text-[11px] text-[var(--text-muted)]">
+            <span className="text-2xs text-[var(--text-muted)]">
               {isCurrent
                 ? t("budget.overview.longRulesOutside")
                 : t("budget.overview.overallNow")}
@@ -185,7 +185,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
                 className="block -mx-2 px-2 py-2 rounded-lg hover:bg-[var(--surface-light)]/40 transition-colors"
               >
                 <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-semibold text-[13px] truncate" dir="auto">
+                  <span className="font-semibold text-sm truncate" dir="auto">
                     {rule.name}
                   </span>
                   <span
@@ -201,7 +201,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
                     style={{ width: `${Math.min(percent, 100)}%` }}
                   />
                 </span>
-                <span className="flex flex-wrap justify-between gap-x-3 text-[11px] text-[var(--text-muted)]">
+                <span className="flex flex-wrap justify-between gap-x-3 text-2xs text-[var(--text-muted)]">
                   {/* Joined by hand, so it is one left-to-right run. */}
                   <span dir="ltr" data-testid="card-long-rule-standing">
                     <span>
@@ -225,7 +225,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
       )}
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 mt-auto pt-3">
-        <span className="text-[11px] text-[var(--text-muted)]">
+        <span className="text-2xs text-[var(--text-muted)]">
           {remaining > 0 && t("budget.overview.moreLongRules", { count: remaining })}
         </span>
         <Link

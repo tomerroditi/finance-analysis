@@ -48,11 +48,11 @@ function Tile({ testId, icon: Icon, label, value, hint, to, tone = "default" }: 
       {value === undefined ? (
         <Skeleton variant="text" lines={1} className="mt-1 h-7 w-full max-w-32" />
       ) : value === null ? (
-        <span className="text-xl font-bold sm:text-2xl text-[var(--text-muted)]">—</span>
+        <span className="type-figure text-[var(--text-muted)]">—</span>
       ) : (
         <span
           dir="ltr"
-          className={`truncate text-start text-xl font-bold tabular-nums sm:text-2xl ${tone === "debt" && value > 0 ? "text-rose-400" : ""}`}
+          className={`type-figure truncate text-start tabular-nums ${tone === "debt" && value > 0 ? "text-rose-400" : ""}`}
         >
           {formatCurrency(value)}
         </span>

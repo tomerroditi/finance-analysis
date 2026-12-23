@@ -193,7 +193,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
       {isSelectedClosed && (
         <p
           data-testid="card-project-closed-notice"
-          className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mb-3"
+          className="flex items-center gap-1.5 text-2xs text-[var(--text-muted)] mb-3"
         >
           <Archive size={12} className="shrink-0" />
           {t("budget.projectClosedNotice")}

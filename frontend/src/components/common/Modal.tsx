@@ -61,7 +61,7 @@ export function Modal({
         className={`outline-none bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl shadow-2xl w-full max-w-[calc(100vw-2rem)] ${maxWidthClasses[maxWidth]} overflow-hidden animate-in zoom-in-95 duration-200 max-h-[90dvh] flex flex-col`}
       >
         <div className="px-4 md:px-6 py-4 border-b border-[var(--surface-light)] flex items-center justify-between bg-[var(--surface-light)]/20 shrink-0">
-          <h2 id={resolvedTitleId} className="text-lg md:text-xl font-bold text-white flex items-center gap-2">
+          <h2 id={resolvedTitleId} className="type-section-title text-white flex items-center gap-2">
             {titleIcon}
             {title}
           </h2>

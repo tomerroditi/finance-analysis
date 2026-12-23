@@ -183,7 +183,7 @@ export function NeedsYouSection() {
       className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-3 sm:p-4"
     >
       <div className="mb-2.5 flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-bold">{t("dashboard.needsYou.title")}</h2>
+        <h2 className="type-card-title">{t("dashboard.needsYou.title")}</h2>
         <p className="hidden text-xs text-[var(--text-muted)] sm:block">{t("dashboard.needsYou.subtitle")}</p>
       </div>
       <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">

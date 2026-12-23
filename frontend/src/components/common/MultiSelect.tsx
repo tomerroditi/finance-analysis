@@ -159,7 +159,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
           {selected.slice(0, 2).map((s) => (
             <span
               key={s}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary)] text-[10px] font-medium max-w-full"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary)] text-2xs font-medium max-w-full"
             >
               <span className="truncate" dir="auto">
                 {s.length > 18 ? s.slice(0, 18) + "..." : s}
@@ -178,7 +178,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
             </span>
           ))}
           {selected.length > 2 && (
-            <span className="text-[10px] text-[var(--text-muted)] py-0.5">
+            <span className="text-2xs text-[var(--text-muted)] py-0.5">
               {t("common.countMore", { count: selected.length - 2 })}
             </span>
           )}
@@ -226,7 +226,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
                     ? t("common.deselectAll")
                     : t("common.selectAll")}
                 </span>
-                <span className="ms-auto text-[10px] text-[var(--text-muted)]" dir="ltr">
+                <span className="ms-auto text-2xs text-[var(--text-muted)]" dir="ltr">
                   {filteredOptions.length}
                 </span>
               </button>

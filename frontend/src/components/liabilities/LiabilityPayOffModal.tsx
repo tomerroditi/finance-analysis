@@ -34,7 +34,7 @@ export function LiabilityPayOffModal({
     >
       <div className="p-4 md:p-6 overflow-y-auto">
         <div>
-          <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+          <label className="type-label block text-[var(--text-muted)] mb-2">
             {t("liabilities.paidOffDate")}
           </label>
           <input

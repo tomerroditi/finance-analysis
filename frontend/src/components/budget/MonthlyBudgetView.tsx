@@ -412,7 +412,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           figureAside={
             isPastMonth ? undefined : (
               <span
-                className="text-[10px] sm:text-xs text-[var(--text-muted)] whitespace-nowrap"
+                className="text-xs text-[var(--text-muted)] whitespace-nowrap"
                 data-testid="days-left"
               >
                 {t("budget.daysLeft", { count: daysLeft })}
@@ -496,7 +496,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           aria-label={t("budget.alsoThisMonth")}
           className="rounded-2xl bg-[var(--surface-light)]/25 p-1.5 md:p-2 space-y-1.5"
         >
-          <p className="px-1.5 pt-0.5 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+          <p className="type-label px-1.5 pt-0.5 text-[var(--text-muted)]">
             {t("budget.alsoThisMonth")}
           </p>
           {/* Goals and projects share one row, half each. Both are month summaries

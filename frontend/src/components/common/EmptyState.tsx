@@ -87,8 +87,8 @@ export function EmptyState({
     : "p-3 bg-[var(--surface-light)] rounded-xl w-fit mx-auto mb-4 text-[var(--text-muted)]";
 
   const titleClasses = isPage
-    ? "text-xl md:text-2xl font-bold mb-2"
-    : "text-lg font-bold mb-2";
+    ? "type-section-title mb-2"
+    : "type-card-title mb-2";
 
   return (
     <div role="status" className={`${containerClasses} ${className}`}>

@@ -63,12 +63,12 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
     <div className="flex items-start justify-between gap-3 flex-wrap">
       <div className="flex flex-col gap-1 min-w-0">
         {eyebrow && (
-          <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">{eyebrow}</p>
+          <p className="type-label text-[var(--text-muted)]">{eyebrow}</p>
         )}
         <p className="flex items-baseline gap-2 flex-wrap">
           <span
             data-testid="overview-headline"
-            className={`text-3xl md:text-4xl font-bold font-mono leading-none ${HEADLINE_TONE[status.kind]}`}
+            className={`type-hero font-mono leading-none ${HEADLINE_TONE[status.kind]}`}
           >
             {formatCurrency(status.amount)}
           </span>

@@ -33,12 +33,12 @@ function Tile({
       data-testid={testId}
       className={`bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] p-3 md:p-4 min-w-0 ${className}`}
     >
-      <p className="flex items-center gap-1.5 text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold">
+      <p className="type-label flex items-center gap-1.5 text-[var(--text-muted)]">
         <Icon size={12} className={`shrink-0 ${iconClass}`} />
         <span className="truncate">{label}</span>
       </p>
-      <p className={`text-lg md:text-xl font-black mt-1.5 whitespace-nowrap ${valueClass}`}>{value}</p>
-      {sub && <p className="text-[var(--text-muted)] text-[11px] mt-0.5 leading-snug">{sub}</p>}
+      <p className={`type-stat mt-1.5 whitespace-nowrap ${valueClass}`}>{value}</p>
+      {sub && <p className="text-[var(--text-muted)] text-2xs mt-0.5 leading-snug">{sub}</p>}
     </div>
   );
 }

@@ -150,7 +150,7 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
 
   const chip = (
     <span
-      className={`${BAR_CONTROL} inline-flex items-center gap-1.5 rounded-full border text-[11px] font-medium ${
+      className={`${BAR_CONTROL} inline-flex items-center gap-1.5 rounded-full border text-2xs font-medium ${
         isSevere ? "px-2" : quiet ? "px-2.5 sm:px-3" : "px-3"
       } ${style.chip} ${hasDetails ? "cursor-pointer" : ""}`}
       // Opens rather than toggles: a mouse click is preceded by a hover, which
@@ -215,7 +215,7 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
               >
                 {group.range ?? t("budget.freshness.neverSynced")}
               </p>
-              <p className="text-[10px] text-[var(--text-muted)]" dir="auto">
+              <p className="text-2xs text-[var(--text-muted)]" dir="auto">
                 {group.accounts
                   .map((acc) => `${humanizeProvider(acc.provider)} · ${acc.accountName}`)
                   .join(", ")}

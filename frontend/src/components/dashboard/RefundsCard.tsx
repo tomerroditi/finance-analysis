@@ -73,13 +73,13 @@ export function RefundsCard() {
           <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-400">
             <ArrowLeftRight size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold">
+          <p className="type-card-title">
             {t("dashboard.refundsCard.title")}
           </p>
         </div>
         <button
           onClick={goToRefunds}
-          className="flex items-center gap-0.5 text-xs md:text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
+          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
         >
           {t("dashboard.refundsCard.viewAll")}
           {isRtl ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
@@ -99,26 +99,26 @@ export function RefundsCard() {
           {/* KPI trio */}
           <div className="grid grid-cols-3 gap-2 mb-3">
             <div className="min-w-0">
-              <p className="text-base md:text-lg font-bold text-amber-400 truncate">
+              <p className="type-stat text-amber-400 truncate">
                 {formatCurrency(stats.outstanding)}
               </p>
-              <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)] truncate">
+              <p className="type-label text-[var(--text-muted)] truncate">
                 {t("dashboard.refundsCard.owed")}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-base md:text-lg font-bold text-emerald-400 truncate">
+              <p className="type-stat text-emerald-400 truncate">
                 {formatCurrency(stats.received)}
               </p>
-              <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)] truncate">
+              <p className="type-label text-[var(--text-muted)] truncate">
                 {t("dashboard.refundsCard.received")}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-base md:text-lg font-bold text-blue-400 truncate">
+              <p className="type-stat text-blue-400 truncate">
                 {stats.available === undefined ? "—" : formatCurrency(stats.available)}
               </p>
-              <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)] truncate">
+              <p className="type-label text-[var(--text-muted)] truncate">
                 {t("dashboard.refundsCard.unallocated")}
               </p>
             </div>
@@ -132,7 +132,7 @@ export function RefundsCard() {
                 style={{ width: `${stats.recoveredPct}%` }}
               />
             </div>
-            <p className="text-[10.5px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.refundsCard.recoveredOf", {
                 received: formatCurrency(stats.received),
                 total: formatCurrency(stats.received + stats.outstanding),
@@ -147,7 +147,7 @@ export function RefundsCard() {
             </p>
           ) : (
             <div className="space-y-1">
-              <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)] font-semibold mb-1.5">
+              <p className="type-label text-[var(--text-muted)] mb-1.5">
                 {t("dashboard.refundsCard.openRequests", {
                   count: stats.open.length,
                 })}
@@ -184,7 +184,7 @@ export function RefundsCard() {
                       <span className="font-semibold text-amber-400">
                         {formatCurrency(item.remaining ?? item.expected_amount)}
                       </span>
-                      <span className="text-[10.5px] text-[var(--text-muted)]">
+                      <span className="text-2xs text-[var(--text-muted)]">
                         {" / "}
                         {formatCurrency(item.expected_amount)}
                       </span>
@@ -195,7 +195,7 @@ export function RefundsCard() {
               {stats.open.length > 5 && (
                 <button
                   onClick={goToRefunds}
-                  className="w-full text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors py-1"
+                  className="w-full text-2xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors py-1"
                 >
                   {t("dashboard.refundsCard.moreCount", {
                     count: stats.open.length - 5,

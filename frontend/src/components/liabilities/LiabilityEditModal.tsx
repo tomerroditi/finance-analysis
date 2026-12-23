@@ -43,7 +43,7 @@ export function LiabilityEditModal({
       <div className="p-4 md:p-6 overflow-y-auto">
         <div className="space-y-4">
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.name")}
             </label>
             <input
@@ -54,7 +54,7 @@ export function LiabilityEditModal({
             />
           </div>
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.lender")}
             </label>
             <input
@@ -65,7 +65,7 @@ export function LiabilityEditModal({
             />
           </div>
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.loanType")}
             </label>
             <SelectDropdown
@@ -83,7 +83,7 @@ export function LiabilityEditModal({
             currentRates={currentRates}
           />
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.notes")}
             </label>
             <textarea

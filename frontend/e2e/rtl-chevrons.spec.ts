@@ -106,11 +106,11 @@ test.describe("RTL chevrons", () => {
     await setLanguage(page, "he");
     await navigateTo(page, "/");
 
-    const monthLabel = page.locator("p.w-36").first();
+    const monthLabel = page.getByTestId("dashboard-budget-month");
     await expect(monthLabel).toBeVisible({ timeout: 30_000 });
 
     const icons = await page.evaluate(() => {
-      const label = document.querySelector("p.w-36");
+      const label = document.querySelector('[data-testid="dashboard-budget-month"]');
       if (!label || !label.parentElement) return null;
       return Array.from(label.parentElement.querySelectorAll("button")).map(
         (b) => b.querySelector("svg")?.getAttribute("class") ?? "",

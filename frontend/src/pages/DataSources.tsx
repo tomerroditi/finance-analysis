@@ -558,7 +558,7 @@ export function DataSources() {
             <div className="mx-auto w-16 h-16 bg-[var(--surface-light)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
               <Globe size={32} />
             </div>
-            <h3 className="text-xl font-bold mb-2">{t("dataSources.noAccountsConnected")}</h3>
+            <h3 className="type-section-title mb-2">{t("dataSources.noAccountsConnected")}</h3>
             <p className="text-[var(--text-muted)] mb-8 max-w-sm mx-auto">
               {t("dataSources.noAccountsDesc")}
             </p>
@@ -653,7 +653,7 @@ export function DataSources() {
               <div className="space-y-1.5">
                 {bankAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mb-2">
                       {t("dataSources.bankAccounts")}
                     </h3>
                     {bankAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -661,7 +661,7 @@ export function DataSources() {
                 )}
                 {creditCardAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mt-6 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.creditCards")}
                     </h3>
                     {creditCardAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -669,7 +669,7 @@ export function DataSources() {
                 )}
                 {insuranceAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mt-6 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.insurance")}
                     </h3>
                     {insuranceAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -696,7 +696,7 @@ export function DataSources() {
             </button>
 
             <div className="mb-4 md:mb-8">
-              <h2 className="text-xl md:text-2xl font-black mb-2">
+              <h2 className="type-section-title mb-2">
                 {isViewOnly
                   ? t("dataSources.accountDetails")
                   : editingAccount
@@ -733,7 +733,7 @@ export function DataSources() {
                       <Landmark size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.bankAccount")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -755,7 +755,7 @@ export function DataSources() {
                       <CreditCard size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.creditCard")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -777,7 +777,7 @@ export function DataSources() {
                       <Shield size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.insurance")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -833,7 +833,7 @@ export function DataSources() {
               <div className={`space-y-4 md:space-y-6 animate-in duration-300 ${isRtl ? "slide-in-from-left-4" : "slide-in-from-right-4"}`}>
                 <p className="text-[var(--text-muted)] font-medium">
                   {isViewOnly ? t("dataSources.currentDetailsFor") : t("dataSources.enterDetailsFor")}{" "}
-                  <span className="text-white font-black">
+                  <span className="text-white font-bold">
                     {humanizeProvider(selectedProvider)}
                   </span>
                   :
@@ -850,7 +850,7 @@ export function DataSources() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("dataSources.displayName")}
                     </label>
                     <input
@@ -869,7 +869,7 @@ export function DataSources() {
                         <div key={field}>
                           <label
                             htmlFor="credential-phone"
-                            className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2"
+                            className="type-label block text-[var(--text-muted)] mb-2"
                           >
                             {t("dataSources.fields.phoneNumber")}
                           </label>
@@ -915,7 +915,7 @@ export function DataSources() {
                     const isMasked = fields[field] === MASKED_VALUE;
                     return (
                       <div key={field} className="relative group/field">
-                        <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                        <label className="type-label block text-[var(--text-muted)] mb-2">
                           {/* Known credential fields get a translated label;
                               unknown fields fall back to humanized camelCase. */}
                           {t(`dataSources.fields.${field}`, {
@@ -985,7 +985,7 @@ export function DataSources() {
                     disabled={
                       (!isViewOnly && (!accountName || !phoneIsValid))
                     }
-                    className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-black hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isViewOnly
                       ? t("common.close")

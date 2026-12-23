@@ -10,9 +10,9 @@ import { plannedEnd } from "./debtSummary";
 
 function CardStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="text-center p-3 rounded-lg bg-[var(--surface-base)]">
+    <div className="text-center px-1 py-3 rounded-lg bg-[var(--surface-base)]">
       <p className="text-xs text-[var(--text-muted)]">{label}</p>
-      <p className="text-base font-bold tabular-nums mt-1">{value}</p>
+      <p className="type-stat tabular-nums mt-1">{value}</p>
     </div>
   );
 }
@@ -76,7 +76,7 @@ export function LiabilityCard({
             <Landmark size={24} />
           </div>
           <div>
-            <h3 className="font-bold text-lg">{liability.name}</h3>
+            <h3 className="type-card-title">{liability.name}</h3>
             {liability.lender && (
               <p className="text-xs text-[var(--text-muted)] font-medium mt-0.5">
                 {liability.lender}
@@ -85,7 +85,7 @@ export function LiabilityCard({
             {liability.insurance_loan_key && (
               <p
                 data-testid="liability-clearing-house-badge"
-                className="text-[10px] font-bold text-blue-400 mt-0.5"
+                className="text-2xs font-bold text-blue-400 mt-0.5"
               >
                 {t("liabilities.fromClearingHouse")}
               </p>

@@ -394,16 +394,16 @@ export function Investments() {
         {activeInvestments.length > 0 ? (
           <>
             <div className="flex items-center justify-between mb-4 md:mb-6">
-              <h2 className="text-lg md:text-xl font-bold flex items-center gap-2">
+              <h2 className="type-section-title flex items-center gap-2">
                 {t("investments.activeInvestments")}
-                <span className="text-[10px] font-black bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
                   {activeInvestments.length}
                 </span>
               </h2>
               <button
                 onClick={() => setIsAddOpen(true)}
                 disabled={Object.keys(filteredCategories).length === 0}
-                className="flex items-center gap-2 px-4 md:px-6 py-2 bg-[var(--primary)] text-white rounded-xl font-bold hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm md:text-base"
+                className="flex items-center gap-2 px-4 md:px-6 py-2 bg-[var(--primary)] text-white rounded-xl font-bold hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
                 title={
                   Object.keys(filteredCategories).length === 0
                     ? t("investments.allTagsInUse")
@@ -479,9 +479,9 @@ export function Investments() {
       {/* Closed Investments */}
       {closedInvestments.length > 0 && (
         <div className="pt-8 border-t border-[var(--surface-light)]">
-          <h2 className="text-lg md:text-xl font-bold mb-4 md:mb-6 flex items-center gap-2 text-[var(--text-muted)]">
+          <h2 className="type-section-title mb-4 md:mb-6 flex items-center gap-2 text-[var(--text-muted)]">
             {t("investments.closedInvestments")}
-            <span className="text-[10px] font-black bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
+            <span className="text-2xs font-bold bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
               {closedInvestments.length}
             </span>
           </h2>
@@ -536,7 +536,7 @@ export function Investments() {
         <div className="p-4 md:p-6 overflow-y-auto">
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.date")}
                 </label>
                 <input
@@ -549,7 +549,7 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.currentMarketValue")}
                 </label>
                 <input
@@ -610,7 +610,7 @@ export function Investments() {
       >
         <div className="p-4 md:p-6 overflow-y-auto">
             <div>
-              <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+              <label className="type-label block text-[var(--text-muted)] mb-2">
                 {t("investments.closeDate")}
               </label>
               <input
@@ -663,7 +663,7 @@ export function Investments() {
         <div className="p-4 md:p-6 overflow-y-auto">
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.name")}
                 </label>
                 <input
@@ -674,7 +674,7 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.type")}
                 </label>
                 <SelectDropdown
@@ -691,7 +691,7 @@ export function Investments() {
               {KH_TYPES.has(editForm.type) && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.liquidityDate")}
                     </label>
                     <input
@@ -705,7 +705,7 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.depositFee")}
                     </label>
                     <input
@@ -724,7 +724,7 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.managementFee")}
                     </label>
                     <input
@@ -745,7 +745,7 @@ export function Investments() {
                 </div>
               )}
               {editForm.insurancePolicyId != null && (
-                <p className="text-[10px] text-[var(--text-muted)] font-medium">
+                <p className="text-2xs text-[var(--text-muted)] font-medium">
                   {t("investments.typeLockedByPolicy")}
                 </p>
               )}
@@ -754,7 +754,7 @@ export function Investments() {
                   <div className="grid grid-cols-2 gap-3">
                     {editForm.interest_rate_type === "prime_linked" ? (
                       <div>
-                        <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                        <label className="type-label block text-[var(--text-muted)] mb-2">
                           {t("investments.spreadVsPrime")}
                         </label>
                         <NumberInput
@@ -768,7 +768,7 @@ export function Investments() {
                       </div>
                     ) : (
                       <div>
-                        <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                        <label className="type-label block text-[var(--text-muted)] mb-2">
                           {t("investments.interestRatePct")}
                         </label>
                         <NumberInput
@@ -780,7 +780,7 @@ export function Investments() {
                       </div>
                     )}
                     <div>
-                      <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                      <label className="type-label block text-[var(--text-muted)] mb-2">
                         {t("investments.rateType")}
                       </label>
                       <select
@@ -802,7 +802,7 @@ export function Investments() {
                 </>
               )}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.notes")}
                 </label>
                 <textarea
@@ -854,7 +854,7 @@ export function Investments() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 mb-4 md:mb-6">
               <div className="sm:col-span-2">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.investmentName")}
                 </label>
                 <input
@@ -868,7 +868,7 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.category")}
                 </label>
                 <SelectDropdown
@@ -885,7 +885,7 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.tag")}
                 </label>
                 <SelectDropdown
@@ -907,7 +907,7 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.type")}
                 </label>
                 <SelectDropdown
@@ -925,7 +925,7 @@ export function Investments() {
               {KH_TYPES.has(newInvestment.type) && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.liquidityDate")}
                     </label>
                     <input
@@ -938,7 +938,7 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.depositFee")}
                     </label>
                     <input
@@ -956,7 +956,7 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.managementFee")}
                     </label>
                     <input
@@ -978,7 +978,7 @@ export function Investments() {
               {RATE_TYPES.has(newInvestment.type) && (
               <>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.rateType")}
                 </label>
                 <SelectDropdown
@@ -995,7 +995,7 @@ export function Investments() {
               </div>
               {newInvestment.interest_rate_type === "prime_linked" ? (
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                  <label className="type-label block text-[var(--text-muted)] mb-2">
                     {t("investments.spreadVsPrime")}
                   </label>
                   <NumberInput
@@ -1014,7 +1014,7 @@ export function Investments() {
                 </div>
               ) : (
                 <div>
-                  <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                  <label className="type-label block text-[var(--text-muted)] mb-2">
                     {t("investments.intRate")}
                   </label>
                   <NumberInput
@@ -1028,7 +1028,7 @@ export function Investments() {
               </>
               )}
               <div className="sm:col-span-2">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.notes")}
                 </label>
                 <textarea
@@ -1059,7 +1059,7 @@ export function Investments() {
                   !newInvestment.tag
                 }
                 onClick={() => createMutation.mutate(buildInvestmentPayload(newInvestment))}
-                className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-black hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {createMutation.isPending ? t("investments.creating") : t("investments.createInvestment")}
               </PendingButton>

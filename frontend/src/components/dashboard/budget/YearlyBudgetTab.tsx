@@ -154,7 +154,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
         <p
-          className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center"
+          className="text-sm font-semibold w-32 sm:w-36 text-center"
           dir="ltr"
         >
           {year}

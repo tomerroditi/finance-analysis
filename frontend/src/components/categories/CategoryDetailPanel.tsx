@@ -216,13 +216,13 @@ export function CategoryDetailPanel({
                     onBlur={() => {
                       if (!renameCategoryMutation.isPending) setEditingCategory(false);
                     }}
-                    className="font-bold text-xl bg-transparent border-b border-[var(--primary)] outline-none w-full"
+                    className="type-section-title bg-transparent border-b border-[var(--primary)] outline-none w-full"
                   />
                   {renameCategoryMutation.isPending && <SavingSpinner size={18} />}
                 </div>
               ) : (
                 <h2
-                  className={`font-bold text-xl truncate ${!isProtected ? "cursor-pointer hover:text-[var(--primary)] transition-colors" : ""}`}
+                  className={`type-section-title truncate ${!isProtected ? "cursor-pointer hover:text-[var(--primary)] transition-colors" : ""}`}
                   dir="auto"
                   onClick={() => {
                     if (isProtected) return;
@@ -250,7 +250,7 @@ export function CategoryDetailPanel({
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span
-                  className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                  className="type-label text-[var(--text-muted)]"
                   dir="ltr"
                 >
                   {t("categories.tagsCount", { count: tags.length })}

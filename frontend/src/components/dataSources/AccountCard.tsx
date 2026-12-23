@@ -127,10 +127,10 @@ export function AccountCard({
               drops to its own line instead of breaking the account name in
               two. */}
           <div className="flex flex-wrap items-center gap-2 mb-0.5">
-            <h3 className="font-bold text-lg text-white capitalize">
+            <h3 className="type-card-title text-white capitalize">
               {acc.account_name}
             </h3>
-            <span className="text-[10px] font-black uppercase tracking-widest whitespace-nowrap shrink-0 px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
+            <span className="type-label whitespace-nowrap shrink-0 px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
               {humanizeProvider(acc.provider)}
             </span>
           </div>
@@ -144,7 +144,7 @@ export function AccountCard({
               className="mt-1.5 me-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400"
             >
               <AlertTriangle size={12} />
-              <span className="text-[10px] font-semibold">{t("dataSources.needsSync")}</span>
+              <span className="text-2xs font-semibold">{t("dataSources.needsSync")}</span>
             </span>
           )}
           {!!acc.needs_reentry && (
@@ -155,7 +155,7 @@ export function AccountCard({
               title={t("dataSources.needsReentryHint")}
             >
               <KeyRound size={12} />
-              <span className="text-[10px] font-semibold">{t("dataSources.needsReentry")}</span>
+              <span className="text-2xs font-semibold">{t("dataSources.needsReentry")}</span>
             </button>
           )}
         </div>
@@ -239,7 +239,7 @@ export function AccountCard({
           {scraper?.status === "success" && (
             <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30">
               <CheckCircle2 size={12} className="text-emerald-400" />
-              <span className="text-[10px] font-semibold text-emerald-400">{t("dataSources.synced")}</span>
+              <span className="text-2xs font-semibold text-emerald-400">{t("dataSources.synced")}</span>
             </div>
           )}
           {scraper?.status === "failed" && (
@@ -263,22 +263,22 @@ export function AccountCard({
               data-testid="scrape-aborted-badge"
             >
               <Ban size={12} className="text-slate-300" />
-              <span className="text-[10px] font-semibold text-slate-300">{t("dataSources.aborted")}</span>
+              <span className="text-2xs font-semibold text-slate-300">{t("dataSources.aborted")}</span>
             </div>
           )}
           {(!scraper || !["in_progress", "waiting_for_2fa", "success", "failed", "canceled"].includes(scraper.status)) && (
             <>
               {!lastScrapeDate ? (
-                <span className="text-[10px] text-[var(--text-muted)] italic">{t("dataSources.neverSynced")}</span>
+                <span className="text-2xs text-[var(--text-muted)] italic">{t("dataSources.neverSynced")}</span>
               ) : scrapedToday ? (
                 <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30">
                   <CheckCircle2 size={12} className="text-emerald-400" />
-                  <span className="text-[10px] font-semibold text-emerald-400">{t("dataSources.synced")}</span>
+                  <span className="text-2xs font-semibold text-emerald-400">{t("dataSources.synced")}</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-1 text-[var(--text-muted)]">
                   <Clock size={12} />
-                  <span className="text-[10px]">{formatRelativeDate(lastScrapeDate)}</span>
+                  <span className="text-2xs">{formatRelativeDate(lastScrapeDate)}</span>
                 </div>
               )}
             </>
@@ -362,7 +362,7 @@ export function AccountCard({
         balance?.balance_source === "scraped" &&
         Math.abs(balance.last_drift ?? 0) >= 1 && (
           <p
-            className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-400"
+            className="mt-2 flex items-start gap-1.5 text-2xs text-amber-400"
             data-testid="balance-drift"
             title={t("dataSources.balanceDriftHint")}
           >

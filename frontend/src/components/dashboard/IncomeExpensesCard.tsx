@@ -492,13 +492,13 @@ export function IncomeExpensesCard() {
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] overflow-hidden flex flex-col">
       <div className="px-3 md:px-6 pt-4 md:pt-5 flex items-center justify-between gap-2">
-        <h2 className="text-sm md:text-base font-bold">{t("dashboard.incomeAndExpenses")}</h2>
+        <h2 className="type-card-title">{t("dashboard.incomeAndExpenses")}</h2>
         <ScopeToggle scope={scope} onChange={changeScope} />
       </div>
       <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 min-h-[400px] md:h-[600px] overflow-y-auto flex flex-col">
         <div className="flex flex-col flex-1 min-h-0">
           <KpiCards income={incomeSummary} expenses={expenseSummary} net={netSummary} />
-          <p data-testid="card-refund-note" className="text-[11px] md:text-xs text-[var(--text-muted)] -mt-1 mb-3">
+          <p data-testid="card-refund-note" className="text-xs text-[var(--text-muted)] -mt-1 mb-3">
             {t("dashboard.cardRefundNote")}
           </p>
 
@@ -552,7 +552,7 @@ export function IncomeExpensesCard() {
                   <button
                     key={key}
                     onClick={() => setIncomeView(key)}
-                    className={`px-2 md:px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap ${
+                    className={`px-2 md:px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                       incomeView === key
                         ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
                         : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
@@ -647,7 +647,7 @@ function ScopeToggle({ scope, onChange }: { scope: Scope; onChange: (next: Scope
           key={key}
           onClick={() => onChange(key)}
           aria-pressed={scope === key}
-          className={`px-2.5 py-1 rounded-md text-[11px] md:text-xs font-bold whitespace-nowrap transition-all ${
+          className={`px-2 md:px-2.5 py-1 rounded-md text-2xs md:text-xs font-bold whitespace-nowrap transition-all ${
             scope === key
               ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
               : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
@@ -738,7 +738,7 @@ function RefundModeInfo({ mode, tone }: { mode: RefundMode; tone: string }) {
                     <p className="flex items-center justify-between gap-2 font-semibold text-[var(--text-default)]">
                       {t(`dashboard.refundMode.${option}`)}
                       {option === mode && (
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--primary)]">
+                        <span className="type-label text-[var(--primary)]">
                           {t("dashboard.refundInfo.current")}
                         </span>
                       )}
@@ -895,13 +895,13 @@ function KpiCard({
         >
           <Icon size={13} />
         </div>
-        <span className="text-[11px] md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap">
+        <span className="text-2xs md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap">
           {label}
         </span>
       </div>
       <div
         data-testid="kpi-primary"
-        className="text-lg md:text-2xl font-extrabold tabular-nums leading-none"
+        className="type-stat md:type-figure tabular-nums leading-none"
       >
         {kind === "net" ? (
           <span className={data.primary < 0 ? "text-rose-400" : "text-emerald-400"}>
@@ -911,13 +911,13 @@ function KpiCard({
           formatCurrency(data.primary)
         )}
       </div>
-      <div className="text-[10px] text-slate-500 mt-1">{data.primaryLabel}</div>
+      <div className="text-2xs text-slate-500 mt-1">{data.primaryLabel}</div>
       {data.stats.length > 0 && (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-2 pt-2 border-t border-[var(--surface-light)]">
           {data.stats.map((stat) => (
             <div key={stat.label} className="flex items-baseline gap-1.5">
-              <span className="text-[10px] text-slate-500 font-semibold">{stat.label}</span>
-              <span className="text-[11px] md:text-xs font-bold tabular-nums">{formatCurrency(stat.value)}</span>
+              <span className="text-2xs text-slate-500 font-semibold">{stat.label}</span>
+              <span className="text-xs font-bold tabular-nums">{formatCurrency(stat.value)}</span>
             </div>
           ))}
         </div>
@@ -970,7 +970,7 @@ function LedgerView({
   return (
     <div className="min-w-[300px]">
       <div className="grid gap-x-1" style={{ gridTemplateColumns: `${LEDGER_COLUMNS}` }}>
-        <div className="col-span-4 grid grid-cols-subgrid px-1 pb-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="type-label col-span-4 grid grid-cols-subgrid px-1 pb-2 text-[var(--text-muted)]">
           <div>
             {scope === "yearly"
               ? t("dashboard.ledgerYear")
@@ -1001,7 +1001,7 @@ function LedgerView({
               <LedgerBar value={d.expenses} kind="expense" cap={expenseCap} color={expenseColor} />
               {/* The ₪ lives in the column heading — see LEDGER_COLUMNS. */}
               <div
-                className="text-xs font-extrabold text-end whitespace-nowrap tabular-nums"
+                className="text-xs font-bold text-end whitespace-nowrap tabular-nums"
                 style={{ color: net >= 0 ? INCOME_COLOR : EXPENSE_COLOR }}
               >
                 {formatChange(net, { compact: false, currency: false })}
@@ -1097,7 +1097,7 @@ function LedgerBar({
           />
         )}
         <span
-          className="relative text-[11px] font-bold px-2 whitespace-nowrap tabular-nums"
+          className="relative text-2xs font-bold px-2 whitespace-nowrap tabular-nums"
           style={{ color: barColor }}
         >
           {formatCurrency(abs)}
@@ -1294,7 +1294,7 @@ function CompositionView({
               })}
             </div>
             <div className="text-end">
-              <div className="text-xs font-extrabold whitespace-nowrap tabular-nums">{formatCurrency(total)}</div>
+              <div className="text-xs font-bold whitespace-nowrap tabular-nums">{formatCurrency(total)}</div>
               {credits.length > 0 && (
                 <button
                   type="button"
@@ -1302,7 +1302,7 @@ function CompositionView({
                   aria-label={`${t("dashboard.creditNetted", { amount: formatCurrency(credit) })} — ${credits
                     .map((c) => `${c.name}: ${formatCurrency(c.value)}`)
                     .join(", ")}`}
-                  className="block ms-auto text-[10px] font-semibold whitespace-nowrap tabular-nums text-[var(--success)] underline decoration-dotted underline-offset-2"
+                  className="block ms-auto text-2xs font-semibold whitespace-nowrap tabular-nums text-[var(--success)] underline decoration-dotted underline-offset-2"
                   onClick={(e) => {
                     if (isTouchDevice) showCreditTip(e, credits, true);
                   }}
@@ -1396,7 +1396,7 @@ function SegmentTooltip({
       )}
       <div
         data-testid="composition-tooltip"
-        className={`fixed z-50 whitespace-nowrap rounded-lg border border-white/10 bg-[var(--surface-light)] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xl ${
+        className={`fixed z-50 whitespace-nowrap rounded-lg border border-white/10 bg-[var(--surface-light)] px-2.5 py-1.5 text-2xs font-semibold text-white shadow-xl ${
           tip.pinned ? "" : "pointer-events-none"
         }`}
         style={{
@@ -1422,14 +1422,14 @@ function SegmentTooltip({
             type="button"
             data-testid="composition-tooltip-filter"
             onClick={onFilter}
-            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-[11px] font-bold text-[var(--primary)]"
+            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-2xs font-bold text-[var(--primary)]"
           >
             {t("dashboard.filterToSeries")}
           </button>
         ) : (
           /* Nothing about a coloured band says it can be clicked, and the
              readout naming it is already under the cursor. */
-          <span className="block text-[10px] font-medium text-[var(--text-muted)]">{hint}</span>
+          <span className="block text-2xs font-medium text-[var(--text-muted)]">{hint}</span>
         )}
       </div>
     </>,

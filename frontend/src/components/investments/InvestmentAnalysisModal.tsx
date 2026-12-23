@@ -188,7 +188,7 @@ export function InvestmentAnalysisModal({
             scrollbar outside its own border radius. */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
         <div className="sticky top-0 z-10 bg-[var(--surface)]/95 backdrop-blur border-b border-[var(--surface-light)] p-6 flex justify-between items-center">
-          <h2 id={titleId} className="text-2xl font-bold flex items-center gap-3">
+          <h2 id={titleId} className="type-section-title flex items-center gap-3">
             <BarChart2 className="text-[var(--primary)]" /> {t("investments.investmentAnalysis")}
           </h2>
           <button
@@ -220,7 +220,7 @@ export function InvestmentAnalysisModal({
               <div className="p-4 bg-[var(--surface-light)] rounded-2xl w-fit mx-auto text-[var(--text-muted)]">
                 <BarChart2 size={32} />
               </div>
-              <h3 className="text-lg font-bold">{t("investments.noTransactionsYet")}</h3>
+              <h3 className="type-card-title">{t("investments.noTransactionsYet")}</h3>
               <p className="text-sm text-[var(--text-muted)] max-w-sm mx-auto">
                 {t("investments.noTransactionsYetDesc")}
               </p>
@@ -279,7 +279,7 @@ export function InvestmentAnalysisModal({
               </div>
 
               <div className="bg-[var(--surface-base)] rounded-2xl p-6 border border-[var(--surface-light)]">
-                <h3 className="text-lg font-bold mb-6">{t("investments.balanceHistory")}</h3>
+                <h3 className="type-card-title mb-6">{t("investments.balanceHistory")}</h3>
                 <div className="h-[400px]">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
@@ -317,40 +317,40 @@ export function InvestmentAnalysisModal({
               >
                 {selectedAnalysis.metrics.opening_balance > 0 && (
                   <div data-testid="investment-opening-balance">
-                    <p className="uppercase text-[10px] tracking-widest font-bold mb-1 flex items-center gap-1">
+                    <p className="type-label mb-1 flex items-center gap-1">
                       {t("investments.openingBalance")}
                       <InfoTooltip text={t("investments.tooltips.openingBalance")} iconSize={12} width={220} />
                     </p>
-                    <p className="text-white text-lg font-bold">
+                    <p className="type-stat text-white">
                       {formatCurrency(selectedAnalysis.metrics.opening_balance)}
                     </p>
                   </div>
                 )}
                 <div>
-                  <p className="uppercase text-[10px] tracking-widest font-bold mb-1">
+                  <p className="type-label mb-1">
                     {t("investments.totalDeposits")}
                   </p>
-                  <p className="text-white text-lg font-bold">
+                  <p className="type-stat text-white">
                     {formatCurrency(
                       selectedAnalysis.metrics.total_deposits,
                     )}
                   </p>
                 </div>
                 <div>
-                  <p className="uppercase text-[10px] tracking-widest font-bold mb-1">
+                  <p className="type-label mb-1">
                     {t("investments.totalWithdrawals")}
                   </p>
-                  <p className="text-white text-lg font-bold">
+                  <p className="type-stat text-white">
                     {formatCurrency(
                       selectedAnalysis.metrics.total_withdrawals,
                     )}
                   </p>
                 </div>
                 <div>
-                  <p className="uppercase text-[10px] tracking-widest font-bold mb-1">
+                  <p className="type-label mb-1">
                     {t("investments.holdingPeriod")}
                   </p>
-                  <p className="text-white text-lg font-bold">
+                  <p className="type-stat text-white">
                     {selectedAnalysis.metrics.total_years.toFixed(1)} {t("investments.years")}
                   </p>
                 </div>
@@ -444,7 +444,7 @@ export function InvestmentAnalysisModal({
                 return (
                   <div className="bg-[var(--surface-base)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
                     <div className="flex items-center justify-between mb-4">
-                      <h3 className="text-lg font-bold">{t("investments.balanceSnapshots")}</h3>
+                      <h3 className="type-card-title">{t("investments.balanceSnapshots")}</h3>
                       <span className="text-xs text-[var(--text-muted)]">
                         {rows.length} {t("investments.entries")}
                       </span>
@@ -452,7 +452,7 @@ export function InvestmentAnalysisModal({
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[640px] text-sm">
                         <thead>
-                          <tr className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] border-b border-[var(--surface-light)]">
+                          <tr className="type-label text-[var(--text-muted)] border-b border-[var(--surface-light)]">
                             <th className="text-start px-3 py-2 font-bold whitespace-nowrap">{t("common.date")}</th>
                             <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.balance")}</th>
                             <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.deposits")}</th>
@@ -534,7 +534,7 @@ export function InvestmentAnalysisModal({
                                         {formatCurrency(row.profit)}
                                       </span>
                                       {row.profitPct !== null && (
-                                        <span className="text-[10px] font-medium opacity-80">
+                                        <span className="text-2xs font-medium opacity-80">
                                           ({row.profitPct >= 0 ? "+" : ""}
                                           {row.profitPct.toFixed(1)}%)
                                         </span>

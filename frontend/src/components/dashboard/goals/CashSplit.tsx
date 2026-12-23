@@ -45,7 +45,7 @@ export function CashSplit({
           />
         ))}
       </div>
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs md:text-sm">
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
         <span className="flex items-center gap-1.5">
           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" aria-hidden />
           <span className="text-[var(--text-muted)]">{t("dashboard.goals.inGoals")}</span>
@@ -70,14 +70,14 @@ export function CashSplit({
       </div>
       {short && showsShekels(pool.earmarked) && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs md:text-sm text-red-400">
+          <p className="text-sm text-red-400">
             {t("dashboard.goals.shortfall", { amount: formatShortCurrency(pool.shortfall) })}
           </p>
           {pool.cover_plan.length > 0 && (
             <PendingButton
               pending={covering}
               onClick={onCover}
-              className="flex items-center rounded-[10px] bg-red-500/15 px-3.5 py-2 text-xs md:text-sm font-semibold text-red-400 hover:bg-red-500/25 disabled:opacity-50 transition-colors"
+              className="flex items-center rounded-[10px] bg-red-500/15 px-3.5 py-2 text-sm font-semibold text-red-400 hover:bg-red-500/25 disabled:opacity-50 transition-colors"
               spinnerSize={14}
             >
               {t("dashboard.goals.coverIt")}

@@ -62,6 +62,16 @@ test.describe("Dashboard", () => {
       timeout: 45_000,
     });
 
+    // --- Every card names itself in one size, whichever card it is ---
+    const titles = page.locator("[data-card-id] .type-card-title");
+    await expect(titles.filter({ hasText: /^Net Worth$/ })).toBeVisible();
+    await expect(titles.filter({ hasText: /^Budget$/ })).toBeVisible();
+    await expect(titles.filter({ hasText: /^Recent Transactions$/ })).toBeVisible();
+    const titleStyles = await titles.evaluateAll((els) =>
+      els.map((el) => `${getComputedStyle(el).fontSize}/${getComputedStyle(el).fontWeight}`),
+    );
+    expect([...new Set(titleStyles)]).toEqual(["16px/700"]);
+
     // --- Budget card: four tabs, each rendering its own view ---
     // The section's "Budget" header is too generic to locate uniquely (the
     // sidebar nav link has the same text), so anchor on the tab labels, which

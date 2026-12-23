@@ -139,7 +139,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.monthlyHint")}
             </p>
           </div>
@@ -158,7 +158,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.initialHint")}
             </p>
           </div>
@@ -177,7 +177,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.startMonthHint")}
             </p>
           </div>

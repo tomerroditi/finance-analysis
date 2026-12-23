@@ -64,7 +64,7 @@ export function DisconnectAccountModal({
         </p>
 
         <fieldset className="space-y-3">
-          <legend className="text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+          <legend className="type-label text-[var(--text-muted)] mb-2">
             {t("dataSources.dataChoiceLegend")}
           </legend>
 

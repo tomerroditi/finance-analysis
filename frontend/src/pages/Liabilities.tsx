@@ -353,7 +353,7 @@ export function Liabilities() {
           <div
             className={`${activeLiabilities.length > 1 ? "lg:col-span-2" : "lg:col-span-3"} bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]`}
           >
-            <h3 className="text-sm font-bold uppercase tracking-widest text-[var(--text-muted)] mb-4">
+            <h3 className="type-card-title mb-4">
               {t("liabilities.debtOverTime")}
             </h3>
             <div className="h-[300px]">
@@ -373,7 +373,7 @@ export function Liabilities() {
                     <Tooltip
                       content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
                     />
-                    <Legend content={<ChartLegend fontSize={10} />} />
+                    <Legend content={<ChartLegend />} />
                     {debtLines.map((line, i) => (
                       <Line
                         key={line.key}
@@ -408,7 +408,7 @@ export function Liabilities() {
           {/* Debt allocation: a single loan would only draw a full ring */}
           {activeLiabilities.length > 1 && (
             <div className="bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
-              <h3 className="text-sm font-bold uppercase tracking-widest text-[var(--text-muted)] mb-4">
+              <h3 className="type-card-title mb-4">
                 {t("liabilities.debtAllocation")}
               </h3>
               <div className="h-[300px]">
@@ -439,15 +439,15 @@ export function Liabilities() {
           {/* The add button sits on its section's heading, as on the
               Investments page, rather than alone in an empty row above. */}
           <div className="flex items-center justify-between gap-3 mb-3 md:mb-4">
-            <h2 className="text-lg md:text-xl font-bold flex items-center gap-2">
+            <h2 className="type-section-title flex items-center gap-2">
               {t("liabilities.activeLiabilities")}
-              <span className="text-[10px] font-black bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
                 {activeLiabilities.length}
               </span>
             </h2>
             <button
               onClick={() => setIsAddOpen(true)}
-              className="flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm md:text-base bg-[var(--primary)] text-white hover:bg-[var(--primary-dark)] shadow-lg shadow-[var(--primary)]/20"
+              className="flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm bg-[var(--primary)] text-white hover:bg-[var(--primary-dark)] shadow-lg shadow-[var(--primary)]/20"
             >
               <Plus size={18} /> {t("liabilities.addLiability")}
             </button>
@@ -487,9 +487,9 @@ export function Liabilities() {
       {/* Paid Off Liabilities */}
       {paidOffLiabilities.length > 0 && (
         <div className="pt-4">
-          <h2 className="text-lg md:text-xl font-bold mb-3 md:mb-4 flex items-center gap-2 text-[var(--text-muted)]">
+          <h2 className="type-section-title mb-3 md:mb-4 flex items-center gap-2 text-[var(--text-muted)]">
             {t("liabilities.paidOffLiabilities")}
-            <span className="text-[10px] font-black bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
+            <span className="text-2xs font-bold bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
               {paidOffLiabilities.length}
             </span>
           </h2>

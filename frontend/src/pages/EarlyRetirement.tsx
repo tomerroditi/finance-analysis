@@ -227,7 +227,7 @@ export function EarlyRetirement() {
     <div className="space-y-4 md:space-y-6">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">{t("fire.title")}</h1>
+          <h1 className="type-page-title text-[var(--text-primary)]">{t("fire.title")}</h1>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">{t("fire.plan.subtitle")}</p>
           {(draft || (plan && !plan.saved)) && (
             <p className="text-xs text-amber-400 mt-1" data-testid="fire-plan-unsaved">
@@ -313,7 +313,7 @@ export function EarlyRetirement() {
         <div className="space-y-4">
           <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] px-4 py-2.5">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold">{t("fire.plan.assumptions")}</h2>
+              <h2 className="type-card-title">{t("fire.plan.assumptions")}</h2>
               <p className="text-xs text-[var(--text-muted)]">{t("fire.plan.assumptionsHint")}</p>
             </div>
             <button

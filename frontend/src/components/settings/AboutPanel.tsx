@@ -59,7 +59,7 @@ export function AboutPanel() {
 
   return (
     <div>
-      <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+      <label className="type-label text-[var(--text-muted)] mb-2 block">
         {t("updates.aboutTitle")}
       </label>
       <div className="space-y-2 rounded-lg bg-[var(--surface-light)]/40 p-3">
@@ -83,7 +83,7 @@ export function AboutPanel() {
           </div>
         )}
         {checkedAt && (
-          <div className="text-[10px] text-[var(--text-muted)]" dir="auto">
+          <div className="text-2xs text-[var(--text-muted)]" dir="auto">
             {t("updates.lastCheckedAt", {
               when: formatRelative(checkedAt, i18n.language),
             })}
@@ -114,7 +114,7 @@ export function AboutPanel() {
             href="https://github.com/tomerroditi/finance-analysis/releases"
             target="_blank"
             rel="noreferrer noopener"
-            className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+            className="inline-flex items-center gap-1 text-2xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
           >
             {t("updates.openReleases")}
             <ExternalLink size={10} />

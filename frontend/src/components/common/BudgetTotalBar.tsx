@@ -69,7 +69,7 @@ export const BudgetTotalBar: React.FC<BudgetTotalBarProps> = ({
               the same reason the envelope rows below carry `dir="ltr"` on the
               span that holds both figures. */}
           <span className="flex items-baseline flex-wrap gap-2" dir="ltr">
-            <span className="text-xl md:text-2xl font-bold font-mono">
+            <span className="type-figure font-mono">
               {formatAmount(clamped)}
             </span>
             <span className="text-xs md:text-sm text-[var(--text-muted)] font-mono">
@@ -78,7 +78,7 @@ export const BudgetTotalBar: React.FC<BudgetTotalBarProps> = ({
           </span>
           {!remainingBelow && (total > 0 || over) && (
             <span
-              className={`text-[10px] sm:text-xs font-medium px-2 py-0.5 rounded-full ${
+              className={`text-xs font-medium px-2 py-0.5 rounded-full ${
                 over ? "bg-rose-500/10 text-rose-400" : "bg-emerald-500/10 text-emerald-400"
               }`}
             >
@@ -103,7 +103,7 @@ export const BudgetTotalBar: React.FC<BudgetTotalBarProps> = ({
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span
             data-testid="budget-total-remaining"
-            className={`text-[10px] sm:text-xs text-[var(--text-muted)] ${dimmed}`}
+            className={`text-xs text-[var(--text-muted)] ${dimmed}`}
           >
             {remainingText}
           </span>

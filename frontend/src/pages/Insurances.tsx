@@ -22,7 +22,7 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
-import { AXIS_DEFAULTS, BAR_RADIUS, CHART_TEXT_COLOR, formatAxisNumber } from "../utils/chartStyle";
+import { CHART_FONT_SIZE, AXIS_DEFAULTS, BAR_RADIUS, CHART_TEXT_COLOR, formatAxisNumber } from "../utils/chartStyle";
 import { ChartTooltip } from "../components/charts/ChartTooltip";
 import { ChartLegend } from "../components/charts/ChartLegend";
 import { DonutChart } from "../components/charts/DonutChart";
@@ -125,13 +125,13 @@ function policyTypeBadge(type: string, pensionType: string | null, t: (key: stri
   if (type === "pension") {
     const sub = pensionType === "makifa" ? t("insurance.makifa") : t("insurance.mashlima");
     return (
-      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-blue-500/15 text-blue-400">
+      <span className="type-label px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400">
         {t("insurance.pension")} · {sub}
       </span>
     );
   }
   return (
-    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-400">
+    <span className="type-label px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400">
       {t("insurance.kerenHistahlmut")}
     </span>
   );
@@ -142,7 +142,7 @@ function CoversSection({ id, covers }: { id: string; covers: Cover[] }) {
   const { t } = useTranslation();
   return (
     <div id={id} className="px-4 sm:px-6 pb-4">
-      <p className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold mb-2">
+      <p className="type-label text-[var(--text-muted)] mb-2">
         {t("insurance.monthlyAmounts")}
       </p>
       <div className="flex flex-col gap-2">
@@ -285,7 +285,7 @@ function AccountCardFull({
                   disabled={renameMutation.isPending}
                   autoFocus
                   aria-label={t("insurance.renameFund")}
-                  className="flex-1 min-w-[160px] bg-[var(--surface-light)] text-white rounded-lg px-3 py-1.5 text-base sm:text-lg font-bold border border-[var(--surface-light)] focus:border-[var(--accent)] outline-none"
+                  className="type-card-title flex-1 min-w-[160px] bg-[var(--surface-light)] text-white rounded-lg px-3 py-1.5 border border-[var(--surface-light)] focus:border-[var(--accent)] outline-none"
                 />
                 <button
                   type="button"
@@ -320,26 +320,26 @@ function AccountCardFull({
                   </button>
                 )}
               </div>
-              <p className="text-[10px] text-[var(--text-muted)]">
+              <p className="text-2xs text-[var(--text-muted)]">
                 {t("insurance.renameFundHint")}
               </p>
             </div>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-white font-bold text-base sm:text-lg break-words">
+                <h3 className="type-card-title text-white break-words">
                   {displayName}
                 </h3>
                 {policyTypeBadge(account.policy_type, account.pension_type, t)}
                 {isInactive(details) && (
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[var(--surface-light)] text-[var(--text-muted)]">
+                  <span className="type-label px-2 py-0.5 rounded-md bg-[var(--surface-light)] text-[var(--text-muted)]">
                     {t("insurance.inactive")}
                   </span>
                 )}
                 {loanCount > 0 && (
                   <span
                     data-testid="insurance-loan-badge"
-                    className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-400"
+                    className="type-label px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400"
                   >
                     {t("insurance.hasLoan", { count: loanCount })}
                   </span>
@@ -355,7 +355,7 @@ function AccountCardFull({
                 </button>
               </div>
               {account.custom_name && (
-                <p className="text-[10px] text-[var(--text-muted)] mt-0.5 italic truncate" dir="auto">
+                <p className="text-2xs text-[var(--text-muted)] mt-0.5 italic truncate" dir="auto">
                   {account.account_name}
                 </p>
               )}
@@ -366,7 +366,7 @@ function AccountCardFull({
           </p>
         </div>
         <div className="text-start sm:text-end shrink-0">
-          <p className="text-2xl font-black text-white">{formatCurrency(account.balance ?? 0)}</p>
+          <p className="type-figure text-white">{formatCurrency(account.balance ?? 0)}</p>
           <p className="text-xs text-[var(--text-muted)]">{t("insurance.currentBalance")}</p>
         </div>
       </div>
@@ -374,8 +374,8 @@ function AccountCardFull({
       {/* Metrics Grid */}
       <div className="px-4 sm:px-6 pb-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
         {/* Investment Tracks */}
-        <div className="bg-[var(--background)]/50 rounded-xl p-3">
-          <p className="text-[var(--text-muted)] text-[9px] uppercase tracking-widest font-bold mb-2">
+        <div className="bg-[var(--background)]/50 rounded-xl p-3 sm:px-2 lg:px-3">
+          <p className="type-label text-[var(--text-muted)] mb-2">
             {t("insurance.investmentTracks")}
           </p>
           {tracks.map((track, i) => (
@@ -407,8 +407,8 @@ function AccountCardFull({
         </div>
 
         {/* Commissions */}
-        <div className="bg-[var(--background)]/50 rounded-xl p-3">
-          <p className="text-[var(--text-muted)] text-[9px] uppercase tracking-widest font-bold mb-2">{t("insurance.commissions")}</p>
+        <div className="bg-[var(--background)]/50 rounded-xl p-3 sm:px-2 lg:px-3">
+          <p className="type-label text-[var(--text-muted)] mb-2">{t("insurance.commissions")}</p>
           <div className="flex justify-between text-xs mb-1">
             <span className="text-[var(--text-muted)]">{t("insurance.fromDeposits")}</span>
             <span className="text-amber-400 font-mono font-bold" dir="ltr">
@@ -424,14 +424,14 @@ function AccountCardFull({
         </div>
 
         {/* Deposit Summary */}
-        <div className="bg-[var(--background)]/50 rounded-xl p-3">
-          <p className="text-[var(--text-muted)] text-[9px] uppercase tracking-widest font-bold mb-2">{t("insurance.deposits")}</p>
-          <p className="text-emerald-400 font-black text-lg" dir="ltr">{formatCurrency(deposits.reduce((s, dep) => s + dep.amount, 0))}</p>
-          <p className="text-[var(--text-muted)] text-[10px]">{t("insurance.totalDepositsCount", { count: deposits.length })}</p>
+        <div className="bg-[var(--background)]/50 rounded-xl p-3 sm:px-2 lg:px-3">
+          <p className="type-label text-[var(--text-muted)] mb-2">{t("insurance.deposits")}</p>
+          <p className="type-stat text-emerald-400" dir="ltr">{formatCurrency(deposits.reduce((s, dep) => s + dep.amount, 0))}</p>
+          <p className="text-[var(--text-muted)] text-2xs">{t("insurance.totalDepositsCount", { count: deposits.length })}</p>
           {statement.riskCost > 0 && (
             <p
               data-testid="insurance-risk-cost"
-              className="text-rose-400 text-[10px] mt-1 font-bold"
+              className="text-rose-400 text-2xs mt-1 font-bold"
             >
               {t("insurance.riskCost")}{" "}
               <span dir="ltr">{formatCurrency(-statement.riskCost)}</span> ·{" "}
@@ -441,7 +441,7 @@ function AccountCardFull({
           {statement.managementFee > 0 && (
             <p
               data-testid="insurance-mgmt-fee"
-              className="text-[var(--text-muted)] text-[10px] font-bold"
+              className="text-[var(--text-muted)] text-2xs font-bold"
             >
               {t("insurance.managementFeeAmount")}{" "}
               <span dir="ltr">{formatCurrency(-statement.managementFee)}</span> ·{" "}
@@ -457,7 +457,7 @@ function AccountCardFull({
             <p
               data-testid="insurance-unclassified"
               title={t("insurance.unclassifiedDeductionsHint")}
-              className="text-amber-400 text-[10px] font-bold"
+              className="text-amber-400 text-2xs font-bold"
             >
               {t("insurance.unclassifiedDeductions")}{" "}
               <span dir="ltr">{formatCurrency(-statement.unclassified)}</span> ·{" "}
@@ -470,23 +470,23 @@ function AccountCardFull({
         {covers.length > 0 ? (
           <div
             data-testid="insurance-covers-summary"
-            className="bg-[var(--background)]/50 rounded-xl p-3"
+            className="bg-[var(--background)]/50 rounded-xl p-3 sm:px-2 lg:px-3"
           >
-            <p className="text-[var(--text-muted)] text-[9px] uppercase tracking-widest font-bold mb-2">
+            <p className="type-label text-[var(--text-muted)] mb-2">
               {t("insurance.insuranceCovers")}
             </p>
             {/* Headline is covers[0] by scrape order — the provider lists the
                 retirement annuity first. Ordinal beats title matching (no
                 hardcoded Hebrew) and beats largest-value (that surfaces a
                 death benefit, not the headline figure). */}
-            <p className="text-white font-black text-lg" dir="ltr">
+            <p className="type-stat text-white" dir="ltr">
               {formatCurrency(unwrapAmount(covers[0].sum))}
-              <span className="text-[10px] font-bold text-[var(--text-muted)] ms-1">
+              <span className="text-2xs font-bold text-[var(--text-muted)] ms-1">
                 {t("insurance.perMonth")}
               </span>
             </p>
             <p
-              className="text-[var(--text-muted)] text-[10px] truncate"
+              className="text-[var(--text-muted)] text-2xs truncate"
               dir="auto"
               title={covers[0].title}
             >
@@ -498,29 +498,29 @@ function AccountCardFull({
               aria-expanded={expandedSection === "covers"}
               aria-controls={coversSectionId}
               onClick={() => toggleSection("covers")}
-              className="mt-1 text-[10px] font-bold text-blue-400 hover:text-blue-300"
+              className="mt-1 text-2xs font-bold text-blue-400 hover:text-blue-300"
             >
               {t("insurance.coversCount", { count: covers.length })}
             </button>
           </div>
         ) : account.liquidity_date ? (
-          <div className="bg-[var(--background)]/50 rounded-xl p-3">
-            <p className="text-[var(--text-muted)] text-[9px] uppercase tracking-widest font-bold mb-2">
+          <div className="bg-[var(--background)]/50 rounded-xl p-3 sm:px-2 lg:px-3">
+            <p className="type-label text-[var(--text-muted)] mb-2">
               {t("insurance.liquidityDate")}
             </p>
             <div className="flex items-center gap-2">
               <Lock size={14} className="text-purple-400" />
               <span className="text-white font-bold text-sm">{fmtDate(account.liquidity_date)}</span>
             </div>
-            <p className="text-[var(--text-muted)] text-[10px] mt-1">
+            <p className="text-[var(--text-muted)] text-2xs mt-1">
               {new Date(account.liquidity_date) > new Date() ? t("insurance.locked") : t("insurance.available")}
             </p>
           </div>
         ) : (
-          <div className="bg-[var(--background)]/50 rounded-xl p-3">
-            <p className="text-[var(--text-muted)] text-[9px] uppercase tracking-widest font-bold mb-2">{t("insurance.activity")}</p>
-            <p className="text-white font-bold text-lg">{deposits.length}</p>
-            <p className="text-[var(--text-muted)] text-[10px]">{t("insurance.deposits")}</p>
+          <div className="bg-[var(--background)]/50 rounded-xl p-3 sm:px-2 lg:px-3">
+            <p className="type-label text-[var(--text-muted)] mb-2">{t("insurance.activity")}</p>
+            <p className="type-stat text-white">{deposits.length}</p>
+            <p className="text-[var(--text-muted)] text-2xs">{t("insurance.deposits")}</p>
           </div>
         )}
       </div>
@@ -599,7 +599,7 @@ function AccountCardFull({
           >
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-[var(--surface)]">
-                <tr className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest border-b border-[var(--surface-light)]">
+                <tr className="type-label text-[var(--text-muted)] border-b border-[var(--surface-light)]">
                   <th className="text-start px-4 sm:px-6 py-2 font-bold">{t("common.date")}</th>
                   <th className="text-start px-4 sm:px-6 py-2 font-bold">{t("common.description")}</th>
                   {account.policy_type === "pension" && (
@@ -760,7 +760,7 @@ export function Insurances() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5">
         {/* Monthly deposits chart */}
         <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-5">
-          <h3 className="text-white font-bold mb-1">{t("insurance.depositTrends")}</h3>
+          <h3 className="type-card-title text-white mb-1">{t("insurance.depositTrends")}</h3>
           <p className="text-[var(--text-muted)] text-xs mb-4">{t("insurance.depositTrendsDesc")}</p>
           <div style={{ height: 280 }}>
             <ResponsiveContainer width="100%" height="100%">
@@ -775,34 +775,34 @@ export function Insurances() {
                 <XAxis
                   dataKey="month"
                   {...AXIS_DEFAULTS}
-                  tick={{ fill: "#64748b", fontSize: 10 }}
+                  tick={{ fill: "#64748b", fontSize: CHART_FONT_SIZE }}
                   tickFormatter={formatMonthCompact}
                 />
                 <YAxis
                   yAxisId="left"
                   {...AXIS_DEFAULTS}
-                  tick={{ fill: "#64748b", fontSize: 10 }}
+                  tick={{ fill: "#64748b", fontSize: CHART_FONT_SIZE }}
                   tickFormatter={formatAxisNumber}
                   width={48}
                   label={{
                     value: t("insurance.chartMonthly"),
                     angle: -90,
                     position: "insideLeft",
-                    style: { fill: CHART_TEXT_COLOR, fontSize: 10 },
+                    style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
                   }}
                 />
                 <YAxis
                   yAxisId="right"
                   orientation="right"
                   {...AXIS_DEFAULTS}
-                  tick={{ fill: "#64748b", fontSize: 10 }}
+                  tick={{ fill: "#64748b", fontSize: CHART_FONT_SIZE }}
                   tickFormatter={formatAxisNumber}
-                  width={48}
+                  width={60}
                   label={{
                     value: t("insurance.chartCumulative"),
                     angle: 90,
                     position: "insideRight",
-                    style: { fill: CHART_TEXT_COLOR, fontSize: 10 },
+                    style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
                   }}
                 />
                 <Tooltip
@@ -811,7 +811,7 @@ export function Insurances() {
                 />
                 <Legend
                   verticalAlign="top"
-                  content={<ChartLegend fontSize={10} gapTop={0} />}
+                  content={<ChartLegend gapTop={0} />}
                   wrapperStyle={{ paddingBottom: 6 }}
                 />
                 <Bar
@@ -840,7 +840,7 @@ export function Insurances() {
 
         {/* Allocation pie */}
         <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-5">
-          <h3 className="text-white font-bold mb-1">{t("insurance.investmentAllocation")}</h3>
+          <h3 className="type-card-title text-white mb-1">{t("insurance.investmentAllocation")}</h3>
           <p className="text-[var(--text-muted)] text-xs mb-4">{t("insurance.investmentAllocationDesc")}</p>
           {tracksWithSum.length > 0 ? (
             <DonutChart

@@ -22,11 +22,11 @@ function Figure({
 }) {
   return (
     <div className="min-w-0">
-      <p className="text-[var(--text-muted)] text-[11px] leading-snug">{label}</p>
-      <p data-testid={testId} className="text-white font-black text-base md:text-lg whitespace-nowrap mt-0.5">
+      <p className="text-[var(--text-muted)] text-2xs leading-snug">{label}</p>
+      <p data-testid={testId} className="type-stat text-white whitespace-nowrap mt-0.5">
         {value == null ? "—" : formatCurrency(value)}
       </p>
-      {sub && <p className="text-[var(--text-muted)] text-[10px] mt-0.5">{sub}</p>}
+      {sub && <p className="text-[var(--text-muted)] text-2xs mt-0.5">{sub}</p>}
     </div>
   );
 }
@@ -46,14 +46,14 @@ function CoverTile({
   const none = !value;
   return (
     <div className="bg-[var(--background)]/50 rounded-xl p-3 min-w-0">
-      <p className="text-[var(--text-muted)] text-[11px] leading-snug">{label}</p>
+      <p className="text-[var(--text-muted)] text-2xs leading-snug">{label}</p>
       <p
         data-testid={testId}
-        className={`font-bold text-sm md:text-base mt-1 whitespace-nowrap ${none ? "text-[var(--text-muted)]" : "text-white"}`}
+        className={`type-stat mt-1 whitespace-nowrap ${none ? "text-[var(--text-muted)]" : "text-white"}`}
       >
         {none ? t("insurance.clearingHouse.noCover") : formatCurrency(value)}
         {!none && monthly && (
-          <span className="text-[var(--text-muted)] text-[10px] font-medium ms-1">
+          <span className="text-[var(--text-muted)] text-2xs font-medium ms-1">
             {t("insurance.perMonth")}
           </span>
         )}
@@ -87,7 +87,7 @@ export function ClearingHouseSummary({ reports }: { reports: ClearingHouseReport
       className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6"
     >
       <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 mb-4">
-        <h2 className="text-white font-bold text-base md:text-lg">
+        <h2 className="type-card-title text-white">
           {t("insurance.clearingHouse.title")}
         </h2>
         <p className="text-[var(--text-muted)] text-xs">
@@ -103,14 +103,14 @@ export function ClearingHouseSummary({ reports }: { reports: ClearingHouseReport
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div className="rounded-xl p-4 bg-gradient-to-br from-amber-500/10 via-[var(--background)]/50 to-[var(--background)]/50 border border-amber-500/15">
-          <p className="flex items-center gap-1.5 text-amber-300/90 text-[10px] uppercase tracking-widest font-bold">
+          <p className="type-label flex items-center gap-1.5 text-amber-300/90">
             <Sunrise size={12} className="text-amber-400" />
             {t("insurance.clearingHouse.monthlyPension")}
           </p>
           <p className="flex items-baseline gap-1.5 flex-wrap mt-1">
             <span
               data-testid="clearing-house-monthly-pension"
-              className="text-white font-black text-3xl md:text-4xl whitespace-nowrap"
+              className="type-hero text-white whitespace-nowrap"
             >
               {latest.forecast_monthly_pension == null
                 ? "—"
@@ -120,7 +120,7 @@ export function ClearingHouseSummary({ reports }: { reports: ClearingHouseReport
           </p>
           {pensionChange ? (
             <span
-              className={`inline-block mt-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+              className={`inline-block mt-1.5 px-2 py-0.5 rounded-full text-2xs font-bold ${
                 pensionChange > 0
                   ? "bg-emerald-500/15 text-emerald-400"
                   : "bg-rose-500/15 text-rose-400"
@@ -147,7 +147,7 @@ export function ClearingHouseSummary({ reports }: { reports: ClearingHouseReport
           </div>
         </div>
         <div>
-          <p className="flex items-center gap-1.5 text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold mb-2">
+          <p className="type-label flex items-center gap-1.5 text-[var(--text-muted)] mb-2">
             <ShieldCheck size={12} className="text-blue-400" />
             {t("insurance.clearingHouse.cover")}
           </p>
@@ -176,7 +176,7 @@ export function ClearingHouseSummary({ reports }: { reports: ClearingHouseReport
           </div>
         </div>
       </div>
-      <p className="text-[var(--text-muted)] text-[10px] mt-3">
+      <p className="text-[var(--text-muted)] text-2xs mt-3">
         {t("insurance.clearingHouse.forecastNote")}
       </p>
     </section>

@@ -62,7 +62,7 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
   const pair = stats.length === 2;
 
   const heading = (
-    <span className="flex items-center gap-1.5 min-w-0 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+    <span className="type-label flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
       <span className="truncate" dir="auto">
         {label}
       </span>
@@ -126,7 +126,7 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
                 key={stat.key}
                 className={`min-w-0 ${stat.grow ? `${pair ? "" : "col-span-3"} xl:flex-1 xl:min-w-[180px]` : ""}`}
               >
-                <p className="text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide truncate">
+                <p className="type-label text-[var(--text-muted)] truncate">
                   {stat.label}
                 </p>
                 <div className={`mt-1 ${staleValue}`}>{stat.trend ?? stat.value}</div>

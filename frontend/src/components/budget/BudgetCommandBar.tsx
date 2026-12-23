@@ -73,7 +73,7 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
           // Fixed width keeps the arrows from jumping between months, but it
           // must still be able to shrink: at a narrow width the whole nav
           // group is otherwise un-shrinkable and pushes the page sideways.
-          className={`flex-1 md:flex-none min-w-0 px-1 text-center text-sm md:text-base font-semibold text-[var(--text-default)] select-none truncate max-w-full ${widthClass}`}
+          className={`type-card-title flex-1 md:flex-none min-w-0 px-1 text-center text-[var(--text-default)] select-none truncate max-w-full ${widthClass}`}
           {...(ltr ? { dir: "ltr" } : {})}
         >
           {label}

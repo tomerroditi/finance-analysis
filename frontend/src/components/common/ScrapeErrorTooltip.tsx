@@ -135,20 +135,20 @@ export function ScrapeErrorTooltip({ message, errorType }: ScrapeErrorTooltipPro
               : { top: 0, left: 0, visibility: "hidden" }
           }
         >
-          <div className="rounded border border-gray-700 bg-gray-900 p-2 text-[10px] shadow-lg">
+          <div className="rounded border border-gray-700 bg-gray-900 p-2 text-2xs shadow-lg">
             <p className="whitespace-normal break-words font-semibold text-white">
               {headline}
             </p>
             {!!detail && (
               <>
-                <p className="mt-1.5 text-[9px] font-bold uppercase tracking-wider text-gray-500">
+                <p className="type-label mt-1.5 text-gray-500">
                   {t("dataSources.errorTechnicalDetails")}
                 </p>
                 {/* dir="auto" — provider text may be Hebrew, and it must not be
                     forced into the surrounding UI direction. */}
                 <p
                   dir="auto"
-                  className="whitespace-normal break-words font-mono text-[9px] leading-snug text-gray-400"
+                  className="whitespace-normal break-words font-mono text-2xs leading-snug text-gray-400"
                 >
                   {detail}
                 </p>

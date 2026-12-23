@@ -311,7 +311,7 @@ export function GoalsSection() {
       <hr className="-mx-4 md:-mx-6 my-5 border-[var(--surface-light)]" />
 
       <div className="flex items-center justify-between gap-2 mb-3.5">
-        <p className="min-w-0 text-sm md:text-base font-bold truncate">
+        <p className="type-card-title min-w-0 truncate">
           {t("dashboard.goals.title")}
         </p>
         <div className="-my-2 -me-2 flex items-center gap-1 shrink-0">
@@ -320,7 +320,7 @@ export function GoalsSection() {
               pending={fundAllMutation.isPending}
               onClick={() => fundAllMutation.mutate()}
               title={t("dashboard.goals.fundAllHint")}
-              className="flex items-center p-2 text-xs md:text-sm font-semibold text-emerald-400 hover:opacity-80 disabled:opacity-50 transition-opacity"
+              className="flex items-center p-2 text-sm font-semibold text-emerald-400 hover:opacity-80 disabled:opacity-50 transition-opacity"
               icon={<HandCoins size={15} />}
               spinnerSize={15}
             >
@@ -331,7 +331,7 @@ export function GoalsSection() {
             type="button"
             onClick={() => setEditing("new")}
             aria-label={t("dashboard.goals.add")}
-            className="flex items-center gap-1 p-2 text-xs md:text-sm font-semibold text-[var(--primary)] hover:opacity-80 transition-opacity"
+            className="flex items-center gap-1 p-2 text-sm font-semibold text-[var(--primary)] hover:opacity-80 transition-opacity"
           >
             <Plus size={16} />
             {t("dashboard.goals.addShort")}
@@ -367,7 +367,7 @@ export function GoalsSection() {
                 type="button"
                 onClick={() => setShowFinished((shown) => !shown)}
                 aria-expanded={showFinished}
-                className="flex w-full items-center gap-2 border-t border-[var(--surface-light)] py-4 text-start text-xs md:text-sm text-[var(--text-muted)] first:border-t-0 hover:text-[var(--text)] transition-colors"
+                className="flex w-full items-center gap-2 border-t border-[var(--surface-light)] py-4 text-start text-sm text-[var(--text-muted)] first:border-t-0 hover:text-[var(--text)] transition-colors"
                 data-testid="goals-finished-toggle"
               >
                 <Check size={16} className="shrink-0 text-emerald-400" />

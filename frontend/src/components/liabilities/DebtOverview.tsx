@@ -13,7 +13,7 @@ function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: 
   return (
     <div className="min-w-0 rounded-xl bg-[var(--surface-base)] p-3 md:p-4">
       <p className="text-xs text-[var(--text-muted)]">{label}</p>
-      <p className="mt-1 text-lg font-bold tabular-nums md:text-xl">{value}</p>
+      <p className="type-stat mt-1 tabular-nums">{value}</p>
       {hint && (
         <p className="mt-0.5 truncate text-xs text-[var(--text-muted)]" title={hint}>
           <bdi>{hint}</bdi>
@@ -32,7 +32,7 @@ export function OpenDebtOverview({ loans }: { loans: Liability[] }) {
     <section data-testid="debt-overview" className={`${CARD} border-[var(--surface-light)]`}>
       <div className="flex flex-col justify-center lg:col-span-2">
         <p className="text-sm text-[var(--text-muted)]">{t("liabilities.totalDebt")}</p>
-        <p className="mt-1 text-3xl font-black tabular-nums md:text-4xl">{formatCurrency(debt)}</p>
+        <p className="type-hero mt-1 tabular-nums">{formatCurrency(debt)}</p>
         <div
           role="progressbar"
           aria-label={t("liabilities.percentPaid")}
@@ -83,7 +83,7 @@ export function NoOpenDebtOverview({ loans, onAdd }: { loans: Liability[]; onAdd
           <span className="rounded-xl bg-emerald-500/10 p-3 text-emerald-400">
             <CircleCheck size={24} />
           </span>
-          <h2 className="text-xl font-bold md:text-2xl">{t("liabilities.noOpenDebt")}</h2>
+          <h2 className="type-section-title">{t("liabilities.noOpenDebt")}</h2>
         </div>
         <p className="mt-3 text-sm text-[var(--text-muted)]">{t("liabilities.noOpenDebtHint")}</p>
         <button

@@ -19,7 +19,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="bg-[var(--background)]/50 rounded-xl p-3">
-      <p className="text-[var(--text-muted)] text-[9px] uppercase tracking-widest font-bold mb-1">
+      <p className="type-label text-[var(--text-muted)] mb-1">
         {title}
       </p>
       {children}

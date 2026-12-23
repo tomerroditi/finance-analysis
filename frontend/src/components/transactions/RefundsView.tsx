@@ -283,7 +283,7 @@ const RefundsView: React.FC = () => {
       {!hasAny ? (
         <div className="w-full rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] px-4 py-12 text-center">
           <ArrowLeftRight size={40} className="mx-auto mb-3 text-[var(--text-muted)] opacity-40" />
-          <p className="text-base font-semibold text-[var(--text-default)]">
+          <p className="type-card-title text-[var(--text-default)]">
             {t("transactions.refunds.noExpectations")}
           </p>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--text-muted)]">
@@ -305,10 +305,10 @@ const RefundsView: React.FC = () => {
             className="grid w-full grid-cols-2 gap-x-4 gap-y-3 rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-5 lg:grid-cols-[auto_auto_minmax(0,1fr)] lg:items-center lg:gap-x-10"
           >
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <p className="type-label text-[var(--text-muted)]">
                 {t("transactions.refunds.outstanding")}
               </p>
-              <p className="mt-0.5 text-2xl font-bold text-amber-400 md:text-3xl">
+              <p className="type-figure mt-0.5 text-amber-400">
                 {formatCurrency(summary.outstanding)}
               </p>
               <p className="text-xs text-[var(--text-muted)]">
@@ -316,10 +316,10 @@ const RefundsView: React.FC = () => {
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <p className="type-label text-[var(--text-muted)]">
                 {t("transactions.refunds.received")}
               </p>
-              <p className="mt-0.5 text-2xl font-bold text-emerald-400 md:text-3xl">
+              <p className="type-figure mt-0.5 text-emerald-400">
                 {formatCurrency(summary.received)}
               </p>
               <p className="text-xs text-[var(--text-muted)]">

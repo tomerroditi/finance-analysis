@@ -47,7 +47,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
           <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
             <Layers size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold truncate">
+          <p className="type-card-title truncate">
             {t("budget.projectsThisMonth")}
           </p>
         </div>

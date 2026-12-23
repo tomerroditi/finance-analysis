@@ -213,6 +213,30 @@ All colors use CSS custom properties defined in `index.css` (dark theme):
 ```
 Use as: `bg-[var(--surface)]`, `text-[var(--text-muted)]`, `border-[var(--surface-light)]`
 
+### Type Scale
+Pick text by its **role**, never by a size that looks right in the one card.
+The roles are utilities in `index.css`, each carrying size, weight and line
+height, and never colour:
+
+| Class | Use |
+|---|---|
+| `type-page-title` | The page's `<h1>` |
+| `type-section-title` | A group of cards ("Active investments"), a dialog's heading |
+| `type-card-title` | Every card's name: a dashboard widget, a chart, an account, a loan, a policy |
+| `type-item-title` | A named thing among several inside a card (a savings goal, a rule) |
+| `type-label` | The small uppercase line naming a figure, column, form field or badge. Never a card's title |
+| `type-hero` | The one figure a page or card opens on |
+| `type-figure` | A card's main figure |
+| `type-stat` | A supporting figure in a row of them |
+
+Everything else is `text-sm` (body, buttons, list rows), `text-xs` (captions,
+hints, segmented toggles) or `text-2xs` (11px: badges, dense metadata — nothing
+is smaller). Text drawn in a chart is `CHART_FONT_SIZE` (`utils/chartStyle.ts`).
+Bold stops at `font-bold`. A role takes a variant when a card needs a smaller
+one while narrow: `type-figure @min-[350px]:type-hero`. `src/typeScale.test.ts`
+rejects arbitrary sizes, heavier weights, headings without a role, hand-rolled
+uppercase, and a size or weight written beside a role.
+
 ### Tailwind CSS 4
 - Mobile-first responsive: base styles for mobile, `sm:`, `md:`, `lg:` for larger
 - Use logical properties for RTL (see `frontend_i18n.md`)

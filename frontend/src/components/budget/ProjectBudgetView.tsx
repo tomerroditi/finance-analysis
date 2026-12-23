@@ -251,8 +251,8 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       label: t("budget.projectTags"),
       value: (
         <span className="flex items-baseline gap-1">
-          <span className="text-lg md:text-xl font-bold">{tagCount}</span>
-          <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+          <span className="type-stat">{tagCount}</span>
+          <span className="text-xs text-[var(--text-muted)]">
             {t("budget.projectTagRules")}
           </span>
         </span>
@@ -262,7 +262,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       key: "burnRate",
       label: t("budget.projectAvgPerMonth"),
       value: (
-        <span className="text-lg md:text-xl font-bold" dir="ltr">
+        <span className="type-stat" dir="ltr">
           {formatCurrency(Math.max(spent, 0) / activeMonths)}
         </span>
       ),
@@ -439,7 +439,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
 
       {!isProjectsLoading && !selectedProject && projects.length === 0 && (
         <div className="text-center text-[var(--text-muted)] py-8 md:py-12 bg-[var(--surface)] rounded-xl border border-dashed border-[var(--surface-light)]">
-          <h3 className="text-lg font-medium mb-2">{t("budget.noProjectsFound")}</h3>
+          <h3 className="type-card-title mb-2">{t("budget.noProjectsFound")}</h3>
           <p className="mb-4">{t("budget.createProjectToStart")}</p>
         </div>
       )}

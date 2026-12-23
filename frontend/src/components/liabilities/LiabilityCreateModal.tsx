@@ -72,7 +72,7 @@ export function LiabilityCreateModal({
       <div className="p-4 md:p-6 overflow-y-auto">
         <div className="space-y-4">
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.name")} *
             </label>
             <input
@@ -83,7 +83,7 @@ export function LiabilityCreateModal({
             />
           </div>
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.lender")}
             </label>
             <input
@@ -94,7 +94,7 @@ export function LiabilityCreateModal({
             />
           </div>
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.tag")} *
             </label>
             <SelectDropdown
@@ -132,7 +132,7 @@ export function LiabilityCreateModal({
           {tagDetection && !tagDetection.has_receipt && (
             <>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("liabilities.principalAmount")} *
                 </label>
                 <input
@@ -146,7 +146,7 @@ export function LiabilityCreateModal({
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label className="type-label block text-[var(--text-muted)] mb-2">
                   {t("liabilities.startDate")} *
                 </label>
                 <input
@@ -160,7 +160,7 @@ export function LiabilityCreateModal({
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+              <label className="type-label block text-[var(--text-muted)] mb-2">
                 {t("liabilities.loanType")} *
               </label>
               <SelectDropdown
@@ -173,7 +173,7 @@ export function LiabilityCreateModal({
               />
             </div>
             <div>
-              <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+              <label className="type-label block text-[var(--text-muted)] mb-2">
                 {t("liabilities.amortizationMethod")} *
               </label>
               <SelectDropdown
@@ -194,7 +194,7 @@ export function LiabilityCreateModal({
             currentRates={currentRates}
           />
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.termMonths")} *
             </label>
             <input
@@ -205,7 +205,7 @@ export function LiabilityCreateModal({
             />
           </div>
           <div>
-            <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+            <label className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.notes")}
             </label>
             <textarea
