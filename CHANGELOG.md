@@ -1,3 +1,9 @@
+## v2.30.0 (2026-12-23)
+
+### Feat
+
+- **pension**: make the pension savings page easy to read (#502)
+
 ## v2.29.0 (2026-12-23)
 
 ### Feat
