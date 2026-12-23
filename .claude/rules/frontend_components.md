@@ -222,8 +222,8 @@ height, and never colour:
 |---|---|
 | `type-page-title` | The page's `<h1>` |
 | `type-section-title` | A group of cards ("Active investments"), a dialog's heading |
-| `type-card-title` | Every card's name: a dashboard widget, a chart, an account, a loan, a policy |
-| `type-item-title` | A named thing among several inside a card (a savings goal, a rule) |
+| `type-card-title` | Every card's name: a dashboard widget, a chart, an account, a loan |
+| `type-item-title` | A named thing among several inside a card (a savings goal, a rule, a pension fund) |
 | `type-label` | The small uppercase line naming a figure, column, form field or badge. Never a card's title |
 | `type-hero` | The one figure a page or card opens on |
 | `type-figure` | A card's main figure |
