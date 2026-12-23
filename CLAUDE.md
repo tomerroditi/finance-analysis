@@ -229,7 +229,8 @@ allocated, not assumed** — 8100/5273 are only where the search starts
 *bind*, naming who held the one it skipped, so **several worktrees can run the
 suite at once**; Vite is launched with `--strictPort`, so a taken port is a
 hard exit rather than a silent fall-forward to 5277+, and a server that loses
-the probe-to-bind race is retried on fresh ports; and readiness means *our*
+the probe-to-bind race is retried on fresh ports (`--bypass-lock` is
+there because Vite 8.4+ otherwise refuses a second dev server per checkout); and readiness means *our*
 server answered — the backend must have created `data.db` inside that shard's
 `FAD_USER_DIR`, which a squatter cannot fake. Server stdout/stderr go to
 `$TMPDIR/e2e-isolated-<worktree>-<hash>/{backend,frontend}-N.log`, never
