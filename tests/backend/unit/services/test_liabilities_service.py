@@ -758,9 +758,9 @@ class TestDebtOverTime:
                 name="Early Loan",
                 category="Liabilities",
                 tag="Early Loan",
-                principal_amount=1000.0,
+                principal_amount=2000.0,
                 interest_rate=0.0,
-                term_months=2,
+                term_months=4,
                 start_date="2024-01-10",
                 is_paid_off=0,
                 created_date="2024-01-10",
@@ -788,8 +788,8 @@ class TestDebtOverTime:
         points = result["series"][0]["points"]
 
         assert [p["date"] for p in points] == ["2024-01-05", "2024-01-05", "2024-02-05"]
-        assert [round(p["balance"], 2) for p in points] == [1000.0, 500.0, 0.0]
+        assert [round(p["balance"], 2) for p in points] == [2000.0, 1500.0, 1000.0]
         assert [(t["date"], t["balance"]) for t in result["total"]] == [
-            ("2024-01-05", 500.0),
-            ("2024-02-05", 0.0),
+            ("2024-01-05", 1500.0),
+            ("2024-02-05", 1000.0),
         ]
