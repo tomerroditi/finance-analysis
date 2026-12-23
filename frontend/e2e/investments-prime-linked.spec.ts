@@ -66,7 +66,12 @@ test.describe("Investments prime-linked rate type", () => {
       await modal.getByRole("button", { name: "Stocks" }).click();
       await page.getByRole("option", { name: "Bank Deposit (Pakam)" }).click();
       await expect(modal.getByText("Spread vs Prime (%)")).toBeVisible();
-      await expect(modal.locator("select")).toHaveValue("prime_linked");
+      const rateType = modal.getByRole("button", { name: "Prime-Linked" });
+      await expect(rateType).toBeVisible();
+      const typeBox = await modal
+        .getByRole("button", { name: "Bank Deposit (Pakam)" })
+        .boundingBox();
+      expect((await rateType.boundingBox())?.height).toBe(typeBox?.height);
     } finally {
       const list = await request.get(`${API_BASE}/investments/`, {
         headers: DEMO_HEADERS,

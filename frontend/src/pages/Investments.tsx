@@ -981,20 +981,17 @@ export function Investments() {
                 <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
                   {t("investments.rateType")}
                 </label>
-                <select
-                  className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
+                <SelectDropdown
+                  options={[
+                    { label: t("investments.fixedRate"), value: "fixed" },
+                    { label: t("investments.variableRate"), value: "variable" },
+                    { label: t("investments.primeLinkedRate"), value: "prime_linked" },
+                  ]}
                   value={newInvestment.interest_rate_type}
-                  onChange={(e) =>
-                    setNewInvestment({
-                      ...newInvestment,
-                      interest_rate_type: e.target.value,
-                    })
+                  onChange={(interest_rate_type) =>
+                    setNewInvestment({ ...newInvestment, interest_rate_type })
                   }
-                >
-                  <option value="fixed">{t("investments.fixedRate")}</option>
-                  <option value="variable">{t("investments.variableRate")}</option>
-                  <option value="prime_linked">{t("investments.primeLinkedRate")}</option>
-                </select>
+                />
               </div>
               {newInvestment.interest_rate_type === "prime_linked" ? (
                 <div>
