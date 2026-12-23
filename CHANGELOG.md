@@ -1,3 +1,9 @@
+## v2.29.0 (2026-12-23)
+
+### Feat
+
+- **dashboard**: handle every Needs you row without leaving the dashboard (#500)
+
 ## v2.28.0 (2026-12-23)
 
 ### Feat
