@@ -8,11 +8,16 @@ import { useStaleSources } from "./useStaleSources";
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
-const scrape = (account_name: string, last_scrape_date: string | null) => ({
+const scrape = (
+  account_name: string,
+  last_scrape_date: string | null,
+  last_failed_date: string | null = null,
+) => ({
   service: "banks",
   provider: "hapoalim",
   account_name,
   last_scrape_date,
+  last_failed_date,
 });
 
 function renderWith(scrapes: ReturnType<typeof scrape>[]) {
@@ -50,6 +55,18 @@ describe("useStaleSources", () => {
     // A later account is a reminder of its own; the dismissed one stays out.
     const again = renderWith([...scrapes, scrape("New", null)]);
     await waitFor(() => expect(names(again.result.current.badge.waiting)).toEqual(["New"]));
+  });
+
+  it("reminds again when a sync fails after the dismissal", async () => {
+    const lastSync = daysAgo(10);
+    const first = renderWith([scrape("Old", lastSync, daysAgo(2))]);
+    await waitFor(() => expect(first.result.current.page.waiting).toHaveLength(1));
+    act(() => first.result.current.page.dismissAll());
+    expect(first.result.current.page.waiting).toEqual([]);
+    first.unmount();
+
+    const later = renderWith([scrape("Old", lastSync, daysAgo(0))]);
+    await waitFor(() => expect(later.result.current.page.waiting).toHaveLength(1));
   });
 
   it("reminds again when an account synced since and fell behind once more", async () => {

@@ -10,14 +10,23 @@ interface AccountScrape {
   provider: string;
   account_name: string;
   last_scrape_date: string | null;
+  /** Absent from a response cached before the field existed. */
+  last_failed_date?: string | null;
 }
 
 const STORAGE_KEY_BASE = "fad_stale_sources_dismissed";
 
-// Dates the dismissal by the sync it was about, so it lapses by itself: once
-// the account syncs, its next overdue spell is a new reminder.
+// Dates the dismissal by the sync attempts it was about, so it lapses by
+// itself: a sync that fails afterwards is news, and once the account syncs its
+// next overdue spell is a new reminder.
 const reminderKey = (s: AccountScrape) =>
-  [s.service, s.provider, s.account_name, s.last_scrape_date ?? "never"].join("|");
+  [
+    s.service,
+    s.provider,
+    s.account_name,
+    s.last_scrape_date ?? "never",
+    s.last_failed_date ?? "never",
+  ].join("|");
 
 const subscribers = new Set<() => void>();
 

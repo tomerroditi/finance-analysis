@@ -188,6 +188,7 @@ test.describe("DataSources", () => {
   test("the count in the navigation leads to the accounts that need a sync", async ({
     page,
   }) => {
+    let lastFailed: string | null = null;
     await page.route("**/api/scraping/last-scrapes", async (route) => {
       const response = await route.fetch();
       const scrapes: { provider: string }[] = await response.json();
@@ -197,6 +198,7 @@ test.describe("DataSources", () => {
         json: scrapes.map((s) => ({
           ...s,
           last_scrape_date: s.provider === "hapoalim" ? "2020-01-01T00:00:00" : now,
+          last_failed_date: s.provider === "hapoalim" ? lastFailed : null,
         })),
       });
     });
@@ -228,6 +230,12 @@ test.describe("DataSources", () => {
     await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
     await expect(notice).toHaveCount(0);
     await expect(navLink).not.toContainText(/\d/);
+
+    // A sync that fails after the dismissal brings the reminder back.
+    lastFailed = new Date().toISOString();
+    await page.reload();
+    await expect(notice).toContainText("1 account needs a sync");
+    await expect(navLink).toContainText("1");
   });
 
   test("account details that fail to load say so and leave the page usable", async ({
