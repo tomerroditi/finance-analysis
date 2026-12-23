@@ -155,6 +155,17 @@ class TestRatesRefresh:
         assert {"date": "2026-05-25", "value": 3.75} in history
         assert {"date": "2026-07-06", "value": 3.5} in history
 
+    def test_bring_up_to_date_grows_investments_on_an_unchanged_rate(self, seeded):
+        """Verify prime-linked balances are recalculated once even without a new rate."""
+        response = MagicMock()
+        response.json.return_value = {"currentInterest": 3.25}
+        with (
+            patch("backend.services.rates_service.httpx.get", return_value=response),
+            patch.object(seeded, "_recalculate_investments", return_value=0) as recalc,
+        ):
+            assert seeded.bring_up_to_date()["status"] == "unchanged"
+        recalc.assert_called_once()
+
     def test_refresh_unchanged_rate_adds_nothing(self, seeded):
         """Verify a fetched rate equal to the latest leaves the series untouched."""
         response = MagicMock()

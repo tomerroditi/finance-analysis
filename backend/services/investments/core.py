@@ -253,6 +253,8 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             )
         investment_id = self.investments_repo.create_investment(**kwargs)
         self.recalculate_prior_wealth(investment_id)
+        if kwargs.get("interest_rate_type") == "prime_linked":
+            self.calculate_fixed_rate_snapshots(investment_id)
 
     def update_investment(self, investment_id: int, **updates: Any) -> None:
         """
@@ -262,6 +264,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         a ``name`` change is also persisted to ``insurance_accounts.custom_name``
         so the rename survives subsequent scrapes and stays consistent with the
         Insurances page.
+
+        A prime-linked investment's calculated balances follow its rate terms:
+        they are worked out again when the terms change, and dropped when it
+        stops following prime.
 
         Parameters
         ----------
@@ -288,7 +294,19 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
                     "its type is owned by the scraped policy."
                 )
 
+        before = self.investments_repo.get_by_id(investment_id).iloc[0]
         self.investments_repo.update_investment(investment_id, **updates)
+
+        if (
+            updates.keys() & {"interest_rate_type", "rate_spread"}
+            and "prime_linked"
+            in (before["interest_rate_type"], updates.get("interest_rate_type"))
+            and not before["is_closed"]
+        ):
+            self.snapshots_repo.replace_snapshots_from_source(
+                investment_id, "calculated", {}
+            )
+            self.calculate_fixed_rate_snapshots(investment_id)
 
         if "name" in updates:
             row = self.investments_repo.get_by_id(investment_id)

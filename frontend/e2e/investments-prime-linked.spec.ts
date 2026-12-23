@@ -57,6 +57,16 @@ test.describe("Investments prime-linked rate type", () => {
       await expect(modal.getByText("Spread vs Prime (%)")).toBeVisible();
       await expect(modal.locator('input[type="number"]')).toHaveValue("-1.5");
       await expect(modal.getByText("Interest Rate (%)")).toHaveCount(0);
+
+      // --- a new bank deposit (Pakam) starts out following prime ---
+      await page.keyboard.press("Escape");
+      await expect(modal).toBeHidden();
+      await expect(card.getByText("Prime-1.5%")).toBeVisible();
+      await page.getByRole("button", { name: "New Investment" }).click();
+      await modal.getByRole("button", { name: "Stocks" }).click();
+      await page.getByRole("option", { name: "Bank Deposit (Pakam)" }).click();
+      await expect(modal.getByText("Spread vs Prime (%)")).toBeVisible();
+      await expect(modal.locator("select")).toHaveValue("prime_linked");
     } finally {
       const list = await request.get(`${API_BASE}/investments/`, {
         headers: DEMO_HEADERS,

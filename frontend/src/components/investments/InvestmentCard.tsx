@@ -39,6 +39,7 @@ const TYPE_KEY_MAP: Record<string, string> = {
   stocks: "stocks",
   crypto: "crypto",
   bonds: "bonds",
+  deposit: "deposit",
   real_estate: "realEstate",
   pension: "pension",
   brokerage_account: "brokerageAccount",
@@ -191,6 +192,16 @@ export function InvestmentCard({
       {/* Metadata */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--text-muted)] font-medium mb-4 px-1">
         <span>{t("investments.opened")} {inv.first_transaction_date || inv.created_date}</span>
+        {inv.interest_rate_type === "prime_linked" && inv.rate_spread != null && (
+          <>
+            <span>·</span>
+            <span dir="ltr">
+              {t("liabilities.primeLabel")}
+              {inv.rate_spread >= 0 ? "+" : ""}
+              {inv.rate_spread}%
+            </span>
+          </>
+        )}
         {inv.latest_snapshot_date && (
           <>
             <span>·</span>

@@ -1210,6 +1210,7 @@
       "bonds": "Bonds",
       "realEstate": "Real Estate",
       "pension": "Pension",
+      "deposit": "Bank Deposit (Pakam)",
       "brokerageAccount": "Brokerage Account",
       "p2pLending": "P2P Lending",
       "kerenHishtalmut": "Keren Hishtalmut",
@@ -1520,6 +1521,10 @@
       "equal_principal": "Equal Principal",
       "balloon": "Balloon (Interest-Only)"
     },
+    "rateToday": "This loan's rate today: {{rate}}%",
+    "rateHistory": "Rate History",
+    "rateFrom": "From {{date}}",
+    "paymentOf": "Payment: {{amount}}",
     "rateSpread": "Spread vs Prime",
     "rateResetMonths": "Rate Reset (Months)",
     "spreadPlaceholder": "e.g. -0.5",

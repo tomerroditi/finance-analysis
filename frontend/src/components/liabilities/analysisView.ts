@@ -7,6 +7,8 @@ export interface ScheduleEntry {
   principal_portion: number;
   interest_portion: number;
   remaining_balance: number;
+  /** The annual rate (%) this payment was priced at. */
+  annual_rate: number;
 }
 
 export interface PaymentComparison {
@@ -93,4 +95,24 @@ export function paymentRows(
     .filter((row) => !paidOffDate || row.date <= paidOffDate || row.actual_payment > 0)
     .map((row) => ({ ...row, status: statusOf(row) }))
     .reverse();
+}
+
+export interface RatePeriod {
+  /** The first payment priced at this rate. */
+  date: string;
+  rate: number;
+  payment: number;
+  /** Percentage points against the period before; `null` for the first. */
+  change: number | null;
+}
+
+/** Each rate the loan has had up to today, newest first. */
+export function rateHistory(schedule: ScheduleEntry[]): RatePeriod[] {
+  const periods: RatePeriod[] = [];
+  for (const { date, annual_rate: rate, payment } of schedule) {
+    const last = periods.at(-1);
+    if (last && (date > todayISO() || last.rate === rate)) continue;
+    periods.push({ date, rate, payment, change: last ? rate - last.rate : null });
+  }
+  return periods.reverse();
 }

@@ -64,6 +64,16 @@ test.describe("Liabilities", () => {
     await page.keyboard.press("Escape");
     await expect(analysis).toBeHidden();
 
+    // --- a fixed loan can be switched to follow prime (not saved here) ---
+    await mortgage.getByTitle("Edit").click();
+    const edit = page.getByRole("dialog", { name: "Edit Liability" });
+    await edit.getByRole("button", { name: "Fixed Rate" }).click();
+    await page.getByRole("option", { name: "Prime-Linked" }).click();
+    await edit.getByLabel("Spread vs Prime").fill("-0.5");
+    await expect(edit.getByText(/This loan's rate today: [\d.]+%/)).toBeVisible();
+    await edit.getByRole("button", { name: "Cancel" }).click();
+    await expect(edit).toBeHidden();
+
     // --- closing a loan starts from its last payment ---
     const loans = page.waitForResponse((r) => /\/api\/liabilities\/\?/.test(r.url()));
     await page.reload();

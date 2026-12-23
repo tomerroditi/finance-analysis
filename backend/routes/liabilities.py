@@ -38,6 +38,7 @@ class LiabilityUpdate(ApiRequestModel):
 
     name: str | None = None
     lender: str | None = None
+    loan_type: str | None = None
     interest_rate: float | None = None
     rate_spread: float | None = None
     rate_reset_months: int | None = None
