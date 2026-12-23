@@ -104,7 +104,8 @@ class LiabilitiesService:
         list[dict]
             Liability records enriched with ``monthly_payment``,
             ``total_interest``, ``remaining_balance``, ``total_paid``,
-            ``percent_paid``, and ``current_rate``.
+            ``percent_paid``, and ``current_rate``. A loan its own payments
+            have cleared reads as paid off, marked or not.
         """
         df = self.liabilities_repo.get_all_liabilities(
             include_paid_off=include_paid_off
@@ -118,6 +119,8 @@ class LiabilitiesService:
         for record in records:
             self._enrich_with_calculations(record, liab_txns)
 
+        if not include_paid_off:
+            records = [r for r in records if not r["is_paid_off"]]
         return records
 
     def get_liability(self, liability_id: int) -> dict[str, Any]:
@@ -864,7 +867,13 @@ class LiabilitiesService:
 
         Modifies ``record`` in-place to add ``monthly_payment``,
         ``total_interest``, ``remaining_balance``, ``total_paid``,
-        ``percent_paid``, ``payments_made``, and ``current_rate``.
+        ``percent_paid``, ``payments_made``, ``last_payment_date``,
+        ``fully_repaid`` and ``current_rate``.
+
+        A loan whose payments cleared its balance reads as paid off on its
+        last payment's date, unless the user already closed it. That is worked
+        out here and never stored, so removing a payment that was tagged to it
+        by mistake opens the loan again.
 
         The remaining balance is read off the amortization schedule at
         the position of the last payment made, so interest portions are
@@ -899,9 +908,11 @@ class LiabilitiesService:
             payments = merged[merged["amount"] < 0]
             total_paid = float(abs(payments["amount"].sum()))
             payment_count = len(payments)
+            last_payment = str(payments["date"].max())[:10] if payment_count else None
         else:
             total_paid = 0.0
             payment_count = 0
+            last_payment = None
 
         schedule_pos = min(payment_count, len(schedule))
         remaining_balance = (
@@ -934,7 +945,39 @@ class LiabilitiesService:
         record["total_paid"] = round(total_paid, 2)
         record["percent_paid"] = round(percent_paid, 2)
         record["payments_made"] = payment_count
+        record["last_payment_date"] = last_payment
+        record["fully_repaid"] = self._is_fully_repaid(record, payment_count, schedule)
+        if record["fully_repaid"] and not record["is_paid_off"]:
+            record["is_paid_off"] = 1
+            record["paid_off_date"] = last_payment
         record["current_rate"] = round(current_rate, 4)
+
+    @staticmethod
+    def _is_fully_repaid(
+        record: dict[str, Any], payment_count: int, schedule: list[dict[str, Any]]
+    ) -> bool:
+        """Whether a loan's payments have brought its balance to zero.
+
+        A loan against a pension policy is never judged here: its provider
+        reports the balance, and ``sync_insurance_loans`` closes it.
+
+        Parameters
+        ----------
+        record : dict
+            Liability record.
+        payment_count : int
+            Payments made so far, real and generated.
+        schedule : list[dict]
+            The loan's amortization schedule.
+
+        Returns
+        -------
+        bool
+            ``True`` once every scheduled payment has been made.
+        """
+        if isinstance(record.get("insurance_loan_key"), str):
+            return False
+        return bool(schedule) and payment_count >= len(schedule)
 
     def get_debt_over_time(self) -> dict[str, Any]:
         """Get debt-over-time data for all active liabilities using actual transactions.
@@ -946,6 +989,7 @@ class LiabilitiesService:
         principal reduction. A payment dated before the loan's recorded start
         date moves the start point back to it, so each series stays in date
         order and the total never reads the loan as absent once it is paid on.
+        A loan its payments have cleared is paid off, and left out like one.
 
         Returns
         -------
@@ -969,6 +1013,8 @@ class LiabilitiesService:
             merged = self._merged_transactions(int(record["id"]), tag, liab_txns)
             if not merged.empty:
                 payments = merged[merged["amount"] < 0]
+                if self._is_fully_repaid(record, len(payments), schedule):
+                    continue
                 if not payments.empty:
                     first_payment = str(payments["date"].min())[:10]
                     points[0]["date"] = min(points[0]["date"], first_payment)

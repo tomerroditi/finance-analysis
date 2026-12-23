@@ -32,7 +32,7 @@ from backend.repositories.interest_rates_repository import InterestRatesReposito
 logger = logging.getLogger(__name__)
 
 BOI_RATES_SEED_PATH = Path(__file__).parent.parent / "resources" / "boi_rates.yaml"
-BOI_PUBLIC_API_URL = "https://www.boi.org.il/PublicApi/GetInterestRate"
+BOI_PUBLIC_API_URL = "https://www.boi.org.il/PublicApi/GetInterest"
 HTTP_TIMEOUT_SECONDS = 5.0
 
 
@@ -51,17 +51,47 @@ class RatesService:
 
     def ensure_seeded(self) -> None:
         """Seed the BoI series from the bundled history file if empty."""
-        if self.rates_repo.count_series(BOI_RATE_SERIES) > 0:
-            return
+        if self.rates_repo.count_series(BOI_RATE_SERIES) == 0:
+            self._load_bundled_points()
+
+    def _load_bundled_points(self) -> int:
+        """Write the bundled history's points, returning how many were new."""
         try:
             with open(BOI_RATES_SEED_PATH, encoding="utf-8") as f:
                 data = yaml.safe_load(f) or {}
         except OSError:
             logger.warning("BoI rates seed file missing: %s", BOI_RATES_SEED_PATH)
-            return
+            return 0
         points = data.get(BOI_RATE_SERIES, [])
-        if points:
-            self.rates_repo.upsert_points(BOI_RATE_SERIES, points, source="seed")
+        if not points:
+            return 0
+        return self.rates_repo.upsert_points(BOI_RATE_SERIES, points, source="seed")
+
+    def bring_up_to_date(self) -> dict[str, Any]:
+        """Add the decisions a database is missing, then ask for the live rate.
+
+        A database is seeded once, so decisions bundled with a later version
+        would never reach it: the live rate alone gives today's value, not the
+        steps between. Run daily by the background scheduler.
+
+        Returns
+        -------
+        dict[str, Any]
+            The :meth:`refresh_from_boi` result.
+        """
+        added = self._load_bundled_points()
+        result = self.refresh_from_boi()
+        if added and result["status"] != "updated":
+            self._recalculate_investments()
+        return result
+
+    def _recalculate_investments(self) -> int:
+        """Re-price prime-linked investments, returning how many there were."""
+        # Lazy: the investments package imports this module (prime-linked
+        # snapshot pricing), so a top-level import would be circular.
+        from backend.services.investments import InvestmentsService
+
+        return InvestmentsService(self.db).recalculate_prime_linked_snapshots()
 
     def get_history(self, series: str = BOI_RATE_SERIES) -> list[dict[str, Any]]:
         """Get the full step-point history of a series.
@@ -152,8 +182,9 @@ class RatesService:
     def refresh_from_boi(self) -> dict[str, Any]:
         """Fetch the current key rate from the BoI public API.
 
-        Appends a new step point (dated today, source ``fetched``) when
-        the fetched rate differs from the latest known point, then
+        Appends a new step point (source ``fetched``) when the fetched rate
+        differs from the latest known point, dated by the decision the bank
+        last published — today when it names none that fits — then
         recalculates prime-linked investment balances so they pick up the
         change immediately. Any failure — offline, HTTP error, unexpected
         payload — returns ``{"status": "unavailable"}`` without raising.
@@ -174,6 +205,7 @@ class RatesService:
             if rate is None:
                 rate = payload.get("interestRate")
             rate = float(rate)
+            published = str(payload.get("lastPublishedDate") or "")[:10]
         except Exception as exc:
             logger.warning("BoI rate refresh failed: %s", exc)
             return {"status": "unavailable", **self.get_current()}
@@ -183,17 +215,12 @@ class RatesService:
             return {"status": "unchanged", **current}
 
         today = date.today().strftime("%Y-%m-%d")
+        decided = published if (current["as_of"] or "") < published <= today else today
         self.rates_repo.upsert_points(
-            BOI_RATE_SERIES, [{"date": today, "value": rate}], source="fetched"
+            BOI_RATE_SERIES, [{"date": decided, "value": rate}], source="fetched"
         )
-        # Lazy: the investments package imports this module (prime-linked
-        # snapshot pricing), so a top-level import would be circular.
-        from backend.services.investments import InvestmentsService
-
         return {
             "status": "updated",
             **self.get_current(),
-            "investments_recalculated": InvestmentsService(
-                self.db
-            ).recalculate_prime_linked_snapshots(),
+            "investments_recalculated": self._recalculate_investments(),
         }

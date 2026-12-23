@@ -41,6 +41,85 @@ describe("Liabilities", () => {
     });
   });
 
+  describe("with nothing owed", () => {
+    const paidOff = {
+      ...mockLiabilities[0],
+      is_paid_off: 1,
+      paid_off_date: "2026-03-05",
+      remaining_balance: 0,
+    };
+
+    it("sums up the paid-off loans instead of claiming none were tracked", async () => {
+      server.use(http.get("/api/liabilities/", () => HttpResponse.json([paidOff])));
+      renderWithProviders(<Liabilities />);
+
+      const overview = await screen.findByTestId("debt-free-overview");
+      expect(overview).toHaveTextContent("No open loans");
+      expect(overview).toHaveTextContent("Last one on 05/03/2026");
+      expect(screen.queryByText("No liabilities tracked")).not.toBeInTheDocument();
+      expect(await screen.findByTestId("debt-payments")).toBeInTheDocument();
+    });
+
+    it("offers no reopen on a loan its own payments cleared", async () => {
+      server.use(
+        http.get("/api/liabilities/", () =>
+          HttpResponse.json([
+            { ...paidOff, fully_repaid: true },
+            { ...paidOff, id: 2, name: "Closed By Hand", tag: "Other" },
+          ]),
+        ),
+      );
+      renderWithProviders(<Liabilities />);
+
+      await screen.findByText("Closed By Hand");
+      expect(screen.getAllByTitle("Reopen")).toHaveLength(1);
+    });
+
+    it("opens the form on a tag whose payments have no loan", async () => {
+      server.use(
+        http.get("/api/liabilities/", () => HttpResponse.json([])),
+        http.get("/api/tagging/categories", () =>
+          HttpResponse.json({ ...mockCategories, Liabilities: ["Mortgage", "Debt"] }),
+        ),
+      );
+      renderWithProviders(<Liabilities />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Add loan: Mortgage" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "Add Liability" });
+      expect(within(dialog).getByRole("button", { name: "Mortgage" })).toBeInTheDocument();
+      expect(within(dialog).getByDisplayValue("Mortgage")).toBeInTheDocument();
+    });
+  });
+
+  describe("closing a loan", () => {
+    it("starts from the date of its last payment", async () => {
+      renderWithProviders(<Liabilities />);
+      fireEvent.click(await screen.findByTitle("Mark Paid Off"));
+      const dialog = await screen.findByRole("dialog", { name: "Mark Paid Off" });
+
+      expect(dialog.querySelector('input[type="date"]')).toHaveValue(
+        mockLiabilities[0].last_payment_date,
+      );
+    });
+  });
+
+  describe("a loan's analysis", () => {
+    it("flags the months with no payment and folds the plan by year", async () => {
+      renderWithProviders(<Liabilities />);
+      fireEvent.click(await screen.findByRole("button", { name: /Analysis/ }));
+      const dialog = await screen.findByRole("dialog", { name: "Home Mortgage" });
+
+      expect(await within(dialog).findByText(/1 month has no payment/)).toBeInTheDocument();
+      expect(within(dialog).getByText("Missing")).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole("tab", { name: "Amortization Schedule" }));
+      expect(within(dialog).queryByText("01/02/2024")).not.toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("button", { name: "2024" }));
+      expect(within(dialog).getByText("01/02/2024")).toBeInTheDocument();
+    });
+  });
+
   describe("a read that failed", () => {
     it("does not claim there are no loans", async () => {
       server.use(

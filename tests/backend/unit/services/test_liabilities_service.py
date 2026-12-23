@@ -558,6 +558,107 @@ class TestOptionalNumber:
             assert isinstance(result, float)
 
 
+def _seed_short_loan(db_session, payment_dates, **fields):
+    """Add a two-payment, interest-free loan and one payment per given date."""
+    loan = Liability(
+        **{
+            "name": "Short Loan",
+            "category": "Liabilities",
+            "tag": "Short Loan",
+            "principal_amount": 1000.0,
+            "interest_rate": 0.0,
+            "term_months": 2,
+            "start_date": "2024-01-01",
+            "is_paid_off": 0,
+            "created_date": "2024-01-01",
+            **fields,
+        }
+    )
+    db_session.add(loan)
+    for i, d in enumerate(payment_dates):
+        db_session.add(
+            BankTransaction(
+                id=f"short_{i}",
+                date=d,
+                provider="leumi",
+                account_name="Checking",
+                description="payment",
+                amount=-500.0,
+                category="Liabilities",
+                tag="Short Loan",
+                source="bank_transactions",
+                type="normal",
+                status="completed",
+            )
+        )
+    db_session.commit()
+    return loan
+
+
+class TestPaidOffByPayments:
+    """A loan whose payments bring its balance to zero is paid off by itself."""
+
+    def test_reads_as_paid_off_on_its_last_payment(self, db_session):
+        """The last payment closes the loan on its own date, storing nothing."""
+        loan = _seed_short_loan(db_session, ["2024-02-01", "2024-03-05"])
+        service = LiabilitiesService(db_session)
+
+        [record] = service.get_all_liabilities(include_paid_off=True)
+
+        assert record["remaining_balance"] == 0
+        assert record["is_paid_off"] == 1
+        assert record["fully_repaid"] is True
+        assert record["paid_off_date"] == "2024-03-05"
+        assert service.get_all_liabilities(include_paid_off=False) == []
+        db_session.refresh(loan)
+        assert loan.is_paid_off == 0
+
+    def test_stays_open_while_a_payment_is_left(self, db_session):
+        """One payment short, the loan is open and reports its last payment."""
+        _seed_short_loan(db_session, ["2024-02-01"])
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities()
+
+        assert not record["is_paid_off"]
+        assert record["fully_repaid"] is False
+        assert record["last_payment_date"] == "2024-02-01"
+
+    def test_no_payments_report_no_last_payment(self, db_session):
+        """A loan never paid on has no last payment date."""
+        _seed_short_loan(db_session, [])
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities()
+
+        assert record["last_payment_date"] is None
+
+    def test_the_date_the_user_closed_it_on_wins(self, db_session):
+        """A loan closed by hand keeps its own paid-off date."""
+        _seed_short_loan(
+            db_session,
+            ["2024-02-01", "2024-03-01"],
+            is_paid_off=1,
+            paid_off_date="2024-04-10",
+        )
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities(
+            include_paid_off=True
+        )
+
+        assert record["paid_off_date"] == "2024-04-10"
+
+    def test_a_pension_policy_loan_waits_for_its_provider(self, db_session):
+        """The clearing house reports that loan's balance, so payments don't close it."""
+        _seed_short_loan(
+            db_session,
+            ["2024-02-01", "2024-03-01"],
+            insurance_loan_key="policy:2024-01-01",
+        )
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities()
+
+        assert not record["is_paid_off"]
+
+
 class TestDebtOverTime:
     """Tests for ``get_debt_over_time`` using actual payment transactions."""
 
@@ -590,42 +691,14 @@ class TestDebtOverTime:
         balances = [p["balance"] for p in points]
         assert balances == sorted(balances, reverse=True)
 
-    def test_payments_beyond_the_term_are_clamped_to_the_final_balance(self, db_session):
-        """More payments than schedule entries keep reading the last schedule row."""
-        db_session.add(
-            Liability(
-                name="Short Loan",
-                category="Liabilities",
-                tag="Short Loan",
-                principal_amount=1000.0,
-                interest_rate=0.0,
-                term_months=2,
-                start_date="2024-01-01",
-                is_paid_off=0,
-                created_date="2024-01-01",
-            )
-        )
-        for i, d in enumerate(["2024-02-01", "2024-03-01", "2024-04-01"]):
-            db_session.add(
-                BankTransaction(
-                    id=f"short_{i}",
-                    date=d,
-                    provider="leumi",
-                    account_name="Checking",
-                    description="payment",
-                    amount=-500.0,
-                    category="Liabilities",
-                    tag="Short Loan",
-                    source="bank_transactions",
-                    type="normal",
-                    status="completed",
-                )
-            )
-        db_session.commit()
+    def test_a_loan_its_payments_cleared_is_left_out(self, db_session):
+        """A loan with every payment made is paid off, so it draws no debt line."""
+        _seed_short_loan(db_session, ["2024-02-01", "2024-03-01"])
 
-        points = LiabilitiesService(db_session).get_debt_over_time()["series"][0]["points"]
-
-        assert [round(p["balance"], 2) for p in points] == [1000.0, 500.0, 0.0, 0.0]
+        assert LiabilitiesService(db_session).get_debt_over_time() == {
+            "series": [],
+            "total": [],
+        }
 
     def test_total_line_sums_last_known_balance_per_liability(self, db_session, seed_liabilities):
         """The total at each date is the sum of each liability's most recent balance."""
@@ -685,9 +758,9 @@ class TestDebtOverTime:
                 name="Early Loan",
                 category="Liabilities",
                 tag="Early Loan",
-                principal_amount=1000.0,
+                principal_amount=2000.0,
                 interest_rate=0.0,
-                term_months=2,
+                term_months=4,
                 start_date="2024-01-10",
                 is_paid_off=0,
                 created_date="2024-01-10",
@@ -715,8 +788,8 @@ class TestDebtOverTime:
         points = result["series"][0]["points"]
 
         assert [p["date"] for p in points] == ["2024-01-05", "2024-01-05", "2024-02-05"]
-        assert [round(p["balance"], 2) for p in points] == [1000.0, 500.0, 0.0]
+        assert [round(p["balance"], 2) for p in points] == [2000.0, 1500.0, 1000.0]
         assert [(t["date"], t["balance"]) for t in result["total"]] == [
-            ("2024-01-05", 500.0),
-            ("2024-02-05", 0.0),
+            ("2024-01-05", 1500.0),
+            ("2024-02-05", 1000.0),
         ]

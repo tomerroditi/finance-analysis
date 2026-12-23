@@ -1,5 +1,6 @@
 """Tests for RatesService — seeding, prime derivation, lookups, and refresh."""
 
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,6 +22,7 @@ class TestRatesSeeding:
         # Known anchor points from the bundled history
         assert {"date": "2023-05-22", "value": 4.75} in history
         assert {"date": "2026-01-05", "value": 4.0} in history
+        assert {"date": "2026-09-01", "value": 3.25} in history
         # Ascending by date
         dates = [p["date"] for p in history]
         assert dates == sorted(dates)
@@ -117,6 +119,41 @@ class TestRatesRefresh:
         history = seeded.get_history("boi_rate")
         assert len(history) == 2
         assert history[-1]["value"] == 4.25
+
+    @pytest.mark.parametrize(
+        ("published", "expected"),
+        [
+            ("2024-02-26T15:59:58.253Z", "2024-02-26"),
+            # Before the latest known point, or in the future: not this change.
+            ("2023-05-22T15:59:58Z", None),
+            ("2999-01-01T00:00:00Z", None),
+        ],
+    )
+    def test_refresh_dates_the_change_by_its_decision(self, seeded, published, expected):
+        """Verify a new rate starts on the published decision date when it fits."""
+        response = MagicMock()
+        response.json.return_value = {
+            "currentInterest": 4.25,
+            "lastPublishedDate": published,
+        }
+
+        with patch("backend.services.rates_service.httpx.get", return_value=response):
+            result = seeded.refresh_from_boi()
+
+        assert result["as_of"] == (expected or date.today().isoformat())
+
+    def test_bring_up_to_date_adds_bundled_decisions_offline(self, seeded):
+        """Verify an old database gains the decisions bundled since it was seeded."""
+        with patch(
+            "backend.services.rates_service.httpx.get",
+            side_effect=OSError("offline"),
+        ):
+            result = seeded.bring_up_to_date()
+
+        assert result["status"] == "unavailable"
+        history = seeded.get_history("boi_rate")
+        assert {"date": "2026-05-25", "value": 3.75} in history
+        assert {"date": "2026-07-06", "value": 3.5} in history
 
     def test_refresh_unchanged_rate_adds_nothing(self, seeded):
         """Verify a fetched rate equal to the latest leaves the series untouched."""

@@ -717,6 +717,10 @@ export interface Liability {
   total_paid: number;
   percent_paid: number;
   payments_made: number;
+  /** The date of the latest payment on file, if any. */
+  last_payment_date: string | null;
+  /** Its payments cleared the balance, so it is paid off whether or not marked. */
+  fully_repaid: boolean;
   current_rate: number;
   /** Set when the liability mirrors a loan against a pension/KH policy. */
   insurance_loan_key?: string | null;
