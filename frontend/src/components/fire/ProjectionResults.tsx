@@ -16,7 +16,7 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { AnnuitiesTable, DrawdownTable } from "./PlanTables";
 import { assetLabel, flowLabel, seriesNames } from "./labels";
 import { ChartTooltip } from "../charts/ChartTooltip";
-import { AXIS_DEFAULTS, CHART_TEXT_COLOR, formatAxisNumber } from "../../utils/chartStyle";
+import { CHART_FONT_SIZE, AXIS_DEFAULTS, CHART_TEXT_COLOR, formatAxisNumber } from "../../utils/chartStyle";
 
 interface Props {
   projection: FireProjection;
@@ -46,7 +46,7 @@ function ChartCard({
       data-testid={`fire-chart-${id}`}
       className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]"
     >
-      <h4 className="mb-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+      <h4 className="type-label mb-3 text-[var(--text-muted)]">
         {title}
       </h4>
       <div dir="ltr">{children}</div>
@@ -97,7 +97,7 @@ function StackedAreas({
           <Legend
             iconType="circle"
             iconSize={8}
-            wrapperStyle={{ fontSize: 11, color: CHART_TEXT_COLOR, paddingTop: 8 }}
+            wrapperStyle={{ fontSize: CHART_FONT_SIZE, color: CHART_TEXT_COLOR, paddingTop: 8 }}
           />
         )}
         {series.map(({ key, name }, index) => (
@@ -183,7 +183,7 @@ export function ProjectionResults({ projection }: Props) {
     <div className="space-y-4 md:space-y-6" data-testid="fire-results">
       <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]">
         <h3
-          className={`text-lg font-semibold ${succeeded ? "text-emerald-400" : "text-amber-400"}`}
+          className={`type-card-title ${succeeded ? "text-emerald-400" : "text-amber-400"}`}
           data-testid="fire-verdict"
         >
           {succeeded
@@ -203,7 +203,7 @@ export function ProjectionResults({ projection }: Props) {
       </div>
 
       <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]">
-        <h4 className="mb-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+        <h4 className="type-label mb-3 text-[var(--text-muted)]">
           {t("fire.result.goals")}
         </h4>
         <ul className="space-y-2">
@@ -229,7 +229,7 @@ export function ProjectionResults({ projection }: Props) {
 
       {projection.recommendation && (
         <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]">
-          <h4 className="flex items-center gap-2 mb-2 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+          <h4 className="type-label flex items-center gap-2 mb-2 text-[var(--text-muted)]">
             <Lightbulb className="w-3.5 h-3.5" />
             {t("fire.result.advice")}
           </h4>
@@ -271,13 +271,13 @@ export function ProjectionResults({ projection }: Props) {
               data-testid={`fire-snapshot-${snapshot.label}`}
               className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]"
             >
-              <h4 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+              <h4 className="type-label text-[var(--text-muted)]">
                 {t(`fire.snapshot.${snapshot.label}`, {
                   month: String(snapshot.month).padStart(2, "0"),
                   year: snapshot.year,
                 })}
               </h4>
-              <p className="mt-1 text-xl font-semibold text-[var(--text-primary)]" dir="ltr">
+              <p className="type-stat mt-1 text-[var(--text-primary)]" dir="ltr">
                 {money.format(snapshot.net_worth)}
               </p>
               <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">

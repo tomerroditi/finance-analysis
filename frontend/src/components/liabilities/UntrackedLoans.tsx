@@ -20,7 +20,7 @@ export function UntrackedLoans({ payments, onTrack }: Props) {
       data-testid="untracked-loans"
       className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-6"
     >
-      <h2 className="text-base font-bold">{t("liabilities.untrackedTitle")}</h2>
+      <h2 className="type-card-title">{t("liabilities.untrackedTitle")}</h2>
       <p className="mt-1 text-sm text-[var(--text-muted)]">{t("liabilities.untrackedHint")}</p>
       <ul className="mt-3 divide-y divide-[var(--surface-light)]">
         {payments.map((entry) => (

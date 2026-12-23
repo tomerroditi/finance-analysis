@@ -24,6 +24,7 @@ import { fireApi, type FireProjection } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
+import { CHART_FONT_SIZE } from "../../utils/chartStyle";
 import { formatCurrency } from "../../utils/numberFormatting";
 
 /** Dashboard early-retirement card: the saved plan's verdict, headline figures
@@ -52,11 +53,11 @@ export function EarlyRetirementCard() {
           <div className="p-1.5 rounded-lg bg-orange-500/15 text-orange-400">
             <Flame size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold">{t("dashboard.retirementCard.title")}</p>
+          <p className="type-card-title">{t("dashboard.retirementCard.title")}</p>
         </div>
         <button
           onClick={() => navigate("/early-retirement")}
-          className="flex items-center gap-0.5 text-xs md:text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
+          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
         >
           {t("dashboard.retirementCard.viewPlan")}
           <ViewPlanChevron size={15} />
@@ -153,7 +154,7 @@ function KpiRow({ projection }: { projection: FireProjection }) {
         >
           <div className="flex items-center gap-1.5 mb-1">
             <kpi.icon size={14} className={`${kpi.color} shrink-0`} />
-            <span className="text-[10px] sm:text-xs text-[var(--text-muted)] truncate">
+            <span className="text-xs text-[var(--text-muted)] truncate">
               {t(`dashboard.retirementCard.${kpi.key}`)}
             </span>
           </div>
@@ -178,16 +179,16 @@ function NetWorthPath({ projection }: { projection: FireProjection }) {
   );
   return (
     <div data-testid="retirement-projection-chart">
-      <p className="mb-2 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+      <p className="type-label mb-2 text-[var(--text-muted)]">
         {t("fire.chart.netWorth")}
       </p>
       <div className="h-64" dir="ltr">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-light)" />
-            <XAxis dataKey="age" tick={{ fontSize: 11 }} stroke="var(--text-muted)" />
+            <XAxis dataKey="age" tick={{ fontSize: CHART_FONT_SIZE }} stroke="var(--text-muted)" />
             <YAxis
-              tick={{ fontSize: 11 }}
+              tick={{ fontSize: CHART_FONT_SIZE }}
               stroke="var(--text-muted)"
               tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
               width={56}

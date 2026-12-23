@@ -193,13 +193,13 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                     <div className="flex gap-1 shrink-0">
                         <button
                             onClick={() => addSubCondition("CONDITION")}
-                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-[10px] font-bold border border-[var(--surface-light)]"
+                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-2xs font-bold border border-[var(--surface-light)]"
                         >
                             <Plus size={10} /> {t("ruleBuilder.condition")}
                         </button>
                         <button
                             onClick={() => addSubCondition("OR")}
-                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-[10px] font-bold border border-[var(--surface-light)]"
+                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-2xs font-bold border border-[var(--surface-light)]"
                         >
                             <Plus size={10} /> {t("ruleBuilder.group")}
                         </button>
@@ -268,7 +268,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
             >
                 {isHighlighted && (
                     <span
-                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary)] text-white text-[10px] font-bold leading-4"
+                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary)] text-white text-2xs font-bold leading-4"
                         title={t("ruleBuilder.newConditionHint")}
                     >
                         {t("ruleBuilder.newCondition")}

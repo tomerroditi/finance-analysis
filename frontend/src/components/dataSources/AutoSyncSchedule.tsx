@@ -27,7 +27,7 @@ export function AutoSyncChip({ schedule, onEdit }: AutoSyncChipProps) {
       onClick={onEdit}
       data-testid="auto-sync-chip"
       title={t("dataSources.autoSync.edit")}
-      className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors ${
+      className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-2xs font-semibold transition-colors ${
         off
           ? "border-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--text)]"
           : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20"
@@ -117,7 +117,7 @@ export function SyncScheduleModal({ schedule, onClose }: SyncScheduleModalProps)
             · {humanizeProvider(schedule.provider)}
           </p>
           <div>
-            <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 block">
+            <label className="type-label text-[var(--text-muted)] mb-1.5 block">
               {t("dataSources.autoSync.frequency")}
             </label>
             <SelectDropdown
@@ -128,7 +128,7 @@ export function SyncScheduleModal({ schedule, onClose }: SyncScheduleModalProps)
           </div>
           {currentInterval > 0 && (
             <div>
-              <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 block">
+              <label className="type-label text-[var(--text-muted)] mb-1.5 block">
                 {t("dataSources.autoSync.notBefore")}
               </label>
               <SelectDropdown

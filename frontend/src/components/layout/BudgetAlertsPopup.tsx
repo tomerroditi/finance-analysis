@@ -60,7 +60,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
         <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[var(--surface-light)]">
           <div className="flex items-center gap-2">
             <AlertTriangle size={18} className="text-amber-400" />
-            <h2 className="font-semibold text-[var(--text-default)]">
+            <h2 className="type-section-title text-[var(--text-default)]">
               {t("budgetAlerts.title")}
             </h2>
           </div>
@@ -108,7 +108,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${badgeClass}`}
+                      className={`type-label shrink-0 px-2 py-0.5 rounded-md border ${badgeClass}`}
                     >
                       {severityLabel}
                     </span>

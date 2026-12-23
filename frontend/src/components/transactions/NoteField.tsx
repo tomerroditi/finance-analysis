@@ -13,7 +13,7 @@ interface NoteFieldProps {
 }
 
 const LABEL =
-  "block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1";
+  "type-label block text-[var(--text-muted)] mb-1.5 ms-1";
 const INPUT =
   "w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] transition-all";
 
@@ -43,7 +43,7 @@ export function NoteField({
         <span
           data-testid="tx-note-count"
           dir="ltr"
-          className={`me-1 text-[11px] tabular-nums ${
+          className={`me-1 text-2xs tabular-nums ${
             tooLong ? "text-rose-400" : "text-[var(--text-muted)]"
           }`}
         >

@@ -158,14 +158,14 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   const suggestedPendingCount = pendingChoices.filter((choice) => choice.match).length;
 
   const groupHeader = (text: string, starred: boolean) => (
-    <div className="mb-1.5 mt-3 px-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)] first:mt-0">
+    <div className="type-label mb-1.5 mt-3 px-0.5 text-[var(--text-muted)] first:mt-0">
       {starred && <span className="text-emerald-400">★ </span>}
       {text}
     </div>
   );
 
   const suggestedBadge = (match: RefundMatch) => (
-    <span className="ms-2 inline-block rounded-full border border-emerald-500/55 bg-emerald-500/10 px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-emerald-400">
+    <span className="type-label ms-2 inline-block rounded-full border border-emerald-500/55 bg-emerald-500/10 px-1.5 py-px align-middle text-emerald-400">
       {t("modals.linkRefund.suggestedWhy", {
         reason: t(`transactions.refunds.suggestion.reason.${match.reason}`),
       })}
@@ -217,7 +217,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
             <div className="min-w-0">
               <h2
                 id="link-refund-title"
-                className="text-base font-semibold text-[var(--text-default)] md:text-lg"
+                className="type-section-title text-[var(--text-default)]"
               >
                 {t("modals.linkRefund.title")}
               </h2>

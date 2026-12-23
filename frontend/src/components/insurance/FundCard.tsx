@@ -21,7 +21,7 @@ type Section = "covers" | "deposits" | "details";
 
 function Badge({ tone, testId, children }: { tone: string; testId?: string; children: string }) {
   return (
-    <span data-testid={testId} className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${tone}`}>
+    <span data-testid={testId} className={`rounded-md px-1.5 py-0.5 text-2xs font-semibold ${tone}`}>
       {children}
     </span>
   );
@@ -191,7 +191,7 @@ export function FundCard({
         className="flex w-full items-center gap-3 py-3.5 pe-4 ps-5 text-start transition-colors hover:bg-[var(--surface-light)]/30 md:pe-5"
       >
         <span className="min-w-0 flex-1">
-          <span className="block break-words text-sm font-semibold text-[var(--text)] md:text-base">
+          <span className="type-item-title block break-words text-[var(--text)]">
             <bdi>{account.custom_name || account.account_name}</bdi>
           </span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--text-muted)]">
@@ -208,7 +208,7 @@ export function FundCard({
             )}
           </span>
         </span>
-        <span className="shrink-0 whitespace-nowrap text-base font-bold tabular-nums text-[var(--text)] md:text-lg">
+        <span className="type-stat shrink-0 whitespace-nowrap tabular-nums text-[var(--text)]">
           {formatCurrency(account.balance ?? 0)}
         </span>
         <ChevronDown

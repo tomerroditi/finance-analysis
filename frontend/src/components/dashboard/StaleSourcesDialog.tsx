@@ -87,7 +87,7 @@ export function StaleSourcesDialog({ onClose }: { onClose: () => void }) {
                   />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold" dir="auto">{account.account_name}</p>
+                  <p className="type-item-title truncate" dir="auto">{account.account_name}</p>
                   <p className="truncate text-xs text-[var(--text-muted)]">
                     {humanizeProvider(account.provider)}
                     {" · "}

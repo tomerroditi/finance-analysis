@@ -10,7 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import type { Liability } from "../../services/api";
-import { AXIS_DEFAULTS, CHART_COLORS, formatAxisNumber } from "../../utils/chartStyle";
+import { CHART_FONT_SIZE, AXIS_DEFAULTS, CHART_COLORS, formatAxisNumber } from "../../utils/chartStyle";
 import { formatDate, formatMonthYearShort } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { ChartTooltip } from "../charts/ChartTooltip";
@@ -81,7 +81,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
           <div>
             <p className="text-sm text-[var(--text-muted)]">{t("liabilities.remainingBalance")}</p>
-            <p className="text-3xl font-black tabular-nums md:text-4xl">
+            <p className="type-hero tabular-nums">
               {formatCurrency(remaining)}
             </p>
           </div>
@@ -126,7 +126,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
 
       {/* Principal and interest, paid and still to pay */}
       <section>
-        <h3 className="mb-2 text-sm font-bold">{t("liabilities.whereMoneyGoes")}</h3>
+        <h3 className="type-card-title mb-2">{t("liabilities.whereMoneyGoes")}</h3>
         <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
           {parts
             .filter((part) => part.value > 0 && whole > 0)
@@ -154,7 +154,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
       {/* Planned balance */}
       {schedule.length > 0 && (
         <section>
-          <h3 className="mb-2 text-sm font-bold">{t("liabilities.plannedBalance")}</h3>
+          <h3 className="type-card-title mb-2">{t("liabilities.plannedBalance")}</h3>
           <div className="h-44 md:h-52">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={balanceRows} margin={{ top: 20, bottom: 4, left: 0, right: 8 }}>
@@ -186,7 +186,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
                       value: t("liabilities.paidUpToHere"),
                       position: "top",
                       fill: "var(--text-muted)",
-                      fontSize: 11,
+                      fontSize: CHART_FONT_SIZE,
                     }}
                   />
                 )}

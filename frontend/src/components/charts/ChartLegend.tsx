@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { CHART_TEXT_COLOR } from "../../utils/chartStyle";
+import { CHART_FONT_SIZE, CHART_TEXT_COLOR } from "../../utils/chartStyle";
 
 interface LegendEntry {
   value?: string | number;
@@ -11,8 +11,6 @@ interface LegendEntry {
 
 interface ChartLegendProps {
   payload?: LegendEntry[];
-  /** Text size in px (Plotly-era legends used 10–11). */
-  fontSize?: number;
   /** Extra top gap between the plot area and the legend row. */
   gapTop?: number;
   /**
@@ -42,7 +40,6 @@ const DOUBLE_CLICK_GRACE_MS = 220;
  */
 export function ChartLegend({
   payload,
-  fontSize = 11,
   gapTop = 6,
   hidden,
   onToggle,
@@ -79,7 +76,7 @@ export function ChartLegend({
   return (
     <ul
       className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1"
-      style={{ paddingTop: gapTop, fontSize, color: CHART_TEXT_COLOR }}
+      style={{ paddingTop: gapTop, fontSize: CHART_FONT_SIZE, color: CHART_TEXT_COLOR }}
     >
       {entries.map((entry, i) => {
         const key = keyOf(entry);

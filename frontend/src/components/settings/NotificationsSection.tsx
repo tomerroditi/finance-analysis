@@ -82,7 +82,7 @@ export function NotificationsSection() {
 
   return (
     <div className="space-y-3">
-      <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider block">
+      <label className="type-label text-[var(--text-muted)] block">
         {t("settings.notifications.title")}
       </label>
       <p className="text-xs text-[var(--text-muted)]">{t("settings.notifications.description")}</p>

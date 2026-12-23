@@ -93,7 +93,7 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
             <RefreshCw className="w-5 h-5 text-amber-400" />
           </div>
           <div className="min-w-0">
-            <h3 className="font-semibold text-white">{t("budget.pendingRefunds")}</h3>
+            <h3 className="type-card-title text-white">{t("budget.pendingRefunds")}</h3>
             <p className="text-xs text-[var(--text-muted)]">
               {t("budget.pendingCount", { count: items.length })}
             </p>
@@ -101,10 +101,10 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
         </div>
         <div className="flex items-center gap-2 md:gap-3 shrink-0">
           <div className="text-end">
-            <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+            <p className="type-label text-[var(--text-muted)]">
               {t("budget.expectedBack")}
             </p>
-            <p className="text-base md:text-lg font-bold text-amber-400" dir="ltr">
+            <p className="type-stat text-amber-400" dir="ltr">
               {formatCurrency(total_expected)}
             </p>
           </div>

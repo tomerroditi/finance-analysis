@@ -287,7 +287,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
             <Link
               to={dashboardCardLink("recurring")}
               data-testid="overview-recurring-nudge"
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-[13px] hover:bg-[var(--primary)]/15 transition-colors"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-sm hover:bg-[var(--primary)]/15 transition-colors"
             >
               <Repeat size={16} className="shrink-0 text-[var(--primary)]" />
               <span className="flex-1 min-w-0 text-pretty">
@@ -301,7 +301,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
           {isCurrent && chargesDue.length > 0 && (
             <div className="flex flex-col gap-1.5">
-              <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+              <p className="type-label text-[var(--text-muted)]">
                 {t("budget.overview.stillToLand")}
               </p>
               <ul className="flex flex-wrap gap-1.5">
@@ -362,7 +362,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
         <div
           className={`${hasTidyUp ? "xl:col-span-7" : "xl:col-span-12"} bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3`}
         >
-          <p className="font-bold text-sm md:text-base">{t("budget.overview.trendTitle")}</p>
+          <p className="type-card-title">{t("budget.overview.trendTitle")}</p>
           {trend.isLoading ? (
             <LoadingSpinner size="inline" />
           ) : trend.hasData ? (

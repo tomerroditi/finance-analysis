@@ -27,7 +27,7 @@ import { EntryForm, EntryList } from "./GoalEntries";
 import { showsShekels, type GoalWrite } from "./goalState";
 
 const MONEY_BUTTON =
-  "flex flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--surface-light)] px-3 py-2.5 text-xs md:text-sm font-semibold hover:bg-[var(--primary)]/20 disabled:opacity-40 disabled:hover:bg-[var(--surface-light)] transition-colors";
+  "flex flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--surface-light)] px-3 py-2.5 text-sm font-semibold hover:bg-[var(--primary)]/20 disabled:opacity-40 disabled:hover:bg-[var(--surface-light)] transition-colors";
 
 interface GoalRowProps {
   goal: SavingsGoal;
@@ -103,7 +103,7 @@ export function GoalRow({
             {!closed && !!goal.is_achieved && (
               <Check size={15} className="shrink-0 text-emerald-400" />
             )}
-            <span className="truncate text-sm md:text-base font-semibold" dir="auto" title={goal.name}>
+            <span className="type-item-title truncate" dir="auto" title={goal.name}>
               {goal.name}
             </span>
           </button>
@@ -137,7 +137,7 @@ export function GoalRow({
         <div className="mt-2.5 flex items-center justify-between gap-3" data-testid="goal-figures">
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-3">
-              <p dir="ltr" className="text-xs md:text-sm rtl:text-end" data-testid="goal-balance">
+              <p dir="ltr" className="text-sm rtl:text-end" data-testid="goal-balance">
                 <span className="font-bold">
                   {toAmount(hasSpent ? goal.saved : goal.available)}
                 </span>
@@ -148,7 +148,7 @@ export function GoalRow({
               </p>
               {settled && (
                 <span
-                  className={`shrink-0 text-xs md:text-sm ${closed ? "text-[var(--text-muted)]" : "text-emerald-400"}`}
+                  className={`shrink-0 text-sm ${closed ? "text-[var(--text-muted)]" : "text-emerald-400"}`}
                 >
                   {closed ? t("dashboard.goals.closed") : t("dashboard.goals.achieved")}
                 </span>
@@ -171,7 +171,7 @@ export function GoalRow({
               onClick={onFund}
               disabled={writing !== null}
               title={t("dashboard.goals.fundHint")}
-              className="relative z-10 flex shrink-0 items-center rounded-[10px] bg-emerald-500/15 px-3.5 py-2 text-xs md:text-sm font-semibold text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors"
+              className="relative z-10 flex shrink-0 items-center rounded-[10px] bg-emerald-500/15 px-3.5 py-2 text-sm font-semibold text-emerald-400 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors"
               icon={<HandCoins size={14} />}
             >
               {t("dashboard.goals.fund", { amount: formatCurrency(goal.suggested_this_month) })}

@@ -30,7 +30,7 @@ export function StatCard({
       className={`bg-[var(--surface)] rounded-xl p-4 border border-[var(--surface-light)] flex items-center justify-between gap-3 shadow-sm ${compact ? "lg:gap-2" : ""}`}
     >
       <div className="min-w-0 flex-1">
-        <p className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold flex items-center gap-1.5">
+        <p className="type-label text-[var(--text-muted)] flex items-center gap-1.5">
           <span className="min-w-0">{title}</span>
           {tooltip && (
             <InfoTooltip text={tooltip} iconSize={12} width={220} className="shrink-0" />
@@ -40,7 +40,7 @@ export function StatCard({
             it, never hides digits or spills it under the icon. */}
         <p
           data-testid="investment-kpi-value"
-          className={`text-xl font-black mt-1 text-white break-words ${compact ? "lg:text-lg" : ""}`}
+          className="type-stat mt-1 text-white break-words"
           dir="ltr"
         >
           {value}

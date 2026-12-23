@@ -31,7 +31,7 @@ export function PensionHeadline({
             <PiggyBank size={16} className="shrink-0 text-blue-400" />
             {t("insurance.headline.saved")}
           </p>
-          <p className="mt-1 whitespace-nowrap text-2xl font-black text-[var(--text)] md:text-4xl">
+          <p className="type-figure md:type-hero mt-1 whitespace-nowrap text-[var(--text)]">
             {formatCurrency(kpis.totalBalance)}
           </p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -52,7 +52,7 @@ export function PensionHeadline({
             <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
               <span
                 data-testid="clearing-house-monthly-pension"
-                className="whitespace-nowrap text-2xl font-black text-[var(--text)] md:text-4xl"
+                className="type-figure md:type-hero whitespace-nowrap text-[var(--text)]"
               >
                 {formatCurrency(pension)}
               </span>
@@ -67,7 +67,7 @@ export function PensionHeadline({
           {kpis.monthlyDepositAvg != null && (
             <div data-testid="pension-kpi-deposits">
               <p className="text-xs text-[var(--text-muted)]">{t("insurance.headline.goesIn")}</p>
-              <p className="mt-0.5 text-base font-bold text-[var(--text)]">
+              <p className="type-stat mt-0.5 text-[var(--text)]">
                 {formatCurrency(kpis.monthlyDepositAvg)}
               </p>
             </div>
@@ -76,7 +76,7 @@ export function PensionHeadline({
             <div data-testid="pension-kpi-profit">
               <p className="text-xs text-[var(--text-muted)]">{t("insurance.earnedThisYear")}</p>
               <p
-                className={`mt-0.5 text-base font-bold ${kpis.ytdProfit < 0 ? "text-rose-400" : "text-emerald-400"}`}
+                className={`type-stat mt-0.5 ${kpis.ytdProfit < 0 ? "text-rose-400" : "text-emerald-400"}`}
               >
                 {formatChange(kpis.ytdProfit, { compact: false })}
               </p>

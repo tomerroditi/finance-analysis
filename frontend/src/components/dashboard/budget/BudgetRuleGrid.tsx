@@ -162,14 +162,14 @@ export const BudgetRuleGrid: React.FC<BudgetRuleGridProps> = ({
                 dir="ltr"
               >
                 {formatAmount(rule.spent_amount)}
-                <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                <span className="text-2xs font-normal text-[var(--text-muted)]">
                   {" "}
                   / {formatCurrency(rule.budget_amount)}
                 </span>
               </span>
 
               <span
-                className={`text-[10px] font-medium tabular-nums text-end ${
+                className={`text-2xs font-medium tabular-nums text-end ${
                   over ? "text-rose-400" : "text-[var(--text-muted)]"
                 }`}
               >

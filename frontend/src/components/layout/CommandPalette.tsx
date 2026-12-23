@@ -247,7 +247,7 @@ export function CommandPalette() {
             aria-label={t("commandPalette.searchPlaceholder")}
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base outline-none placeholder:text-[var(--text-muted)]"
           />
-          <kbd className="hidden shrink-0 rounded border border-[var(--surface-light)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] md:inline">
+          <kbd className="hidden shrink-0 rounded border border-[var(--surface-light)] px-1.5 py-0.5 text-2xs text-[var(--text-muted)] md:inline">
             Esc
           </kbd>
         </div>
@@ -263,7 +263,7 @@ export function CommandPalette() {
             return (
               <div key={command.id}>
                 {startsGroup && (
-                  <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <p className="type-label px-3 pb-1 pt-2 text-[var(--text-muted)]">
                     {groupLabel[command.group]}
                   </p>
                 )}

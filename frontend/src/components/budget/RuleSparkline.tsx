@@ -144,7 +144,7 @@ export const RuleSparkline: React.FC<RuleSparklineProps> = (props) => {
   if (!series.length || series.every((v) => v === 0)) {
     return (
       <span
-        className={`inline-block text-[var(--text-muted)] text-[10px] ${className}`}
+        className={`inline-block text-[var(--text-muted)] text-2xs ${className}`}
         aria-hidden="true"
       >
         —

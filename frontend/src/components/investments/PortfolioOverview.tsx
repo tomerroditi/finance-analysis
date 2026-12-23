@@ -148,7 +148,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         {/* Balance Over Time Chart */}
         <div className="lg:col-span-2 bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4">
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[var(--text-muted)]">
+            <h3 className="type-card-title">
               {t("investments.balanceOverTime")}
             </h3>
             <button
@@ -175,7 +175,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
                   <Tooltip
                     content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
                   />
-                  <Legend content={<ChartLegend fontSize={10} />} />
+                  <Legend content={<ChartLegend />} />
                   {series.map((s, i) => (
                     <Line
                       key={s.id}
@@ -212,7 +212,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         {/* Allocation Pie Chart */}
         {portfolioAnalysis.allocation.filter((d) => d.balance > 0).length > 0 && (
           <div className="bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[var(--text-muted)] mb-4">
+            <h3 className="type-card-title mb-4">
               {t("investments.portfolioAllocation")}
             </h3>
             <div className="h-[300px]">

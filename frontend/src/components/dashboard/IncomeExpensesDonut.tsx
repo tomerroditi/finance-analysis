@@ -112,7 +112,7 @@ export function IncomeExpensesDonut({
             >
               <table className="w-full min-w-[240px] text-sm">
                 <thead>
-                  <tr className="text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                  <tr className="type-label text-[var(--text-muted)]">
                     <th className="sticky top-0 z-10 bg-[var(--surface)] text-start px-2 py-2 font-bold whitespace-nowrap shadow-[inset_0_-1px_0_var(--surface-light)]">
                       {seriesHeading}
                     </th>
@@ -143,7 +143,7 @@ export function IncomeExpensesDonut({
                             {seriesLabel(slice.name)}
                           </span>
                           {parseOriginKey(slice.name) && (
-                            <span className="shrink-0 text-[10px] text-[var(--text-muted)]" dir="auto">
+                            <span className="shrink-0 text-2xs text-[var(--text-muted)]" dir="auto">
                               {t("dashboard.splitNowTagged", { tag: parseOriginKey(slice.name)?.child })}
                             </span>
                           )}

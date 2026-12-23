@@ -245,12 +245,12 @@ export function RecurringSection() {
           <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
             <Repeat size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold">{t("dashboard.recurring.title")}</p>
+          <p className="type-card-title">{t("dashboard.recurring.title")}</p>
         </div>
         {!!data && confirmed.length > 0 && (
           <div className="text-end">
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)]">{t("dashboard.recurring.totalMonthly")}</p>
-            <p dir="ltr" data-testid="recurring-total" className="text-sm md:text-base font-bold text-start">{formatCurrency(data.total_monthly)}</p>
+            <p className="text-xs text-[var(--text-muted)]">{t("dashboard.recurring.totalMonthly")}</p>
+            <p dir="ltr" data-testid="recurring-total" className="type-stat text-start">{formatCurrency(data.total_monthly)}</p>
           </div>
         )}
       </div>
@@ -268,10 +268,10 @@ export function RecurringSection() {
             >
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">
-                  <p className="text-xs md:text-sm font-bold text-amber-300">
+                  <p className="text-sm font-bold text-amber-300">
                     {t("dashboard.recurring.review.title")}
                   </p>
-                  <p className="text-[10px] md:text-xs text-[var(--text-muted)]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     {t("dashboard.recurring.review.subtitle", {
                       count: pending.length,
                       amount: formatCurrency(data?.pending_monthly ?? 0),
@@ -282,7 +282,7 @@ export function RecurringSection() {
                   type="button"
                   disabled={pending.length === 0}
                   onClick={() => decideAll(pending, "confirmed")}
-                  className="shrink-0 text-[10px] md:text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
+                  className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
                 >
                   {t("dashboard.recurring.review.confirmAll")}
                 </button>
@@ -305,11 +305,11 @@ export function RecurringSection() {
                     className="flex items-center gap-2 py-2 px-2.5 rounded-lg bg-[var(--surface)]"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs md:text-sm font-medium truncate" dir="auto" title={item.label}>
+                      <p className="text-sm font-medium truncate" dir="auto" title={item.label}>
                         {item.label}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="text-[9px] md:text-[10px] text-[var(--text-muted)]">
+                        <span className="text-2xs text-[var(--text-muted)]">
                           {t(
                             item.amount_kind === "metered"
                               ? "dashboard.recurring.review.evidenceMetered"
@@ -325,7 +325,7 @@ export function RecurringSection() {
                         </span>
                         {item.status === "ended" && <StatusBadge item={item} />}
                         <span
-                          className={`text-[9px] md:text-[10px] px-1.5 py-0.5 rounded ${
+                          className={`text-2xs px-1.5 py-0.5 rounded ${
                             item.confidence >= 0.85
                               ? "bg-emerald-500/15 text-emerald-300"
                               : "bg-[var(--surface-light)] text-[var(--text-muted)]"
@@ -385,12 +385,12 @@ export function RecurringSection() {
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs md:text-sm font-medium truncate" dir="auto" title={item.label}>{item.label}</p>
+                    <p className="text-sm font-medium truncate" dir="auto" title={item.label}>{item.label}</p>
                     {/* One line, never wrapping: the label above it and
                         this make the row's two lines, whatever the status. */}
                     <div className="flex items-center gap-1.5 mt-0.5 min-w-0" data-testid="recurring-item-meta">
                       <span
-                        className="shrink-0 text-[9px] md:text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]"
+                        className="shrink-0 text-2xs px-1.5 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]"
                         title={t(`dashboard.recurring.cadence.${item.cadence}`)}
                       >
                         {t(`dashboard.recurring.cadenceShort.${item.cadence}`)}
@@ -398,7 +398,7 @@ export function RecurringSection() {
                       <StatusBadge item={item} />
                       {item.status !== "ended" && (
                         <span
-                          className="flex items-center gap-1 min-w-0 text-[9px] md:text-[10px] text-[var(--text-muted)]"
+                          className="flex items-center gap-1 min-w-0 text-2xs text-[var(--text-muted)]"
                           title={t("dashboard.recurring.next", { date: formatDate(item.next_expected_date) })}
                         >
                           <CalendarClock size={10} className="shrink-0" aria-hidden />
@@ -409,8 +409,8 @@ export function RecurringSection() {
                     </div>
                   </div>
                   <div className="text-end shrink-0">
-                    <p dir="ltr" className="text-xs md:text-sm font-bold tabular-nums">{formatCurrency(item.amount)}</p>
-                    <p className="text-[9px] md:text-[10px] text-[var(--text-muted)]">
+                    <p dir="ltr" className="text-sm font-bold tabular-nums">{formatCurrency(item.amount)}</p>
+                    <p className="text-2xs text-[var(--text-muted)]">
                       {t("dashboard.recurring.perMonth", { amount: formatCurrency(item.monthly_equivalent) })}
                     </p>
                   </div>
@@ -456,10 +456,10 @@ export function RecurringSection() {
                       what tells the user whether ruling it out was a
                       mistake — a bare merchant label does not. */}
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs md:text-sm font-medium truncate" dir="auto" title={item.label}>
+                    <p className="text-sm font-medium truncate" dir="auto" title={item.label}>
                       {item.label}
                     </p>
-                    <p className="text-[9px] md:text-[10px] text-[var(--text-muted)]">
+                    <p className="text-2xs text-[var(--text-muted)]">
                       {t("dashboard.recurring.review.evidence", {
                         cadence: t(`dashboard.recurring.cadence.${item.cadence}`),
                         count: item.occurrences,
@@ -470,7 +470,7 @@ export function RecurringSection() {
                   <button
                     type="button"
                     onClick={() => decideOne(item, "pending")}
-                    className="shrink-0 text-[10px] md:text-xs px-2 py-1 rounded-lg bg-[var(--surface-light)] hover:bg-[var(--surface-light)]/70 transition-colors"
+                    className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--surface-light)] hover:bg-[var(--surface-light)]/70 transition-colors"
                   >
                     {t("dashboard.recurring.review.restore")}
                   </button>
@@ -484,7 +484,7 @@ export function RecurringSection() {
               <button
                 type="button"
                 onClick={() => setShowDismissed((shown) => !shown)}
-                className="flex items-center gap-1.5 text-[10px] md:text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
               >
                 {showDismissed ? <EyeOff size={12} /> : <Eye size={12} />}
                 {showDismissed
@@ -501,7 +501,7 @@ export function RecurringSection() {
                 type="button"
                 data-testid="recurring-toggle-ended"
                 onClick={() => setShowEnded((shown) => !shown)}
-                className="flex items-center gap-1.5 text-[10px] md:text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
               >
                 {showEnded ? <EyeOff size={12} /> : <Eye size={12} />}
                 {showEnded

@@ -539,10 +539,10 @@ export function RecentTransactionsFeed({
           their own beneath, starting from the reading edge. The card's width
           follows the dashboard grid, not the viewport, so a desktop column is
           too narrow for all three controls beside the title. */}
-      <div ref={headerRef} className={embedded ? "mb-3" : "@container mb-4 space-y-2"}>
+      <div ref={headerRef} className={embedded ? "mb-3" : "@container mb-4 space-y-1"}>
         {!embedded && (
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <p className="type-card-title">
             {t("dashboard.recentTransactions")}
           </p>
           <Link
@@ -728,7 +728,7 @@ export function RecentTransactionsFeed({
                         {!!tx.category && (
                           <p
                             data-testid="recent-tx-meta"
-                            className="text-[11px] text-[var(--text-muted)] truncate leading-tight"
+                            className="text-2xs text-[var(--text-muted)] truncate leading-tight"
                             title={`${tx.category}${tx.tag ? ` / ${tx.tag}` : ""}`}
                             dir="auto"
                           >
@@ -736,7 +736,7 @@ export function RecentTransactionsFeed({
                           </p>
                         )}
                         {/* One line at rest; the open row shows it in full. */}
-                        {!!tx.note && !actionsOpen && <NoteLine note={tx.note} className="mt-0.5 text-[11px]" />}
+                        {!!tx.note && !actionsOpen && <NoteLine note={tx.note} className="mt-0.5 text-2xs" />}
                       </div>
                       {/* Quick actions — hidden on small mobile, visible on sm+.
                           Everything else lives behind the "more" toggle. */}
@@ -834,7 +834,7 @@ export function RecentTransactionsFeed({
                         {tx.net_amount != null && (
                           <span
                             data-testid="tx-net-amount"
-                            className="block text-[10px] leading-tight text-[var(--text-muted)]"
+                            className="block text-2xs leading-tight text-[var(--text-muted)]"
                             dir="auto"
                           >
                             {tx.amount > 0
@@ -1047,7 +1047,7 @@ export function RecentTransactionsFeed({
                       >
                         <div className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-end sm:gap-3">
                           <div className="min-w-0 sm:flex-1">
-                            <label className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
+                            <label className="type-label text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
                             <SelectDropdown
                               options={Object.keys(categories).map((c) => ({ label: c, value: c }))}
                               value={stagedCategory}
@@ -1067,7 +1067,7 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <div className="min-w-0 sm:flex-1">
-                            <label className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
+                            <label className="type-label text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
                             <SelectDropdown
                               options={
                                 stagedCategory && categories[stagedCategory]
@@ -1089,7 +1089,7 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <button
-                            className="self-end shrink-0 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 transition-colors sm:mb-0.5"
+                            className="self-end shrink-0 px-2.5 py-1 text-2xs font-medium rounded-md bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 transition-colors sm:mb-0.5"
                             onClick={() => commitEdit(tx)}
                           >
                             {t("dashboard.done")}

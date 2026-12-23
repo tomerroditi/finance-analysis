@@ -122,7 +122,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
   return (
     <div className="bg-[var(--surface)] rounded-xl p-4 md:p-6 border border-[var(--surface-light)] mb-4 md:mb-6">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-[var(--text)] font-semibold flex items-center gap-2">
+        <h3 className="type-card-title text-[var(--text)] flex items-center gap-2">
           <span className="text-xl">💵</span> {t("dashboard.cashBalances")}
         </h3>
         <button
@@ -222,7 +222,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
       {showAddForm && (
         <div className="mt-4 bg-[var(--surface-light)] rounded-lg p-4 space-y-3">
           <div>
-            <label className="block text-[var(--text-muted)] text-xs font-bold mb-1">
+            <label className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.envelopeName")}
             </label>
             <input
@@ -237,7 +237,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
             />
           </div>
           <div>
-            <label className="block text-[var(--text-muted)] text-xs font-bold mb-1">
+            <label className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.currentBalance")}
             </label>
             <input
@@ -507,7 +507,7 @@ export function Transactions() {
                       <SlidersHorizontal size={14} />
                       {t("transactions.filters.title")}
                       {phoneFilterCount > 0 && (
-                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-white">
+                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-2xs font-bold text-white">
                           {phoneFilterCount}
                         </span>
                       )}

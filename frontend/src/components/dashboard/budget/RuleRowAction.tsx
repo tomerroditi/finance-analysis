@@ -44,7 +44,7 @@ export const RuleRowAction: React.FC<RuleRowActionProps> = ({
       onClick={onClick}
       title={label}
       aria-label={label}
-      className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-all ${
+      className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-2xs font-medium transition-all ${
         onClick
           ? `text-[var(--text-muted)] ${enabled}`
           : "cursor-not-allowed text-[var(--text-muted)]/25"

@@ -72,7 +72,7 @@ export function IconPickerModal({ isOpen, onClose, category, currentIcon, onSave
         </div>
 
         <div>
-          <p className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider mb-3">
+          <p className="type-label text-[var(--text-muted)] mb-3">
             {t("categories.customEmojiOrText")}
           </p>
           <input

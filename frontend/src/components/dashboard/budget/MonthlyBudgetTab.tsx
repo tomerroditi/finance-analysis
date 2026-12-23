@@ -95,7 +95,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
         >
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center">
+        <p data-testid="dashboard-budget-month" className="text-sm font-semibold w-32 sm:w-36 text-center">
           {monthName}
         </p>
         <button

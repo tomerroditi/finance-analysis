@@ -33,7 +33,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
       className={`w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl animate-in slide-in-from-top-2 fade-in duration-200 ${compact ? "p-3" : "p-4"}`}
     >
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider">
+        <h3 className="type-label text-[var(--text-muted)]">
           {t("transactions.filters.advancedFilters")}
         </h3>
         {activeFilterCount > 0 && (
@@ -52,7 +52,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
       >
         {/* Account Multi-Select */}
         <div>
-          <label className="text-xs font-medium text-[var(--text-muted)] mb-1.5 block">
+          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("common.account")}
           </label>
           <MultiSelect
@@ -65,7 +65,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Category Multi-Select */}
         <div>
-          <label className="text-xs font-medium text-[var(--text-muted)] mb-1.5 block">
+          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("common.category")}
           </label>
           <MultiSelect
@@ -78,7 +78,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Tag Multi-Select */}
         <div>
-          <label className="text-xs font-medium text-[var(--text-muted)] mb-1.5 block">
+          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("common.tag")}
           </label>
           <MultiSelect
@@ -91,7 +91,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Amount: which side of zero, then how large */}
         <div>
-          <label className="text-xs font-medium text-[var(--text-muted)] mb-1.5 block">
+          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("transactions.filters.amountRange")}
           </label>
           <div
@@ -148,7 +148,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Date Range */}
         <div className="min-w-0">
-          <label className="text-xs font-medium text-[var(--text-muted)] mb-1.5 block">
+          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("transactions.filters.dateRange")}
           </label>
           <div className="flex gap-2">

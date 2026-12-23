@@ -108,7 +108,7 @@ export function Categories() {
         </div>
         <button
           onClick={() => setIsAddCategoryOpen(true)}
-          className="flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 bg-[var(--primary)] text-white rounded-xl font-bold shadow-lg shadow-[var(--primary)]/20 hover:bg-[var(--primary-dark)] transition-all text-sm md:text-base shrink-0"
+          className="flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 bg-[var(--primary)] text-white rounded-xl font-bold shadow-lg shadow-[var(--primary)]/20 hover:bg-[var(--primary-dark)] transition-all text-sm shrink-0"
         >
           <Plus size={18} /> {t("categories.newCategory")}
         </button>

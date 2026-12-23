@@ -221,7 +221,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
               >
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="block text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider ms-1">
+                    <label className="type-label block text-[var(--text-muted)] ms-1">
                       {t("common.amount")}
                     </label>
                     <button
@@ -229,7 +229,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                       data-testid="split-fill-leftover"
                       onClick={() => updateSplit(index, "amount", leftover)}
                       disabled={isBalanced || leftover <= 0}
-                      className="text-[10px] font-bold text-[var(--primary)] whitespace-nowrap hover:underline disabled:opacity-30 disabled:no-underline disabled:cursor-not-allowed"
+                      className="text-2xs font-bold text-[var(--primary)] whitespace-nowrap hover:underline disabled:opacity-30 disabled:no-underline disabled:cursor-not-allowed"
                     >
                       {t("modals.split.fillLeftover")}
                     </button>
@@ -250,7 +250,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                 </div>
 
                 <div className="flex-[1.5] space-y-2">
-                  <label className="block text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider ms-1">
+                  <label className="type-label block text-[var(--text-muted)] ms-1">
                     {t("common.category")}
                   </label>
                   <SelectDropdown
@@ -267,7 +267,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                 </div>
 
                 <div className="flex-[1.5] space-y-2">
-                  <label className="block text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider ms-1">
+                  <label className="type-label block text-[var(--text-muted)] ms-1">
                     {t("common.tag")}
                   </label>
                   <SelectDropdown

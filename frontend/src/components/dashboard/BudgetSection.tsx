@@ -42,7 +42,7 @@ export function BudgetSection({ categoryIcons }: BudgetSectionProps) {
           accessible one). If enlarged text still makes them too wide, the
           strip scrolls on its own, with no scrollbar drawn. */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4 min-w-0">
-        <p className="shrink-0 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <p className="type-card-title shrink-0">
           {t("budget.title")}
         </p>
         <div className="w-full sm:w-auto max-w-full min-w-0 bg-[var(--surface-light)] rounded-lg overflow-hidden">

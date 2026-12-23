@@ -233,7 +233,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
                   </span>
                 </span>
                 {segment.sub && (
-                  <span className="text-[11px] text-[var(--text-muted)]">
+                  <span className="text-2xs text-[var(--text-muted)]">
                     {segment.sub}
                   </span>
                 )}

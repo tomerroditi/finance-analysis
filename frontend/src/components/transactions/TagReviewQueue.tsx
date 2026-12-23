@@ -428,7 +428,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
         {!current ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <CheckCircle2 size={40} className="text-emerald-400" />
-            <p className="text-lg font-bold">{t("transactions.review.doneTitle")}</p>
+            <p className="type-section-title">{t("transactions.review.doneTitle")}</p>
             <p className="text-sm text-[var(--text-muted)]">
               {t("transactions.review.doneSummary", { tagged: taggedCount, total: queue.length })}
             </p>
@@ -462,12 +462,12 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
               className="rounded-xl border border-[var(--surface-light)] bg-[var(--background)]/50 p-4"
             >
               <div className="flex items-start justify-between gap-3">
-                <p dir="auto" className="min-w-0 break-words text-lg font-bold">
+                <p dir="auto" className="type-stat min-w-0 break-words">
                   {describe(current) || t("transactions.review.noDescription")}
                 </p>
                 <p
                   dir="ltr"
-                  className={`shrink-0 text-lg font-bold tabular-nums ${current.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}
+                  className={`type-stat shrink-0 tabular-nums ${current.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}
                 >
                   {formatCurrency(current.amount)}
                 </p>
@@ -507,7 +507,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                       disabled={always && canMakeRule && !matchValid}
                       className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
                     >
-                      <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-[10px] font-bold md:inline">
+                      <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-2xs font-bold md:inline">
                         {i + 1}
                       </kbd>
                       <span dir="auto">
@@ -742,7 +742,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                   className="rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/40 px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-light)] active:bg-[var(--surface-light)]/80"
                 >
                   {t("transactions.review.skip")}
-                  <kbd className="ms-1.5 hidden rounded border border-[var(--surface-light)] px-1 text-[10px] md:inline">S</kbd>
+                  <kbd className="ms-1.5 hidden rounded border border-[var(--surface-light)] px-1 text-2xs md:inline">S</kbd>
                 </button>
                 <button
                   type="button"
@@ -751,7 +751,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                   className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-40"
                 >
                   <Check size={16} /> {t("transactions.review.apply")}
-                  <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-[10px] md:inline">↵</kbd>
+                  <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-2xs md:inline">↵</kbd>
                 </button>
               </div>
             </div>

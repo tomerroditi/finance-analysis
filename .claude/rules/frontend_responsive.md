@@ -186,11 +186,12 @@ space-y-4 md:space-y-6  (vertical stacks)
 
 ### Text Sizing
 ```
-text-2xl md:text-3xl    (page titles)
-text-lg md:text-xl      (section headings)
-text-xs md:text-sm      (tab buttons, labels)
-text-[10px] sm:text-xs  (KPI labels on small cards)
+type-page-title / type-section-title / type-hero / type-figure / type-stat
+                        (grow at md by themselves — never add a size beside one)
+type-card-title / type-item-title / type-label   (one size at every width)
+text-xs md:text-sm      (toolbar buttons that must fit a phone)
 ```
+The roles are listed in `frontend_components.md` → "Type Scale".
 
 ### Grids
 Always start with mobile-first column count:

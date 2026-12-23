@@ -5,7 +5,7 @@ import { formatDate } from "../../utils/dateFormatting";
 import { isPrimeBased } from "./loanTypes";
 
 const LABEL =
-  "block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2";
+  "type-label block text-[var(--text-muted)] mb-2";
 const INPUT =
   "w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium";
 

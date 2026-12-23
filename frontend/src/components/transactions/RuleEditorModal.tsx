@@ -254,7 +254,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
             <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="rule-editor-title" tabIndex={-1} className="outline-none relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden">
                 {/* Header */}
                 <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-[var(--surface-light)] bg-[var(--surface)]">
-                    <h2 id="rule-editor-title" className="text-lg md:text-xl font-bold truncate">
+                    <h2 id="rule-editor-title" className="type-section-title truncate">
                         {editingRule ? t("transactions.autoTagging.editRule") : t("transactions.autoTagging.createRule")}
                     </h2>
                     <button
@@ -393,7 +393,7 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
         <div className="h-full flex flex-col bg-[var(--surface)]">
             {showHeader && (
                 <div className="px-4 py-3 border-b border-[var(--surface-light)] flex items-center justify-between">
-                    <h3 className="font-bold text-[var(--text-muted)]">{t("transactions.autoTagging.matchingTransactions")}</h3>
+                    <h3 className="type-card-title text-[var(--text-muted)]">{t("transactions.autoTagging.matchingTransactions")}</h3>
                     <span className="text-sm text-[var(--text-muted)]">
                         {loading ? t("common.loading") : `${count} ${t("transactions.autoTagging.matches")}`}
                     </span>
@@ -513,7 +513,7 @@ function RuleForm({
             {/* Basic Info */}
             <div className="space-y-4 p-4 bg-[var(--surface)] rounded-xl border border-[var(--surface-light)]">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                    <h4 className="text-xs text-[var(--text-muted)] uppercase font-bold tracking-wide">{t("transactions.autoTagging.ruleDetails")}</h4>
+                    <h4 className="type-label text-[var(--text-muted)]">{t("transactions.autoTagging.ruleDetails")}</h4>
                     {name && (
                         <span className="text-xs text-[var(--text-muted)] font-mono break-all">{name}</span>
                     )}
@@ -521,7 +521,7 @@ function RuleForm({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label className="text-xs text-[var(--text-muted)] uppercase font-bold">{t("common.category")}</label>
+                        <label className="type-label text-[var(--text-muted)]">{t("common.category")}</label>
                         <div className="mt-1">
                         <SelectDropdown
                             options={availableCategories.map((c) => ({ label: c, value: c }))}
@@ -534,7 +534,7 @@ function RuleForm({
                         </div>
                     </div>
                     <div>
-                        <label className="text-xs text-[var(--text-muted)] uppercase font-bold">{t("common.tag")}</label>
+                        <label className="type-label text-[var(--text-muted)]">{t("common.tag")}</label>
                         <div className="mt-1">
                         <SelectDropdown
                             options={availableTags.map((tagName: string) => ({ label: tagName, value: tagName }))}
@@ -552,7 +552,7 @@ function RuleForm({
 
             {/* Conditions */}
             <div className="space-y-3">
-                <h4 className="text-xs text-[var(--text-muted)] uppercase font-bold tracking-wide">{t("transactions.autoTagging.conditions")}</h4>
+                <h4 className="type-label text-[var(--text-muted)]">{t("transactions.autoTagging.conditions")}</h4>
                 {!!gatedDescriptions?.length && (
                     <div data-testid="gated-description-notice" className="flex items-start gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-sm">
                         <Info size={16} className="shrink-0 mt-0.5" />

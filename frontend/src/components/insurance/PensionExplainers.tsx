@@ -58,7 +58,7 @@ function Fold({
       >
         <Icon size={18} className={`shrink-0 ${iconClass}`} />
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-[var(--text)]">{title}</span>
+          <span className="type-item-title block text-[var(--text)]">{title}</span>
           <span className="block text-xs text-[var(--text-muted)]">{summary}</span>
         </span>
         <ChevronDown

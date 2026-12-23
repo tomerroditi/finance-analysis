@@ -128,7 +128,7 @@ function LanguageStep({
         <Languages size={32} />
       </div>
       <div>
-        <h1 className="text-2xl md:text-3xl font-bold mb-2">
+        <h1 className="type-page-title mb-2">
           {t("onboarding.welcome")}
         </h1>
         <p className="text-[var(--text-muted)]">
@@ -174,7 +174,7 @@ function LanguageButton({
           : "border-[var(--surface-light)] hover:bg-[var(--surface-light)]/40"
       }`}
     >
-      <div className="text-lg font-bold">{label}</div>
+      <div className="type-card-title">{label}</div>
       <div className="text-xs text-[var(--text-muted)]">{sub}</div>
     </button>
   );
@@ -191,7 +191,7 @@ function PathStep({
   return (
     <div className="space-y-6">
       <div className="text-center space-y-2">
-        <h1 className="text-2xl md:text-3xl font-bold">
+        <h1 className="type-page-title">
           {t("onboarding.pathTitle")}
         </h1>
         <p className="text-[var(--text-muted)]">
@@ -270,7 +270,7 @@ function DoneStep({
         {isReal ? <Database size={32} /> : <Sparkles size={32} />}
       </div>
       <div>
-        <h1 className="text-2xl md:text-3xl font-bold mb-2 flex items-center justify-center gap-2">
+        <h1 className="type-page-title mb-2 flex items-center justify-center gap-2">
           <Check className="text-emerald-400" /> {t("onboarding.doneTitle")}
         </h1>
         <p className="text-[var(--text-muted)] max-w-sm mx-auto">

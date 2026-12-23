@@ -60,7 +60,7 @@ function MomBadge({ mom }: { mom: { delta: number; percent: number | null } | nu
   const { delta, percent } = mom;
   const color = delta >= 0 ? "text-emerald-400" : "text-rose-400";
   return (
-    <span dir="ltr" className={`shrink-0 whitespace-nowrap text-[10px] font-semibold ${color}`}>
+    <span dir="ltr" className={`shrink-0 whitespace-nowrap text-2xs font-semibold ${color}`}>
       {formatChange(delta)} {percent !== null && `(${formatPercentChange(percent)})`}
     </span>
   );
@@ -84,7 +84,7 @@ function KpiHeader({
     <div className="flex items-baseline justify-between gap-2 sm:block">
       <p className="min-w-0 truncate text-xs text-[var(--text-muted)]">{label}</p>
       <div className="flex min-w-0 items-baseline gap-1.5 sm:block">
-        <p dir="ltr" className="min-w-0 truncate text-base font-bold sm:mt-0.5 sm:text-lg">
+        <p dir="ltr" className="type-stat min-w-0 truncate sm:mt-0.5">
           {value}
         </p>
         <MomBadge mom={mom} />

@@ -112,7 +112,7 @@ export function Insurances() {
 
       <div className="grid grid-cols-1 items-start gap-1.5 lg:grid-cols-2 lg:pt-3">
         <section className={`min-w-0 ${tab === "funds" ? "" : "max-lg:hidden"}`}>
-          <h2 className="mb-2 max-lg:hidden px-1 text-sm font-bold text-[var(--text)]">{t("insurance.yourFunds")}</h2>
+          <h2 className="type-section-title mb-2 max-lg:hidden px-1 text-[var(--text)]">{t("insurance.yourFunds")}</h2>
           <div className="divide-y divide-[var(--surface-light)] overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)]">
             {accounts.map((account) => (
               <FundCard
@@ -132,7 +132,7 @@ export function Insurances() {
           </div>
         </section>
         <section className={`min-w-0 ${tab === "topics" ? "" : "max-lg:hidden"}`}>
-          <h2 className="mb-2 max-lg:hidden px-1 text-sm font-bold text-[var(--text)]">{t("insurance.goodToKnow")}</h2>
+          <h2 className="type-section-title mb-2 max-lg:hidden px-1 text-[var(--text)]">{t("insurance.goodToKnow")}</h2>
           <PensionExplainers
             kpis={kpis}
             reports={reports}

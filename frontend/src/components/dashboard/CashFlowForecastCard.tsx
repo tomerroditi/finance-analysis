@@ -89,17 +89,17 @@ export function CashFlowForecastSection() {
             <CalendarClock size={16} />
           </div>
           <div>
-            <p className="text-sm md:text-base font-bold leading-tight">{t("dashboard.forecast.title")}</p>
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)]" dir="auto">{monthLabel}</p>
+            <p className="type-card-title">{t("dashboard.forecast.title")}</p>
+            <p className="text-xs text-[var(--text-muted)]" dir="auto">{monthLabel}</p>
           </div>
         </div>
         <div className="text-end">
-          <span className="text-[10px] md:text-xs text-[var(--text-muted)] whitespace-nowrap">
+          <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
             {t("dashboard.forecast.daysLeft", { count: data.days_remaining })}
           </span>
           {staleThrough && (
             <p
-              className="text-[9px] md:text-[10px] text-[var(--text-muted)] whitespace-nowrap"
+              className="text-2xs text-[var(--text-muted)] whitespace-nowrap"
               data-testid="forecast-observed-through"
             >
               {t("dashboard.forecast.dataThrough", { date: formatDate(staleThrough) })}
@@ -115,12 +115,12 @@ export function CashFlowForecastSection() {
           <div className="bg-[var(--surface-light)] rounded-xl px-4 py-3">
             <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
               <Wallet size={13} />
-              <p className="text-[10px] md:text-xs uppercase tracking-wider">{t("dashboard.forecast.safeToSpend")}</p>
+              <p className="type-label">{t("dashboard.forecast.safeToSpend")}</p>
             </div>
-            <p dir="ltr" className="text-2xl md:text-3xl font-bold mt-1 text-emerald-400 text-start">
+            <p dir="ltr" className="type-figure mt-1 text-emerald-400 text-start">
               {formatCurrency(data.safe_to_spend)}
             </p>
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)] mt-0.5">
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
               {t("dashboard.forecast.perDay", { amount: formatCurrency(data.safe_to_spend_daily) })}
             </p>
           </div>
@@ -129,22 +129,22 @@ export function CashFlowForecastSection() {
           <div className="bg-[var(--surface-light)] rounded-xl px-4 py-3">
             <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
               <TrendingUp size={13} />
-              <p className="text-[10px] md:text-xs uppercase tracking-wider">{t("dashboard.forecast.projectedEndBalance")}</p>
+              <p className="type-label">{t("dashboard.forecast.projectedEndBalance")}</p>
             </div>
             <p
               dir="ltr"
-              className={`text-2xl md:text-3xl font-bold mt-1 text-start ${endPositive ? "text-[var(--text-primary)]" : "text-rose-400"}`}
+              className={`type-figure mt-1 text-start ${endPositive ? "text-[var(--text-primary)]" : "text-rose-400"}`}
             >
               {formatCurrency(data.projected_end_balance)}
             </p>
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)] mt-0.5">
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
               {t("dashboard.forecast.fromBalance", { amount: formatCurrency(data.current_bank_balance) })}
             </p>
           </div>
 
           {/* Month progress */}
           <div>
-            <div className="flex justify-between text-[10px] md:text-xs text-[var(--text-muted)] mb-1">
+            <div className="flex justify-between text-xs text-[var(--text-muted)] mb-1">
               <span>{t("dashboard.forecast.monthProgress")}</span>
               <span dir="ltr">{elapsedPct}%</span>
             </div>
@@ -193,11 +193,11 @@ export function CashFlowForecastSection() {
           </div>
           <div className="grid grid-cols-3 gap-2 mt-3">
             <div className="bg-[var(--surface-light)] rounded-lg px-2.5 py-2">
-              <p className="text-[9px] md:text-[10px] text-[var(--text-muted)] truncate">{t("dashboard.forecast.expectedIncome")}</p>
-              <p dir="ltr" className="text-xs md:text-sm font-bold text-emerald-400 text-start truncate">{formatCurrency(data.expected_income)}</p>
+              <p className="text-2xs text-[var(--text-muted)] truncate">{t("dashboard.forecast.expectedIncome")}</p>
+              <p dir="ltr" className="text-sm font-bold text-emerald-400 text-start truncate">{formatCurrency(data.expected_income)}</p>
               {data.recurring_income_due > 0 && (
                 <p
-                  className="text-[9px] text-[var(--text-muted)] truncate"
+                  className="text-2xs text-[var(--text-muted)] truncate"
                   title={dueBreakdown}
                   data-testid="forecast-income-due"
                 >
@@ -208,12 +208,12 @@ export function CashFlowForecastSection() {
               )}
             </div>
             <div className="bg-[var(--surface-light)] rounded-lg px-2.5 py-2">
-              <p className="text-[9px] md:text-[10px] text-[var(--text-muted)] truncate">{t("dashboard.forecast.expectedExpenses")}</p>
-              <p dir="ltr" className="text-xs md:text-sm font-bold text-rose-400 text-start truncate">{formatCurrency(data.expected_expenses)}</p>
+              <p className="text-2xs text-[var(--text-muted)] truncate">{t("dashboard.forecast.expectedExpenses")}</p>
+              <p dir="ltr" className="text-sm font-bold text-rose-400 text-start truncate">{formatCurrency(data.expected_expenses)}</p>
             </div>
             <div className="bg-[var(--surface-light)] rounded-lg px-2.5 py-2">
-              <p className="text-[9px] md:text-[10px] text-[var(--text-muted)] truncate">{t("dashboard.forecast.projectedNet")}</p>
-              <p dir="ltr" className={`text-xs md:text-sm font-bold text-start truncate ${netPositive ? "text-emerald-400" : "text-rose-400"}`}>
+              <p className="text-2xs text-[var(--text-muted)] truncate">{t("dashboard.forecast.projectedNet")}</p>
+              <p dir="ltr" className={`text-sm font-bold text-start truncate ${netPositive ? "text-emerald-400" : "text-rose-400"}`}>
                 {formatCurrency(data.projected_net)}
               </p>
             </div>

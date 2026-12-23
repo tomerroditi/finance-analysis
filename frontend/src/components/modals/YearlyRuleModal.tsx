@@ -101,7 +101,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
     >
       <div className="p-4 md:p-6 space-y-4 overflow-y-auto">
         <div>
-          <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+          <label className="type-label block text-[var(--text-muted)] mb-1.5">
             {t("budget.yearly.nameLabel")}
           </label>
           <input
@@ -115,7 +115,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("budget.yearly.categoryLabel")}
             </label>
             <SelectDropdown
@@ -129,7 +129,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
             />
           </div>
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("budget.yearly.amountLabel")}
             </label>
             <input
@@ -145,7 +145,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
         </div>
 
         <div>
-          <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+          <label className="type-label block text-[var(--text-muted)] mb-1.5">
             {t("budget.yearly.tagsLabel")}
           </label>
           {/* An envelope usually covers a whole category (every "Vacations"
