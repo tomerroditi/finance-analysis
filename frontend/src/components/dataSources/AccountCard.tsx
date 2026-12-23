@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { BankBalance, CredentialAccount, SyncSchedule } from "../../services/api";
 import { AutoSyncChip } from "./AutoSyncSchedule";
+import { TfaCodeEntry } from "./TfaCodeEntry";
 import type { ResendError, ScraperState } from "../../hooks/useScraping";
 import { PendingButton } from "../common/PendingButton";
 import { ProviderLogo } from "../common/ProviderLogo";
@@ -88,10 +89,6 @@ export function AccountCard({
   const { t } = useTranslation();
   const isActive =
     scraper && (scraper.status === "in_progress" || scraper.status === "waiting_for_2fa");
-
-  const submitCode = () => {
-    if (tfaCode) onSubmitTfa(tfaCode);
-  };
 
   return (
     <div
@@ -378,66 +375,18 @@ export function AccountCard({
           </p>
         )}
 
-      {/* 2FA Inline Section */}
-      {scraper?.status === "waiting_for_2fa" && (() => {
-        // Rate-limit detail is the backend's own actionable
-        // wait-and-retry hint — show it verbatim. Everything else
-        // gets a translated message (backend strings are
-        // English-only and not meant for direct display).
-        const resendError = resendErrorInfo
-          ? resendErrorInfo.kind === "rate_limited" && resendErrorInfo.detail
-            ? resendErrorInfo.detail
-            : resendErrorInfo.kind === "expired"
-              ? t("dataSources.resendProcessExpired")
-              : t("dataSources.resendFailed")
-          : undefined;
-        return (
-        <div className="mt-3 md:mt-4 pt-3 md:pt-4 border-t border-amber-500/20">
-          <div className="flex flex-col md:flex-row items-start md:items-center gap-3">
-            <Smartphone className="text-amber-400 shrink-0" size={18} />
-            <span className="text-xs text-amber-300">
-              {t("dataSources.enter2faCode")} <span className="text-white font-bold">{humanizeProvider(acc.provider)}</span>
-            </span>
-            <div className="flex items-center gap-2 ms-auto">
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder={t("dataSources.enter2faCodePlaceholder")}
-                maxLength={10}
-                className="w-28 bg-black/40 border border-amber-500/30 rounded-lg px-3 py-1.5 text-sm font-mono text-center outline-none focus:border-amber-400 text-white"
-                value={tfaCode}
-                onChange={(e) => onTfaCodeChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") submitCode();
-                }}
-              />
-              <button
-                onClick={submitCode}
-                disabled={!tfaCode || tfaIsPending}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-xs font-bold hover:bg-amber-400 transition-all disabled:opacity-50"
-              >
-                {t("dataSources.verify")}
-              </button>
-              <button
-                onClick={onResendTfa}
-                disabled={tfaIsPending || resendCooldownRemaining > 0}
-                className="px-3 py-1.5 rounded-lg bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-              >
-                {resendCooldownRemaining > 0
-                  ? t("dataSources.resendIn", { seconds: resendCooldownRemaining })
-                  : t("dataSources.resend")}
-              </button>
-            </div>
-          </div>
-          {!!resendError && (
-            <p className="mt-2 text-xs text-red-400 font-medium" dir="auto">
-              {resendError}
-            </p>
-          )}
-        </div>
-        );
-      })()}
+      {scraper?.status === "waiting_for_2fa" && (
+        <TfaCodeEntry
+          provider={acc.provider}
+          code={tfaCode}
+          onCodeChange={onTfaCodeChange}
+          onSubmit={onSubmitTfa}
+          onResend={onResendTfa}
+          isPending={tfaIsPending}
+          resendCooldown={resendCooldownRemaining}
+          resendErrorInfo={resendErrorInfo}
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { NeedsYouSection } from "./NeedsYouSection";
@@ -8,15 +8,17 @@ import {
   budgetApi,
   pendingRefundsApi,
   scrapingApi,
+  taggingApi,
   testingApi,
   transactionsApi,
   type PendingRefund,
 } from "../../services/api";
+import { DialogProvider } from "../../context/DialogContext";
 import { DemoModeProvider } from "../../context/DemoModeContext";
 
 /**
  * The dashboard's inbox: one row per kind of decision that is waiting, each
- * leading to where it gets made, and no section at all when nothing is.
+ * handled over the dashboard itself, and no section at all when nothing is.
  */
 
 interface Waiting {
@@ -64,15 +66,18 @@ function renderSection(waiting: Waiting) {
   );
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <DemoModeProvider>
-        <MemoryRouter>
-          <NeedsYouSection />
-        </MemoryRouter>
+        <DialogProvider>
+          <MemoryRouter>
+            <NeedsYouSection />
+          </MemoryRouter>
+        </DialogProvider>
       </DemoModeProvider>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 beforeEach(() => {
@@ -81,7 +86,7 @@ beforeEach(() => {
 });
 
 describe("NeedsYouSection", () => {
-  it("lists each kind of waiting decision with its count and destination", async () => {
+  it("lists each kind of waiting decision with its count", async () => {
     renderSection({
       uncategorized: 7,
       pendingRecurring: 3,
@@ -91,18 +96,15 @@ describe("NeedsYouSection", () => {
         { id: 3, status: "resolved", expected_amount: 999, remaining: 0 },
       ],
       alerts: [
-        { rule_id: 1, name: "Food", percentage: 120 },
-        { rule_id: 2, name: "Kids", percentage: 85 },
+        { rule_id: 1, name: "Food", percentage: 1.2 },
+        { rule_id: 2, name: "Kids", percentage: 0.85 },
       ],
       lastScrapes: [null, new Date().toISOString()],
     });
 
     const uncategorized = await screen.findByTestId("needs-you-uncategorized");
     expect(within(uncategorized).getByText("7")).toBeInTheDocument();
-    expect(within(uncategorized).getByRole("link")).toHaveAttribute(
-      "href",
-      "/transactions?untagged=1&review=1",
-    );
+    expect(within(uncategorized).queryByRole("link")).toBeNull();
 
     const recurring = await screen.findByTestId("needs-you-recurring");
     expect(within(recurring).getByText("3")).toBeInTheDocument();
@@ -122,6 +124,44 @@ describe("NeedsYouSection", () => {
     // A never-synced account is out of date; one synced today is not.
     const sources = await screen.findByTestId("needs-you-sources");
     expect(within(sources).getByText("1")).toBeInTheDocument();
+  });
+
+  it("opens a dialog over the dashboard, which outlives its row", async () => {
+    vi.spyOn(taggingApi, "getIcons").mockResolvedValue(resolved({}));
+    vi.spyOn(taggingApi, "getCategories").mockResolvedValue(resolved({}));
+    vi.spyOn(taggingApi, "getRules").mockResolvedValue(resolved([]));
+    vi.spyOn(transactionsApi, "getAll").mockResolvedValue(
+      resolved([
+        { unique_id: "1", source: "banks", date: "2026-12-01", description: "COFFEE", amount: -12 },
+      ]),
+    );
+    const { client } = renderSection({ uncategorized: 1 });
+
+    const row = await screen.findByTestId("needs-you-uncategorized");
+    fireEvent.click(within(row).getByRole("button"));
+    expect(await screen.findByTestId("tag-review-current")).toHaveTextContent("COFFEE");
+
+    // The last transaction got tagged: the row goes, the queue stays.
+    vi.spyOn(transactionsApi, "getUncategorizedCount").mockResolvedValue(resolved({ count: 0 }));
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByTestId("needs-you")).toBeNull());
+    expect(screen.getByTestId("tag-review-queue")).toBeInTheDocument();
+  });
+
+  it("lists the overdue accounts and starts their sync in place", async () => {
+    const start = vi.spyOn(scrapingApi, "start").mockResolvedValue(resolved(1));
+    renderSection({ lastScrapes: [null, null] });
+
+    const row = await screen.findByTestId("needs-you-sources");
+    fireEvent.click(within(row).getByRole("button"));
+    const accounts = await screen.findAllByTestId("stale-source");
+    expect(accounts).toHaveLength(2);
+    fireEvent.click(within(accounts[1]).getByRole("button"));
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith({ service: "banks", provider: "p", account: "a1" }),
+    );
+    await waitFor(() => expect(within(accounts[1]).getByRole("button")).toBeDisabled());
+    expect(within(accounts[0]).getByRole("button")).toBeEnabled();
   });
 
   it("renders nothing when nothing is waiting", async () => {

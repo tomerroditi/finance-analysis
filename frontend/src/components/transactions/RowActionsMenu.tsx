@@ -28,7 +28,8 @@ interface RowActionsMenuProps {
  * scrolls sideways inside a clipping card and would cut an absolutely
  * positioned panel off at its edge. It carries no enter animation: a
  * transform on it would become the containing block of a dialog an entry
- * opens inside it, shrinking that dialog to the menu's footprint.
+ * opens inside it, shrinking that dialog to the menu's footprint. It sits above
+ * the dialogs' layer, since the Refunds view's cards also open in one.
  */
 export function RowActionsMenu({ children, size = "row" }: RowActionsMenuProps) {
   const { t } = useTranslation();
@@ -50,7 +51,10 @@ export function RowActionsMenu({ children, size = "row" }: RowActionsMenuProps) 
       setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      // The first Escape is the menu's; the dialog it may sit in stays open.
+      e.preventDefault();
+      setOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -89,7 +93,7 @@ export function RowActionsMenu({ children, size = "row" }: RowActionsMenuProps) 
             data-testid="row-actions-menu"
             style={style}
             onClick={(e) => e.stopPropagation()}
-            className="fixed z-40 flex flex-col overflow-hidden rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl"
+            className="fixed z-[60] flex flex-col overflow-hidden rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl"
           >
             <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
               {children(() => setOpen(false))}

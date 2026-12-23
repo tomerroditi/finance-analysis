@@ -1308,6 +1308,8 @@
     "staleNotice_one": "{{count}} account needs a sync",
     "staleNotice_other": "{{count}} accounts need a sync",
     "staleNoticeDetail": "No successful sync in over a week",
+    "staleTitle": "Accounts out of date",
+    "manageAccounts": "Manage accounts",
     "syncStale": "Sync now",
     "dismissStale": "Dismiss this reminder",
     "balanceLabel": "Balance",
