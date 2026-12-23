@@ -1,3 +1,9 @@
+## v2.25.0 (2026-12-23)
+
+### Feat
+
+- **liabilities**: fuller page, automatic pay-off and current prime rate (#498)
+
 ## v2.24.0 (2026-12-22)
 
 ### Feat
