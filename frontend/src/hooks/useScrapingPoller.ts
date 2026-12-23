@@ -176,6 +176,7 @@ export async function pollOnce(
   const live = Object.values(store.runningScrapers).filter(isLive);
   if (live.length === 0) return;
   let completed = false;
+  let failed = false;
 
   // Concurrently, not serially: with several accounts scraping at once a
   // sequential loop made each tick as slow as the sum of its requests, so
@@ -202,6 +203,7 @@ export async function pollOnce(
             completed = true;
             onFinished?.(scraper.account);
           }
+          if (newStatus === "failed") failed = true;
           store.updateStatus(scraper.process_id, {
             status: newStatus,
             error_message: res.data.error_message,
@@ -216,6 +218,9 @@ export async function pollOnce(
 
   // Once per tick however many accounts finished in it.
   if (completed) refreshAfterScrape(queryClient);
+  // A failure changes only the attempt history, which brings a dismissed sync
+  // reminder back.
+  else if (failed) void queryClient.invalidateQueries({ queryKey: qkPrefix.lastScrapes });
 }
 
 /**

@@ -25,7 +25,7 @@ function captureCredentialDeletes(transactionsDeleted = 0) {
 /** Opens the disconnect modal for the first connected account. */
 async function openDisconnectModal(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => {
-    expect(screen.getByText(/Main Account/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Main Account/i })).toBeInTheDocument();
   });
   const disconnectButtons = screen.getAllByRole("button", {
     name: /disconnect account/i,
@@ -51,7 +51,7 @@ function captureScrapeStarts() {
 async function renderWithAccounts() {
   renderWithProviders(<DataSources />);
   await waitFor(() => {
-    expect(screen.getByText(/Main Account/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Main Account/i })).toBeInTheDocument();
   });
   return screen.getByTestId("scrape-launch");
 }
@@ -61,14 +61,14 @@ describe("DataSources", () => {
     it("displays saved credentials from the API", async () => {
       renderWithProviders(<DataSources />);
       await waitFor(() => {
-        expect(screen.getByText(/Main Account/i)).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: /Main Account/i })).toBeInTheDocument();
       });
     });
 
     it("shows provider names for connected accounts", async () => {
       renderWithProviders(<DataSources />);
       await waitFor(() => {
-        expect(screen.getByText(/Hapoalim/i)).toBeInTheDocument();
+        expect(screen.getByText(/^Hapoalim$/i)).toBeInTheDocument();
       });
     });
   });
@@ -77,7 +77,7 @@ describe("DataSources", () => {
     it("displays bank balance information", async () => {
       renderWithProviders(<DataSources />);
       await waitFor(() => {
-        expect(screen.getByText(/Main Account/i)).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: /Main Account/i })).toBeInTheDocument();
       });
     });
   });
@@ -326,7 +326,7 @@ describe("DataSources", () => {
   describe("adding an account", () => {
     async function openProviderStep(user: ReturnType<typeof userEvent.setup>) {
       renderWithProviders(<DataSources />);
-      await screen.findByText(/Main Account/i);
+      await screen.findByRole("heading", { name: /Main Account/i });
       await user.click(screen.getAllByRole("button", { name: /connect account/i })[0]);
       await user.click(screen.getByRole("button", { name: /^Bank Account/ }));
       await screen.findByText("Select Provider");
@@ -383,7 +383,7 @@ describe("DataSources", () => {
       );
       const user = userEvent.setup();
       const { queryClient } = renderWithProviders(<DataSources />);
-      await screen.findByText(/Main Account/i);
+      await screen.findByRole("heading", { name: /Main Account/i });
       expect(requested).toEqual([]);
       const writes: unknown[] = [];
       queryClient.getMutationCache().subscribe((event) => {

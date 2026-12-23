@@ -26,6 +26,7 @@ function renderCard(bal: BankBalance | undefined) {
       lastScrapeDate="2026-10-10"
       balance={bal}
       scrapedToday
+      needsSync={false}
       selected={false}
       onToggleSelected={vi.fn()}
       tfaIsPending={false}

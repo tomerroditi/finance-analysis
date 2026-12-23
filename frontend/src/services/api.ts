@@ -551,6 +551,7 @@ export const scrapingApi = {
         provider: string;
         account_name: string;
         last_scrape_date: string | null;
+        last_failed_date?: string | null;
       }[]
     >("/scraping/last-scrapes"),
 };

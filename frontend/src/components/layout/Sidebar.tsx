@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../stores/appStore";
 import { transactionsApi } from "../../services/api";
-import { useStaleSourceCount } from "../../hooks/useStaleSources";
+import { useStaleSources } from "../../hooks/useStaleSources";
 import { useDemoMode } from "../../context/DemoModeContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { prefetchRoute } from "../../services/routePrefetch";
@@ -25,17 +25,19 @@ function Badge({
   variant = "sidebar",
 }: {
   count: number | null;
-  variant?: "sidebar" | "tab";
+  variant?: "sidebar" | "tab" | "inline";
 }) {
   if (count == null) return null;
-  const shape =
-    variant === "tab"
-      ? "top-0 start-full -translate-y-1/2 -ms-1 min-w-[16px] h-4 text-[9px] leading-none px-[3px] ring-2 ring-[var(--surface)]"
-      : "-top-1 -end-1 min-w-[18px] h-[18px] text-[10px] px-1";
+  const shape = {
+    tab: "absolute top-0 start-full -translate-y-1/2 -ms-1 min-w-[16px] h-4 text-[9px] leading-none px-[3px] ring-2 ring-[var(--surface)]",
+    sidebar: "absolute -top-1 -end-1 min-w-[18px] h-[18px] text-[10px] px-1",
+    // The page tabs scroll sideways, which clips anything hung off a corner.
+    inline: "min-w-[16px] h-4 text-[9px] leading-none px-[3px]",
+  }[variant];
   return (
     <span
-      data-testid={variant === "tab" ? "tab-badge" : undefined}
-      className={`absolute ${shape} flex items-center justify-center rounded-full bg-rose-500 text-white font-bold tabular-nums pointer-events-none`}
+      data-testid={variant === "sidebar" ? undefined : variant === "tab" ? "tab-badge" : "page-tab-badge"}
+      className={`${shape} flex items-center justify-center rounded-full bg-rose-500 text-white font-bold tabular-nums pointer-events-none`}
     >
       {count > 99 ? "99+" : count}
     </span>
@@ -92,7 +94,7 @@ export function Sidebar() {
   });
   const uncategorizedCount = uncategorizedData?.count ?? 0;
 
-  const staleSourceCount = useStaleSourceCount();
+  const staleSourceCount = useStaleSources().waiting.length;
 
   const getBadge = (path: string): number | null => {
     if (path === "/transactions" && uncategorizedCount > 0)
@@ -222,7 +224,7 @@ export function Sidebar() {
                 to={item.path}
                 onPointerDown={() => handlePrefetch(item.path)}
                 className={({ isActive }) =>
-                  `relative shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
+                  `flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                     isActive
                       ? "bg-[var(--primary)]/15 text-[var(--primary)]"
                       : "text-[var(--text-muted)]"
@@ -230,6 +232,7 @@ export function Sidebar() {
                 }
               >
                 {t(`sidebar.${item.key}`)}
+                <Badge count={getBadge(item.path)} variant="inline" />
               </NavLink>
             ))}
           </nav>
