@@ -170,6 +170,32 @@ class TestPairPortPropagation:
             shutil.rmtree(pair.user_dir, ignore_errors=True)
 
 
+class TestFrontendCommand:
+    """The Vite flags a shard cannot run without."""
+
+    def test_vite_keeps_its_port_and_tolerates_sibling_shards(self, monkeypatch):
+        """Each dev server is pinned to its port and skips Vite's project lock.
+
+        Vite 8.4 exits when another dev server runs in the same checkout, so
+        without `--bypass-lock` every shard after the first failed to start.
+        """
+        monkeypatch.setattr(runner, "port_is_free", lambda port: True)
+        pair = runner.Pair(1)
+        commands: list[list[str]] = []
+        monkeypatch.setattr(pair, "_spawn", lambda argv, *_: commands.append(argv))
+        monkeypatch.setattr(pair, "_await", lambda *_: None)
+        monkeypatch.setattr(pair, "_await_backend_identity", lambda *_: None)
+        try:
+            pair.assign_ports(runner.PortAllocator(8100, 5273))
+            pair.start(timeout=1)
+        finally:
+            import shutil
+
+            shutil.rmtree(pair.user_dir, ignore_errors=True)
+        assert commands[1][:3] == ["npm", "run", "dev"]
+        assert {"--strictPort", "--bypass-lock"} <= set(commands[1])
+
+
 class TestEnvPortBase:
     """Env overrides, and the bad values they must not honour."""
 
