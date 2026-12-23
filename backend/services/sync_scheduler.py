@@ -11,12 +11,16 @@ at most five minutes, and that account is retried the next day. Runs in real
 mode only: Demo Mode is a per-client header, and a background thread has no
 client.
 
+The same thread checks the Bank of Israel rate once a day, so prime-linked
+loans and savings follow a rate decision without anyone asking.
+
 Off when ``FAD_DISABLE_SYNC_SCHEDULER=1`` (the test suites set it).
 """
 
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -26,6 +30,8 @@ from backend.scraper import is_2fa_required
 logger = logging.getLogger(__name__)
 
 TICK_SECONDS = 60
+RATES_CHECK_SECONDS = 24 * 60 * 60
+RATES_RETRY_SECONDS = 60 * 60
 
 # Providers that log in without a code once a scrape has stored their
 # long-term token.
@@ -34,6 +40,7 @@ _TOKEN_PROVIDERS = {"onezero"}
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 _lock = threading.Lock()
+_next_rates_check = 0.0
 
 
 def is_enabled() -> bool:
@@ -140,9 +147,38 @@ def run_due_sync() -> int | None:
         )
 
 
+def check_rates_if_due() -> bool:
+    """Bring the interest-rate series up to date, at most once a day.
+
+    A check that could not reach the bank is tried again an hour later.
+
+    Returns
+    -------
+    bool
+        Whether a check ran.
+    """
+    global _next_rates_check
+    if time.monotonic() < _next_rates_check:
+        return False
+    # Set first, so a check that raises also waits before the next one.
+    _next_rates_check = time.monotonic() + RATES_RETRY_SECONDS
+
+    from backend.services.rates_service import RatesService
+
+    with get_db_context() as db:
+        result = RatesService(db).bring_up_to_date()
+    if result["status"] != "unavailable":
+        _next_rates_check = time.monotonic() + RATES_CHECK_SECONDS
+    return True
+
+
 def _loop() -> None:
     """Tick until stopped, surviving any single tick's failure."""
     while not _stop.wait(TICK_SECONDS):
+        try:
+            check_rates_if_due()
+        except Exception:
+            logger.exception("Interest rate check failed")
         try:
             run_due_sync()
         except Exception:

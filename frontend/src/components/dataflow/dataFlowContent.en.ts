@@ -109,7 +109,7 @@ const content: DataFlowContent = {
       sections: [
         { heading: "What It Provides", text: "The Bank of Israel key-rate series. The Israeli prime rate is that key rate + 1.5%, and it is what variable Israeli credit is quoted against." },
         { heading: "Who Consumes It", items: ["Prime-linked loans \u2014 rate = prime + per-loan spread (the spread may be negative)", "Variable-unlinked loans \u2014 re-priced every rate_reset_months at the prime of the reset date", "Prime-linked savings and deposits \u2014 same arithmetic on the investment side"] },
-        { heading: "Sync", text: "Seeded from a bundled history on first run and refreshed on demand via POST /rates/refresh. Stored in interest_rates, so amortization and compounding stay reproducible offline." },
+        { heading: "Sync", text: "Seeded from a bundled history on first run and checked against the Bank of Israel once a day. Stored in interest_rates, so amortization and compounding stay reproducible offline." },
       ],
     },
     scraper: {
@@ -443,7 +443,7 @@ const content: DataFlowContent = {
     "liab-page": {
       title: "Liabilities Page", tag: "Debt Tracking",
       sections: [
-        { heading: "Views", items: ["Liability cards with metrics", "Debt over time chart", "Amortization schedule", "Payment history"] },
+        { heading: "Views", items: ["Liability cards with metrics", "Debt over time chart", "Amortization schedule by year", "Payments by month, missing ones flagged", "Loan payments with no loan added"] },
       ],
     },
     "retire-page": {
