@@ -29,6 +29,7 @@ import type { BankBalance, CredentialAccount, SyncSchedule } from "../services/a
 import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
 
 import { useScraping } from "../hooks/useScraping";
+import { useStaleSources } from "../hooks/useStaleSources";
 import { ProviderLogo } from "../components/common/ProviderLogo";
 import { Skeleton } from "../components/common/Skeleton";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
@@ -278,6 +279,7 @@ export function DataSources() {
     queryKey: qk.scraping.syncSchedules(),
     queryFn: () => syncSchedulesApi.list().then((res) => res.data),
   });
+  const { waiting: waitingScrapes, dismissAll: dismissStaleNotice } = useStaleSources();
   const [scheduleTarget, setScheduleTarget] = useState<SyncSchedule | null>(null);
 
   const [balanceModalAccount, setBalanceModalAccount] = useState<
@@ -370,12 +372,20 @@ export function DataSources() {
         s.account_name === acc.account_name,
     );
 
-  // The accounts behind the count on the navigation's Data Sources entry.
+  // Marks the account's card, whether or not its reminder was dismissed.
   const needsSync = (acc: CredentialAccount) => {
     const last = lastScrapeOf(acc);
     return !!last && isStaleScrape(last.last_scrape_date);
   };
-  const staleAccounts = (accounts ?? []).filter(needsSync);
+  // The accounts behind the count on the navigation's Data Sources entry.
+  const staleAccounts = (accounts ?? []).filter((acc) =>
+    waitingScrapes.some(
+      (s) =>
+        s.service === acc.service &&
+        s.provider === acc.provider &&
+        s.account_name === acc.account_name,
+    ),
+  );
   const isSyncing = (acc: CredentialAccount) => {
     const status = currentScraper(acc)?.status;
     return status === "in_progress" || status === "waiting_for_2fa";
@@ -497,6 +507,15 @@ export function DataSources() {
           >
             {t("dataSources.syncStale")}
           </PendingButton>
+          <button
+            type="button"
+            onClick={dismissStaleNotice}
+            aria-label={t("dataSources.dismissStale")}
+            title={t("dataSources.dismissStale")}
+            className="-ms-1 shrink-0 rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
 

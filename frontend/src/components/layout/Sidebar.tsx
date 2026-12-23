@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../stores/appStore";
 import { transactionsApi } from "../../services/api";
-import { useStaleSourceCount } from "../../hooks/useStaleSources";
+import { useStaleSources } from "../../hooks/useStaleSources";
 import { useDemoMode } from "../../context/DemoModeContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { prefetchRoute } from "../../services/routePrefetch";
@@ -94,7 +94,7 @@ export function Sidebar() {
   });
   const uncategorizedCount = uncategorizedData?.count ?? 0;
 
-  const staleSourceCount = useStaleSourceCount();
+  const staleSourceCount = useStaleSources().waiting.length;
 
   const getBadge = (path: string): number | null => {
     if (path === "/transactions" && uncategorizedCount > 0)

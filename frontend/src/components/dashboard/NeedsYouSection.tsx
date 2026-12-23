@@ -16,7 +16,7 @@ import { analyticsApi, pendingRefundsApi, transactionsApi } from "../../services
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
 import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
-import { useStaleSourceCount } from "../../hooks/useStaleSources";
+import { useStaleSources } from "../../hooks/useStaleSources";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { useAppStore } from "../../stores/appStore";
 import { formatCurrency } from "../../utils/numberFormatting";
@@ -75,7 +75,7 @@ export function NeedsYouSection() {
 
   const { data: alertsData } = useBudgetAlerts();
   const { isDismissed } = useBudgetAlertDismissals(alertsData?.year, alertsData?.month);
-  const staleSources = useStaleSourceCount();
+  const staleSources = useStaleSources().waiting.length;
 
   const items = useMemo<NeedsYouItem[]>(() => {
     const list: NeedsYouItem[] = [];

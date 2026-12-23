@@ -31,7 +31,7 @@ interface AccountCardProps {
   balance: BankBalance | undefined;
   /** Whether this account was scraped today (gates balance entry + badge). */
   scrapedToday: boolean;
-  /** Whether this account is one the navigation badge counts as due a sync. */
+  /** Whether this account has gone over a week without a successful sync. */
   needsSync: boolean;
   /** Whether this source is picked for the toolbar's multi-source scrape. */
   selected: boolean;

@@ -217,6 +217,17 @@ test.describe("DataSources", () => {
     // The button syncs the account that needs it, and only that one.
     await notice.getByRole("button", { name: "Sync now" }).click();
     await expect.poll(() => started.map((s) => s.provider)).toEqual(["hapoalim"]);
+
+    // Dismissing it clears the navigation's count too, and a reload does not
+    // bring it back. The account itself stays marked.
+    await notice.getByRole("button", { name: "Dismiss this reminder" }).click();
+    const navLink = page.locator("aside").getByRole("link", { name: /Data Sources/ });
+    await expect(notice).toHaveCount(0);
+    await expect(navLink).not.toContainText(/\d/);
+    await page.reload();
+    await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
+    await expect(notice).toHaveCount(0);
+    await expect(navLink).not.toContainText(/\d/);
   });
 
   test("account details that fail to load say so and leave the page usable", async ({
