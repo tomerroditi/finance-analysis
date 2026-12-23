@@ -214,6 +214,7 @@ test.describe("DataSources", () => {
     ).toContainText("1");
     const notice = page.getByTestId("stale-sources-notice");
     await expect(notice).toContainText("1 account needs a sync");
+    await expect(notice).toContainText("Main Account (Hapoalim)");
     await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
 
     // The button syncs the account that needs it, and only that one.

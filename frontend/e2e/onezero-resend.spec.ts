@@ -152,7 +152,7 @@ test.describe("OneZero resend-in-place 2FA", () => {
 
     // The seeded OneZero account card must be present.
     await expect(
-      page.getByText(ONEZERO_ACCOUNT, { exact: false }),
+      page.getByRole("heading", { name: ONEZERO_ACCOUNT, exact: true }),
     ).toBeVisible();
 
     // Find the account card so we can scope locators to it — the page can

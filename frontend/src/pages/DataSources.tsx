@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { Fragment, useState, useEffect } from "react";
 import { isToday } from "date-fns";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -493,6 +493,14 @@ export function DataSources() {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-bold">
               {t("dataSources.staleNotice", { count: staleAccounts.length })}
+            </p>
+            <p className="text-xs font-semibold">
+              {staleAccounts.map((acc, i) => (
+                <Fragment key={accountKey(acc)}>
+                  {i > 0 && ", "}
+                  <bdi>{`${acc.account_name} (${humanizeProvider(acc.provider)})`}</bdi>
+                </Fragment>
+              ))}
             </p>
             <p className="text-xs text-[var(--text-muted)]">
               {t("dataSources.staleNoticeDetail")}
