@@ -1,3 +1,9 @@
+## v2.31.0 (2026-12-24)
+
+### Feat
+
+- **transactions**: add a back-to-top button to long transaction lists (#505)
+
 ## v2.30.0 (2026-12-23)
 
 ### Feat
