@@ -87,6 +87,7 @@ import { usePendingRows } from "../../hooks/usePendingRows";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { useScrollCap } from "../../hooks/useScrollCap";
 import { PageScrollEdges } from "../common/PageScrollEdges";
+import { ScrollToTopButton } from "../common/ScrollToTopButton";
 import { ForwardArrow } from "../common/ForwardArrow";
 
 function formatTransactionDate(dateStr: string): string {
@@ -1115,6 +1116,7 @@ export function RecentTransactionsFeed({
             </div>
           </div>
         )}
+        {feedCapped && <ScrollToTopButton scrollerRef={feedRef} />}
       </div>
       {feedCapped && <PageScrollEdges />}
       </div>
