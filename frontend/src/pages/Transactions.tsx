@@ -13,6 +13,7 @@ import RefundsView from "../components/transactions/RefundsView";
 import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
 import { FilterPanel } from "../components/transactions/FilterPanel";
 import { DEFAULT_FILTERS, useTransactionFilters } from "../hooks/useTransactionFilters";
+import { ScrollToTopButton } from "../components/common/ScrollToTopButton";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
@@ -380,7 +381,7 @@ export function Transactions() {
   ] as const;
 
   return (
-    <div className="relative">
+    <div className="group/page relative">
       <div className="space-y-1.5 min-w-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-2 md:gap-4 overflow-x-auto scrollbar-auto-hide pb-1">
@@ -583,6 +584,10 @@ export function Transactions() {
           )}
         </div>
       </div>
+
+      {/* Above the phone's tab bar; out of the way of the bulk actions bar,
+          which takes the same spot while rows are selected. */}
+      <ScrollToTopButton className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 group-has-[[data-testid=bulk-actions-bar]]/page:hidden" />
 
       <TagReviewQueue
         isOpen={reviewOpen && !!transactions}
