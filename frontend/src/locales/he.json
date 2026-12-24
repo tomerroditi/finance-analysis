@@ -1088,8 +1088,6 @@
       "headlineLeft": "נשארו מתוך {{budget}}",
       "headlineOver": "מעל התקציב של {{budget}}",
       "headlineNoBudget": "הוצאו",
-      "chipOnTrack": "בקצב הזה יישארו {{amount}} בסוף החודש",
-      "chipHeadingOver": "בקצב הזה תהיה חריגה של {{amount}} בסוף החודש",
       "chipCommittedOver": "החיובים שעוד צפויים גדולים ממה שנשאר",
       "recurringNudge_one": "חיוב קבוע אחד ממתין לבדיקה. אשרו אותו כדי לראות איזה חלק מהחודש קבוע.",
       "recurringNudge_two": "{{count}} חיובים קבועים ממתינים לבדיקה. אשרו אותם כדי לראות איזה חלק מהחודש קבוע.",

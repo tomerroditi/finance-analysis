@@ -155,7 +155,13 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
       <MonthHeadline overview={overview} />
 
       <div className="mt-4">
-        <CommitmentBar overview={overview} height={12} compact hideFreeInLegend />
+        {/* Free to spend differs from the headline only while bills are due. */}
+        <CommitmentBar
+          overview={overview}
+          height={12}
+          compact
+          hideFreeInLegend={!overview.is_current_month || overview.committed_remaining <= 0}
+        />
       </div>
 
       {shown.length > 0 && (

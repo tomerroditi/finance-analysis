@@ -101,9 +101,6 @@ class BudgetOverviewService(BudgetService):
             - ``free_to_spend`` — budget less spend less commitments. Negative
               when the month is already past its budget.
             - ``variable_per_day`` — variable spend over elapsed days.
-            - ``projected`` — spend plus commitments plus the variable rate for
-              the days left. ``None`` when the month is not current, because a
-              settled month has a final figure rather than a projection.
             - ``charges_due`` — the individual charges behind
               ``committed_remaining``, each ``{label, amount, expected_date}``.
             - ``projects_month_spent``, ``yearly_month_spent`` — what the month
@@ -156,11 +153,6 @@ class BudgetOverviewService(BudgetService):
         committed_remaining = float(sum(charge["amount"] for charge in charges_due))
 
         variable_per_day = variable_spent / days_elapsed if days_elapsed else 0.0
-        projected = (
-            monthly_spent + committed_remaining + variable_per_day * days_left
-            if is_current
-            else None
-        )
 
         long_envelopes = self._yearly_envelopes(
             claims, month_rows, year
@@ -204,7 +196,6 @@ class BudgetOverviewService(BudgetService):
                 monthly_budget - monthly_spent - committed_remaining, 2
             ),
             "variable_per_day": round(variable_per_day, 2),
-            "projected": None if projected is None else round(projected, 2),
             "charges_due": charges_due,
             "projects_month_spent": round(projects_month_spent, 2),
             "yearly_month_spent": round(yearly_month_spent, 2),
