@@ -1,3 +1,9 @@
+## v2.31.1 (2026-12-24)
+
+### Fix
+
+- **budget**: lead the overview with what is left today, without a pace projection (#506)
+
 ## v2.31.0 (2026-12-24)
 
 ### Feat
