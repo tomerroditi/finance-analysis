@@ -295,8 +295,6 @@ export interface BudgetOverview {
   committed_remaining: number;
   free_to_spend: number;
   variable_per_day: number;
-  /** ``null`` once the month is settled — then there is a final figure, not a projection. */
-  projected: number | null;
   charges_due: BudgetChargeDue[];
   projects_month_spent: number;
   yearly_month_spent: number;

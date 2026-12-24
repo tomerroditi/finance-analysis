@@ -494,7 +494,6 @@ export const handlers = [
       committed_remaining: 0,
       free_to_spend: 0,
       variable_per_day: 0,
-      projected: null,
       charges_due: [],
       projects_month_spent: 0,
       yearly_month_spent: 0,

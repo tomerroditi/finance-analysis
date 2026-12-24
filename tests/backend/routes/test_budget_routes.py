@@ -508,7 +508,6 @@ class TestBudgetOverviewRoute:
             "variable_spent",
             "committed_remaining",
             "free_to_spend",
-            "projected",
             "charges_due",
             "projects_month_spent",
             "yearly_month_spent",
