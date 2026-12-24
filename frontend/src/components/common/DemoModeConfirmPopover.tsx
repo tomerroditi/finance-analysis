@@ -38,7 +38,7 @@ export function DemoModeConfirmPopover({
           pending={isPending}
           type="button"
           onClick={handleConfirm}
-          className="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-white font-medium hover:bg-[var(--primary)]/90 transition-colors disabled:opacity-50"
+          className="px-4 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white font-medium hover:bg-[var(--primary)]/90 transition-colors disabled:opacity-50"
         >
           {t("emptyStates.demoConfirmEnable")}
         </PendingButton>

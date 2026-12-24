@@ -396,14 +396,14 @@ export function Investments() {
             <div className="flex items-center justify-between mb-4 md:mb-6">
               <h2 className="type-section-title flex items-center gap-2">
                 {t("investments.activeInvestments")}
-                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
                   {activeInvestments.length}
                 </span>
               </h2>
               <button
                 onClick={() => setIsAddOpen(true)}
                 disabled={Object.keys(filteredCategories).length === 0}
-                className="flex items-center gap-2 px-4 md:px-6 py-2 bg-[var(--primary)] text-white rounded-xl font-bold hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
+                className="flex items-center gap-2 px-4 md:px-6 py-2 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
                 title={
                   Object.keys(filteredCategories).length === 0
                     ? t("investments.allTagsInUse")
@@ -641,7 +641,7 @@ export function Investments() {
                     updateCloseDateMutation.mutate({ id: closeForm.investmentId!, closedDate: closeForm.date });
                   }
                 }}
-                className="flex-[2] py-3 bg-red-500 rounded-xl text-white font-bold hover:bg-red-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-3 bg-red-600 rounded-xl text-white font-bold hover:bg-red-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {closeMutation.isPending || updateCloseDateMutation.isPending
                   ? t("investments.saving")
@@ -829,7 +829,7 @@ export function Investments() {
                     data: buildInvestmentUpdatePayload(editForm),
                   })
                 }
-                className="flex-[2] py-3 bg-[var(--primary)] rounded-xl text-white font-bold hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-3 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {editMutation.isPending ? t("investments.saving") : t("common.save")}
               </PendingButton>
@@ -1059,7 +1059,7 @@ export function Investments() {
                   !newInvestment.tag
                 }
                 onClick={() => createMutation.mutate(buildInvestmentPayload(newInvestment))}
-                className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-4 bg-[var(--primary-solid)] rounded-2xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {createMutation.isPending ? t("investments.creating") : t("investments.createInvestment")}
               </PendingButton>

@@ -222,7 +222,7 @@ export function CategoryDetailPanel({
                 </div>
               ) : (
                 <h2
-                  className={`type-section-title truncate ${!isProtected ? "cursor-pointer hover:text-[var(--primary)] transition-colors" : ""}`}
+                  className={`type-section-title truncate ${!isProtected ? "cursor-pointer hover:text-[var(--primary-text)] transition-colors" : ""}`}
                   dir="auto"
                   onClick={() => {
                     if (isProtected) return;
@@ -257,7 +257,7 @@ export function CategoryDetailPanel({
                 </span>
                 <button
                   onClick={() => setIsAddTagOpen(true)}
-                  className="flex items-center gap-1 text-xs font-bold text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+                  className="flex items-center gap-1 text-xs font-bold text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
                   title={t("categories.addTag")}
                 >
                   <Plus size={12} /> {t("categories.addTag")}
@@ -306,7 +306,7 @@ export function CategoryDetailPanel({
                             className={`text-sm font-medium ${
                               isTagProtected
                                 ? "text-[var(--text-muted)]"
-                                : "text-[var(--text-muted)] cursor-pointer hover:text-[var(--primary)] transition-colors"
+                                : "text-[var(--text-muted)] cursor-pointer hover:text-[var(--primary-text)] transition-colors"
                             }`}
                             onClick={() => {
                               if (!isTagProtected) {
@@ -445,7 +445,7 @@ export function CategoryDetailPanel({
                 ).value.trim();
                 if (val) addTag(val);
               }}
-              className="flex-1 py-2 bg-[var(--primary)] rounded-xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all"
+              className="flex-1 py-2 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all"
             >
               {t("categories.addTag")}
             </button>

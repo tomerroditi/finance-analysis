@@ -229,7 +229,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                       data-testid="split-fill-leftover"
                       onClick={() => updateSplit(index, "amount", leftover)}
                       disabled={isBalanced || leftover <= 0}
-                      className="text-2xs font-bold text-[var(--primary)] whitespace-nowrap hover:underline disabled:opacity-30 disabled:no-underline disabled:cursor-not-allowed"
+                      className="text-2xs font-bold text-[var(--primary-text)] whitespace-nowrap hover:underline disabled:opacity-30 disabled:no-underline disabled:cursor-not-allowed"
                     >
                       {t("modals.split.fillLeftover")}
                     </button>
@@ -299,7 +299,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
 
           <button
             onClick={addSplit}
-            className="mt-4 flex items-center gap-2 text-[var(--primary)] hover:text-[var(--primary-dark)] text-sm font-semibold transition-all"
+            className="mt-4 flex items-center gap-2 text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] text-sm font-semibold transition-all"
           >
             <Plus size={16} /> {t("modals.split.addSplit")}
           </button>
@@ -337,7 +337,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
             <button
               onClick={handleSubmit}
               disabled={!isValid}
-              className="px-6 py-2 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all"
+              className="px-6 py-2 rounded-xl bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all"
             >
               {t(isEdit ? "common.save" : "modals.split.title")}
             </button>

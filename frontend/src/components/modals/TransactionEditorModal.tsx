@@ -321,7 +321,7 @@ export function TransactionEditorModal({
               pending={updateMutation.isPending}
               type="submit"
               disabled={noteTooLong}
-              className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
+              className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
             >
               {t("modals.transactionForm.saveChanges")}
             </PendingButton>

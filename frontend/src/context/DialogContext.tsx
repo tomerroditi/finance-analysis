@@ -248,7 +248,7 @@ function ConfirmDialog({
             className={`flex-1 px-4 py-2 rounded-xl text-sm font-semibold text-white shadow-lg transition-all ${
               isDestructive
                 ? "bg-[var(--danger)] hover:brightness-110 shadow-red-500/20"
-                : "bg-[var(--primary)] hover:bg-[var(--primary-dark)] shadow-[var(--primary)]/20"
+                : "bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] shadow-[var(--primary)]/20"
             }`}
           >
             {confirmLabel}
@@ -284,7 +284,7 @@ const VARIANT_STYLES: Record<
   },
   info: {
     ring: "ring-1 ring-[var(--primary)]/40 border-s-4 border-[var(--primary)]",
-    iconClass: "text-[var(--primary)]",
+    iconClass: "text-[var(--primary-text)]",
     Icon: Info,
   },
 };

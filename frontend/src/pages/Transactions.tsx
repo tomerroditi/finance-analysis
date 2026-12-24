@@ -193,7 +193,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                       className="p-1.5 hover:bg-[var(--surface)] rounded transition-colors"
                       title={t("tooltips.editBalance")}
                     >
-                      <DollarSign size={16} className="text-amber-500" />
+                      <DollarSign size={16} className="text-amber-400" />
                     </button>
                     <PendingButton
                       pending={deleteMutation.isPending && deleteMutation.variables === balance.account_name}
@@ -206,9 +206,9 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                         });
                         if (ok) deleteMutation.mutate(balance.account_name);
                       }}
-                      className="p-1.5 hover:bg-[var(--surface)] rounded transition-colors text-red-500"
+                      className="p-1.5 hover:bg-[var(--surface)] rounded transition-colors text-red-400"
                       title={t("tooltips.deleteEnvelope")}
-                      icon={<Trash2 size={16} className="text-red-500" />}
+                      icon={<Trash2 size={16} className="text-red-400" />}
                       spinnerSize={16}
                     />
                   </>
@@ -393,7 +393,7 @@ export function Transactions() {
                   <button
                     onClick={() => setSelectedService(value as "all" | "credit_cards" | "banks" | "cash" | "manual_investments" | "refunds")}
                     className={`px-2.5 md:px-4 py-1.5 md:py-2 rounded-lg transition-colors text-sm whitespace-nowrap ${selectedService === value
-                      ? "bg-[var(--primary)] text-white"
+                      ? "bg-[var(--primary-solid)] text-white"
                       : "bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-light)]"
                       }`}
                   >
@@ -500,14 +500,14 @@ export function Transactions() {
                       onClick={() => setPhoneFiltersOpen((open) => !open)}
                       className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
                         phoneFiltersOpen || phoneFilterCount > 0
-                          ? "border-[var(--primary)]/50 bg-[var(--primary)]/10 text-[var(--primary)]"
+                          ? "border-[var(--primary)]/50 bg-[var(--primary)]/10 text-[var(--primary-text)]"
                           : "border-[var(--surface-light)] text-[var(--text-muted)]"
                       }`}
                     >
                       <SlidersHorizontal size={14} />
                       {t("transactions.filters.title")}
                       {phoneFilterCount > 0 && (
-                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-2xs font-bold text-white">
+                        <span dir="ltr" className="rounded-full bg-[var(--primary-solid)] px-1.5 text-2xs font-bold text-white">
                           {phoneFilterCount}
                         </span>
                       )}
@@ -545,7 +545,7 @@ export function Transactions() {
                         <button
                           type="button"
                           onClick={() => setIsCreateModalOpen(true)}
-                          className="flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-semibold text-white"
+                          className="flex items-center gap-1 rounded-lg bg-[var(--primary-solid)] px-2.5 py-1.5 text-xs font-semibold text-white"
                         >
                           <Plus size={14} /> {t("common.add")}
                         </button>

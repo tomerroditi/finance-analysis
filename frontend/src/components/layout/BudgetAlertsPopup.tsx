@@ -166,7 +166,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
           </button>
           <button
             onClick={handleOpenBudget}
-            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
           >
             {t("budgetAlerts.openBudget")}
           </button>

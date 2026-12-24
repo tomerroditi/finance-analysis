@@ -159,6 +159,16 @@ test.describe("Transactions", () => {
     await page.keyboard.press("Enter");
     await expect(amount).toHaveAttribute("aria-sort", "descending");
 
+    // --- Amounts line up: every one ends at the same edge, as its header
+    // does, with two decimals. (Sorted descending, so these are income.) ---
+    const amounts = page.getByTestId("tx-amount");
+    await expect(amounts.first()).toHaveText(/\.\d{2}\D*$/);
+    const rightEdges = await amounts.evaluateAll((spans) =>
+      spans.map((span) => Math.round(span.getBoundingClientRect().right)),
+    );
+    expect(rightEdges.length).toBeGreaterThan(5);
+    expect(new Set(rightEdges).size).toBe(1);
+
     // --- The page buttons have names ---
     await page.getByRole("button", { name: "Next page" }).click();
     await expect(page.getByText(/Page\s+2\s+of/)).toBeVisible();

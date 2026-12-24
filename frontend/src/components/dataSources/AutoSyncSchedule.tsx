@@ -30,7 +30,7 @@ export function AutoSyncChip({ schedule, onEdit }: AutoSyncChipProps) {
       className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-2xs font-semibold transition-colors ${
         off
           ? "border-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--text)]"
-          : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20"
+          : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary-text)] hover:bg-[var(--primary)]/20"
       }`}
     >
       <CalendarClock size={12} />
@@ -155,7 +155,7 @@ export function SyncScheduleModal({ schedule, onClose }: SyncScheduleModalProps)
             <PendingButton
               pending={save.isPending}
               onClick={() => save.mutate()}
-              className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-sm font-semibold disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-[var(--primary-solid)] text-white text-sm font-semibold disabled:opacity-50"
             >
               {t("common.save")}
             </PendingButton>

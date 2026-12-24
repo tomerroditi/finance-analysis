@@ -185,7 +185,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
               mutation.mutate();
             }}
             disabled={!canSave}
-            className="flex-1 py-3 bg-[var(--primary)] text-white font-bold rounded-xl hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
+            className="flex-1 py-3 bg-[var(--primary-solid)] text-white font-bold rounded-xl hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
           >
             {t("common.save")}
           </PendingButton>

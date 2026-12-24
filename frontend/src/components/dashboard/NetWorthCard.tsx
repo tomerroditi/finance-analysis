@@ -384,7 +384,7 @@ export function NetWorthCard() {
                       onClick={() => setNetWorthView(key)}
                       className={`px-2 md:px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                         netWorthView === key
-                          ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                          ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                           : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
                       }`}
                     >

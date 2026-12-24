@@ -89,7 +89,7 @@ export function NoOpenDebtOverview({ loans, onAdd }: { loans: Liability[]; onAdd
         <button
           type="button"
           onClick={onAdd}
-          className="mt-4 flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-dark)]"
+          className="mt-4 flex items-center gap-2 rounded-xl bg-[var(--primary-solid)] px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-solid-hover)]"
         >
           <Plus size={18} /> {t("liabilities.addLiability")}
         </button>

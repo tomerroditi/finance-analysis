@@ -171,7 +171,7 @@ export function GoalsHistoryPanel() {
           onClick={() => setOpen((isOpen) => !isOpen)}
           aria-expanded={open}
           aria-controls={PANEL_ID}
-          className="flex items-center gap-1 whitespace-nowrap text-sm font-bold hover:text-[var(--primary)] transition-colors"
+          className="flex items-center gap-1 whitespace-nowrap text-sm font-bold hover:text-[var(--primary-text)] transition-colors"
         >
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           {t("dashboard.goals.historyTitle")}
@@ -193,7 +193,7 @@ export function GoalsHistoryPanel() {
                   aria-pressed={mode === option}
                   className={`px-2 py-1 rounded-md text-xs font-bold transition-colors ${
                     mode === option
-                      ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                      ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -216,7 +216,7 @@ export function GoalsHistoryPanel() {
                   disabled={option === 0 && !hasMoreHistory}
                   className={`px-2 py-1 rounded-md text-xs font-bold transition-colors disabled:opacity-40 ${
                     range === option
-                      ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                      ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >

@@ -297,7 +297,7 @@ const RefundsView: React.FC<RefundsViewProps> = ({ onBrowseTransactions }) => {
           <button
             type="button"
             onClick={onBrowseTransactions ?? (() => setSelectedService("all"))}
-            className="mt-4 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+            className="mt-4 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             {t("transactions.refunds.goToTransactions")}
           </button>

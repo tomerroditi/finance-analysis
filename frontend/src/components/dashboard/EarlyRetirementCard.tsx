@@ -57,7 +57,7 @@ export function EarlyRetirementCard() {
         </div>
         <button
           onClick={() => navigate("/early-retirement")}
-          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
+          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary-text)] hover:opacity-80 transition-opacity"
         >
           {t("dashboard.retirementCard.viewPlan")}
           <ViewPlanChevron size={15} />
@@ -99,7 +99,7 @@ function NoPlanState({ onSetup }: { onSetup: () => void }) {
       <p className="text-sm text-[var(--text-muted)] max-w-sm">{t("dashboard.retirementCard.noPlan")}</p>
       <button
         onClick={onSetup}
-        className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+        className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
       >
         {t("dashboard.retirementCard.setupCta")}
       </button>

@@ -272,7 +272,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("rule")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 ${
                             mobileTab === "rule"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -282,7 +282,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("matches")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
                             mobileTab === "matches"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -290,7 +290,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         {showPreviewBadge && (
                             <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                 mobileTab === "matches"
-                                    ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+                                    ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
                                     : "bg-[var(--surface-light)] text-[var(--text-muted)]"
                             }`} dir="ltr">{previewCount}</span>
                         )}
@@ -350,7 +350,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                             onClick={handleSave}
                             disabled={!category || !tag}
                             className={`flex-1 sm:flex-initial px-6 py-2.5 text-white rounded-xl font-bold transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none ${
-                                error ? "bg-red-500 hover:bg-red-600 animate-[shake_0.3s_ease-in-out]" : "bg-[var(--primary)] hover:bg-[var(--primary-dark)]"
+                                error ? "bg-red-500 hover:bg-red-600 animate-[shake_0.3s_ease-in-out]" : "bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)]"
                             }`}
                             icon={<Save size={18} />}
                             spinnerSize={18}

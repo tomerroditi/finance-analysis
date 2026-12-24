@@ -56,7 +56,7 @@ export function ConfirmationModal({
             >
                 <div className="shrink-0 px-4 md:px-6 py-4 flex items-center justify-between border-b border-[var(--surface-light)] bg-[var(--surface-light)]/20">
                     <h2 className="type-section-title text-white flex items-center gap-2">
-                        {isDestructive && <AlertTriangle size={20} className="text-red-500" />}
+                        {isDestructive && <AlertTriangle size={20} className="text-red-400" />}
                         {title}
                     </h2>
                     <button
@@ -87,7 +87,7 @@ export function ConfirmationModal({
                         }}
                         className={`flex-1 px-4 py-2 rounded-xl text-sm font-semibold text-white shadow-lg transition-all ${isDestructive
                                 ? "bg-red-500 hover:bg-red-600 shadow-red-500/20"
-                                : "bg-[var(--primary)] hover:bg-[var(--primary-dark)] shadow-[var(--primary)]/20"
+                                : "bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] shadow-[var(--primary)]/20"
                             }`}
                     >
                         {resolvedConfirmLabel}

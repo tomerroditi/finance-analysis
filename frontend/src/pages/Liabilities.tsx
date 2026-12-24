@@ -441,13 +441,13 @@ export function Liabilities() {
           <div className="flex items-center justify-between gap-3 mb-3 md:mb-4">
             <h2 className="type-section-title flex items-center gap-2">
               {t("liabilities.activeLiabilities")}
-              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
                 {activeLiabilities.length}
               </span>
             </h2>
             <button
               onClick={() => setIsAddOpen(true)}
-              className="flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm bg-[var(--primary)] text-white hover:bg-[var(--primary-dark)] shadow-lg shadow-[var(--primary)]/20"
+              className="flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm bg-[var(--primary-solid)] text-white hover:bg-[var(--primary-solid-hover)] shadow-lg shadow-[var(--primary)]/20"
             >
               <Plus size={18} /> {t("liabilities.addLiability")}
             </button>

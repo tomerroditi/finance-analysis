@@ -81,7 +81,7 @@ export function PaymentHistory({ rows, onGenerate, isGenerating }: Props) {
         <button
           type="button"
           onClick={() => setShowAll((current) => !current)}
-          className="mt-2 w-full rounded-lg py-2 text-sm font-bold text-[var(--primary)] transition-colors hover:bg-[var(--surface-light)]"
+          className="mt-2 w-full rounded-lg py-2 text-sm font-bold text-[var(--primary-text)] transition-colors hover:bg-[var(--surface-light)]"
         >
           {showAll
             ? t("liabilities.showRecentPayments")

@@ -299,7 +299,7 @@ export function AccountCard({
           ) : (
             <button
               onClick={() => onStartScrape()}
-              className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary-text)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               title={t("dataSources.scrapeThisSource")}
             >
               <PlayCircle size={20} />
@@ -338,7 +338,7 @@ export function AccountCard({
             icon={<Edit2 size={20} />}
             spinnerSize={20}
             onClick={onEdit}
-            className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary)] transition-all"
+            className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary-text)] transition-all"
             title={t("dataSources.editAccount")}
           />
           <button
@@ -346,7 +346,7 @@ export function AccountCard({
             // user must pick keep-data vs delete-data there, which a boolean
             // confirm() dialog can't express.
             onClick={onDelete}
-            className="p-2.5 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all"
+            className="p-2.5 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition-all"
             title={t("dataSources.disconnectAccount")}
           >
             <Trash2 size={20} />

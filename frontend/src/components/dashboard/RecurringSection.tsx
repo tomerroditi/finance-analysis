@@ -242,7 +242,7 @@ export function RecurringSection() {
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
+          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)]">
             <Repeat size={16} />
           </div>
           <p className="type-card-title">{t("dashboard.recurring.title")}</p>
@@ -282,7 +282,7 @@ export function RecurringSection() {
                   type="button"
                   disabled={pending.length === 0}
                   onClick={() => decideAll(pending, "confirmed")}
-                  className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
+                  className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
                 >
                   {t("dashboard.recurring.review.confirmAll")}
                 </button>

@@ -206,7 +206,7 @@ export function Settings() {
           <div className="relative flex bg-[var(--surface-light)] rounded-lg p-1" dir="ltr">
             {/* Sliding highlight - always uses left/right to avoid RTL flip */}
             <div
-              className="absolute top-1 bottom-1 w-[calc(50%-2px)] bg-[var(--primary)] rounded-md shadow-sm transition-all duration-200"
+              className="absolute top-1 bottom-1 w-[calc(50%-2px)] bg-[var(--primary-solid)] rounded-md shadow-sm transition-all duration-200"
               style={{ left: i18n.language === "en" ? "4px" : "calc(50% + 2px)" }}
             />
             {LANGUAGES.map(({ code, name }) => (
@@ -217,7 +217,7 @@ export function Settings() {
                 aria-pressed={i18n.language === code}
                 onClick={() => void i18n.changeLanguage(code)}
                 className={`relative z-10 flex-1 py-1.5 text-sm font-medium text-center rounded-md transition-colors ${
-                  i18n.language === code ? "text-white" : "text-[var(--text-muted)]"
+                  i18n.language === code ? "text-[var(--on-solid)]" : "text-[var(--text-muted)]"
                 }`}
               >
                 {name}
@@ -240,7 +240,7 @@ export function Settings() {
                 onClick={() => setTheme(option)}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors ${
                   theme === option
-                    ? "bg-[var(--primary)] text-white shadow-sm"
+                    ? "bg-[var(--primary-solid)] text-white shadow-sm"
                     : "text-[var(--text-muted)]"
                 }`}
               >
@@ -317,7 +317,7 @@ export function Settings() {
             <PendingButton
               pending={createBackupMutation.isPending}
               onClick={() => createBackupMutation.mutate()}
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity disabled:opacity-50"
             >
               {createBackupMutation.isPending
                 ? t("settings.creatingBackup")

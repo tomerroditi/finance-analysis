@@ -346,7 +346,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                   {value === opt.value && (
                     <Check
                       size={14}
-                      className="text-[var(--primary)] shrink-0"
+                      className="text-[var(--primary-text)] shrink-0"
                     />
                   )}
                 </button>
@@ -405,7 +405,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                     <button
                       type="button"
                       onClick={handleStartCreate}
-                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--primary)] hover:bg-[var(--surface-light)] transition-colors"
+                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--primary-text)] hover:bg-[var(--surface-light)] transition-colors"
                     >
                       <Plus size={14} />
                       {t("common.createNew")}

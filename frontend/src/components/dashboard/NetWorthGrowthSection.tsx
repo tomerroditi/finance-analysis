@@ -107,7 +107,7 @@ export function NetWorthGrowthSection() {
             onClick={startEditing}
             aria-label={target ? t("dashboard.goals.growth.editTarget") : undefined}
             title={target ? t("dashboard.goals.growth.editTarget") : undefined}
-            className="-my-2 -me-2 flex shrink-0 items-center gap-1.5 rounded-lg p-2 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--primary)] transition-colors"
+            className="-my-2 -me-2 flex shrink-0 items-center gap-1.5 rounded-lg p-2 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--primary-text)] transition-colors"
           >
             {/* On a narrow card the words alone leave the title its one line. */}
             <Pencil size={16} className={target ? "" : "@max-[330px]:hidden"} />

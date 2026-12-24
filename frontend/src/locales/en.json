@@ -104,6 +104,8 @@
     "retirementHint": "See when your savings could carry you, and what would bring it closer"
   },
   "sidebar": {
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
     "wealthOverview": "Overview",
     "settings": "Settings",
     "sectionToday": "Today",
@@ -221,7 +223,9 @@
     "refunds": "Refunds",
     "all": "All",
     "cashBalances": "Cash Balances",
-    "daysRemaining": "{{count}} days remaining",
+    "daysRemaining_zero": "Last day of the month",
+    "daysRemaining_one": "{{count}} day remaining",
+    "daysRemaining_other": "{{count}} days remaining",
     "noProjectBudgets": "No project budgets yet",
     "noBudgetRulesForMonth": "No budget rules for this month yet",
     "viewAllBudgetRules": "View All Budget Rules",
@@ -287,7 +291,9 @@
     "noIncomeSourceData": "No income source data available.",
     "forecast": {
       "title": "This Month",
-      "daysLeft": "{{count}} days left",
+      "daysLeft_zero": "Last day of the month",
+      "daysLeft_one": "{{count}} day left",
+      "daysLeft_other": "{{count}} days left",
       "safeToSpend": "Safe to spend",
       "perDay": "{{amount}} / day",
       "projectedEndBalance": "Projected end balance",
@@ -872,6 +878,7 @@
     "rulesCopiedFrom": "No budget rules were set for this month — copied them from {{month}}.",
     "onTrackLabel": "on track",
     "overBudgetLabel": "over budget",
+    "daysLeft_zero": "Last day of the month",
     "daysLeft_one": "{{count}} day left",
     "daysLeft_other": "{{count}} days left",
     "freshness": {

@@ -41,7 +41,7 @@ export function BudgetAlertsBell({
           <span className="text-sm font-medium">{t("budgetAlerts.title")}</span>
         )}
         {visibleCount > 0 && (
-          <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-rose-500 text-white text-2xs font-bold px-1">
+          <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-rose-600 text-white text-2xs font-bold px-1">
             {visibleCount > 99 ? "99+" : visibleCount}
           </span>
         )}

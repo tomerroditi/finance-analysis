@@ -133,7 +133,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
           </p>
           <Link
             to={budgetLink("monthly", { year, month })}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.addRule")}
@@ -153,7 +153,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
       <div className="text-end">
         <Link
           to={budgetLink("monthly", { year, month })}
-          className="text-sm font-medium text-[var(--primary)] hover:underline"
+          className="text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
         </Link>

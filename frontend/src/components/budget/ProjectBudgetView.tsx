@@ -299,7 +299,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                 setIsEditMode(false);
                 setIsProjectModalOpen(true);
               }}
-              className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+              className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
             >
               <Plus size={18} className="shrink-0" />
               {t("budget.newProject")}
@@ -329,7 +329,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                   pending={deleteMutation.isPending}
                   onClick={handleDeleteProject}
                   data-testid="project-delete"
-                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-500 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
+                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
                   icon={<Trash2 size={18} className="shrink-0" />}
                   spinnerSize={18}
                 >
@@ -408,7 +408,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                       setIsEditMode(true);
                       setIsProjectModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
                   >
                     <PenSquare size={14} />
                     {t("budget.editTotalBudget")}

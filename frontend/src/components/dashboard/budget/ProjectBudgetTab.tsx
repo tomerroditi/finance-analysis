@@ -138,7 +138,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           </p>
           <button
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.addProject")}
@@ -179,7 +179,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
       )}
       <button
         onClick={() => setIsModalOpen(true)}
-        className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--primary)] transition-colors shrink-0"
+        className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--primary-text)] transition-colors shrink-0"
         title={t("tooltips.addNewProject")}
       >
         <Plus size={16} />
@@ -210,7 +210,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           <div className="text-end">
             <Link
               to={budgetLink("projects", { project: selectedProject })}
-              className="text-sm font-medium text-[var(--primary)] hover:underline"
+              className="text-sm font-medium text-[var(--primary-text)] hover:underline"
             >
               {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
             </Link>

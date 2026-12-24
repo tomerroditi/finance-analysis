@@ -64,7 +64,7 @@ export function BulkActionsBar({
           border, so the radius has to live on a non-scrolling parent. */}
       <div className="grow min-w-0 px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center gap-3 md:gap-6 overflow-y-auto">
       <div className="flex items-center gap-2">
-        <div className="w-8 h-8 rounded-full bg-[var(--primary)] flex items-center justify-center text-sm font-bold shadow-lg shadow-[var(--primary)]/20">
+        <div className="w-8 h-8 rounded-full bg-[var(--primary-solid)] text-[var(--on-solid)] flex items-center justify-center text-sm font-bold shadow-lg shadow-[var(--primary)]/20">
           {selectedCount}
         </div>
         <span className="text-sm font-medium">{t("transactions.bulk.selected")}</span>
@@ -93,14 +93,14 @@ export function BulkActionsBar({
               <button
                 type="button"
                 onClick={() => onAmountTypeChange("expense")}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "expense" ? "bg-red-500/20 text-red-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "expense" ? "bg-red-500/20 text-red-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
               >
                 {t("transactions.bulk.expense")}
               </button>
               <button
                 type="button"
                 onClick={() => onAmountTypeChange("income")}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "income" ? "bg-emerald-500/20 text-emerald-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "income" ? "bg-emerald-500/20 text-emerald-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
               >
                 {t("transactions.bulk.income")}
               </button>

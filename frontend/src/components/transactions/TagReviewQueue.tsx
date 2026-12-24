@@ -435,7 +435,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
+              className="mt-2 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-solid-hover)]"
             >
               {t("common.done")}
             </button>
@@ -505,7 +505,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                       data-testid="tag-review-suggestion"
                       onClick={() => apply(s.category, s.tag)}
                       disabled={always && canMakeRule && !matchValid}
-                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
+                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
                     >
                       <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-2xs font-bold md:inline">
                         {i + 1}
@@ -748,7 +748,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                   type="button"
                   onClick={() => apply(category, tag)}
                   disabled={!category || !tag || ruleBlocked}
-                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:opacity-40"
                 >
                   <Check size={16} /> {t("transactions.review.apply")}
                   <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-2xs md:inline">↵</kbd>

@@ -269,7 +269,7 @@ export function EarlyRetirement() {
           </PendingButton>
           <PendingButton
             pending={save.isPending}
-            className="flex items-center gap-2 px-6 py-2.5 bg-[var(--primary)] hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-6 py-2.5 bg-[var(--primary-solid)] hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
             disabled={!plan || busy}
             onClick={() => save.mutate()}
             data-testid="fire-plan-save"

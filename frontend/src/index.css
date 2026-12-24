@@ -95,8 +95,15 @@
 
 :root {
   color-scheme: dark;
+  /* Blue has three jobs and no one shade is readable at all of them:
+     --primary draws marks (bars, dots, borders, tints), --primary-solid sits
+     under white text, --primary-text is blue text on a surface. */
   --primary: #3b82f6;
-  --primary-dark: #2563eb;
+  --primary-solid: #2563eb;
+  --primary-solid-hover: #1d4ed8;
+  --primary-text: #60a5fa;
+  --primary-text-hover: #93c5fd;
+  --on-solid: #ffffff;
   --secondary: #10b981;
   --background: #0f172a;
   --surface: #1e293b;
@@ -104,7 +111,7 @@
   --surface-light: #334155;
   --text: #f8fafc;
   --text-default: var(--text);
-  --text-muted: #94a3b8;
+  --text-muted: #a3b1c6;
   --danger: #ef4444;
   --warning: #f59e0b;
   --success: #22c55e;
@@ -114,7 +121,7 @@
    does most of the work. Three things need more:
    - Tailwind's own colour utilities are variables too (`text-emerald-400` is
      `var(--color-emerald-400)`), and the 300/400 tints were picked to read on
-     a dark surface — on white they are remapped to their 600/700 shades.
+     a dark surface — on white they are remapped to darker shades.
    - `text-white` is used both for text on a solid colour (a primary button,
      a badge) and for emphasis on a dark surface. Only the second kind flips:
      an element keeps white text when its own class list carries one of the
@@ -129,16 +136,18 @@
   --surface-light: #dbe3ee;
   --text: #0f172a;
   --text-muted: #55657c;
+  --primary-text: #1d4ed8;
+  --primary-text-hover: #1e40af;
 
-  --color-emerald-300: #047857;
-  --color-emerald-400: #059669;
-  --color-green-400: #16a34a;
-  --color-rose-300: #be123c;
-  --color-rose-400: #e11d48;
-  --color-red-300: #b91c1c;
-  --color-red-400: #dc2626;
+  --color-emerald-300: #065f46;
+  --color-emerald-400: #047857;
+  --color-green-400: #147839;
+  --color-rose-300: #9f1239;
+  --color-rose-400: #be123c;
+  --color-red-300: #991b1b;
+  --color-red-400: #b91c1c;
   --color-amber-300: #b45309;
-  --color-amber-400: #b45309;
+  --color-amber-400: #a84a08;
   --color-yellow-400: #a16207;
   --color-orange-400: #c2410c;
   --color-blue-300: #1d4ed8;
@@ -155,8 +164,8 @@
   color-scheme: light;
 }
 
-:root[data-theme="light"] .text-white:not([class~="bg-[var(--primary)]"]):not([class~="bg-rose-500"]):not([class~="bg-red-500"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
-:root[data-theme="light"] .hover\:text-white:hover:not([class~="bg-[var(--primary)]"]):not([class~="bg-rose-500"]):not([class~="bg-red-500"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
+:root[data-theme="light"] .text-white:not([class~="bg-[var(--primary-solid)]"]):not([class~="bg-rose-500"]):not([class~="bg-rose-600"]):not([class~="bg-red-500"]):not([class~="bg-red-600"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
+:root[data-theme="light"] .hover\:text-white:hover:not([class~="bg-[var(--primary-solid)]"]):not([class~="bg-rose-500"]):not([class~="bg-rose-600"]):not([class~="bg-red-500"]):not([class~="bg-red-600"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
 :root[data-theme="light"] .group:hover .group-hover\:text-white {
   color: var(--text);
 }

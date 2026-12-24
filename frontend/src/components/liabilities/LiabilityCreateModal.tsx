@@ -235,7 +235,7 @@ export function LiabilityCreateModal({
               !form.term_months
             }
             onClick={onSubmit}
-            className="flex-1 py-3 text-sm font-bold bg-[var(--primary)] text-white rounded-xl hover:bg-[var(--primary-dark)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 py-3 text-sm font-bold bg-[var(--primary-solid)] text-white rounded-xl hover:bg-[var(--primary-solid-hover)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t("common.save")}
           </PendingButton>

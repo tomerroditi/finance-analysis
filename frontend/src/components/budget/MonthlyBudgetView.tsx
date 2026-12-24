@@ -267,7 +267,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         <button
           onClick={openAddModal}
           aria-label={t("budget.addRule")}
-          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
         >
           <Plus size={18} className="shrink-0" />
           <span className="hidden sm:inline">{t("budget.addRule")}</span>
@@ -303,8 +303,9 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     (item: BudgetAnalysisItem) => !isTotalBudget(item.rule),
   );
   const daysInMonth = new Date(year, month, 0).getDate();
-  // Today counts: the last day of the month still has a day left in it.
-  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() + 1 : daysInMonth;
+  // The days after today, as the Overview and the forecast count them: their
+  // per-day figures divide by this number.
+  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() : daysInMonth;
   const isPastMonth = viewedIdx < todayIdx;
 
 
@@ -422,7 +423,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           footer={
             <button
               onClick={() => setShowTotalTransactions((v) => !v)}
-              className="text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+              className="text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
             >
               {showTotalTransactions
                 ? t("budget.hideTransactions")

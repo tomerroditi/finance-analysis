@@ -61,7 +61,7 @@ export const TransactionCollapsibleList: React.FC<
                 title={t("transactions.filters.showSplitParents")}
                 className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors ${
                   includeSplitParents
-                    ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+                    ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
                     : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
                 }`}
               >

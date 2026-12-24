@@ -37,7 +37,7 @@ export const LedgerRowAction: React.FC<{
   // control uses rather than a warning colour.
   const enabled =
     kind === "delete"
-      ? "hover:text-red-500 hover:bg-red-500/10"
+      ? "hover:text-red-400 hover:bg-red-500/10"
       : "hover:text-blue-500 hover:bg-blue-500/10";
   return (
     <PendingButton

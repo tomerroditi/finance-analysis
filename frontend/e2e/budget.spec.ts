@@ -129,7 +129,16 @@ test.describe("Budget", () => {
     // over line reads like a rule card's, with the edit pencil at its end ---
     const bar = band.getByTestId("budget-total-bar");
     const daysLeft = bar.getByTestId("days-left");
-    await expect(daysLeft).toHaveText(/\d+ days? left/);
+    // The same count the Overview shows and divides its per-day figures by:
+    // the days after today.
+    const today = new Date();
+    const daysAfterToday =
+      new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate();
+    await expect(daysLeft).toHaveText(
+      daysAfterToday === 0
+        ? "Last day of the month"
+        : `${daysAfterToday} ${daysAfterToday === 1 ? "day" : "days"} left`,
+    );
     const remainingLine = bar.getByTestId("budget-total-remaining");
     await expect(remainingLine).toHaveText(/(remaining|over)$/);
     const editTotal = bar.getByTestId("edit-total-budget");

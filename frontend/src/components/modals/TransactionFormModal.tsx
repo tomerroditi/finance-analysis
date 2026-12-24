@@ -266,14 +266,14 @@ export function TransactionFormModal({
                                         <button
                                             type="button"
                                             onClick={() => setTransactionType("expense")}
-                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "expense" ? "bg-red-500/20 text-red-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "expense" ? "bg-red-500/20 text-red-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
                                         >
                                             {t("modals.transactionForm.expense")}
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => setTransactionType("income")}
-                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "income" ? "bg-emerald-500/20 text-emerald-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "income" ? "bg-emerald-500/20 text-emerald-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
                                         >
                                             {t("modals.transactionForm.income")}
                                         </button>
@@ -363,7 +363,7 @@ export function TransactionFormModal({
                             pending={saveMutation.isPending}
                             type="submit"
                             disabled={cleanNote(formData.note).length > NOTE_MAX_LENGTH}
-                            className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
+                            className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
                         >
                             {isEditMode ? t("modals.transactionForm.saveChanges") : t("modals.transactionForm.createTransaction")}
                         </PendingButton>

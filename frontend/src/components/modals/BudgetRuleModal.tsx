@@ -196,7 +196,7 @@ export function BudgetRuleModal({
                       setSelectedTags([...(availableTags as string[])]);
                     }
                   }}
-                  className="text-xs text-[var(--primary)] hover:underline font-medium"
+                  className="text-xs text-[var(--primary-text)] hover:underline font-medium"
                 >
                   {selectedTags.length === availableTags.length
                     ? t("modals.budgetRule.deselectAll")
@@ -223,7 +223,7 @@ export function BudgetRuleModal({
                         onClick={() => handleTagToggle(tag)}
                         className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                           selectedTags.includes(tag)
-                            ? "bg-[var(--primary)] text-white shadow-sm"
+                            ? "bg-[var(--primary-solid)] text-white shadow-sm"
                             : "bg-[var(--surface-light)] text-[var(--text-muted)] hover:bg-[var(--surface-base)] border border-transparent hover:border-[var(--surface-light)]"
                         }`}
                       >
@@ -262,7 +262,7 @@ export function BudgetRuleModal({
             <PendingButton
               pending={isSubmitting}
               type="submit"
-              className="flex-1 py-3 bg-[var(--primary)] text-white font-bold rounded-xl hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
+              className="flex-1 py-3 bg-[var(--primary-solid)] text-white font-bold rounded-xl hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
             >
               {isSubmitting ? t("modals.budgetRule.saving") : t("modals.budgetRule.saveRule")}
             </PendingButton>

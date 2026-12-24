@@ -92,7 +92,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               />
             )}
             {!isEdit && !isCategoriesLoading && availableCategories.length === 0 && (
-              <p className="mt-1 text-xs text-amber-500">
+              <p className="mt-1 text-xs text-amber-400">
                 {t("modals.project.noCategoriesAvailable")}
               </p>
             )}
@@ -120,7 +120,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             <PendingButton
               pending={isSaving}
               type="submit"
-              className="flex-1 py-3 bg-[var(--primary)] text-white font-bold rounded-xl hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
+              className="flex-1 py-3 bg-[var(--primary-solid)] text-white font-bold rounded-xl hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
             >
               {isEdit ? t("modals.project.update") : t("modals.project.create")}
             </PendingButton>
