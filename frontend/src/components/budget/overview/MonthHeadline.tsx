@@ -5,7 +5,8 @@ import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
 import { monthStatus, type MonthStatus } from "./overviewStatus";
 
 const HEADLINE_TONE: Record<MonthStatus["kind"], string> = {
-  free: "text-emerald-400",
+  left: "text-emerald-400",
+  headingOver: "text-amber-400",
   closedUnder: "text-emerald-400",
   over: "text-rose-400",
   closedOver: "text-rose-400",
@@ -20,8 +21,8 @@ interface MonthHeadlineProps {
 }
 
 /**
- * The month's answer: what is left of the budget (or how far past it), and
- * where the month is heading. What was spent is the bar's legend to say.
+ * The month's answer: what is left of the budget today (or how far past it),
+ * and, in the chip, where the month is heading. What was spent is the bar's legend to say.
  *
  * Shared by the Budget page's hero and the dashboard's budget card, so the two
  * cannot lead with different numbers for the same month. One ₪ for the block,
@@ -33,7 +34,8 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
   const budget = formatAmount(overview.monthly_budget);
 
   const headlineLabel = {
-    free: t("budget.overview.headlineLeft", { budget }),
+    left: t("budget.overview.headlineLeft", { budget }),
+    headingOver: t("budget.overview.headlineLeft", { budget }),
     over: t("budget.overview.headlineOver", { budget }),
     closedUnder: t("budget.overview.headlineLeft", { budget }),
     closedOver: t("budget.overview.headlineOver", { budget }),
@@ -42,12 +44,12 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
   }[status.kind];
 
   const chip =
-    status.kind === "free"
+    status.kind === "left"
       ? {
           tone: "bg-emerald-500/15 text-emerald-400",
           text: t("budget.overview.chipOnTrack", { amount: formatAmount(status.delta) }),
         }
-      : status.kind === "over"
+      : status.kind === "over" || status.kind === "headingOver"
         ? {
             tone: "bg-rose-500/15 text-rose-400",
             text:

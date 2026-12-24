@@ -55,7 +55,7 @@ interface CommitmentBarProps {
   /** One row per segment, amounts in a column, for the narrow dashboard card. */
   compact?: boolean;
   /**
-   * Hide the "free to spend" legend entry, for a host whose headline already
+   * Hide the legend entry for what is left, for a host whose headline already
    * states that figure.
    */
   hideFreeInLegend?: boolean;
@@ -144,9 +144,12 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
       style: TRACK,
       label: t("budget.overview.freeToSpend"),
       amount: free,
-      sub: t("budget.overview.perDay", {
-        amount: formatCurrency(daysLeft > 0 ? free / daysLeft : free),
-      }),
+      sub:
+        free > 0
+          ? t("budget.overview.perDay", {
+              amount: formatCurrency(daysLeft > 0 ? free / daysLeft : free),
+            })
+          : undefined,
     });
   } else if (over > 0) {
     segments.push({

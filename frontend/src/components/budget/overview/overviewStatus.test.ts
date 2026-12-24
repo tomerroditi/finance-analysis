@@ -26,25 +26,32 @@ const base: BudgetOverview = {
 };
 
 describe("monthStatus", () => {
-  it("leads a live month with what is free", () => {
+  it("leads a live month with budget minus what was spent", () => {
     expect(monthStatus(base)).toMatchObject({
-      kind: "free",
-      amount: 5_000,
+      kind: "left",
+      amount: 6_000,
       delta: 1_000,
     });
   });
 
-  it("turns to the overspend when the projection passes the budget", () => {
+  it("keeps a projected overspend out of the headline figure", () => {
     expect(monthStatus({ ...base, projected: 11_500 })).toMatchObject({
-      kind: "over",
-      amount: 1_500,
+      kind: "headingOver",
+      amount: 6_000,
+      delta: -1_500,
     });
   });
 
-  it("reports the larger shortfall when free money is already negative", () => {
+  it("still shows what is left when unpaid bills exceed it", () => {
     expect(
-      monthStatus({ ...base, free_to_spend: -2_000, projected: 10_500 }),
-    ).toMatchObject({ kind: "over", amount: 2_000 });
+      monthStatus({ ...base, monthly_spent: 9_500, free_to_spend: -500, projected: 10_500 }),
+    ).toMatchObject({ kind: "headingOver", amount: 500 });
+  });
+
+  it("reports only the overspend that already happened", () => {
+    expect(
+      monthStatus({ ...base, monthly_spent: 10_400, free_to_spend: -1_400, projected: 13_000 }),
+    ).toMatchObject({ kind: "over", amount: 400, delta: -3_000 });
   });
 
   it("reads a settled month as closed under or over its budget", () => {

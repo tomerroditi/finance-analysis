@@ -3,14 +3,15 @@ import type { BudgetOverview } from "../../../services/api";
 /** How the month reads at a glance — what the hero card leads with. */
 export interface MonthStatus {
   /**
-   * `free` — a live month with room left; `over` — a live month already past
-   * its budget or heading there; `closedUnder` / `closedOver` — a settled
+   * `left` — a live month with budget left and on course to keep some;
+   * `headingOver` — budget still left today, but unpaid bills or the current
+   * pace will pass it; `over` — already spent past the budget; `closedUnder` / `closedOver` — a settled
    * month; `notStarted` — a month the server's calendar has not reached, which
    * has a budget and nothing to say about how it went; `noBudget` — nothing
    * to measure against.
    */
-  kind: "free" | "over" | "closedUnder" | "closedOver" | "notStarted" | "noBudget";
-  /** The headline figure, always positive. */
+  kind: "left" | "headingOver" | "over" | "closedUnder" | "closedOver" | "notStarted" | "noBudget";
+  /** The headline figure, always positive: what has happened, never a forecast. */
   amount: number;
   /** Budget minus the projected (or final) spend. Negative is an overspend. */
   delta: number;
@@ -19,10 +20,10 @@ export interface MonthStatus {
 /**
  * Reduce a month's overview to the one thing the page says first.
  *
- * A live month leads with what is still free after commitments — the figure
- * the user can act on — and turns to the overspend once that is gone or the
- * projection lands past the budget. A settled month leads with how far under
- * or over it closed.
+ * A live month leads with where it stands today: budget minus what was actually
+ * spent. Where it is heading (`delta`, unpaid bills) only picks the kind, so a
+ * projected overspend is never stated as one that already happened. A settled
+ * month leads with how far under or over it closed.
  */
 export function monthStatus(overview: BudgetOverview): MonthStatus {
   const {
@@ -52,16 +53,13 @@ export function monthStatus(overview: BudgetOverview): MonthStatus {
       delta,
     };
   }
-  if (free < 0 || delta < 0) {
-    return {
-      kind: "over",
-      amount: Math.abs(Math.min(free, delta)),
-      delta,
-    };
+  const left = budget - spent;
+  if (left < 0) {
+    return { kind: "over", amount: -left, delta };
   }
   return {
-    kind: "free",
-    amount: free,
+    kind: free < 0 || delta < 0 ? "headingOver" : "left",
+    amount: left,
     delta,
   };
 }

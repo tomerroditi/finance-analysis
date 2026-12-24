@@ -280,8 +280,12 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
             }
           />
 
-          {/* The headline already states what is free, so the legend does not. */}
-          <CommitmentBar overview={overview} height={16} hideFreeInLegend={isCurrent} />
+          {/* With no bill still due, what is free is the headline's own figure. */}
+          <CommitmentBar
+            overview={overview}
+            height={16}
+            hideFreeInLegend={isCurrent && overview.committed_remaining <= 0}
+          />
 
           {pendingRecurring > 0 && (
             <Link
