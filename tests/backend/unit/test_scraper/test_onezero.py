@@ -24,12 +24,7 @@ from scraper.utils.otp_rate_limit import (
 )
 
 
-@pytest.fixture(autouse=True)
-def reset_otp_rate_limiter():
-    """Reset the shared rate limiter so tests never leak state between runs."""
-    otp_prepare_rate_limiter.reset()
-    yield
-    otp_prepare_rate_limiter.reset()
+pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
 class TestRefreshedOtpToken:
@@ -419,13 +414,11 @@ class TestSmsProviderBlockCircuitBreaker:
 
         The failure must propagate as the original HTTPStatusError
         unchanged (not converted to OtpProviderBlockedError), and a
-        subsequent call for a *different* phone (isolating this test from
-        the pre-existing, unrelated min-interval rule) must not be
-        short-circuited by a provider block.
+        retry straight away may hit the ordinary minimum interval but not a
+        provider block.
         """
         scraper = _make_scraper()
         phone = "+15551234567"
-        other_phone = "+15557654321"
         device_ok = {"resultData": {"deviceToken": "dt"}}
 
         async def run():
@@ -439,16 +432,14 @@ class TestSmsProviderBlockCircuitBreaker:
                     ]
                 ),
             ):
-                with pytest.raises(httpx.HTTPStatusError) as exc_info:
+                with pytest.raises(httpx.HTTPStatusError):
                     await scraper._trigger_two_factor_auth(phone)
-                return exc_info.value
 
-        error = asyncio.run(run())
-        assert not isinstance(error, OtpProviderBlockedError)
+        asyncio.run(run())
 
-        # Must not raise — no block was armed for any phone number,
-        # including the one that just saw the generic 500.
-        otp_prepare_rate_limiter.check_and_record(other_phone)
+        with pytest.raises(OtpRateLimitError) as exc_info:
+            otp_prepare_rate_limiter.check_and_record(phone)
+        assert not isinstance(exc_info.value, OtpProviderBlockedError)
 
     def test_verify_error_otp_code_does_not_arm_the_block(self):
         """The 401 ErrorOtpCode (wrong code, on verify) never arms the block.

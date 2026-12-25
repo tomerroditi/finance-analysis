@@ -81,25 +81,15 @@ class TestBeinleumiConvertTransactions:
         result = _convert_transactions([_row(date="")])
         assert result == []
 
-    def test_identifier_normalized_through_int(self):
-        """Numeric references drop their leading zeros."""
-        result = _convert_transactions([_row(reference="00123")])
-        assert result[0].identifier == "123"
-
-    def test_identifier_whitespace_stripped(self):
-        """Padded references are stripped before normalization."""
-        result = _convert_transactions([_row(reference="  456  ")])
-        assert result[0].identifier == "456"
-
-    def test_non_numeric_identifier_passes_through(self):
-        """Non-numeric references are kept as-is."""
-        result = _convert_transactions([_row(reference="ref-9")])
-        assert result[0].identifier == "ref-9"
-
-    def test_empty_reference_gives_none_identifier(self):
-        """An empty reference yields identifier None."""
-        result = _convert_transactions([_row(reference="")])
-        assert result[0].identifier is None
+    @pytest.mark.parametrize(
+        ("reference", "expected"),
+        [("00123", "123"), ("  456  ", "456"), ("ref-9", "ref-9"), ("", None)],
+        ids=["leading-zeros", "padded", "not-a-number", "empty"],
+    )
+    def test_identifier_is_the_normalized_reference(self, reference, expected):
+        """Numeric references lose padding and leading zeros; others are kept."""
+        result = _convert_transactions([_row(reference=reference)])
+        assert result[0].identifier == expected
 
     def test_status_defaults_to_completed(self):
         """A row without a status key defaults to COMPLETED."""
