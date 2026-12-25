@@ -21,6 +21,7 @@ import {
   stackEnds,
   roundedStackShape,
 } from "../charts/stackedBarShape";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { ChartLegend } from "../charts/ChartLegend";
@@ -86,7 +87,7 @@ export function GoalsHistoryPanel() {
   const [isolated, setIsolated] = useState<string | null>(null);
   const [mode, setMode] = useState<HistoryMode>("monthly");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.savingsGoals.timeline(range),
     queryFn: async () => (await savingsGoalsApi.getTimeline(range)).data,
     // Nothing outside this panel reads the timeline, so a card that is never
@@ -234,6 +235,8 @@ export function GoalsHistoryPanel() {
         <div id={PANEL_ID}>
           {isLoading ? (
             <Skeleton variant="chart" className="h-40" />
+          ) : isLoadingError ? (
+            <LoadError onRetry={refetch} size="inline" />
           ) : rows.length === 0 || keys.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] py-4 text-center">
               {t("dashboard.goals.historyEmpty")}

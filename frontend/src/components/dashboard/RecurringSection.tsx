@@ -27,6 +27,7 @@ import { applyDecisions } from "./recurringOptimistic";
 import { qkPrefix } from "../../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import type { RefreshPlan } from "../../queryInvalidation";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
@@ -120,7 +121,7 @@ export function RecurringSection() {
   const [showDismissed, setShowDismissed] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.analytics.recurring(showDismissed),
     queryFn: async () => {
       const res = await analyticsApi.getRecurring(showDismissed);
@@ -257,6 +258,8 @@ export function RecurringSection() {
 
       {isLoading ? (
         <Skeleton variant="card" className="h-40" />
+      ) : isLoadingError ? (
+        <LoadError onRetry={refetch} />
       ) : isEmpty ? (
         <p className="text-[var(--text-muted)] text-sm py-6 text-center">{t("dashboard.recurring.empty")}</p>
       ) : (
