@@ -75,20 +75,13 @@ test.describe("Auto-tagging rules manager + editor", () => {
     await expect(valueInput).toBeVisible();
     await valueInput.fill("WOLT");
 
-    // Debounce in the modal is 300ms; wait for the preview query.
-    await page.waitForResponse(
-      (res) =>
-        res.url().includes("/api/tagging-rules/rules/preview") &&
-        res.request().method() === "POST",
-    );
-
     // The matches count and the rendered row count should both exceed 50,
     // proving the previous 50-row cap is gone.
     const matchesLabel = modal.getByText(/\d+\s*matches/).first();
-    await expect(matchesLabel).toBeVisible();
-    const labelText = await matchesLabel.textContent();
-    const matchCount = parseInt(labelText?.match(/(\d+)/)?.[1] ?? "0", 10);
-    expect(matchCount).toBeGreaterThan(50);
+    const readMatchCount = async () =>
+      parseInt((await matchesLabel.textContent())?.match(/(\d+)/)?.[1] ?? "0", 10);
+    await expect.poll(readMatchCount).toBeGreaterThan(50);
+    const matchCount = await readMatchCount();
 
     // The modal's preview table should render every match.
     const previewRows = modal.locator("table tbody tr");
