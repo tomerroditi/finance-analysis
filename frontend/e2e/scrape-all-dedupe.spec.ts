@@ -66,8 +66,6 @@ test.describe("Per-account scraping concurrency", () => {
     await setBankCredential(IDLE_ACCOUNT, false);
   });
 
-  // Demo Mode itself is per-page (localStorage), so it's seeded per-test
-  // here rather than alongside the beforeAll credential setup above.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
