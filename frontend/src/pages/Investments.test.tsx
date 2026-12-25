@@ -123,10 +123,10 @@ describe("Investments", () => {
     });
 
     async function openForm() {
-      const add = await screen.findByRole("button", { name: "New Investment" });
+      const add = await screen.findByRole("button", { name: "New investment" });
       await waitFor(() => expect(add).toBeEnabled());
       fireEvent.click(add);
-      return screen.findByRole("dialog", { name: "New Investment" });
+      return screen.findByRole("dialog", { name: "New investment" });
     }
 
     async function pick(dialog: HTMLElement, current: string, option: string) {
@@ -150,8 +150,8 @@ describe("Investments", () => {
       );
       renderWithProviders(<Investments />);
       const dialog = await openForm();
-      await pick(dialog, "Category Select Category", "Investments");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Tag Select Tag" }));
+      await pick(dialog, "Category Select category", "Investments");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Tag Select tag" }));
       fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
       fireEvent.change(screen.getByPlaceholderText("Enter name..."), {
         target: { value: "gold" },
@@ -176,9 +176,9 @@ describe("Investments", () => {
       renderWithProviders(<Investments />);
       const dialog = await openForm();
       fireEvent.change(nameBox(dialog), { target: { value: "World index" } });
-      await pick(dialog, "Category Select Category", "Investments");
-      await pick(dialog, "Tag Select Tag", "Index Fund");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Create Investment" }));
+      await pick(dialog, "Category Select category", "Investments");
+      await pick(dialog, "Tag Select tag", "Index Fund");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create investment" }));
       expect(await within(dialog).findByText(/already exists/)).toBeInTheDocument();
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

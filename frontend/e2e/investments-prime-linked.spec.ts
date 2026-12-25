@@ -54,22 +54,22 @@ test.describe("Investments prime-linked rate type", () => {
       // Prime-linked selected → spread input (with the stored -1.5) and
       // no flat interest-rate input.
       const modal = page.getByRole("dialog");
-      await expect(modal.getByText("Spread vs Prime (%)")).toBeVisible();
+      await expect(modal.getByText("Spread vs prime (%)")).toBeVisible();
       await expect(modal.locator('input[type="number"]')).toHaveValue("-1.5");
-      await expect(modal.getByText("Interest Rate (%)")).toHaveCount(0);
+      await expect(modal.getByText("Interest rate (%)")).toHaveCount(0);
 
       // --- a new bank deposit (Pakam) starts out following prime ---
       await page.keyboard.press("Escape");
       await expect(modal).toBeHidden();
       await expect(card.getByText("Prime-1.5%")).toBeVisible();
-      await page.getByRole("button", { name: "New Investment" }).click();
+      await page.getByRole("button", { name: "New investment" }).click();
       await modal.getByRole("button", { name: "Stocks" }).click();
-      await page.getByRole("option", { name: "Bank Deposit (Pakam)" }).click();
-      await expect(modal.getByText("Spread vs Prime (%)")).toBeVisible();
-      const rateType = modal.getByRole("button", { name: "Prime-Linked" });
+      await page.getByRole("option", { name: "Bank deposit (Pakam)" }).click();
+      await expect(modal.getByText("Spread vs prime (%)")).toBeVisible();
+      const rateType = modal.getByRole("button", { name: "Prime-linked" });
       await expect(rateType).toBeVisible();
       const typeBox = await modal
-        .getByRole("button", { name: "Bank Deposit (Pakam)" })
+        .getByRole("button", { name: "Bank deposit (Pakam)" })
         .boundingBox();
       expect((await rateType.boundingBox())?.height).toBe(typeBox?.height);
     } finally {

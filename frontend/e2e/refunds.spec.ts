@@ -375,7 +375,7 @@ test.describe("Refunds view", () => {
     const amount = dialog.getByLabel(/Amount to link/);
     await expect(amount).toBeInViewport();
     expect(Number(await amount.inputValue())).toBeGreaterThan(0);
-    await expect(dialog.getByRole("button", { name: "Link Refund" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Link refund" })).toBeEnabled();
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
     // --- closing lives in the labelled menu, and says what it does ---
@@ -412,6 +412,6 @@ test.describe("Refunds view", () => {
       `transaction-row-${closed.source_table}_${closed.source_id}`,
     );
     await expect(purchase.getByTestId("refund-closed")).toBeVisible();
-    await expect(purchase.getByTitle("Cancel Pending Refund Request")).toHaveCount(0);
+    await expect(purchase.getByTitle("Cancel pending refund request")).toHaveCount(0);
   });
 });

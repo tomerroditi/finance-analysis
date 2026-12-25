@@ -86,7 +86,7 @@ describe("Liabilities", () => {
 
       fireEvent.click(await screen.findByRole("button", { name: "Add loan: Mortgage" }));
 
-      const dialog = await screen.findByRole("dialog", { name: "Add Liability" });
+      const dialog = await screen.findByRole("dialog", { name: "Add liability" });
       expect(within(dialog).getByRole("button", { name: "Tag * Mortgage" })).toBeInTheDocument();
       expect(within(dialog).getByDisplayValue("Mortgage")).toBeInTheDocument();
     });
@@ -97,13 +97,13 @@ describe("Liabilities", () => {
       const update = vi.spyOn(liabilitiesApi, "update");
       renderWithProviders(<Liabilities />);
       fireEvent.click(await screen.findByTitle("Edit"));
-      const dialog = await screen.findByRole("dialog", { name: "Edit Liability" });
+      const dialog = await screen.findByRole("dialog", { name: "Edit liability" });
 
-      fireEvent.click(within(dialog).getByRole("button", { name: "Loan Type Fixed Rate" }));
-      fireEvent.click(await screen.findByRole("option", { name: "Prime-Linked" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Loan type Fixed rate" }));
+      fireEvent.click(await screen.findByRole("option", { name: "Prime-linked" }));
       const save = within(dialog).getByRole("button", { name: "Save" });
       expect(save).toBeDisabled();
-      fireEvent.change(within(dialog).getByLabelText("Spread vs Prime"), {
+      fireEvent.change(within(dialog).getByLabelText("Spread vs prime"), {
         target: { value: "-0.5" },
       });
       fireEvent.click(save);
@@ -121,8 +121,8 @@ describe("Liabilities", () => {
   describe("closing a loan", () => {
     it("starts from the date of its last payment", async () => {
       renderWithProviders(<Liabilities />);
-      fireEvent.click(await screen.findByTitle("Mark Paid Off"));
-      const dialog = await screen.findByRole("dialog", { name: "Mark Paid Off" });
+      fireEvent.click(await screen.findByTitle("Mark paid off"));
+      const dialog = await screen.findByRole("dialog", { name: "Mark paid off" });
 
       expect(dialog.querySelector('input[type="date"]')).toHaveValue(
         mockLiabilities[0].last_payment_date,
@@ -139,7 +139,7 @@ describe("Liabilities", () => {
       expect(await within(dialog).findByText(/1 scheduled payment has nothing on file/)).toBeInTheDocument();
       expect(within(dialog).getByText("Missing")).toBeInTheDocument();
 
-      fireEvent.click(within(dialog).getByRole("tab", { name: "Amortization Schedule" }));
+      fireEvent.click(within(dialog).getByRole("tab", { name: "Amortization schedule" }));
       expect(within(dialog).queryByText("01/02/2024")).not.toBeInTheDocument();
       fireEvent.click(within(dialog).getByRole("button", { name: "2024" }));
       expect(within(dialog).getByText("01/02/2024")).toBeInTheDocument();
@@ -166,7 +166,7 @@ describe("Liabilities", () => {
       const dialog = await screen.findByRole("dialog");
 
       expect(await within(dialog).findByTestId("load-error")).toBeInTheDocument();
-      expect(within(dialog).getByRole("button", { name: "Try Again" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Try again" })).toBeInTheDocument();
     });
   });
 
@@ -184,7 +184,7 @@ describe("Liabilities", () => {
       );
       renderWithProviders(<Liabilities />);
       fireEvent.click(await screen.findByTitle("Edit"));
-      const dialog = await screen.findByRole("dialog", { name: "Edit Liability" });
+      const dialog = await screen.findByRole("dialog", { name: "Edit liability" });
       fireEvent.change(within(dialog).getByDisplayValue("Bank Hapoalim"), {
         target: { value: "" },
       });
@@ -219,10 +219,10 @@ describe("Liabilities", () => {
     afterEach(() => vi.restoreAllMocks());
 
     async function openForm() {
-      const add = await screen.findByRole("button", { name: "Add Liability" });
+      const add = await screen.findByRole("button", { name: "Add liability" });
       await waitFor(() => expect(add).toBeEnabled());
       fireEvent.click(add);
-      return screen.findByRole("dialog", { name: "Add Liability" });
+      return screen.findByRole("dialog", { name: "Add liability" });
     }
 
     async function pickTag(dialog: HTMLElement, current: string, tag: string) {
@@ -258,7 +258,7 @@ describe("Liabilities", () => {
       await pickTag(dialog, "Tag * Select tag", "Car Loan");
 
       expect(await within(dialog).findByText(/Couldn't look up/)).toBeInTheDocument();
-      expect(within(dialog).getByText(/Principal Amount/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Principal amount/)).toBeInTheDocument();
       expect(dialog.querySelector('input[type="date"]')).toBeInTheDocument();
     });
 

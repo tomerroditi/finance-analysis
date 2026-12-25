@@ -30,6 +30,7 @@
     "tag": "תגית",
     "select": "בחר...",
     "account": "חשבון",
+    "serviceAccount": "חשבון {{service}}",
     "actions": "פעולות",
     "uncategorized": "ללא קטגוריה",
     "noMatchesFound": "לא נמצאו התאמות",

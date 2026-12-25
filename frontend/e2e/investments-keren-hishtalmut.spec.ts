@@ -64,7 +64,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
     try {
       await navigateTo(page, "/investments");
 
-      await page.getByRole("button", { name: "New Investment" }).click();
+      await page.getByRole("button", { name: "New investment" }).click();
 
       const modal = page.getByRole("dialog");
       await expect(modal).toBeVisible();
@@ -74,10 +74,10 @@ test.describe("Investments — Keren Hishtalmut", () => {
       // Category and Tag are custom SelectDropdown components whose option
       // lists render through a React portal onto document.body, so the
       // trigger button is scoped to the modal but the option itself is not.
-      await modal.getByRole("button", { name: "Select Category" }).click();
+      await modal.getByRole("button", { name: "Select category" }).click();
       await page.getByRole("option", { name: "Investments" }).click();
 
-      await modal.getByRole("button", { name: "Select Tag" }).click();
+      await modal.getByRole("button", { name: "Select tag" }).click();
       await page.getByRole("option", { name: seededTag! }).click();
 
       // Type defaults to "Stocks". Switching it to Keren Hishtalmut reveals
@@ -101,7 +101,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
       await feeInputs.nth(0).fill(DEPOSIT_FEE);
       await feeInputs.nth(1).fill(MANAGEMENT_FEE);
 
-      await modal.getByRole("button", { name: "Create Investment" }).click();
+      await modal.getByRole("button", { name: "Create investment" }).click();
       await expect(modal).not.toBeVisible();
 
       const card = page

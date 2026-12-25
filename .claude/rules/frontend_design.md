@@ -34,7 +34,7 @@ screen is not proof that a pattern is allowed.
   right edge puts units under units. This is the one place a physical class is
   right and `text-end` is wrong. Add `tabular-nums` and the same number of
   decimals down the column (`formatCurrency(x, 2, 2)`). Don't switch to
-  `font-mono` for it.
+  `font-mono` for it, or for any amount: it is for codes, versions and log text.
 
 ## Labels, buttons and forms
 
@@ -45,7 +45,9 @@ screen is not proof that a pattern is allowed.
   of buttons is a `<p>`, and the group carries `role="group"` and the name.
 - **A placeholder is an example, never the only label.** A field with no room
   for a visible label (a search box, min / max) needs an `aria-label`.
-- **Sentence case:** "Add rule", not "Add Rule". Names keep their capitals.
+- **Sentence case (test):** "Add rule", not "Add Rule". Names keep their capitals
+  ("Keren Hishtalmut", "Demo Mode"), and so does "Total Budget", a stored rule
+  name.
 - **A button names its action** ("Save rule", not "Submit"), and its text never
   wraps.
 - **Delete sits apart from Edit and Save:** at the other end of the row, or

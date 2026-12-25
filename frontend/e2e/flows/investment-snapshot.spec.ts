@@ -31,14 +31,14 @@ test.describe("Investment balance snapshot flow", () => {
     await gotoAndWait(page, "/investments");
 
     // Each active card has a circular "$" button (DollarSign icon) with
-    // title="Update Balance". Use the title attribute to avoid matching
+    // title="Update balance". Use the title attribute to avoid matching
     // the heading text inside the modal that opens.
-    const updateBtn = page.locator("button[title='Update Balance']").first();
+    const updateBtn = page.locator("button[title='Update balance']").first();
     await expect(updateBtn).toBeVisible({ timeout: 15_000 });
     await updateBtn.scrollIntoViewIfNeeded();
     await updateBtn.click();
 
-    // The Update Balance modal mounts with a heading and inputs.
+    // The Update balance modal mounts with a heading and inputs.
     const modalHeading = page.getByRole("heading", {
       name: /^update balance$/i,
     });
