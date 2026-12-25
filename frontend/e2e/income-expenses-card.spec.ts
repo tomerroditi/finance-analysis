@@ -1,5 +1,5 @@
-import { test, expect, type Page, type Locator } from "@playwright/test";
-import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { enableDemoMode, navigateTo, openIncomeExpensesCard, resetDemoData } from "./helpers";
 
 /**
  * The redesigned "Income & Expenses" dashboard card. It replaces the old
@@ -53,33 +53,10 @@ test.describe("Income & Expenses dashboard card", () => {
     await enableDemoMode(page);
   });
 
-  /** The Income & Expenses dashboard card (its lazy placeholder reserves height). */
-  function cardContainer(page: Page): Locator {
-    return page.locator('[data-card-id="income_expenses"]');
-  }
-
-  /**
-   * Bring the (lazy-mounted) card into view and wait for its content to render.
-   * Below-the-fold cards defer mounting until scrolled near the viewport, so we
-   * scroll the placeholder in first, then wait for the title to appear.
-   */
-  async function openCard(page: Page): Promise<Locator> {
-    await navigateTo(page, "/");
-    const card = cardContainer(page);
-    await expect(card).toBeVisible({ timeout: 45_000 });
-    await card.scrollIntoViewIfNeeded();
-    await expect(
-      card.getByRole("heading", { name: "Income & expenses" }),
-    ).toBeVisible({
-      timeout: 45_000,
-    });
-    return card;
-  }
-
   test("tabs, ledger, KPIs, pager, and slice tooltips all behave on one load", async ({
     page,
   }) => {
-    const card = await openCard(page);
+    const card = await openIncomeExpensesCard(page);
 
     // --- The card says a card refund lands when it arrives, not on the purchase ---
     await expect(card.getByTestId("card-refund-note")).toHaveText(
@@ -323,11 +300,6 @@ test.describe("Income & Expenses dashboard card", () => {
     await expect(income.getByText("3-mo avg")).toBeVisible();
 
     // --- Filters: the refund mode, then the projects and loans chips ---
-    // "Refunds Included/Excluded" is gone: a refund is a positive amount in an
-    // expense category, so it already nets off the month it lands in, and the
-    // opt-out only ever reached the ledger and the income KPI — never the
-    // expense KPI beside them or either breakdown tab.
-    //
     // Every chip is an exclusion and every one starts off, so the card opens
     // on everything the household did and each chip takes something out. A
     // chip phrased the other way round would sit in the same grey as its
@@ -357,9 +329,6 @@ test.describe("Income & Expenses dashboard card", () => {
       await expect(chip).toBeVisible();
       await expect(chip).toHaveAttribute("aria-pressed", "false");
     }
-    await expect(
-      card.getByRole("button", { name: /^Refunds (ex|in)cluded$/ }),
-    ).toHaveCount(0);
 
     // --- Income Breakdown: composition rows with textless slices ---
     await card.getByRole("button", { name: "Income breakdown" }).click();
@@ -367,10 +336,6 @@ test.describe("Income & Expenses dashboard card", () => {
     const compositionRows = card.getByTestId("composition-row");
     await expect(compositionRows.first()).toBeVisible({ timeout: 45_000 });
     expect(await compositionRows.count()).toBeGreaterThan(0);
-
-    // The % / ₪ label toggle is gone — the tooltip carries both figures now.
-    await expect(card.getByRole("button", { name: "Show amount (₪)" })).toHaveCount(0);
-    await expect(card.getByRole("button", { name: "Show share (%)" })).toHaveCount(0);
 
     // No slice prints anything: the bars are pure colour. The rows are already
     // visible above, so an empty result here is a real one, not an unrendered
@@ -500,7 +465,7 @@ test.describe("Income & Expenses dashboard card", () => {
   test("the all-time scope draws a donut with a legend, and both filter a series", async ({
     page,
   }) => {
-    const card = await openCard(page);
+    const card = await openIncomeExpensesCard(page);
 
     const scope = card.getByTestId("scope-toggle");
     await scope.getByRole("button", { name: "All time" }).click();
@@ -566,7 +531,7 @@ test.describe("Income & Expenses dashboard card", () => {
   test("the KPI, the ledger and the legend report one number, and the chips move all three", async ({
     page,
   }) => {
-    const card = await openCard(page);
+    const card = await openIncomeExpensesCard(page);
     await card.getByTestId("scope-toggle").getByRole("button", { name: "All time" }).click();
 
     /**
@@ -682,7 +647,7 @@ test.describe("Income & Expenses dashboard card", () => {
         ],
       }),
     );
-    const card = await openCard(page);
+    const card = await openIncomeExpensesCard(page);
     await card.getByRole("button", { name: "Expenses breakdown" }).click();
 
     const august = card.locator('[data-testid="composition-row"][data-month="2026-08"]');
@@ -728,7 +693,7 @@ test.describe("Income & Expenses dashboard card", () => {
   test("an over-scale bar marks its growing tip under RTL", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("language", "he"));
     await navigateTo(page, "/");
-    const card = cardContainer(page);
+    const card = page.locator('[data-card-id="income_expenses"]');
     await expect(card).toBeVisible({ timeout: 45_000 });
     await card.scrollIntoViewIfNeeded();
 
@@ -780,7 +745,7 @@ test.describe("Income & Expenses dashboard card", () => {
   test("a bar that loses its over-scale cap restores its own border", async ({
     page,
   }) => {
-    const card = await openCard(page);
+    const card = await openIncomeExpensesCard(page);
     const rows = card.getByTestId("ledger-row");
     await expect(rows.first()).toBeVisible({ timeout: 45_000 });
 

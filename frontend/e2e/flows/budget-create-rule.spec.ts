@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoAndWait } from "./_helpers";
-import { enableDemoMode, resetDemoData } from "../helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Creates a new monthly budget rule and verifies it appears in the list,
@@ -27,7 +26,7 @@ test.describe("Budget rule creation flow", () => {
 
   test("creates a new monthly budget rule", async ({ page }) => {
     const ruleName = `E2E Test Budget ${Date.now()}`;
-    await gotoAndWait(page, "/budget");
+    await navigateTo(page, "/budget");
     // Overview is the landing tab; "Add rule" lives on the monthly ledger.
     await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
     await expect(page.getByTestId("budget-status-band")).toBeVisible({

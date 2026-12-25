@@ -27,12 +27,6 @@ test.describe("InfoTooltip aria-label i18n", () => {
     await enableDemoMode(page);
   });
 
-  test.afterEach(async ({ page }) => {
-    if (page.url().startsWith("http")) {
-      await page.evaluate(() => localStorage.setItem("language", "en"));
-    }
-  });
-
   test("info button localizes the accessible name to Hebrew", async ({
     page,
   }) => {

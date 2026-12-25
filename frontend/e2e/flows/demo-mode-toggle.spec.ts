@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoAndWait } from "./_helpers";
-import { API_BASE, disableDemoMode, enableDemoMode, resetDemoData } from "../helpers";
+import { API_BASE, disableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Verifies Demo Mode actually swaps the database underneath the UI.
@@ -43,7 +42,7 @@ test.describe("Demo Mode toggle flow", () => {
     const before = await request.get(`${API_BASE}/testing/demo_mode_status`);
     expect((await before.json()).demo_mode).toBe(false);
 
-    await gotoAndWait(page, "/data-sources");
+    await navigateTo(page, "/data-sources");
 
     // Settings is a page of the Setup section.
     const openSettings = () => page.locator('aside a[href="/settings"]').click();
@@ -58,26 +57,12 @@ test.describe("Demo Mode toggle flow", () => {
       ).toHaveCount(0);
     });
 
-    // Toggle Demo Mode ON via the UI.
-    const toggleRow = page.getByText(/^Demo Mode$/);
-    await toggleRow.waitFor();
-    await toggleRow.click();
+    // Toggle Demo Mode ON via the UI. No reload afterwards: `beforeEach`'s init
+    // script would switch it back off, and the app must not need one.
+    await page.getByText(/^Demo Mode$/).click();
+    await expect(page.getByRole("switch", { name: "Demo Mode" })).toBeChecked();
     await page.locator('aside a[href="/data-sources"]').click();
-
-    // The click set localStorage to "1" at runtime, but the `page` still
-    // carries the init script `beforeEach` registered to force it back to
-    // "0" on every navigation (that's how it seeded the OFF start state
-    // above) — a plain `page.reload()` would silently re-arm it and undo
-    // the toggle. Re-registering via `enableDemoMode` adds a second init
-    // script that runs after the first on the same navigation, so it wins
-    // and the reload actually reloads into Demo Mode.
-    await enableDemoMode(page);
-
-    // The DemoModeContext resets queries on toggle — give it time, then
-    // reload to ensure the data sources list reflects the seeded accounts.
-    await page.waitForTimeout(1500);
-    await page.reload();
-    await page.waitForLoadState("domcontentloaded");
+    await expect(page.getByTestId("select-source").first()).toBeVisible();
 
     // Demo ON: the empty-state is gone (real demo accounts seeded).
     await expect(

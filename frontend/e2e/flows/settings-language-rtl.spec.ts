@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoAndWait } from "./_helpers";
-import { enableDemoMode, resetDemoData } from "../helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Switches the UI language between English and Hebrew via the Settings
@@ -28,7 +27,7 @@ test.describe("Settings language toggle flow", () => {
   test("switching to Hebrew flips document direction to RTL", async ({
     page,
   }) => {
-    await gotoAndWait(page, "/");
+    await navigateTo(page, "/");
 
     // Sanity: starts as LTR.
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");

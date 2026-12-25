@@ -146,16 +146,13 @@ test.describe("Paying for a budget out of a savings goal", () => {
     ).json();
     const category = Object.keys(categories).sort((a, b) => a.localeCompare(b))[0];
 
-    await page.goto("about:blank");
-    await page.goto("/");
-    await page.evaluate(() => {
-      sessionStorage.setItem("onboardingDismissedAt", String(Date.now()));
+    await page.addInitScript(() =>
       localStorage.setItem(
         "fa.dashboard.layout",
         JSON.stringify({ v: 5, order: ["goals", "budget", "recent"], hidden: [] }),
-      );
-    });
-    await page.goto("/");
+      ),
+    );
+    await navigateTo(page, "/");
 
     const row = page
       .getByTestId("goals-list")
@@ -224,11 +221,7 @@ test.describe("Paying for a budget out of a savings goal", () => {
     });
     const page = await context.newPage();
     await enableDemoMode(page);
-    await page.goto("/");
-    await page.evaluate(() =>
-      sessionStorage.setItem("onboardingDismissedAt", String(Date.now())),
-    );
-    await page.goto("/");
+    await navigateTo(page, "/");
 
     // A tap opens the goal's row; Edit is in the menu it reveals.
     const row = page.getByTestId("goals-list").locator("> div.group").first();

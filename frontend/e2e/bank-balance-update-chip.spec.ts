@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, resetDemoData } from "./helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 test.describe("Dashboard bank-balance update chip", () => {
   // Restore pristine demo data before this file runs. The `mutating`
@@ -69,11 +69,7 @@ test.describe("Dashboard bank-balance update chip", () => {
         ],
       });
     });
-    await page.goto("/");
-    await page.evaluate(() =>
-      sessionStorage.setItem("onboardingDismissedAt", String(Date.now())),
-    );
-    await page.goto("/");
+    await navigateTo(page, "/");
   });
 
   // One dashboard load covers both scenarios: the disabled stale chip and the

@@ -125,9 +125,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.locator('input[type="checkbox"]').check();
 
-    const bulkBar = page
-      .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
-      .last();
+    const bulkBar = page.getByTestId("bulk-actions-bar");
     const ruleButton = bulkBar.getByRole("button", { name: "Add to rule" });
     await expect(ruleButton).toBeVisible({ timeout: 10_000 });
     await ruleButton.click();

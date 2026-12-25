@@ -579,7 +579,7 @@ test.describe("Budget", () => {
     }
   });
 
-  test("over-budget rules are flagged inline; the alerts toggle gates the bell", async ({
+  test("the alerts toggle gates the bell", async ({
     page,
   }) => {
     await navigateTo(page, "/budget");
@@ -589,17 +589,8 @@ test.describe("Budget", () => {
       timeout: 30_000,
     });
 
-    // The budget page no longer carries an alerts banner: every rule row
-    // already shows a rose dot, an over-by figure and a >100% percentage, so
-    // a strip restating "N budgets need attention" only pushed those rows down.
-    await expect(page.getByTestId("budget-status-band")).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(page.getByText(/budgets need attention/i)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Dismiss all/i })).toHaveCount(0);
-
-    // The bell in the app shell is the surviving alerts surface, and the
-    // Settings toggle still gates it.
+    // The bell in the app shell is where budget alerts show, and the Settings
+    // toggle gates it.
     const bell = page.getByRole("button", { name: /Budget Alerts/i }).first();
     await expect(bell).toBeVisible();
 

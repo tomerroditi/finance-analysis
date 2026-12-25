@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, resetDemoData } from "./helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Customizable dashboard layout: the Settings → Dashboard tab lets users
@@ -22,13 +22,6 @@ test.describe("Dashboard layout customization", () => {
   // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-  });
-
-  test.beforeEach(async ({ page }) => {
-    // Start each test from a clean (default) layout.
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
   });
 
   // One dashboard load covers every Settings scenario that starts from
@@ -155,18 +148,17 @@ test.describe("Dashboard layout customization", () => {
   test("hidden card persists across reload and can be restored", async ({
     page,
   }) => {
-    // Current (v:4) layout so it isn't migrated; heatmap hidden explicitly.
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        "fa.dashboard.layout",
-        JSON.stringify({
-          v: 4,
-          order: ["budget", "recent", "income_expenses", "net_worth"],
-          hidden: ["heatmap"],
-        }),
-      );
-    });
-    await page.goto("/");
+    const calendarRow = page
+      .getByText("Spending calendar", { exact: true })
+      .locator("xpath=..");
+    await navigateTo(page, "/settings");
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
+    await calendarRow.getByRole("button", { name: /Hide card/i }).click();
+    await expect(calendarRow.getByRole("button", { name: /Show card/i })).toBeVisible();
+
+    await page.reload();
+    await expect(calendarRow.getByRole("button", { name: /Show card/i })).toBeVisible();
+    await page.locator('aside a[href="/"]').click();
     await expect(page.getByText(/Recent Transactions/i).first()).toBeVisible({
       timeout: 45_000,
     });
@@ -175,10 +167,7 @@ test.describe("Dashboard layout customization", () => {
     // Restore it from settings.
     await page.locator('aside a[href="/settings"]').click();
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
-    const hiddenRow = page
-      .getByText("Spending calendar", { exact: true })
-      .locator("xpath=..");
-    await hiddenRow.getByRole("button", { name: /Show card/i }).click();
+    await calendarRow.getByRole("button", { name: /Show card/i }).click();
     await page.locator('aside a[href="/"]').click();
 
     // A restored card is appended to the end of the order — below the fold,
