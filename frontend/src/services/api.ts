@@ -725,6 +725,15 @@ export interface Liability {
   insurance_loan_key?: string | null;
 }
 
+/** A payment to record on a loan. */
+export interface NewLoanPayment {
+  date: string;
+  /** Positive, in shekels. */
+  amount: number;
+  /** The scheduled payment it fills in, when it comes from the plan. */
+  payment_number?: number;
+}
+
 export const liabilitiesApi = {
   getAll: (includePaidOff = false) =>
     api.get<Liability[]>("/liabilities/", { params: { include_paid_off: includePaidOff } }),
@@ -741,8 +750,12 @@ export const liabilitiesApi = {
   getAnalysis: (id: number) => api.get(`/liabilities/${id}/analysis`),
   detectTransactions: (tag: string) =>
     api.get("/liabilities/detect-transactions", { params: { tag } }),
-  generateTransactions: (id: number) =>
-    api.post(`/liabilities/${id}/generate-transactions`),
+  addPayments: (id: number, payments: NewLoanPayment[]) =>
+    api.post(`/liabilities/${id}/payments`, { payments }),
+  updatePayment: (id: number, paymentId: number, payment: { date: string; amount: number }) =>
+    api.put(`/liabilities/${id}/payments/${paymentId}`, payment),
+  deletePayment: (id: number, paymentId: number) =>
+    api.delete(`/liabilities/${id}/payments/${paymentId}`),
 };
 
 // Interest rates API

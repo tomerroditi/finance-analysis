@@ -167,8 +167,11 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="text-amber-400 font-semibold">
-                  {formatCurrency(item.expected_amount)}
+                <span
+                  data-testid="budget-pending-refund-owed"
+                  className="text-amber-400 font-semibold"
+                >
+                  {formatCurrency(item.remaining ?? item.expected_amount)}
                 </span>
                 {item.status === "partial" && item.total_refunded !== undefined && (
                   <span className="text-xs text-emerald-400 hidden sm:inline">

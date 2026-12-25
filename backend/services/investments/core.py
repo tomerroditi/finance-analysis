@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from backend.constants.providers import Services
 from backend.errors import EntityAlreadyExistsException, ValidationException
+from backend.models.investment import SYNC_DECLINED
 from backend.repositories.insurance_account_repository import InsuranceAccountRepository
 from backend.repositories.investment_snapshots_repository import (
     InvestmentSnapshotsRepository,
@@ -348,7 +349,8 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         Reopen a previously closed investment.
 
         Its balance resolves from its snapshots and transactions again, since
-        the closing zero only exists while it is closed.
+        the closing zero only exists while it is closed. A sync will not close
+        it again until its policy holds money (see ``InsuranceSyncMixin``).
 
         Parameters
         ----------
@@ -360,7 +362,7 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         EntityNotFoundException
             If no investment with ``investment_id`` exists.
         """
-        self.investments_repo.reopen_investment(investment_id)
+        self.investments_repo.reopen_investment(investment_id, SYNC_DECLINED)
 
     def delete_investment(self, investment_id: int) -> None:
         """

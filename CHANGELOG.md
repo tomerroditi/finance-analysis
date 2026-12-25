@@ -1,3 +1,11 @@
+## v2.31.3 (2026-12-25)
+
+### Fix
+
+- **liabilities**: show the balance the fund reports for a pension loan (#518)
+- **insurance**: drop an emptied pension or study fund to zero (#516)
+- **budget**: list partly returned refunds with the pending ones (#517)
+
 ## v2.31.2 (2026-12-25)
 
 ### Refactor

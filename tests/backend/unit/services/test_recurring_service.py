@@ -531,6 +531,51 @@ class TestAnchorScore:
 
 
 
+class TestDetectStreams:
+    """The pass over every merchant, on hand-built frames."""
+
+    TODAY = pd.Timestamp("2026-06-20")
+
+    @staticmethod
+    def _frame(rows: list[tuple]) -> pd.DataFrame:
+        """Build a frame from ``(date, description, amount)`` tuples."""
+        frame = pd.DataFrame(rows, columns=["date", "description", "amount"])
+        return frame.assign(category="Bills")
+
+    def test_a_stream_is_found_among_merchants_that_are_not(self):
+        """Neighbours with too few, irregular or refunded charges change nothing."""
+        months = [f"2026-{month:02d}-05" for month in range(1, 7)]
+        rows = [(day, "Aaa Cafe", -20.0) for day in ("2026-01-02", "2026-01-03")]
+        rows += [
+            (day, "Market", -80.0)
+            for day in ("2026-01-02", "2026-01-04", "2026-03-20", "2026-04-02")
+        ]
+        rows += [(day, f"Netflix {i}", -50.0) for i, day in enumerate(months)]
+        rows += [(day, "Netflixer", -30.0) for day in months]
+        rows += [(day, "Netflixer", 30.0) for day in months]
+        rows += [("2026-02-05", None, -50.0), ("2026-03-05", "1234", -50.0)]
+
+        streams = recurring_detection.detect_streams(
+            self._frame(rows), self.TODAY, recurring_detection.OUTFLOW
+        )
+
+        assert [(s["normalized"], s["occurrences"]) for s in streams] == [("netflix", 6)]
+        assert streams[0]["first_date"] == "2026-01-05"
+        assert streams[0]["last_date"] == "2026-06-05"
+        assert streams[0]["amount"] == 50.0
+
+    def test_rows_that_all_cancel_out_give_no_streams(self):
+        """A history whose every charge was refunded the same day is empty."""
+        rows = [("2026-01-05", "Gym", -99.0), ("2026-01-05", "Gym", 99.0)]
+        for direction in (recurring_detection.OUTFLOW, recurring_detection.INFLOW):
+            assert (
+                recurring_detection.detect_streams(
+                    self._frame(rows), self.TODAY, direction
+                )
+                == []
+            )
+
+
 class TestFalsePositivesRejected:
     """Patterns the loosened old criteria accepted and the new ones do not."""
 
