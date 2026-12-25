@@ -116,20 +116,28 @@ export async function refreshInOrder(
   skip: readonly QueryKey[] = [],
   revived: ReadonlySet<Query> = new Set(),
 ): Promise<void> {
+  const under = (keys: readonly QueryKey[], query: Query) =>
+    keys.some((queryKey) => matchQuery({ queryKey }, query));
+  // Taken before the wait: a screen opened while the first pass runs mounts
+  // on its cached, pre-write data, and nothing here has fetched it.
+  const fetchedFirst = new Set(
+    client
+      .getQueryCache()
+      .findAll({ type: "active" })
+      .filter((query) => under(first, query)),
+  );
   await Promise.allSettled(
     first.map((queryKey) =>
       client.refetchQueries({ queryKey, type: "active" }, { cancelRefetch: false }),
     ),
   );
-  const under = (keys: readonly QueryKey[], query: Query) =>
-    keys.some((queryKey) => matchQuery({ queryKey }, query));
   await client.invalidateQueries(
     {
       ...rest,
       predicate: (query) =>
         // What the first pass just fetched is current; refetching it again
         // would only re-send the request the user already waited for.
-        !(query.isActive() && under(first, query)) &&
+        !fetchedFirst.has(query) &&
         (revived.has(query) || (!under(skip, query) && (rest.predicate?.(query) ?? true))),
     },
     { cancelRefetch: false },

@@ -10,11 +10,15 @@ describe("appStore", () => {
     });
   });
 
-  describe("sidebar", () => {
-    it("starts open", () => {
-      expect(useAppStore.getState().sidebarOpen).toBe(true);
+  it("starts with the sidebar open, over every service", () => {
+    // Not `getState()`, which would only read back what `beforeEach` set.
+    expect(useAppStore.getInitialState()).toMatchObject({
+      sidebarOpen: true,
+      selectedService: "all",
     });
+  });
 
+  describe("sidebar", () => {
     it("toggles closed then open", () => {
       useAppStore.getState().toggleSidebar();
       expect(useAppStore.getState().sidebarOpen).toBe(false);
@@ -25,10 +29,6 @@ describe("appStore", () => {
   });
 
   describe("service filter", () => {
-    it("defaults to all", () => {
-      expect(useAppStore.getState().selectedService).toBe("all");
-    });
-
     it("sets service filter", () => {
       useAppStore.getState().setSelectedService("credit_cards");
       expect(useAppStore.getState().selectedService).toBe("credit_cards");

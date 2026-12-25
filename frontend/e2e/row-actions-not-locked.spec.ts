@@ -14,7 +14,6 @@ import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * finishes far too quickly for the pending state to be observable at all.
  */
 test.describe("Transactions row actions during a slow write", () => {
-  // Mutating spec: the refund mark writes to the shared demo DB.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -59,7 +58,13 @@ test.describe("Transactions row actions during a slow write", () => {
     await expect.poll(() => posted).toBe(2);
     await expect(mark).toHaveCount(count - 2);
 
+    const saved: boolean[] = [];
+    page.on("response", (res) => {
+      if (res.request().method() === "POST" && res.url().includes("/api/pending-refunds")) {
+        saved.push(res.ok());
+      }
+    });
     release();
-    await expect.poll(() => posted, { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => saved, { timeout: 15_000 }).toEqual([true, true]);
   });
 });

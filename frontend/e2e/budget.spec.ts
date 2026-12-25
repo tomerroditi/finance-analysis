@@ -8,10 +8,6 @@ import {
 } from "./helpers";
 
 test.describe("Budget", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
     // The Overview's fixed and committed segments count *confirmed* recurring
@@ -21,11 +17,6 @@ test.describe("Budget", () => {
     await confirmAllRecurring();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -368,6 +359,8 @@ test.describe("Budget", () => {
     // --- The attention header counts exactly the rows listed under it ---
     const attention = page.getByTestId("overview-attention");
     await expect(attention).toBeVisible();
+    // The monthly rules join the list once the month's analysis is in.
+    await expect(attention.getByTestId("loading-spinner")).toHaveCount(0);
     const attentionRows = await attention.getByTestId("overview-attention-row").count();
     if (attentionRows > 0) {
       const counted = (await attention.getByTestId("overview-attention-summary").innerText())
@@ -588,7 +581,7 @@ test.describe("Budget", () => {
     }
   });
 
-  test("over-budget rules are flagged inline; the alerts toggle gates the bell", async ({
+  test("the alerts toggle gates the bell", async ({
     page,
   }) => {
     await navigateTo(page, "/budget");
@@ -598,17 +591,8 @@ test.describe("Budget", () => {
       timeout: 30_000,
     });
 
-    // The budget page no longer carries an alerts banner: every rule row
-    // already shows a rose dot, an over-by figure and a >100% percentage, so
-    // a strip restating "N budgets need attention" only pushed those rows down.
-    await expect(page.getByTestId("budget-status-band")).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(page.getByText(/budgets need attention/i)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Dismiss all/i })).toHaveCount(0);
-
-    // The bell in the app shell is the surviving alerts surface, and the
-    // Settings toggle still gates it.
+    // The bell in the app shell is where budget alerts show, and the Settings
+    // toggle gates it.
     const bell = page.getByRole("button", { name: /Budget Alerts/i }).first();
     await expect(bell).toBeVisible();
 

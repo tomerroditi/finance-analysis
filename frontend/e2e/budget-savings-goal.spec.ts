@@ -1,11 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
-
-/**
- * `page.request` does not run the app's axios interceptor, so direct backend
- * reads must declare Demo Mode themselves to see the database the UI shows.
- */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 interface Goal {
   id: number;
@@ -146,16 +140,13 @@ test.describe("Paying for a budget out of a savings goal", () => {
     ).json();
     const category = Object.keys(categories).sort((a, b) => a.localeCompare(b))[0];
 
-    await page.goto("about:blank");
-    await page.goto("/");
-    await page.evaluate(() => {
-      sessionStorage.setItem("onboardingDismissedAt", String(Date.now()));
+    await page.addInitScript(() =>
       localStorage.setItem(
         "fa.dashboard.layout",
         JSON.stringify({ v: 5, order: ["goals", "budget", "recent"], hidden: [] }),
-      );
-    });
-    await page.goto("/");
+      ),
+    );
+    await navigateTo(page, "/");
 
     const row = page
       .getByTestId("goals-list")
@@ -225,11 +216,7 @@ test.describe("Paying for a budget out of a savings goal", () => {
     });
     const page = await context.newPage();
     await enableDemoMode(page);
-    await page.goto("/");
-    await page.evaluate(() =>
-      sessionStorage.setItem("onboardingDismissedAt", String(Date.now())),
-    );
-    await page.goto("/");
+    await navigateTo(page, "/");
 
     // A tap opens the goal's row; Edit is in the menu it reveals.
     const row = page.getByTestId("goals-list").locator("> div.group").first();

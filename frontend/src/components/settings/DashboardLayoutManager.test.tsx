@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { renderWithProviders } from "../../test-utils";
 import { DashboardLayoutManager } from "./DashboardLayoutManager";
@@ -33,13 +33,7 @@ vi.mock("../../hooks/useDashboardLayout", async (importOriginal) => {
 });
 
 describe("DashboardLayoutManager", () => {
-  beforeEach(() => {
-    localStorage.removeItem("fa.dashboard.layout");
-  });
-
   it("renders Half width and Full width size badges for visible cards", () => {
-    // The default visible layout has budget + recent (half) and heatmap + charts
-    // (full). Each card row renders a SizeBadge showing its translated label.
     renderWithProviders(<DashboardLayoutManager />);
 
     const halfBadges = screen.getAllByText("Half width");

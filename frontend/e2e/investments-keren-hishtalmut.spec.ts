@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Creating a Keren Hishtalmut investment by hand, plus the scraped-policy
@@ -9,18 +9,12 @@ import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData }
  * read-only project runs fully parallel against a shared demo DB, and a
  * single backend write there corrupts every parallel sibling).
  *
- * The `request` fixture is Playwright's own HTTP client — it does not run
- * the app's JS, so the axios interceptor that attaches `X-FAD-Demo` from
- * localStorage never runs for it. Every call below declares the header
- * itself to read/write the same database the UI (seeded via
- * `enableDemoMode(page)`) is showing, instead of the real one.
- *
  * Demo data ships all three of the "Investments" category's tags already
  * claimed by existing investments (two manual + a corporate bond), so a
  * brand-new tag is seeded via the tagging API first, exactly what a user would
  * do from the Categories page.
  */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+
 const SEED_TAG_NAME = "E2E Manual KH Fund";
 const INVESTMENT_NAME = "E2E Manual KH Investment";
 const LIQUIDITY_DATE = "2029-01-15";

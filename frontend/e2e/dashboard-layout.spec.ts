@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, resetDemoData } from "./helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Customizable dashboard layout: the Settings → Dashboard tab lets users
@@ -7,28 +7,12 @@ import { enableDemoMode, resetDemoData } from "./helpers";
  * insights) ship hidden by default. Persistence is localStorage-backed.
  */
 test.describe("Dashboard layout customization", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-  });
-
-  test.beforeEach(async ({ page }) => {
-    // Start each test from a clean (default) layout.
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
   });
 
   // One dashboard load covers every Settings scenario that starts from
@@ -155,18 +139,17 @@ test.describe("Dashboard layout customization", () => {
   test("hidden card persists across reload and can be restored", async ({
     page,
   }) => {
-    // Current (v:4) layout so it isn't migrated; heatmap hidden explicitly.
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        "fa.dashboard.layout",
-        JSON.stringify({
-          v: 4,
-          order: ["budget", "recent", "income_expenses", "net_worth"],
-          hidden: ["heatmap"],
-        }),
-      );
-    });
-    await page.goto("/");
+    const calendarRow = page
+      .getByText("Spending calendar", { exact: true })
+      .locator("xpath=..");
+    await navigateTo(page, "/settings");
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
+    await calendarRow.getByRole("button", { name: /Hide card/i }).click();
+    await expect(calendarRow.getByRole("button", { name: /Show card/i })).toBeVisible();
+
+    await page.reload();
+    await expect(calendarRow.getByRole("button", { name: /Show card/i })).toBeVisible();
+    await page.locator('aside a[href="/"]').click();
     await expect(page.getByText(/Recent Transactions/i).first()).toBeVisible({
       timeout: 45_000,
     });
@@ -175,10 +158,7 @@ test.describe("Dashboard layout customization", () => {
     // Restore it from settings.
     await page.locator('aside a[href="/settings"]').click();
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
-    const hiddenRow = page
-      .getByText("Spending calendar", { exact: true })
-      .locator("xpath=..");
-    await hiddenRow.getByRole("button", { name: /Show card/i }).click();
+    await calendarRow.getByRole("button", { name: /Show card/i }).click();
     await page.locator('aside a[href="/"]').click();
 
     // A restored card is appended to the end of the order — below the fold,

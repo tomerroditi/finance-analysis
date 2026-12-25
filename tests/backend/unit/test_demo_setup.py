@@ -1,5 +1,6 @@
 """Unit tests for demo database preparation (``backend.demo_setup``)."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ from backend.demo_setup import (
     _install_snapshot,
     _shift_dates,
     _source_db_path,
+    prepare_demo_database,
     sync_missing_columns,
 )
 from backend.models.base import Base
@@ -645,6 +647,24 @@ class TestInstallSnapshotIsAtomic:
         assert not journal.exists()
         assert destination.read_bytes() == b"new"
 
+    def test_the_copy_is_finished_before_anyone_can_see_it(self, tmp_path):
+        """Changes the snapshot needs are made while the old file is in place."""
+        source = tmp_path / "snapshot.db"
+        source.write_bytes(b"new")
+        destination = tmp_path / "demo.db"
+        destination.write_bytes(b"old")
+        seen_meanwhile = []
+
+        def finish(path):
+            seen_meanwhile.append(destination.read_bytes())
+            with open(path, "ab") as copy:
+                copy.write(b"-finished")
+
+        _install_snapshot(str(source), str(destination), finish=finish)
+
+        assert seen_meanwhile == [b"old"]
+        assert destination.read_bytes() == b"new-finished"
+
     def test_works_when_the_destination_does_not_exist_yet(self, tmp_path):
         """First build has nothing to replace."""
         source = tmp_path / "snapshot.db"
@@ -655,6 +675,52 @@ class TestInstallSnapshotIsAtomic:
         _install_snapshot(str(source), str(destination))
 
         assert destination.read_bytes() == b"fresh"
+
+
+class TestPrepareUnderTraffic:
+    """A rebuild with requests still reading the demo database."""
+
+    @pytest.mark.skipif(
+        os.name == "nt", reason="Windows cannot replace a file while it is open"
+    )
+    def test_readers_never_meet_a_half_built_database(self, tmp_path, monkeypatch):
+        """Every read during two overlapping rebuilds finds the current schema.
+
+        The snapshot is older than the models, so a database visible before
+        its columns are added answers "no such column" — which failed the
+        requests of the page being reset, and now and then the reset itself.
+        """
+        monkeypatch.setenv("FAD_USER_DIR", str(tmp_path))
+        prepare_demo_database()
+        path = tmp_path / "demo_env" / "demo_data.db"
+        errors: list[Exception] = []
+        done = threading.Event()
+
+        def read() -> None:
+            while not done.is_set():
+                try:
+                    with contextlib.closing(sqlite3.connect(path)) as conn:
+                        conn.execute("SELECT note FROM bank_transactions").fetchall()
+                except Exception as exc:
+                    errors.append(exc)
+
+        def rebuild() -> None:
+            try:
+                prepare_demo_database()
+            except Exception as exc:
+                errors.append(exc)
+
+        readers = [threading.Thread(target=read) for _ in range(3)]
+        rebuilds = [threading.Thread(target=rebuild) for _ in range(2)]
+        for thread in readers + rebuilds:
+            thread.start()
+        for thread in rebuilds:
+            thread.join()
+        done.set()
+        for thread in readers:
+            thread.join()
+
+        assert errors == []
 
 
 class TestShiftClearingHouseData:

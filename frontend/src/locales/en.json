@@ -1605,6 +1605,7 @@
       "lumpSum": "One-time payout",
       "projectedSavings": "Total savings at retirement",
       "noCover": "None",
+      "notReported": "Not reported",
       "forecastNote": "Forecasts assume deposits continue unchanged until retirement age, in today's shekels, as published by the funds.",
       "subscriptionEnding": "Your Pension Clearing House subscription ends on {{date}} ({{count}} monthly reports left). Renew it in the clearing-house portal to keep your pension data updating.",
       "subscriptionEnding_one": "Your Pension Clearing House subscription ends on {{date}} (1 monthly report left). Renew it in the clearing-house portal to keep your pension data updating.",
@@ -1683,6 +1684,7 @@
       "cover": "What if something happens to me?",
       "coverSummary": "{{amount}} a month if you can't work",
       "coverSummaryNone": "No cover if you can't work",
+      "coverSummaryUnknown": "Cover if you can't work wasn't reported",
       "costs": "What does it cost me?",
       "costsSummary": "{{amount}} so far this year",
       "deposits": "How much goes in?",
@@ -2094,6 +2096,7 @@
       "no_living_portfolio": "No account is available to fund living costs — opening one would let the plan work.",
       "surplus_sits_in_cash": "Your monthly surplus is piling up in the checking account earning nothing. Give a portfolio a target balance so it can be invested.",
       "monthsSaved": "This would bring retirement forward by {{months}} months.",
+      "meetsGoals": "With this change, your plan meets every goal.",
       "noBenefit": "This would not bring retirement any closer."
     },
     "chart": {

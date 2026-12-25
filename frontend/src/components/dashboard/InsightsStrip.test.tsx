@@ -91,6 +91,7 @@ describe("InsightsStrip", () => {
     it("drops the recurring cards while the subscriptions panel is visible", async () => {
       hiddenCards = [];
       await renderStrip([
+        makeInsight(),
         makeInsight({
           code: "recurringToReview",
           key: "recurringToReview:2026-09",
@@ -99,9 +100,8 @@ describe("InsightsStrip", () => {
         }),
       ]);
 
-      await waitFor(() => {
-        expect(screen.queryByTestId("insight-card")).toBeNull();
-      });
+      await screen.findByText(/Food/);
+      expect(screen.getAllByTestId("insight-card")).toHaveLength(1);
     });
   });
 
@@ -235,20 +235,36 @@ describe("InsightsStrip", () => {
       expect(screen.queryByTestId("insight-undo")).toBeNull();
     });
 
+    it("holds undo while a dismissal is being saved", async () => {
+      // Undo knew only of the saved dismissals, so clicked early it brought
+      // back the card dismissed before the last one.
+      hiddenCards = ["forecast", "recurring"];
+      const food = makeInsight();
+      const transport = makeInsight({ key: "categorySpike:Transport:2026-09" });
+      await renderStrip([food, transport]);
+      const saved = { data: { key: food.key, dismissed: true } } as Awaited<
+        ReturnType<typeof analyticsApi.dismissInsight>
+      >;
+      let save!: (value: typeof saved) => void;
+      vi.spyOn(analyticsApi, "dismissInsight")
+        .mockResolvedValueOnce(saved)
+        .mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
+      vi.mocked(analyticsApi.getInsights).mockReturnValue(
+        new Promise(() => {}) as ReturnType<typeof analyticsApi.getInsights>,
+      );
+
+      fireEvent.click((await screen.findAllByTestId("insight-dismiss"))[0]);
+      const undo = await screen.findByTestId("insight-undo");
+      await waitFor(() => expect(undo).toBeEnabled());
+      fireEvent.click(await screen.findByTestId("insight-dismiss"));
+      await waitFor(() => expect(undo).toBeDisabled());
+
+      save(saved);
+      await waitFor(() => expect(undo).toBeEnabled());
+    });
+
     it("undoes each of several dismissals, most recent first", async () => {
       hiddenCards = ["forecast", "recurring"];
-      vi.spyOn(analyticsApi, "dismissInsight").mockImplementation(
-        async (key: string) =>
-          ({ data: { key, dismissed: true } }) as Awaited<
-            ReturnType<typeof analyticsApi.dismissInsight>
-          >,
-      );
-      const restore = vi.spyOn(analyticsApi, "restoreInsight").mockImplementation(
-        async (key: string) =>
-          ({ data: { key, dismissed: false } }) as Awaited<
-            ReturnType<typeof analyticsApi.restoreInsight>
-          >,
-      );
       const food = makeInsight();
       const transport = makeInsight({
         key: "categorySpike:Transport:2026-09",
@@ -258,13 +274,13 @@ describe("InsightsStrip", () => {
 
       // Every refetch reflects only what is still dismissed on the "server".
       const dismissed = new Set<string>();
-      vi.mocked(analyticsApi.dismissInsight).mockImplementation(async (key: string) => {
+      vi.spyOn(analyticsApi, "dismissInsight").mockImplementation(async (key: string) => {
         dismissed.add(key);
         return { data: { key, dismissed: true } } as Awaited<
           ReturnType<typeof analyticsApi.dismissInsight>
         >;
       });
-      restore.mockImplementation(async (key: string) => {
+      const restore = vi.spyOn(analyticsApi, "restoreInsight").mockImplementation(async (key: string) => {
         dismissed.delete(key);
         return { data: { key, dismissed: false } } as Awaited<
           ReturnType<typeof analyticsApi.restoreInsight>
@@ -281,6 +297,7 @@ describe("InsightsStrip", () => {
       await waitFor(() => expect(screen.getAllByTestId("insight-card")).toHaveLength(1));
       fireEvent.click(await screen.findByTestId("insight-dismiss"));
       await waitFor(() => expect(screen.queryByTestId("insight-card")).toBeNull());
+      await waitFor(() => expect(screen.getByTestId("insight-undo")).toBeEnabled());
 
       fireEvent.click(await screen.findByTestId("insight-undo"));
       await waitFor(() => {

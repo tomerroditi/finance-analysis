@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, navigateTo, expectPageTitle } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, expectPageTitle, navigateTo } from "./helpers";
 
 /**
  * Investments page smoke + soft-gradient chart styling.
@@ -17,11 +17,6 @@ import { enableDemoMode, navigateTo, expectPageTitle } from "./helpers";
  *   3. allocation donuts show a center total (DonutChart centerLabel).
  */
 test.describe("Investments", () => {
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll. enableDemoMode's demo/prepare call is idempotent, so this
-  // is still cheap and order-independent when sharded alongside mutating
-  // specs.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -83,12 +78,14 @@ test.describe("Investments", () => {
     // --- On a phone the card's three figures share a line ---
     const desktop = page.viewportSize()!;
     await page.setViewportSize({ width: 390, height: 844 });
-    const tops = await Promise.all(
-      ["Deposits", "Withdrawals", "CAGR"].map(
-        async (label) => (await firstCard.getByText(label, { exact: true }).boundingBox())!.y,
-      ),
-    );
-    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+    await expect(async () => {
+      const tops = await Promise.all(
+        ["Deposits", "Withdrawals", "CAGR"].map(
+          async (label) => (await firstCard.getByText(label, { exact: true }).boundingBox())!.y,
+        ),
+      );
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+    }).toPass({ timeout: 10_000 });
     await page.setViewportSize(desktop);
 
     // The gradient area fill lives in the single-series balance chart inside
@@ -168,12 +165,11 @@ test.describe("Investments", () => {
     const refusal = "An investment tagged 'Gold Bars' already exists";
     // A tag no investment uses, so the form can be opened; both answers are
     // stubbed, so nothing reaches the shared demo database.
-    await page.route("**/api/tagging/categories", async (route) => {
-      const response = await route.fetch();
-      const categories = await response.json();
-      categories.Investments = [...(categories.Investments ?? []), "Gold Bars"];
-      await route.fulfill({ response, json: categories });
-    });
+    // Read once up front: a handler still fetching when the test ends fails it.
+    const read = await page.request.get(`${API_BASE}/tagging/categories`, { headers: DEMO_HEADERS });
+    const categories = await read.json();
+    categories.Investments = [...(categories.Investments ?? []), "Gold Bars"];
+    await page.route("**/api/tagging/categories", (route) => route.fulfill({ json: categories }));
     await page.route("**/api/investments/", (route) =>
       route.request().method() === "POST"
         ? route.fulfill({ status: 409, json: { detail: refusal } })

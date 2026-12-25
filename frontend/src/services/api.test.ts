@@ -71,11 +71,12 @@ describe("api request interceptor — X-FAD-Demo-Session header", () => {
     return { current: () => observed };
   }
 
-  it("mints a sandbox id on first request and stores it", async () => {
+  it("mints a sandbox id on first request and stores it, Demo Mode off included", async () => {
     const header = captureSessionHeader();
 
     await api.get("/_test/echo-headers");
 
+    expect(localStorage.getItem(DEMO_MODE_STORAGE_KEY)).toBeNull();
     const sent = header.current();
     expect(sent).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     expect(localStorage.getItem(DEMO_SESSION_STORAGE_KEY)).toBe(sent);
@@ -102,14 +103,5 @@ describe("api request interceptor — X-FAD-Demo-Session header", () => {
 
     expect(header.current()).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
     expect(header.current()).not.toBe("../../etc/passwd");
-  });
-
-  it("sends the sandbox id even when Demo Mode is not stored as on", async () => {
-    const header = captureSessionHeader();
-
-    await api.get("/_test/echo-headers");
-
-    expect(localStorage.getItem(DEMO_MODE_STORAGE_KEY)).toBeNull();
-    expect(header.current()).not.toBeNull();
   });
 });

@@ -1,5 +1,5 @@
-import { test, expect, request, type Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
+import { test, expect, type Page } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
 
 /**
  * Rows under a budget pool explain how a refund changed its total.
@@ -47,7 +47,7 @@ test.describe("Budget — refund-netted rows", () => {
   test("the awaiting-refunds section lists partly returned refunds at what is still owed", async ({
     page,
   }) => {
-    const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
+    const ctx = await demoApi();
     const refunds = (await (await ctx.get(`${API_BASE}/pending-refunds/`)).json()) as {
       status: string;
       remaining: number;

@@ -1,24 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll } from "vitest";
 
 // Initialize i18n for all tests
 import "./src/i18n";
 import { server } from "./src/mocks/server";
 import { useScrapingStore } from "./src/stores/scrapingStore";
 import { clearEntryState } from "./src/utils/entryState";
-
-// Mock react-plotly.js globally — Plotly requires browser canvas APIs not available in happy-dom
-vi.mock("react-plotly.js", () => ({
-  __esModule: true,
-  default: (props: Record<string, unknown>) => {
-    const testId =
-      typeof props["data-testid"] === "string"
-        ? props["data-testid"]
-        : "plotly-chart";
-    return `<div data-testid="${testId}" />`;
-  },
-}));
 
 // Mock window.ResizeObserver for components that use it
 if (typeof globalThis.ResizeObserver === "undefined") {
