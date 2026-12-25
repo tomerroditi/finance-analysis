@@ -62,7 +62,7 @@ const CARDS: { name: string; path: string; card: ReactElement; insteadOf?: RegEx
 ];
 
 describe("dashboard cards whose read failed", () => {
-  it.each(CARDS)("$name says so, and recovers on Try Again", async ({ path, card, insteadOf }) => {
+  it.each(CARDS)("$name says so, and recovers on Try again", async ({ path, card, insteadOf }) => {
     let failing = true;
     server.use(
       http.get(path, () => (failing ? new HttpResponse(null, { status: 500 }) : undefined)),
@@ -105,9 +105,9 @@ describe("dashboard cards whose read failed", () => {
     expect(figure("expense")).toHaveTextContent("—");
     expect(figure("net")).toHaveTextContent("—");
 
-    fireEvent.click(screen.getByRole("button", { name: "Income Breakdown" }));
+    fireEvent.click(screen.getByRole("button", { name: "Income breakdown" }));
     expect(screen.queryByTestId("load-error")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Expenses Breakdown" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expenses breakdown" }));
     expect(screen.getByTestId("load-error")).toBeInTheDocument();
   });
 
@@ -119,10 +119,10 @@ describe("dashboard cards whose read failed", () => {
       ),
     );
     renderWithProviders(<NetWorthCard />);
-    fireEvent.click(await screen.findByRole("button", { name: "Debt Payments" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Debt payments" }));
 
     const failure = await screen.findByTestId("load-error");
-    expect(failure.parentElement).toHaveTextContent("Outstanding Debt");
+    expect(failure.parentElement).toHaveTextContent("Outstanding debt");
   });
 
   it("shows no cash figure, rather than zero, when the balances did not load", async () => {

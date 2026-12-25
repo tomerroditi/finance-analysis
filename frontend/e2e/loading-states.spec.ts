@@ -75,7 +75,7 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
   });
 
-  test("a card whose read failed says so, and 'Try Again' loads it", async ({ page }) => {
+  test("a card whose read failed says so, and 'Try again' loads it", async ({ page }) => {
     const failing = "**/api/analytics/net-worth-over-time*";
     const alsoFailing =
       /\/api\/(cash-balances|liabilities\/debt-over-time|analytics\/(recurring|expenses-by-category-over-time))/;
@@ -102,8 +102,8 @@ test.describe("Loading states", () => {
     });
     await expect(failure).toHaveCount(0);
 
-    // --- Debt Payments: the payments are drawn, the missing debt line named ---
-    await card.getByRole("button", { name: /^Debt Payments$/ }).click();
+    // --- Debt payments: the payments are drawn, the missing debt line named ---
+    await card.getByRole("button", { name: /^Debt payments$/ }).click();
     await expect(failure).toBeVisible({ timeout: 15_000 });
     await expect(card.locator(".recharts-bar-rectangle").first()).toBeVisible();
     await expect(card.locator(".recharts-line-curve")).toHaveCount(0);
@@ -122,7 +122,7 @@ test.describe("Loading states", () => {
     await expect(recurring.getByTestId("load-error")).toBeVisible({ timeout: 15_000 });
     await expect(recurring.getByText(/No recurring charges/i)).toHaveCount(0);
     await page.unroute(alsoFailing);
-    await recurring.getByRole("button", { name: "Try Again" }).click();
+    await recurring.getByRole("button", { name: "Try again" }).click();
     await expect(recurring.getByTestId("recurring-pending-item").first()).toBeVisible({
       timeout: 15_000,
     });
