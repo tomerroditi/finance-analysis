@@ -1,3 +1,9 @@
+## v2.35.1 (2026-12-25)
+
+### Fix
+
+- **deps**: bump the frontend-minor-patch group across 1 directory with 18 updates (#582)
+
 ## v2.35.0 (2026-12-25)
 
 ### Feat
