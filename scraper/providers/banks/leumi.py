@@ -85,13 +85,12 @@ def _parse_date(date_utc: str | None) -> str | None:
         The date as YYYY-MM-DD, or None when it is missing, unreadable or
         .NET's ``0001-01-01`` "no date".
     """
-    if not date_utc:
+    if not date_utc or str(date_utc).startswith("0001-"):
         return None
     try:
-        date_iso = utc_to_israel_date_str(date_utc)
+        return utc_to_israel_date_str(date_utc)
     except (ValueError, TypeError, AttributeError, OverflowError, OSError):
         return None
-    return None if date_iso.startswith("0001-") else date_iso
 
 
 def _parse_transactions_reply(reply: object) -> dict:
