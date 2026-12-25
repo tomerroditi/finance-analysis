@@ -5,6 +5,7 @@ import { Moon, Sun } from "lucide-react";
 import { useDemoMode } from "../context/DemoModeContext";
 import { useBudgetAlertSettings } from "../hooks/useBudgetAlertSettings";
 import { useConfirm, useNotify } from "../context/DialogContext";
+import { useMoneyBasis, type MoneyBasis } from "../hooks/useMoneyBasis";
 import { useTheme } from "../hooks/useTheme";
 import { useScrollCap } from "../hooks/useScrollCap";
 import { backupApi, testingApi } from "../services/api";
@@ -27,6 +28,8 @@ const LANGUAGES = [
   { code: "en", name: "English" },
   { code: "he", name: "עברית" },
 ];
+
+const MONEY_BASES: MoneyBasis[] = ["net_cost", "cash_flow"];
 
 const MIN_ALERT_PERCENT = 50;
 
@@ -125,6 +128,7 @@ export function Settings() {
     setThreshold: setAlertsThreshold,
   } = useBudgetAlertSettings();
   const { theme, setTheme } = useTheme();
+  const { basis, setBasis } = useMoneyBasis();
   const confirm = useConfirm();
   const notify = useNotify();
   const queryClient = useQueryClient();
@@ -257,6 +261,33 @@ export function Settings() {
           </div>
         </div>
           </div>
+          </section>
+          <section data-testid="settings-money-basis" className={CARD}>
+            <p className="type-label text-[var(--text-muted)] mb-2 block">{t("basis.title")}</p>
+            <div
+              role="group"
+              aria-label={t("basis.title")}
+              className="flex bg-[var(--surface-light)] rounded-lg p-1"
+            >
+              {MONEY_BASES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={basis === option}
+                  onClick={() => setBasis(option)}
+                  className={`flex-1 rounded-md py-1.5 text-sm font-medium transition-colors ${
+                    basis === option
+                      ? "bg-[var(--primary-solid)] text-white shadow-sm"
+                      : "text-[var(--text-muted)]"
+                  }`}
+                >
+                  {t(`basis.${option}`)}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-2xs text-[var(--text-muted)]" data-testid="money-basis-help">
+              {t(`basis.explain.${basis}`)}
+            </p>
           </section>
           <section data-testid="settings-demo" className={CARD}>
         {/* Demo Mode Toggle */}

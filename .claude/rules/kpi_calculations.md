@@ -162,6 +162,20 @@ hidden the same disagreement all along: the ledger billed a purchase to the
 month its *card statement* was paid, while the breakdown billed it to the
 month it was bought.
 
+**Two bases, one Settings toggle.** Both series take `basis`
+(`backend/services/cash_flow_basis.py`). `net_cost` (default) is everything
+above: purchases on the day made, refunds as the refund select says.
+`cash_flow` re-dates card rows to the day the card charged the bank
+(`billing_date`; old rows are estimated per card from `card_billing.BillingSchedule` — the card's billing day nearest that month, pushed past weekends and Israeli holidays), drops a
+charge still to come, and moves every refund (a positive row in a spending
+category, card ones included) out of the expense breakdown and into income as
+a `Refunds` source, at full price on both sides (`TransactionViews.cash_flow`); the projects chip then drops
+a project's refunds from income too (`exclude_projects` on the income
+endpoint). Neither basis ever counts the bank-side bill. The card hides the
+refund select on cash flow — every refund is income where it landed, so there is
+nothing to choose. The Data Sources page shows each card's billing day, next bill
+and paying account from the same schedule (`GET /card-billing/`).
+
 **A category can come out negative.** An unmatched refund nets against the
 category it lands in, so a month can end in credit. Anything that draws a
 category (a bar segment, a pie slice) skips those; anything that totals a

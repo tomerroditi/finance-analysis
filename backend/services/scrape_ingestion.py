@@ -124,6 +124,22 @@ def scraped_rows(
             yield account, txn, txn_date, row_id
 
 
+def _billing_date(processed_date: str | None) -> str | None:
+    """Normalise a card's reported charge date to ``YYYY-MM-DD``.
+
+    Parameters
+    ----------
+    processed_date : str or None
+        The scraper's ``processed_date``, a date or an ISO timestamp.
+
+    Returns
+    -------
+    str or None
+        The date part, or ``None`` when the card reported none.
+    """
+    return str(processed_date).split("T")[0] if processed_date else None
+
+
 def reported_bank_balance(result: "ScrapingResult") -> float | None:
     """Return what the bank says the credential's accounts hold.
 
@@ -266,27 +282,31 @@ class ScrapeIngestion:
         Returns
         -------
         pd.DataFrame
-            DataFrame with columns matching ``TransactionsTableFields``.
+            DataFrame with columns matching ``TransactionsTableFields``, and
+            ``billing_date`` for a credit card.
         """
         rows: list[dict[str, Any]] = []
         for account, txn, txn_date, row_id in scraped_rows(result):
-            rows.append(
-                {
-                    TransactionsTableFields.ID.value: row_id,
-                    TransactionsTableFields.DATE.value: txn_date,
-                    TransactionsTableFields.AMOUNT.value: txn.charged_amount,
-                    TransactionsTableFields.DESCRIPTION.value: txn.description,
-                    TransactionsTableFields.ACCOUNT_NUMBER.value: account.account_number,
-                    TransactionsTableFields.TYPE.value: txn.type.value,
-                    TransactionsTableFields.STATUS.value: txn.status.value,
-                    TransactionsTableFields.ACCOUNT_NAME.value: self.account_name,
-                    TransactionsTableFields.PROVIDER.value: self.provider_name,
-                    TransactionsTableFields.CATEGORY.value: None,
-                    TransactionsTableFields.TAG.value: None,
-                    TransactionsTableFields.SOURCE.value: self._table_name,
-                    TransactionsTableFields.SPLIT_ID.value: None,
-                }
-            )
+            row = {
+                TransactionsTableFields.ID.value: row_id,
+                TransactionsTableFields.DATE.value: txn_date,
+                TransactionsTableFields.AMOUNT.value: txn.charged_amount,
+                TransactionsTableFields.DESCRIPTION.value: txn.description,
+                TransactionsTableFields.ACCOUNT_NUMBER.value: account.account_number,
+                TransactionsTableFields.TYPE.value: txn.type.value,
+                TransactionsTableFields.STATUS.value: txn.status.value,
+                TransactionsTableFields.ACCOUNT_NAME.value: self.account_name,
+                TransactionsTableFields.PROVIDER.value: self.provider_name,
+                TransactionsTableFields.CATEGORY.value: None,
+                TransactionsTableFields.TAG.value: None,
+                TransactionsTableFields.SOURCE.value: self._table_name,
+                TransactionsTableFields.SPLIT_ID.value: None,
+            }
+            if self.service_name == Services.CREDIT_CARD.value:
+                row["billing_date"] = _billing_date(
+                    getattr(txn, "processed_date", None)
+                )
+            rows.append(row)
 
         if not rows:
             # Keep the canonical columns so an empty window can still be

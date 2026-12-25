@@ -5,6 +5,8 @@ import { TrendingUp, TrendingDown, Scale, ChevronDown, ChevronUp, Info } from "l
 import { analyticsApi, type RefundMode } from "../../services/api";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { useMoneyBasis } from "../../hooks/useMoneyBasis";
+import { InfoTooltip } from "../common/InfoTooltip";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
 import { useTranslation } from "react-i18next";
 import { formatCurrency, formatChange } from "../../utils/numberFormatting";
@@ -264,6 +266,11 @@ export function IncomeExpensesCard() {
   // It moves the loan's flows and nothing else — what a loan costs and what
   // is left on it are the Liabilities page's, from the loan's own terms.
   const [excludeLoans, setExcludeLoans] = useState(false);
+  // Set in Settings. On the cash-flow basis every refund is income on the day
+  // it arrived, so there is nothing for the refund select to choose between
+  // and it is not offered.
+  const { basis } = useMoneyBasis();
+  const cashFlow = basis === "cash_flow";
   // Draws money a split moved onto another tag back under the tag its parent
   // carries, hatched in the colour of the tag it carries now. Display only:
   // every total stays what it was.
@@ -286,6 +293,7 @@ export function IncomeExpensesCard() {
       refundMode,
       excludeProjects,
       excludeLoans,
+      basis,
     ),
     queryFn: async () =>
       (
@@ -293,6 +301,7 @@ export function IncomeExpensesCard() {
           refundMode,
           excludeProjects,
           excludeLoans,
+          basis,
         )
       ).data,
     // Every chip is part of the key, so a toggle is a *different* query with
@@ -308,9 +317,22 @@ export function IncomeExpensesCard() {
     isLoadingError: incomeFailed,
     refetch: refetchIncome,
   } = useQuery({
-    queryKey: qk.analytics.incomeBySourceOverTime(refundMode, excludeLoans),
+    // Only cash flow has a project's refunds on the income side.
+    queryKey: qk.analytics.incomeBySourceOverTime(
+      refundMode,
+      excludeLoans,
+      cashFlow && excludeProjects,
+      basis,
+    ),
     queryFn: async () =>
-      (await analyticsApi.getIncomeBySourceOverTime(refundMode, excludeLoans)).data,
+      (
+        await analyticsApi.getIncomeBySourceOverTime(
+          refundMode,
+          excludeLoans,
+          cashFlow && excludeProjects,
+          basis,
+        )
+      ).data,
     placeholderData: keepPreviousData,
   });
 
@@ -521,7 +543,17 @@ export function IncomeExpensesCard() {
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] overflow-hidden flex flex-col">
       <div className="px-3 md:px-6 pt-4 md:pt-5 flex items-center justify-between gap-2">
-        <h2 className="type-card-title">{t("dashboard.incomeAndExpenses")}</h2>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h2 className="type-card-title">{t("dashboard.incomeAndExpenses")}</h2>
+          <span data-testid="income-expenses-basis-info" className="inline-flex">
+            <InfoTooltip
+              text={`${t(`basis.explain.${basis}`)} ${t("basis.changeInSettings")}`}
+              iconSize={13}
+              width={260}
+              placement="bottom"
+            />
+          </span>
+        </div>
         <ScopeToggle scope={scope} onChange={changeScope} />
       </div>
       <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 min-h-[400px] md:h-[600px] overflow-y-auto flex flex-col">
@@ -531,9 +563,11 @@ export function IncomeExpensesCard() {
             expenses={expensesByCategoryOverTime ? expenseSummary : unread(expenseSummary)}
             net={incomeBySourceData && expensesByCategoryOverTime ? netSummary : unread(netSummary)}
           />
-          <p data-testid="card-refund-note" className="text-xs text-[var(--text-muted)] -mt-1 mb-3">
-            {t("dashboard.cardRefundNote")}
-          </p>
+          {!cashFlow && (
+            <p data-testid="card-refund-note" className="text-xs text-[var(--text-muted)] -mt-1 mb-3">
+              {t("dashboard.cardRefundNote")}
+            </p>
+          )}
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-3">
             {/* One line, scrolled rather than wrapped: the chips are a set to
@@ -545,21 +579,23 @@ export function IncomeExpensesCard() {
                   button is the select's end segment, sharing its border and
                   tint, so it reads as part of the refund setting rather than
                   one more chip in the row. */}
-              <div className="shrink-0 flex">
-                <div data-testid="refund-mode">
-                  <SelectDropdown
-                    size="sm"
-                    value={refundMode}
-                    onChange={(next) => setRefundMode(next as RefundMode)}
-                    options={REFUND_MODES.map((mode) => ({
-                      value: mode,
-                      label: t(`dashboard.refundMode.${mode}`),
-                    }))}
-                    triggerClassName={`whitespace-nowrap !text-xs font-medium !rounded-e-none ${refundTone}`}
-                  />
+              {!cashFlow && (
+                <div className="shrink-0 flex">
+                  <div data-testid="refund-mode">
+                    <SelectDropdown
+                      size="sm"
+                      value={refundMode}
+                      onChange={(next) => setRefundMode(next as RefundMode)}
+                      options={REFUND_MODES.map((mode) => ({
+                        value: mode,
+                        label: t(`dashboard.refundMode.${mode}`),
+                      }))}
+                      triggerClassName={`whitespace-nowrap !text-xs font-medium !rounded-e-none ${refundTone}`}
+                    />
+                  </div>
+                  <RefundModeInfo mode={refundMode} tone={refundTone} />
                 </div>
-                <RefundModeInfo mode={refundMode} tone={refundTone} />
-              </div>
+              )}
               <FilterChip
                 active={excludeProjects}
                 onToggle={() => setExcludeProjects(!excludeProjects)}

@@ -9,6 +9,7 @@ describe("Settings", () => {
   afterEach(async () => {
     window.localStorage.removeItem("fa.budgetAlerts.enabled");
     window.localStorage.removeItem("fa.budgetAlerts.threshold");
+    window.localStorage.removeItem("fa.moneyBasis");
     await i18n.changeLanguage("en");
   });
 
@@ -25,6 +26,18 @@ describe("Settings", () => {
 
     expect(alerts).not.toBeChecked();
     expect(screen.queryByLabelText(/alert threshold/i)).not.toBeInTheDocument();
+  });
+
+  it("switches how money is counted and says what the choice means", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Settings />);
+    expect(screen.getByRole("button", { name: "Net cost" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("button", { name: "Cash flow" }));
+
+    expect(screen.getByRole("button", { name: "Cash flow" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("money-basis-help")).toHaveTextContent(/^Cash flow: money as it moved/);
+    expect(window.localStorage.getItem("fa.moneyBasis")).toBe("cash_flow");
   });
 
   it("changes nothing when the language already in use is clicked", async () => {

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import null, select, update
 
 from backend.constants.tables import table_aliases
 from backend.models.pending_refund import PendingRefund, RefundLink
@@ -40,11 +40,15 @@ class _StoredRow:
         The user's label of the login the row was scraped through.
     account_number : str
         Digits of the provider's account number; empty when unknown.
+    billing_date : str or None
+        The day a card charged the row to the bank; ``None`` when unknown, and
+        for every table that keeps no such day.
     """
 
     unique_id: int
     account_name: str | None
     account_number: str
+    billing_date: str | None = None
 
 
 def _digits(account_number: Any) -> str:
@@ -192,6 +196,7 @@ class IngestionMixin:
                 model.amount,
                 model.account_name,
                 model.account_number,
+                getattr(model, "billing_date", null()).label("billing_date"),
             ).where(model.date >= min(dates), model.date <= max(dates))
         ).mappings()
         index: dict[_RowKey, list[_StoredRow]] = defaultdict(list)
@@ -203,6 +208,7 @@ class IngestionMixin:
                     unique_id=row["unique_id"],
                     account_name=row["account_name"],
                     account_number=_digits(row["account_number"]),
+                    billing_date=row["billing_date"],
                 )
             )
         return index
@@ -219,6 +225,10 @@ class IngestionMixin:
         ``settled_ids`` are the pending rows this scrape has just updated. Each
         already stands for one scraped row, so it is no match for another: two
         identical charges in one scrape are two charges.
+
+        A stored card row takes the billing date it is reported with now: the
+        site can move a recent purchase to another bill, and a row stored
+        before the date was kept has none.
         """
         if not rows:
             return []
@@ -239,8 +249,17 @@ class IngestionMixin:
                 if is_late
                 else stored.get(self._row_key(row, columns), [])
             )
-            if not any(self._same_account(repo, row, match) for match in matches):
+            match = next((m for m in matches if self._same_account(repo, row, m)), None)
+            if match is None:
                 unseen.append(row)
+                continue
+            billing_date = _value(row, "billing_date")
+            if billing_date and billing_date != match.billing_date:
+                self.db.execute(
+                    update(repo.model)
+                    .where(repo.model.unique_id == match.unique_id)
+                    .values(billing_date=billing_date)
+                )
         return unseen
 
     @staticmethod

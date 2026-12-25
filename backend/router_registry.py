@@ -64,6 +64,7 @@ ROUTERS: tuple[RouterMount, ...] = (
     RouterMount(
         "cash_balances", "/api/cash-balances", "Cash Balances", revalidates=True
     ),
+    RouterMount("card_billing", "/api/card-billing", "Card Billing", revalidates=True),
     RouterMount(
         "insurance_accounts",
         "/api/insurance-accounts",

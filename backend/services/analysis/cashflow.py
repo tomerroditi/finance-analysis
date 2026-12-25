@@ -17,6 +17,13 @@ import pandas as pd
 from backend.constants.categories import LIABILITIES_CATEGORY
 from backend.constants.refunds import RefundMode
 from backend.constants.tables import TransactionsTableFields
+from backend.services.cash_flow_basis import (
+    BASIS_CASH_FLOW,
+    BASIS_NET_COST,
+    REFUNDS_SOURCE_LABEL,
+    Basis,
+)
+from backend.services.transaction_views import NON_EXPENSE_CATEGORIES
 from backend.utils.dataframe_dates import to_month_series
 
 
@@ -46,6 +53,29 @@ def _source_labels(
         tag_present, category.astype(str) + " / " + tag_str.astype(str), category
     )
     return np.where(is_loan, loan_label, non_loan_label)
+
+
+def _cash_flow_source_labels(
+    category: pd.Series, tag: pd.Series, amount: pd.Series
+) -> np.ndarray:
+    """Label income rows on the cash-flow basis, where refunds are a source.
+
+    Parameters
+    ----------
+    category, tag, amount : pd.Series
+        The rows' category, tag and signed amount.
+
+    Returns
+    -------
+    np.ndarray
+        ``REFUNDS_SOURCE_LABEL`` for money back in a spending category, and
+        :func:`_source_labels` for the rest.
+    """
+    return np.where(
+        category.isin(NON_EXPENSE_CATEGORIES),
+        _source_labels(category, tag, amount),
+        REFUNDS_SOURCE_LABEL,
+    )
 
 
 def _expense_labels(expenses: pd.DataFrame, prefix: str = "") -> pd.Series | None:
@@ -230,6 +260,7 @@ class CashflowMixin:
         refunds: RefundMode = RefundMode.PENDING,
         exclude_projects: bool = False,
         exclude_liabilities: bool = False,
+        basis: Basis = BASIS_NET_COST,
     ) -> list[dict[str, Any]]:
         """
         Get monthly expenses broken down by category over time.
@@ -258,6 +289,11 @@ class CashflowMixin:
             Defaults to False, because the money did leave the account; a
             caller taking the envelope view of spending (where loan principal
             is a transfer into net worth rather than consumption) passes True.
+        basis : {"net_cost", "cash_flow"}, optional
+            Net cost (the default) nets refunds as above. Cash flow dates card
+            purchases by the day they were charged and counts them at full
+            price: refunds are income there, so they are left out of here and
+            ``refunds`` is not read.
 
         Returns
         -------
@@ -268,12 +304,19 @@ class CashflowMixin:
             - ``categories`` – dict mapping category name to expense amount
               (positive for spend, negative for a category left in credit).
         """
-        expenses = self.views.spending(
-            exclude_pending_refunds=refunds.excludes_pending,
-            exclude_projects=exclude_projects,
-            exclude_liabilities=exclude_liabilities,
-            net_refunds=refunds.nets_links,
-        ).expenses.copy()
+        if basis == BASIS_CASH_FLOW:
+            view = self.views.cash_flow(
+                exclude_projects=exclude_projects,
+                exclude_liabilities=exclude_liabilities,
+            )
+        else:
+            view = self.views.spending(
+                exclude_pending_refunds=refunds.excludes_pending,
+                exclude_projects=exclude_projects,
+                exclude_liabilities=exclude_liabilities,
+                net_refunds=refunds.nets_links,
+            )
+        expenses = view.expenses.copy()
 
         if expenses.empty:
             return []
@@ -306,6 +349,8 @@ class CashflowMixin:
         self,
         refunds: RefundMode = RefundMode.PENDING,
         exclude_liabilities: bool = False,
+        exclude_projects: bool = False,
+        basis: Basis = BASIS_NET_COST,
     ) -> list[dict[str, Any]]:
         """
         Get monthly income broken down by source (category+tag combination).
@@ -323,6 +368,15 @@ class CashflowMixin:
             from the expense breakdown: taking a loan out of the outflow while
             leaving the money it paid in as income would report a household as
             saving the whole loan. Defaults to False.
+        exclude_projects : bool, optional
+            If True, refunds in a project's category are left out — the
+            income half of the expense breakdown's projects switch. Only the
+            cash-flow basis has refunds on this side. Defaults to False.
+        basis : {"net_cost", "cash_flow"}, optional
+            Net cost (the default) nets refunds into what they repay. Cash
+            flow counts every refund — card ones included, on the day the card
+            credited them — as income under ``REFUNDS_SOURCE_LABEL``, and does
+            not read ``refunds``.
 
         Returns
         -------
@@ -330,22 +384,31 @@ class CashflowMixin:
             List of ``{month, sources: {label: amount}, total}`` records
             ordered chronologically. Prior Wealth transactions are excluded.
         """
-        income_df = self.views.bank(
-            exclude_pending_refunds=refunds.excludes_pending,
-            exclude_liabilities=exclude_liabilities,
-            net_refunds=refunds.nets_links,
-        ).income.copy()
+        if basis == BASIS_CASH_FLOW:
+            view = self.views.cash_flow(
+                exclude_projects=exclude_projects,
+                exclude_liabilities=exclude_liabilities,
+            )
+            label = _cash_flow_source_labels
+        else:
+            view = self.views.bank(
+                exclude_pending_refunds=refunds.excludes_pending,
+                exclude_liabilities=exclude_liabilities,
+                net_refunds=refunds.nets_links,
+            )
+            label = _source_labels
+        income_df = view.income.copy()
 
         if income_df.empty:
             return []
 
-        income_df["source_label"] = _source_labels(
+        income_df["source_label"] = label(
             income_df["category"], income_df["tag"], income_df["amount"]
         )
 
         income_df["month"] = to_month_series(income_df["date"])
         parent_labels = (
-            _source_labels(
+            label(
                 income_df["parent_category"],
                 income_df["parent_tag"],
                 income_df["amount"],
@@ -358,13 +421,13 @@ class CashflowMixin:
         result: list[dict[str, Any]] = []
         for month, month_df in income_df.groupby("month", sort=True):
             sources: dict[str, float] = {}
-            for label, group in month_df.groupby("source_label"):
+            for source, group in month_df.groupby("source_label"):
                 # A source fully netted away by a matched refund contributes
                 # nothing; carrying it as a zero would only add a label the
                 # chart cannot draw.
                 amount = round(float(group["amount"].sum()), 2)
                 if amount > 0:
-                    sources[label] = amount
+                    sources[source] = amount
             total = round(sum(sources.values()), 2)
             result.append(
                 {

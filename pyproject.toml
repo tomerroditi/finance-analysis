@@ -25,6 +25,9 @@ alembic = "^1.14.0"
 # Scraper dependencies
 playwright = "^1.57.0"
 httpx = ">=0.28,<0.30"
+# Israeli bank holidays, which push a card's billing day to the next
+# business day (backend/services/card_billing.py).
+holidays = "==0.106"
 curl-cffi = "^0.17.0"
 pywebpush = "^2.5.0"
 

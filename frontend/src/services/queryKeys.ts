@@ -17,6 +17,7 @@
  * and bumping PERSIST_BUSTER.
  */
 
+import type { MoneyBasis } from "../hooks/useMoneyBasis";
 import type { RefundMode } from "./api";
 
 export const qkPrefix = {
@@ -44,6 +45,7 @@ export const qkPrefix = {
   taggingRules: ["tagging-rules"] as const,
   bankBalances: ["bank-balances"] as const,
   cashBalances: ["cash-balances"] as const,
+  cardBilling: ["card-billing"] as const,
   savingsGoals: ["savings-goals"] as const,
   insuranceAccounts: ["insurance-accounts"] as const,
   lastScrapes: ["last-scrapes"] as const,
@@ -113,6 +115,7 @@ export function makeQueryKeys(demo: boolean) {
     balances: {
       bank: () => ["bank-balances", demo] as const,
       cash: () => ["cash-balances", demo] as const,
+      cardBilling: () => ["card-billing", demo] as const,
     },
     scraping: {
       lastScrapes: () => ["last-scrapes", demo] as const,
@@ -163,6 +166,7 @@ export function makeQueryKeys(demo: boolean) {
         refunds: RefundMode,
         excludeProjects: boolean,
         excludeLiabilities: boolean,
+        basis: MoneyBasis = "net_cost",
       ) =>
         [
           "analytics",
@@ -170,14 +174,22 @@ export function makeQueryKeys(demo: boolean) {
           refunds,
           excludeProjects,
           excludeLiabilities,
+          basis,
           demo,
         ] as const,
-      incomeBySourceOverTime: (refunds: RefundMode, excludeLiabilities: boolean) =>
+      incomeBySourceOverTime: (
+        refunds: RefundMode,
+        excludeLiabilities: boolean,
+        excludeProjects = false,
+        basis: MoneyBasis = "net_cost",
+      ) =>
         [
           "analytics",
           "income-by-source-over-time",
           refunds,
           excludeLiabilities,
+          excludeProjects,
+          basis,
           demo,
         ] as const,
       recurring: (includeDismissed = false) =>

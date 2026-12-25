@@ -1345,6 +1345,21 @@ cryptography = ">=46.0.1"
 dev = ["black (>=26.3.1)", "pytest", "pytest-cov", "ruff (==0.14.10)", "tox", "tox-gh"]
 
 [[package]]
+name = "holidays"
+version = "0.106"
+description = "Open World Holidays Framework"
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "holidays-0.106-py3-none-any.whl", hash = "sha256:4be3fb5be6a88a232e92f96825e4fab9b80710caabde90b7c476e57ba0ed9f5d"},
+    {file = "holidays-0.106.tar.gz", hash = "sha256:2e635a59102acb47e79a751c37fb04eff5ac77069a3b33d58cbfad66d243ffb3"},
+]
+
+[package.dependencies]
+python-dateutil = ">=2.9.0.post0,<3"
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 description = "A minimal low-level HTTP client."
@@ -4026,4 +4041,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "a75a52610c4c6a95c114c128c38f38463364bb4aafe63e8167b279a0b2251150"
+content-hash = "4e68ab75f42647cf266ee1e6c0628b61858f4e41884daa5d32e7d6978d17510d"

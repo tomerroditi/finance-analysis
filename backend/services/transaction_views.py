@@ -1,9 +1,11 @@
-"""The household's transactions, read one of two ways and classified once.
+"""The household's transactions, read one of three ways and classified once.
 
 A **bank view** is what the tracked accounts did: bank and cash rows, with a
 credit-card statement counted as the one bank debit that paid it. A
 **spending view** is purchases one by one: card purchases included, the
-bank-side ``Credit Cards`` bill left out. ``CONTEXT.md`` defines both; this
+bank-side ``Credit Cards`` bill left out. ``CONTEXT.md`` defines both. A **cash-flow
+view** is the spending view dated as the money moved: a card purchase on the
+day the card charged the bank, a refund as income where it landed. This
 module is the only place their rules live, so a figure computed from a view
 cannot drift from another figure computed from the same view.
 
@@ -48,6 +50,7 @@ from backend.constants.categories import (
 from backend.constants.tables import Tables, TransactionsTableFields
 from backend.repositories.budget_repository import BudgetRepository
 from backend.repositories.transactions import TransactionsRepository
+from backend.services.cash_flow_basis import date_cards_by_billing
 from backend.services.pending_refunds_service import (
     PendingRefundsService,
     apply_refund_amount_adjustments,
@@ -71,6 +74,8 @@ NON_EXPENSE_CATEGORIES: list[str] = [
 INCOME = "income"
 EXPENSE = "expense"
 INVESTMENT = "investment"
+
+_CASH_FLOW = "cash_flow"
 
 _KIND = "kind"
 _MONTH = "month"
@@ -316,6 +321,33 @@ class TransactionViews:
             net_refunds,
         )
 
+    def cash_flow(
+        self, exclude_projects: bool = False, exclude_liabilities: bool = False
+    ) -> TransactionView:
+        """Return purchases one by one, each on the day its money moved.
+
+        A card purchase is dated by the day the card charged the bank, and one
+        not charged yet is left out. No refund is netted: money back in a
+        spending category is an ``"income"`` row, on the day it arrived, and
+        its purchase stays whole.
+
+        Parameters
+        ----------
+        exclude_projects : bool, optional
+            As for :meth:`bank`; a project's refunds go with its purchases.
+            Defaults to False.
+        exclude_liabilities : bool, optional
+            As for :meth:`bank`. Defaults to False.
+
+        Returns
+        -------
+        TransactionView
+            The classified cash-flow view.
+        """
+        return self._view(
+            _CASH_FLOW, False, exclude_projects, exclude_liabilities, False
+        )
+
     def tagged_prior_wealth(self) -> float:
         """Sum the bank and cash rows the user tagged as prior wealth.
 
@@ -359,6 +391,8 @@ class TransactionViews:
                 exclude_projects,
                 exclude_liabilities,
                 net_refunds,
+                # A charge still to come joins the view on its own day.
+                date.today().isoformat() if name == _CASH_FLOW else None,
             ),
             lambda: self._build(
                 name,
@@ -397,6 +431,10 @@ class TransactionViews:
                 exclude_tables=frozenset(left_out),
             )
             df = apply_refund_amount_adjustments(df, adjustments)
+        if name == _CASH_FLOW:
+            # Before anything is left out: a card's billing day is read off
+            # all its rows and the bank's own card bills.
+            df = date_cards_by_billing(df)
 
         if exclude_projects:
             projects = BudgetRepository(self.db).read_project_category_names()
@@ -418,6 +456,10 @@ class TransactionViews:
             expense = ~df[category_col].isin(NON_EXPENSE_CATEGORIES) | (
                 (df[category_col] == LIABILITIES_CATEGORY) & (df["amount"] < 0)
             )
+        if name == _CASH_FLOW:
+            refund = expense & (df["amount"] > 0)
+            expense &= ~refund
+            income = (income & (df[source_col] != Tables.CREDIT_CARD.value)) | refund
 
         kind = pd.Series(None, index=df.index, dtype=object)
         kind[expense] = EXPENSE

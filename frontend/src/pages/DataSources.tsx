@@ -22,6 +22,7 @@ import {
 import {
   credentialsApi,
   bankBalancesApi,
+  cardBillingApi,
   scrapingApi,
   syncSchedulesApi,
 } from "../services/api";
@@ -300,6 +301,12 @@ export function DataSources() {
   const { data: bankBalances } = useQuery({
     queryKey: qk.balances.bank(),
     queryFn: () => bankBalancesApi.getAll().then((res) => res.data),
+  });
+
+  // When each card bills and which bank account pays it.
+  const { data: cardBilling } = useQuery({
+    queryKey: qk.balances.cardBilling(),
+    queryFn: () => cardBillingApi.getAll().then((res) => res.data),
   });
 
   const { data: lastScrapes } = useQuery({
@@ -615,6 +622,13 @@ export function DataSources() {
                   scraper={scraper}
                   lastScrapeDate={lastScrapeOf(acc)?.last_scrape_date}
                   balance={bal}
+                  cardBilling={
+                    acc.service === "credit_cards"
+                      ? cardBilling?.find(
+                          (c) => c.provider === acc.provider && c.account_name === acc.account_name,
+                        )
+                      : undefined
+                  }
                   scrapedToday={isScrapedToday(lastScrapes, acc.provider, acc.account_name)}
                   needsSync={needsSync(acc)}
                   selected={selectedKeys.has(accountKey(acc))}
