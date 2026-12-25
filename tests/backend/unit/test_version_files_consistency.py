@@ -15,7 +15,6 @@ fields by position instead; these tests pin that wiring and its precision.
 """
 
 import json
-import re
 from pathlib import Path
 
 import pytest

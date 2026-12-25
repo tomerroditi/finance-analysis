@@ -50,11 +50,7 @@ KNOWN_GAPS: dict[str, tuple[float, str]] = {
 """Runs outside their tolerance, each bounded and named.
 
 A bound is asserted, so a regression that widens a gap still fails, and a gap
-that closes must leave the dict (`test_known_gap_is_still_open`). A named gap
-is excused from `RELATIVE_TARGET` only if it is one of `OVER_TARGET`'s causes."""
-
-OVER_TARGET: set[str] = set()
-"""Causes allowed past 0.1% — none are open."""
+that closes must leave the dict (`test_known_gap_is_still_open`)."""
 
 SURFACE_PROBES = parity.SURFACE_PROBES
 """The idle-portfolio probes that measure the surface. They park 1e9, so they
@@ -104,9 +100,8 @@ class TestCorpusParity:
         where = (f"{worst.chart} {worst.label!r} month {worst.worst_month}: "
                  f"reference {worst.reference:,.2f} vs ours {worst.ours:,.2f}")
         bound, why = KNOWN_GAPS.get(name, (_bound(report), ""))
-        if why not in OVER_TARGET:
-            assert report.relative < RELATIVE_TARGET, (
-                f"{name}: off by {report.relative:.4%} of peak net worth — {where}")
+        assert report.relative < RELATIVE_TARGET, (
+            f"{name}: off by {report.relative:.4%} of peak net worth — {where}")
         assert report.worst < bound, (
             f"{name}: worst gap {report.worst:,.2f} exceeds {bound:,.2f} — {where}"
             + (f" (known gap: {why})" if why else ""))
