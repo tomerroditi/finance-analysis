@@ -175,13 +175,8 @@ class NetWorthMixin:
 
             inv_value = inv_values[month_end_str]
 
-            cash_balance = (
-                cash_prior_wealth
-                + float(
-                    cash_df.loc[cash_df["date_parsed"] <= month_end, "amount"].sum()
-                )
-                if not cash_df.empty
-                else cash_prior_wealth
+            cash_balance = cash_prior_wealth + float(
+                cash_df.loc[cash_df["date_parsed"] <= month_end, "amount"].sum()
             )
 
             result.append(

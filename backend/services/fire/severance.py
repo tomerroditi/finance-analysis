@@ -38,11 +38,6 @@ class SeveranceRedemption:
     exemption_offset: float
     """Permanent monthly reduction of the pension's own tax exemption."""
 
-    @property
-    def monthly_tax_window(self) -> range:
-        """Month offsets over which the spread tax is billed."""
-        return range(self.spread_months)
-
 
 def spread_years(service_years: int) -> int:
     """Tax years the taxable part is spread over."""
