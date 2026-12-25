@@ -15,7 +15,6 @@ here is user state: user data lives in `~/.finance-analysis/` (SQLite at
 | `categories_icons.yaml` | Emoji per category, for UI rendering | `tagging_repository.py`, `routes/tagging.py`, `services/tagging_service.py` |
 | `boi_rates.yaml` | Bank of Israel rate history, seeded into `interest_rates` (series `boi_rate`) | `services/rates_service.py` |
 | `demo_data.db` | Frozen SQLite snapshot backing Demo Mode | `demo_setup.py`, `config.py`, `routes/testing.py` |
-| `test_credentials.yaml` | Fake creds for the dummy 2FA scrapers — no real accounts | `tests/.../test_scraper_base.py` |
 
 ## Things that will trip you up
 
@@ -36,8 +35,6 @@ here is user state: user data lives in `~/.finance-analysis/` (SQLite at
 - **`demo_data.db` is a frozen snapshot.** Toggling Demo Mode re-copies it, so
   anything hand-added inside Demo Mode is lost. Regenerating it has its own
   rules — see the `demo-data-generation` skill.
-- **`test_credentials.yaml` is committed on purpose** and holds only dummy
-  values for `dummy_tfa`. Never put a real credential in it.
 
 ## Adding a default category
 
