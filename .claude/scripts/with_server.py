@@ -393,6 +393,16 @@ def terminate_server(process: subprocess.Popen, grace_seconds: float = 5.0) -> N
             process.wait(timeout=grace_seconds)
 
 
+def resolve_argv(argv: list[str]) -> list[str]:
+    """Return ``argv`` with its program as the full path PATH leads to.
+
+    Windows starts a program without a shell only by its exact file name, so a
+    bare ``npm`` (really ``npm.cmd``) is not found. An unknown program is
+    left as it is, for the launch itself to report.
+    """
+    return [shutil.which(argv[0]) or argv[0], *argv[1:]] if argv else argv
+
+
 def main() -> None:
     """Parse arguments, start servers, run the target command, then tear down."""
     parser = argparse.ArgumentParser(description="Run command with one or more servers")
@@ -486,7 +496,7 @@ def main() -> None:
                 popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
 
             process = subprocess.Popen(
-                argv,
+                resolve_argv(argv),
                 cwd=cwd if cwd is None else os.path.abspath(cwd),
                 shell=False,
                 stdout=log_handle,
@@ -524,10 +534,10 @@ def main() -> None:
 
         # Run the command
         print(f"Running: {' '.join(args.command)}\n")
-        result = subprocess.run(args.command)
+        result = subprocess.run(resolve_argv(args.command))
         sys.exit(result.returncode)
 
-    except RuntimeError as exc:
+    except (RuntimeError, OSError) as exc:
         print(f"\nError: {exc}")
         if managed_servers:
             print("\nServer logs for debugging:")

@@ -257,7 +257,7 @@ The frontend ships as a PWA — service worker precaches the build, persists the
   (`headers={"X-FAD-Demo": "1"}`), or pin the whole process with
   `AppConfig._forced_mode = True` and restore it in teardown. Calling
   `set_demo_mode()` and then issuing a `test_client` request does nothing.
-- **A demo DB built by an older version keeps that version's schema.** Startup migrations (`create_all` + `alembic upgrade`) only ever run against the database the process opened — the real one — and `POST /api/testing/demo/prepare` deliberately does not rebuild an existing demo DB. So a table or column added since a user last rebuilt their demo database would otherwise never appear there, and every read of it answers 500 in demo mode only. `prepare` now runs `Base.metadata.create_all` + `sync_missing_columns` against the demo engine on every call; it is additive, so the demo data survives.
+- **A demo DB built by an older version keeps that version's schema.** Startup migrations (`create_all` + `alembic upgrade`) only ever run against the database the process opened — the real one — and `POST /api/testing/demo/prepare` deliberately does not rebuild an existing demo DB. So a table or column added since a user last rebuilt their demo database would otherwise never appear there, and every read of it answers 500 in demo mode only. `prepare` runs `_bring_schema_up_to_date` (`backend/demo_setup.py`) against the demo engine on every call: it adds what is missing, drops `RETIRED_COLUMNS` and backfills the classifying columns, so the demo data survives.
 - **Demo data is no longer rebuilt on every toggle.** `POST
   /api/testing/demo/prepare` is idempotent (builds only when the demo DB is
   absent); `POST /api/testing/demo/reset` forces a rebuild and discards every

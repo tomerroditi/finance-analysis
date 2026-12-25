@@ -49,7 +49,10 @@ run_dev_pair() {
     --reload-dir backend --reload-dir scraper --port "$BACKEND_PORT" \
     --loop backend.utils.event_loop:reload_loop_factory &
   BACKEND_PID=$!
-  trap 'kill $BACKEND_PID 2>/dev/null; exit' INT TERM
+  # On EXIT, not only on a signal: a frontend that fails on its own would
+  # leave the backend holding its port.
+  trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
+  trap 'exit' INT TERM
   cd frontend && PORT="$FRONTEND_PORT" BACKEND_PORT="$BACKEND_PORT" npm run dev
 }
 

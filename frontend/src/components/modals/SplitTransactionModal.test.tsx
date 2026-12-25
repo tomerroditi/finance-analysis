@@ -39,7 +39,7 @@ describe("SplitTransactionModal on a transaction already split", () => {
     renderWithProviders(<SplitTransactionModal transaction={small} onClose={() => {}} />);
 
     expect(await amounts()).toEqual(["70", "30"]);
-    expect(screen.getByRole("dialog", { name: "Edit Split" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit split" })).toBeInTheDocument();
   });
 
   it("replaces the parts of the transaction behind them", async () => {

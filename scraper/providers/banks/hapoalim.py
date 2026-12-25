@@ -434,8 +434,11 @@ class HapoalimScraper(BrowserScraper):
     expecting it.
     """
 
-    async def login(self) -> LoginResult:
+    async def _login_flow(self) -> LoginResult:
         """Log in to Hapoalim, handling the SMS-OTP challenge if it appears.
+
+        Runs inside ``BrowserScraper.login``, which reports a bot-protection
+        page as a block. Errors are left to ``scrape``, which records them.
 
         Flow:
 
@@ -458,43 +461,38 @@ class HapoalimScraper(BrowserScraper):
         LoginResult
             SUCCESS / INVALID_PASSWORD / CHANGE_PASSWORD / UNKNOWN_ERROR.
         """
-        try:
-            possible_results = _get_possible_login_results()
+        possible_results = _get_possible_login_results()
 
-            self._emit_progress("navigating to login page")
-            await self.navigate_to(LOGIN_URL)
-            await wait_until_element_found(self.page, ".login-btn")
+        self._emit_progress("navigating to login page")
+        await self.navigate_to(LOGIN_URL)
+        await wait_until_element_found(self.page, ".login-btn")
 
-            await self._human_delay(0.5, 1.0)
-            await self._human_mouse_move()
-            await self._human_delay(0.3, 0.7)
+        await self._human_delay(0.5, 1.0)
+        await self._human_mouse_move()
+        await self._human_delay(0.3, 0.7)
 
-            self._emit_progress("filling login credentials")
-            await self.page.click("#userCode")
-            await self._human_delay(0.1, 0.3)
-            await self._type_like_human("#userCode", self.credentials["userCode"])
-            await self._human_delay(0.3, 0.8)
+        self._emit_progress("filling login credentials")
+        await self.page.click("#userCode")
+        await self._human_delay(0.1, 0.3)
+        await self._type_like_human("#userCode", self.credentials["userCode"])
+        await self._human_delay(0.3, 0.8)
 
-            await self.page.click("#password")
-            await self._human_delay(0.1, 0.3)
-            await self._type_like_human("#password", self.credentials["password"])
-            await self._human_delay(0.5, 1.0)
+        await self.page.click("#password")
+        await self._human_delay(0.1, 0.3)
+        await self._type_like_human("#password", self.credentials["password"])
+        await self._human_delay(0.5, 1.0)
 
-            self._emit_progress("submitting login form")
-            await self.page.click(".login-btn")
+        self._emit_progress("submitting login form")
+        await self.page.click(".login-btn")
 
-            post_state = await self._wait_for_post_login_state()
+        post_state = await self._wait_for_post_login_state()
 
-            if post_state == "needs_otp":
-                otp_result = await self._handle_otp_challenge()
-                if otp_result != LoginResult.SUCCESS:
-                    return otp_result
+        if post_state == "needs_otp":
+            otp_result = await self._handle_otp_challenge()
+            if otp_result != LoginResult.SUCCESS:
+                return otp_result
 
-            return await self._detect_login_result(possible_results)
-
-        except Exception as exc:
-            logger.error("Hapoalim login failed: %s", exc)
-            return self._fail_login(LoginResult.UNKNOWN_ERROR, exc)
+        return await self._detect_login_result(possible_results)
 
     async def _wait_for_post_login_state(self) -> str:
         """Race-wait for the post-submit state.

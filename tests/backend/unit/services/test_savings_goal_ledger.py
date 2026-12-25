@@ -481,6 +481,23 @@ class TestMonthByMonth:
         assert rows[last]["free_cash"] == 13000
         assert rows[_month(0)]["free_cash"] == 11000
 
+    def test_a_goal_starting_later_leaves_this_month_and_free_cash_right(
+        self, db_session, service
+    ):
+        """A sole goal starting next year still reports the current month.
+
+        A deposit dated between now and that start counts once in free cash.
+        """
+        year = date.today().year
+        _liquid(db_session, 1000)
+        _bank(db_session, f"{year + 1}-01", 500, "Salary")
+        service.create(
+            name="Trip", target_amount=5000, start_month=f"{year + 1}-06"
+        )
+
+        assert [r["month"] for r in service.get_timeline(0)["months"]] == [_month(0)]
+        assert service.get_free_cash()["free_cash"] == 1500
+
     def test_a_trimmed_timeline_measures_change_from_the_month_before_it(
         self, db_session, service
     ):

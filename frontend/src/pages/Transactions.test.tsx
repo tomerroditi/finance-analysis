@@ -10,7 +10,7 @@ describe("Transactions", () => {
       renderWithProviders(<Transactions />);
       await waitFor(() => {
         expect(screen.getByText("All")).toBeInTheDocument();
-        expect(screen.getByText("Credit Card")).toBeInTheDocument();
+        expect(screen.getByText("Credit card")).toBeInTheDocument();
         expect(screen.getByText("Bank")).toBeInTheDocument();
         expect(screen.getByText("Cash")).toBeInTheDocument();
         expect(screen.getByText("Investment")).toBeInTheDocument();

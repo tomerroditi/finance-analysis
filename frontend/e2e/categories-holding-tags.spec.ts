@@ -37,7 +37,7 @@ test.describe("Tags that track a holding", () => {
     // --- Delete warns that the rules and budgets go too, and is refused:
     // the toast carries the server's reason, and the tag stays ---
     await tagRow.hover();
-    await tagRow.getByTitle("Delete Tag").click();
+    await tagRow.getByTitle("Delete tag").click();
     const confirmDelete = page.getByRole("alertdialog");
     await expect(
       confirmDelete.getByText(/tagging rules will be deleted/i),

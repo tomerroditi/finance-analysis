@@ -1,7 +1,10 @@
 """Unit tests for demo database preparation (``backend.demo_setup``)."""
 
 import json
+import os
 import shutil
+import sqlite3
+import threading
 from datetime import date, timedelta
 
 import pytest
@@ -506,6 +509,28 @@ class TestFrozenDemoSnapshotContents:
         assert ("credit_cards", "visa cal", "Online Shopping") in accounts
         assert ("insurance", "mislaka", "The Cohens") in accounts
 
+    @pytest.mark.parametrize("merchant", ["NETFLIX", "SPOTIFY"])
+    def test_a_subscription_rule_agrees_with_its_charges(self, merchant):
+        """Verify applying a demo rule gives a subscription the tag it already has."""
+        with self._snapshot().connect() as conn:
+            rules = conn.execute(
+                text(
+                    "SELECT category, tag FROM tagging_rules "
+                    "WHERE conditions LIKE :merchant"
+                ),
+                {"merchant": f"%{merchant}%"},
+            ).fetchall()
+            charges = conn.execute(
+                text(
+                    "SELECT DISTINCT category, tag FROM credit_card_transactions "
+                    "WHERE description LIKE :merchant AND tag IS NOT NULL"
+                ),
+                {"merchant": f"%{merchant}%"},
+            ).fetchall()
+
+        assert len(rules) == 1
+        assert rules == charges
+
     def test_every_seeded_account_can_resolve_a_scrape_watermark(self):
         """Account names must line up with the scrape history.
 
@@ -566,6 +591,9 @@ class TestInstallSnapshotIsAtomic:
     500s every request until the next one.
     """
 
+    @pytest.mark.skipif(
+        os.name == "nt", reason="Windows cannot replace a file while it is open"
+    )
     def test_destination_inode_is_replaced_not_rewritten(self, tmp_path):
         """A reader holding the old file keeps a coherent view of it.
 
@@ -585,6 +613,42 @@ class TestInstallSnapshotIsAtomic:
 
         assert destination.read_bytes() == b"new-contents"
         assert destination.stat().st_ino != before
+
+    def test_waits_for_a_request_still_reading_the_old_database(self, tmp_path):
+        """A connection open when the reset starts delays the swap, not fails it."""
+        source = tmp_path / "snapshot.db"
+        source.write_bytes(b"new-contents")
+        destination = tmp_path / "demo.db"
+        reader = sqlite3.connect(destination, check_same_thread=False)
+        reader.execute("CREATE TABLE t (x)")
+        reader.commit()
+        release = threading.Timer(0.3, reader.close)
+        release.start()
+
+        _install_snapshot(str(source), str(destination))
+        release.join()
+
+        assert destination.read_bytes() == b"new-contents"
+
+    def test_gives_up_cleanly_when_the_database_stays_open(
+        self, tmp_path, monkeypatch
+    ):
+        """The old database stays and the staging copy goes when time runs out."""
+        source = tmp_path / "snapshot.db"
+        source.write_bytes(b"new")
+        destination = tmp_path / "demo.db"
+        destination.write_bytes(b"old")
+
+        def refuse(*_args):
+            raise PermissionError("in use")
+
+        monkeypatch.setattr("backend.demo_setup.os.replace", refuse)
+
+        with pytest.raises(PermissionError):
+            _install_snapshot(str(source), str(destination), timeout=0)
+
+        assert destination.read_bytes() == b"old"
+        assert not (tmp_path / "demo.db.incoming").exists()
 
     def test_leaves_no_staging_file_behind(self, tmp_path):
         """The sibling used for the swap must not survive it."""

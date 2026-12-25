@@ -478,6 +478,17 @@ def stop_process(proc: subprocess.Popen | None, name: str) -> None:
         proc.wait()
 
 
+def probe_host(bind_host: str) -> str:
+    """Return the URL host a server bound to ``bind_host`` answers on.
+
+    A server bound to every address answers on loopback; one bound to a single
+    address (``BIND_HOST=192.168.1.5``) answers nowhere else.
+    """
+    if bind_host in ("", "0.0.0.0", "::", "localhost"):
+        return "127.0.0.1"
+    return f"[{bind_host}]" if ":" in bind_host else bind_host
+
+
 class Server:
     """The uvicorn process serving the API and the built frontend."""
 
@@ -511,9 +522,14 @@ class Server:
 
     def healthy(self, timeout: float = HEALTH_PROBE_TIMEOUT_SECONDS) -> bool:
         """Whether ``/health`` answers 200 within ``timeout`` seconds."""
-        url = f"http://127.0.0.1:{self.port}/health"
+        # The probe goes to the address uvicorn listens on, but names loopback:
+        # the server refuses a Host header that is not on its allowlist.
+        request = urllib.request.Request(
+            f"http://{probe_host(self.host)}:{self.port}/health",
+            headers={"Host": f"127.0.0.1:{self.port}"},
+        )
         try:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status == 200
         except (urllib.error.URLError, OSError):
             return False

@@ -7,10 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from scraper.base.base_scraper import ScraperOptions
 from scraper.exceptions import ScraperError
 from scraper.models.result import LoginResult
 from scraper.models.transaction import TransactionStatus, TransactionType
 from scraper.providers.banks.hapoalim import (
+    HapoalimScraper,
     _account_log_id,
     _convert_transactions,
     _get_account_transactions,
@@ -253,3 +255,56 @@ class TestAccountLogId:
     def test_empty_string_does_not_raise(self):
         """Verify an empty identifier is handled the same way."""
         assert _account_log_id("").startswith("acct:")
+
+
+class _LoginPage:
+    """Page stand-in whose waits fail and which only knows its address."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    async def goto(self, _url: str, **_kwargs: object) -> None:
+        """Pretend to navigate; the address stays what the test set."""
+
+    async def wait_for_selector(self, _selector: str, **_kwargs: object) -> None:
+        """Time out: the login form never shows."""
+        raise RuntimeError("Timeout 30000ms exceeded")
+
+
+class TestHapoalimLoginFailures:
+    """Tests for the error type a failed login is recorded under."""
+
+    def _scrape(self, monkeypatch, url: str):
+        """Run a whole scrape whose browser sits on ``url``."""
+        scraper = HapoalimScraper(
+            "hapoalim", {"userCode": "u", "password": "p"}, ScraperOptions()
+        )
+
+        async def open_page() -> None:
+            scraper.page = _LoginPage(url)
+
+        async def close(_success: bool) -> None:
+            return None
+
+        monkeypatch.setattr(scraper, "initialize", open_page)
+        monkeypatch.setattr(scraper, "terminate", close)
+        return asyncio.run(scraper.scrape())
+
+    def test_bot_protection_page_is_reported_as_a_block(self, monkeypatch):
+        """A login the bank's bot check stopped is not a general error."""
+        result = self._scrape(
+            monkeypatch,
+            "https://login.bankhapoalim.co.il/x/?ssa=1&ssb=2"
+            "&ssk=botmanager_support@radware.com",
+        )
+
+        assert result.success is False
+        assert result.error_type == "AUTOMATION_BLOCKED"
+
+    def test_other_failure_keeps_its_reason(self, monkeypatch):
+        """A failure on the bank's own page still names what went wrong."""
+        result = self._scrape(monkeypatch, "https://login.bankhapoalim.co.il/login")
+
+        assert result.success is False
+        assert result.error_type == "GENERAL_ERROR"
+        assert "Timeout 30000ms exceeded" in result.error_message

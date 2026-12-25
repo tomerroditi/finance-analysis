@@ -6,6 +6,8 @@ from typing import Optional
 from urllib.parse import quote
 
 from scraper.base import BrowserScraper
+from scraper.base.base_scraper import describe_exception
+from scraper.exceptions import ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
@@ -42,7 +44,7 @@ _TAG_OTP_INPUT_JS = """
         .filter(i => !loginPlaceholders.includes(i.placeholder));
     const preferred = candidates.find(i =>
         i.id === 'otp' || i.autocomplete === 'one-time-code'
-        || (i.placeholder || '').includes('קוד') || i.inputmode === 'numeric');
+        || (i.placeholder || '').includes('קוד') || i.inputMode === 'numeric');
     const otp = preferred || candidates[0];
     if (!otp) return false;
     otp.setAttribute('data-fad-otp', '1');
@@ -52,7 +54,7 @@ _TAG_OTP_INPUT_JS = """
 
 _DUMP_INPUTS_JS = """
 () => Array.from(document.querySelectorAll('input')).map(i => ({
-    id: i.id, type: i.type, placeholder: i.placeholder, inputmode: i.inputmode,
+    id: i.id, type: i.type, placeholder: i.placeholder, inputmode: i.inputMode,
     maxlength: i.maxLength, visible: !!(i.offsetWidth || i.offsetHeight),
 }))
 """
@@ -316,6 +318,12 @@ class HaPhoenixScraper(BrowserScraper):
         -------
         list[AccountResult]
             One AccountResult per policy with transactions and metadata.
+
+        Raises
+        ------
+        ScraperError
+            If a policy's page could not be read: a success would leave its
+            balance and deposits stale with nothing said.
         """
         # Step 1: Navigate to savings page to discover accounts
         self._emit_progress("discovering accounts")
@@ -356,6 +364,13 @@ class HaPhoenixScraper(BrowserScraper):
                     account_info.get("productDescription", ""),
                     e,
                 )
+                name = account_info.get("productDescription") or account_info.get(
+                    "policyType", ""
+                )
+                raise ScraperError(
+                    f"the page of policy '{name}' could not be read "
+                    f"({describe_exception(e)})"
+                ) from e
 
         return results
 
@@ -442,8 +457,7 @@ class HaPhoenixScraper(BrowserScraper):
 
         detail = await self.page.evaluate(_EXTRACT_PENSION_DETAIL_JS)
         if not detail:
-            logger.warning("No pension detail for %s", policy_id)
-            return AccountResult(account_number=policy_id, balance=balance)
+            raise ScraperError("its details disappeared while being read")
 
         # Extract investment tracks
         tracks = []
@@ -555,7 +569,7 @@ class HaPhoenixScraper(BrowserScraper):
                 """,
                 timeout=30000,
             )
-        except Exception:
+        except Exception as exc:
             # Dump gemelPolicies keys to help debug
             keys = await self.page.evaluate(
                 """
@@ -570,10 +584,9 @@ class HaPhoenixScraper(BrowserScraper):
                 """
             )
             logger.warning(
-                "Hishtalmut %s: sessionStorage structure: %s — returning balance-only result",
-                policy_id, keys,
+                "Hishtalmut %s: sessionStorage structure: %s", policy_id, keys
             )
-            return AccountResult(account_number=policy_id, balance=balance)
+            raise ScraperError("its details never loaded") from exc
 
         await self._human_delay(1.0, 2.0)
 
@@ -582,8 +595,7 @@ class HaPhoenixScraper(BrowserScraper):
 
         detail = await self.page.evaluate(_EXTRACT_HISHTALMUT_DETAIL_JS)
         if not detail:
-            logger.warning("No hishtalmut detail for %s", policy_id)
-            return AccountResult(account_number=policy_id, balance=balance)
+            raise ScraperError("its details disappeared while being read")
 
         # Extract investment tracks (hishtalmut has allocation %)
         tracks = []

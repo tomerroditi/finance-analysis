@@ -125,6 +125,47 @@ class TestPickPort:
 # ---------------------------------------------------------------------------
 
 
+class TestDefaultMode:
+    """Verify the packaged app's normal launch."""
+
+    def test_browser_waits_as_long_as_the_smoke_test_allows(
+        self, app_entry, tmp_user_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify a server that takes a minute to start still gets its browser tab.
+
+        The smoke test allows two minutes for the same startup; giving up after
+        ten seconds left a slow first launch running with no window at all.
+        """
+        clock = {"now": 0.0}
+        opened: list[str] = []
+
+        def connect(*_args, **_kwargs):
+            if clock["now"] < 60:
+                raise OSError("refused")
+            return MagicMock()
+
+        fake_time = MagicMock()
+        fake_time.time.side_effect = lambda: clock["now"]
+        fake_time.sleep.side_effect = lambda _s: clock.update(now=clock["now"] + 5)
+
+        def run_inline(target, daemon):
+            return MagicMock(start=target)
+
+        monkeypatch.setattr(app_entry, "time", fake_time)
+        monkeypatch.setattr(app_entry, "_configure_file_logging", lambda _user: None)
+        monkeypatch.setattr(app_entry, "_pick_port", lambda: 12345)
+        monkeypatch.setattr(app_entry, "_build_uvicorn_server", lambda _p: MagicMock())
+        monkeypatch.setattr(app_entry.socket, "create_connection", connect)
+        monkeypatch.setattr(app_entry.threading, "Thread", run_inline)
+        monkeypatch.setattr(app_entry.signal, "signal", lambda *_a: None)
+        monkeypatch.setattr(
+            app_entry.webbrowser, "open", lambda url: opened.append(url) or True
+        )
+
+        assert app_entry._run_default_mode() == 0
+        assert opened == ["http://127.0.0.1:12345"]
+
+
 class TestCli:
     """Tests for the ``main`` argv dispatcher."""
 

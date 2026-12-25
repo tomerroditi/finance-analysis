@@ -292,6 +292,12 @@ button, a, [role="button"], input, select, textarea, label {
    surfaces, so suppress the ring unconditionally (Android's :focus-visible
    heuristics for role="application" SVGs are inconsistent across versions;
    keyboard tooltip navigation itself keeps working). */
+/* A right-to-left page flips what an axis label's "end" anchor means, so the
+   scale's numbers grew into the plot, over the bars. */
+.recharts-yAxis-tick-labels text {
+  direction: ltr;
+}
+
 .recharts-wrapper:focus,
 .recharts-wrapper :focus {
   outline: none;
