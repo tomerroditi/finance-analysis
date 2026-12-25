@@ -5,6 +5,7 @@ import { BudgetGoalLink } from "./BudgetGoalLink";
 import { joinRuleTags, splitRuleTags } from "../../utils/goalRuleTags";
 import { savingsGoalsApi, type SavingsGoal } from "../../services/api";
 import type * as ApiModule from "../../services/api";
+import { makeGoal as makeAnyGoal } from "../../mocks/fixtures";
 
 /**
  * The budget's savings-goal action links a whole project or yearly envelope
@@ -22,42 +23,8 @@ vi.mock("../../services/api", async (importOriginal) => {
   };
 });
 
-function makeGoal(overrides: Partial<SavingsGoal> = {}): SavingsGoal {
-  return {
-    id: 1,
-    name: "Wedding fund",
-    target_amount: 50000,
-    priority: 0,
-    monthly_amount: null,
-    start_month: "2026-01",
-    target_date: null,
-    contribution_category: null,
-    contribution_tags: null,
-    utilization_category: null,
-    utilization_tags: null,
-    status: "active",
-    closed_month: null,
-    notes: null,
-    added: 0,
-    income: 0,
-    spent: 0,
-    saved: 0,
-    balance: 0,
-    available: 0,
-    owed: 0,
-    remaining: 50000,
-    progress_pct: 0,
-    is_achieved: false,
-    is_closed: false,
-    months_remaining: null,
-    monthly_needed: null,
-    is_past_due: false,
-    added_this_month: 0,
-    suggested_this_month: 0,
-    entries: [],
-    ...overrides,
-  };
-}
+const makeGoal = (overrides: Partial<SavingsGoal> = {}) =>
+  makeAnyGoal({ name: "Wedding fund", ...overrides });
 
 function mockGoals(goals: SavingsGoal[]) {
   vi.mocked(savingsGoalsApi.getAll).mockResolvedValue({

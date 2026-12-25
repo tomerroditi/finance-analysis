@@ -14,6 +14,7 @@ import {
   type YearlyGrowth,
 } from "../../services/api";
 import { DemoModeProvider } from "../../context/DemoModeContext";
+import { makeGoal } from "../../mocks/fixtures";
 import type { ConfirmOptions } from "../../context/DialogContext";
 
 /**
@@ -38,43 +39,6 @@ vi.mock("../../context/DialogContext", () => ({
   useConfirm: () => confirmMock,
   useNotify: () => ({ error: notifyError, info: vi.fn() }),
 }));
-
-function makeGoal(overrides: Partial<SavingsGoal> = {}): SavingsGoal {
-  return {
-    id: 1,
-    name: "Vacation",
-    target_amount: 10000,
-    priority: 0,
-    monthly_amount: null,
-    start_month: "2026-01",
-    target_date: null,
-    contribution_category: null,
-    contribution_tags: null,
-    utilization_category: null,
-    utilization_tags: null,
-    status: "active",
-    closed_month: null,
-    notes: null,
-    added: 2500,
-    income: 0,
-    spent: 0,
-    saved: 2500,
-    balance: 2500,
-    available: 2500,
-    owed: 0,
-    remaining: 7500,
-    progress_pct: 25,
-    is_achieved: false,
-    is_closed: false,
-    months_remaining: null,
-    monthly_needed: null,
-    is_past_due: false,
-    added_this_month: 0,
-    suggested_this_month: 0,
-    entries: [],
-    ...overrides,
-  };
-}
 
 function makeEntry(overrides: Partial<SavingsGoalEntry> = {}): SavingsGoalEntry {
   return {

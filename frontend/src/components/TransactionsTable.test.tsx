@@ -6,21 +6,8 @@ import { renderWithProviders } from "../test-utils";
 import { TransactionsTable } from "./TransactionsTable";
 import type { Transaction } from "../types/transaction";
 import type { PendingRefund } from "../services/api";
+import { makeTransaction as makeTx } from "../mocks/fixtures";
 import { server } from "../mocks/server";
-
-const makeTx = (overrides: Partial<Transaction> = {}): Transaction => ({
-  id: 1,
-  unique_id: "1",
-  amount: -100,
-  date: "2026-01-15",
-  description: "Test transaction",
-  category: "Food",
-  tag: "Groceries",
-  provider: "Leumi",
-  account_name: "Main",
-  source: "bank_transactions",
-  ...overrides,
-});
 
 const sampleTransactions: Transaction[] = [
   makeTx({ id: 1, unique_id: "1", description: "Supermarket", amount: -200, date: "2026-01-10" }),
