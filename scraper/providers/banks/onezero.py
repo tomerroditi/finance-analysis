@@ -741,6 +741,9 @@ def _is_auth_rejection(error: Exception) -> bool:
     Only a refusal says anything about the stored token. A dropped connection,
     a timeout or a server error leaves it as good as it was, and asking for a
     code then sends an SMS nobody needs for a login that fails all the same.
+    The bank answers an expired token with HTTP 500 and an
+    ``ErrorInvalidToken`` marker in the body, so the marker counts whatever
+    the status.
 
     Parameters
     ----------
@@ -750,10 +753,14 @@ def _is_auth_rejection(error: Exception) -> bool:
     Returns
     -------
     bool
-        True for an HTTP 400, 401 or 403, or a reply without the token.
+        True for an HTTP 400, 401 or 403, an ``ErrorInvalidToken`` body, or a
+        reply without the token.
     """
     if isinstance(error, httpx.HTTPStatusError):
-        return error.response.status_code in (400, 401, 403)
+        return (
+            error.response.status_code in (400, 401, 403)
+            or "ErrorInvalidToken" in error.response.text
+        )
     return isinstance(error, OneZeroReplyError)
 
 

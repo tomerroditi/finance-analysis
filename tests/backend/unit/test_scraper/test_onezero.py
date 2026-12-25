@@ -65,11 +65,14 @@ class TestRefreshedOtpToken:
         assert scraper.refreshed_otp_long_term_token is None
 
 
-def _http_error(status: int) -> httpx.HTTPStatusError:
-    """Build the error an HTTP reply with ``status`` raises."""
+def _http_error(status: int, error_type: str | None = None) -> httpx.HTTPStatusError:
+    """Build the error an HTTP reply raises, its body naming ``error_type``."""
+    body = {"errorResponse": {"correlationId": "c", "type": error_type}}
     request = httpx.Request("POST", "https://identity.example.invalid")
     return httpx.HTTPStatusError(
-        f"HTTP {status}", request=request, response=httpx.Response(status)
+        f"HTTP {status}",
+        request=request,
+        response=httpx.Response(status, json=body if error_type else None),
     )
 
 
@@ -97,9 +100,10 @@ class TestStoredTokenFallback:
             _http_error(400),
             _http_error(401),
             _http_error(403),
+            _http_error(500, "ErrorInvalidToken"),
             onezero.OneZeroReplyError("API error — no resultData in response"),
         ],
-        ids=["http-400", "http-401", "http-403", "no-token-in-reply"],
+        ids=["http-400", "http-401", "http-403", "http-500-invalid-token", "no-token-in-reply"],
     )
     def test_rejected_token_asks_for_a_code_and_records_the_new_token(
         self, rejection
@@ -144,8 +148,13 @@ class TestStoredTokenFallback:
 
     @pytest.mark.parametrize(
         "failure",
-        [httpx.ConnectError("offline"), httpx.ReadTimeout("slow"), _http_error(500)],
-        ids=["offline", "timeout", "http-500"],
+        [
+            httpx.ConnectError("offline"),
+            httpx.ReadTimeout("slow"),
+            _http_error(500),
+            _http_error(500, "ErrorGeneral"),
+        ],
+        ids=["offline", "timeout", "http-500", "http-500-other-error"],
     )
     def test_a_failure_that_says_nothing_of_the_token_sends_no_sms(self, failure):
         """The stored token is kept for the next run instead of being replaced."""

@@ -122,8 +122,9 @@ Two things that look redundant and aren't:
   are stored *now*, and not written at all once the account is disconnected.
 
 OneZero falls back from a stored token to the SMS flow only when the bank turns
-the token down (HTTP 400/401/403, or an error reply); a network failure or a
-bot-protection page fails the scrape without sending a code.
+the token down (HTTP 400/401/403, an `ErrorInvalidToken` body — which comes with
+HTTP 500 for an expired token — or an error reply); any other server error, a
+network failure or a bot-protection page fails the scrape without sending a code.
 
 ## Accounts that don't save their whole login
 
