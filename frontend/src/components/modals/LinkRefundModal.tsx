@@ -463,7 +463,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
                   min={0}
                   max={maxLinkAmount}
                   step={0.01}
-                  className="w-32 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-base)] px-3 py-2 text-end font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                  className="w-32 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-base)] px-3 py-2 text-end tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                 />
               </div>
               {linkAmount > maxLinkAmount + EPS && (

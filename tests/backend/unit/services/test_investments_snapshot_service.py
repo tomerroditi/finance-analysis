@@ -69,7 +69,7 @@ class TestSnapshotCRUD:
         snapshots = service.get_balance_snapshots(inv_id)
         snapshot_id = snapshots[0]["id"]
 
-        service.delete_balance_snapshot(snapshot_id)
+        service.delete_balance_snapshot(inv_id, snapshot_id)
 
         remaining = service.get_balance_snapshots(inv_id)
         assert len(remaining) == 0
@@ -92,9 +92,34 @@ class TestSnapshotCRUD:
         )
         snapshot_id = service.get_balance_snapshots(inv_id)[0]["id"]
 
-        service.update_balance_snapshot(snapshot_id)
+        service.update_balance_snapshot(inv_id, snapshot_id)
 
         assert service.get_balance_snapshots(inv_id)[0]["source"] == "scraped"
+
+    def test_update_of_a_missing_snapshot_without_fields(self, db_session: Session):
+        """Verify an empty update of a snapshot that does not exist is refused."""
+        inv_id = _create_investment(db_session)
+        service = _make_service(db_session)
+
+        with pytest.raises(EntityNotFoundException):
+            service.update_balance_snapshot(inv_id, 99999)
+
+    def test_snapshot_of_another_investment_is_not_reachable(
+        self, db_session: Session
+    ):
+        """Verify a snapshot is only edited or deleted through its own investment."""
+        inv_id = _create_investment(db_session)
+        other_id = _create_investment(db_session, tag="Other Fund")
+        service = _make_service(db_session)
+        service.create_balance_snapshot(other_id, "2025-01-15", 50000.0)
+        snapshot_id = service.get_balance_snapshots(other_id)[0]["id"]
+
+        with pytest.raises(EntityNotFoundException):
+            service.update_balance_snapshot(inv_id, snapshot_id, balance=1.0)
+        with pytest.raises(EntityNotFoundException):
+            service.delete_balance_snapshot(inv_id, snapshot_id)
+
+        assert service.get_balance_snapshots(other_id)[0]["balance"] == 50000.0
 
 
 class TestSnapshotAwareBalance:
@@ -211,7 +236,7 @@ class TestFixedRateCalculation:
             if s["date"] == "2025-06-01"
         )
 
-        service.update_balance_snapshot(june["id"], balance=1234.0)
+        service.update_balance_snapshot(inv_id, june["id"], balance=1234.0)
         service.calculate_fixed_rate_snapshots(inv_id, end_date="2026-01-01")
 
         snapshots = {s["date"]: s for s in service.get_balance_snapshots(inv_id)}

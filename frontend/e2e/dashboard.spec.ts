@@ -64,9 +64,9 @@ test.describe("Dashboard", () => {
 
     // --- Every card names itself in one size, whichever card it is ---
     const titles = page.locator("[data-card-id] .type-card-title");
-    await expect(titles.filter({ hasText: /^Net Worth$/ })).toBeVisible();
+    await expect(titles.filter({ hasText: /^Net worth$/ })).toBeVisible();
     await expect(titles.filter({ hasText: /^Budget$/ })).toBeVisible();
-    await expect(titles.filter({ hasText: /^Recent Transactions$/ })).toBeVisible();
+    await expect(titles.filter({ hasText: /^Recent transactions$/ })).toBeVisible();
     const titleStyles = await titles.evaluateAll((els) =>
       els.map((el) => `${getComputedStyle(el).fontSize}/${getComputedStyle(el).fontWeight}`),
     );
@@ -308,9 +308,9 @@ test.describe("Dashboard", () => {
     // --- Budgets: the alerts, whose share is a fraction on the wire ---
     await expect(needsYou.getByTestId("needs-you-budgets")).toContainText("120%");
     await row("budgets").click();
-    await expect(page.getByRole("button", { name: "Open Budget" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open budget" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Open Budget" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Open budget" })).toHaveCount(0);
 
     // --- Accounts out of date: one is synced from its row ---
     await row("sources").click();

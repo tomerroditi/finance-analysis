@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import time
 from datetime import date, timedelta
 from typing import Any
 
@@ -170,6 +171,20 @@ def _backfill_liability_loan_type(engine: Engine) -> None:
             )
         )
         conn.commit()
+
+
+def _bring_schema_up_to_date(engine: Engine) -> None:
+    """Give a demo database of any age the current schema, keeping its rows.
+
+    Alembic never runs on the demo database, so this stands in for it: adds
+    what is missing, drops retired columns, and classifies rows older than the
+    column that classifies them. Safe to call repeatedly.
+    """
+    Base.metadata.create_all(bind=engine)
+    sync_missing_columns(engine)
+    _drop_retired_columns(engine)
+    _backfill_budget_rule_period_type(engine)
+    _backfill_liability_loan_type(engine)
 
 
 def _backfill_reported_loan_balances(engine: Engine) -> None:
@@ -552,7 +567,14 @@ def sqlite_sidecar_paths(db_path: str) -> list[str]:
     return [f"{db_path}-journal", f"{db_path}-wal", f"{db_path}-shm"]
 
 
-def _install_snapshot(source: str, destination: str) -> None:
+#: How long a reset waits for requests still reading the demo database.
+_SWAP_TIMEOUT_SECONDS = 10.0
+_SWAP_RETRY_SECONDS = 0.05
+
+
+def _install_snapshot(
+    source: str, destination: str, timeout: float = _SWAP_TIMEOUT_SECONDS
+) -> None:
     """Put the frozen snapshot in place without tearing it under live readers.
 
     ``shutil.copy2`` straight onto ``destination`` truncates and rewrites the
@@ -570,13 +592,40 @@ def _install_snapshot(source: str, destination: str) -> None:
     Any stale rollback journal is removed *before* the swap. Left behind, it
     describes the previous file and SQLite would try to replay it over the
     new one on the next open.
+
+    Windows refuses to replace or remove a file another handle holds open, so
+    there the swap waits for the requests reading the old one to finish.
+
+    Parameters
+    ----------
+    source : str
+        The frozen snapshot.
+    destination : str
+        The demo database to replace.
+    timeout : float, optional
+        Seconds to keep trying while the destination is open elsewhere.
+
+    Raises
+    ------
+    PermissionError
+        If the destination is still held when ``timeout`` runs out. The old
+        database is left in place.
     """
     staging = f"{destination}.incoming"
     shutil.copy2(source, staging)
-    for sidecar in sqlite_sidecar_paths(destination):
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(sidecar)
-    os.replace(staging, destination)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            for sidecar in sqlite_sidecar_paths(destination):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(sidecar)
+            os.replace(staging, destination)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                os.remove(staging)
+                raise
+            time.sleep(_SWAP_RETRY_SECONDS)
 
 
 def prepare_demo_database() -> None:
@@ -609,11 +658,7 @@ def prepare_demo_database() -> None:
 
         database.reset_engines()
         engine = database.get_engine()
-        Base.metadata.create_all(bind=engine)
-        sync_missing_columns(engine)
-        _drop_retired_columns(engine)
-        _backfill_budget_rule_period_type(engine)
-        _backfill_liability_loan_type(engine)
+        _bring_schema_up_to_date(engine)
         _backfill_reported_loan_balances(engine)
 
         offset_days = (date.today() - DEMO_REFERENCE_DATE).days
@@ -645,15 +690,14 @@ def sync_demo_schema() -> None:
     — the real one — and ``/demo/prepare`` deliberately does not rebuild a
     demo DB that is already on disk. Without this, a demo database built by an
     older version keeps that version's schema forever, and every read of a
-    table or column added since answers 500. Creating what is missing is
-    additive and leaves the demo data alone, so it is safe on every prepare.
+    table or column added since answers 500, every insert into a table with a
+    retired ``NOT NULL`` column fails, and budget rules with no
+    ``period_type`` show nowhere. The demo rows themselves are kept.
     """
     config = AppConfig()
     token = config.set_demo_mode(True)
     try:
-        engine = database.get_engine()
-        Base.metadata.create_all(bind=engine)
-        sync_missing_columns(engine)
+        _bring_schema_up_to_date(database.get_engine())
     finally:
         config.reset_demo_mode(token)
 

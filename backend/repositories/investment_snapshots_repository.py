@@ -205,6 +205,32 @@ class InvestmentSnapshotsRepository:
         )
         return dict(rows)
 
+    def require_snapshot(self, investment_id: int, snapshot_id: int) -> None:
+        """Check that a snapshot belongs to an investment.
+
+        Parameters
+        ----------
+        investment_id : int
+            Primary key of the investment.
+        snapshot_id : int
+            Primary key of the snapshot.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the investment has no snapshot with that ID.
+        """
+        found = self.db.execute(
+            select(InvestmentBalanceSnapshot.id).where(
+                InvestmentBalanceSnapshot.id == snapshot_id,
+                InvestmentBalanceSnapshot.investment_id == investment_id,
+            )
+        ).first()
+        if found is None:
+            raise EntityNotFoundException(
+                f"Investment {investment_id} has no snapshot with ID {snapshot_id}"
+            )
+
     def update_snapshot(self, snapshot_id: int, **fields: Any) -> None:
         """Update a snapshot by its ID.
 

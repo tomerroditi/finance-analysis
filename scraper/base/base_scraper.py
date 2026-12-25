@@ -78,7 +78,6 @@ class ScraperOptions:
     future_months_to_scrape: int = 1
     combine_installments: bool = False
     store_failure_screenshot_path: Optional[str] = None
-    verbose: bool = False
 
 
 class BaseScraper(ABC):

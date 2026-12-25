@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import css from "./index.css?raw";
+import en from "./locales/en.json";
 
 /**
  * Design rules a class name can break without anything failing.
@@ -76,5 +77,22 @@ describe("design rules", () => {
         (m) => !m[1].includes("htmlFor") && !control.test(m[2]),
       ),
     ).toEqual([]);
+  });
+
+  it("writes labels in sentence case", () => {
+    // Names keep their capitals. "Total Budget" is a stored rule's name too.
+    const names =
+      /Finance Analysis|Pension Clearing House|Keren Hishtalmut|Bituach Leumi|Demo Mode|Total Budget|Shpitzer|Spitzer|Pakam|(?:in|to) (?:History|Waiting|Data)\b|e\.g\.,? \w+/g;
+    const strings = (node: object, path = ""): [string, string][] =>
+      Object.entries(node).flatMap(([key, value]) =>
+        typeof value === "string" ? [[path + key, value] as [string, string]] : strings(value, `${path}${key}.`),
+      );
+    const titled = strings(en).filter(([, text]) => {
+      const words = text.split(/\{\{.*?\}\}|<[^>]+>/).join(" ").replace(names, "").match(/[A-Za-z][A-Za-z']*/g) ?? [];
+      const isLabel = words.length <= 7 && !/[.!?:—] /.test(text);
+      const start = /^[A-Z]/.test(text.replace(names, "").trim()) ? 1 : 0;
+      return isLabel && words.slice(start).some((word) => /^[A-Z][a-z]/.test(word));
+    });
+    expect(titled).toEqual([]);
   });
 });

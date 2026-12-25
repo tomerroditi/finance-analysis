@@ -117,7 +117,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({
               <span className="flex flex-col items-end shrink-0">
                 <span
                   dir="ltr"
-                  className={`text-xs font-mono font-bold ${isOver ? "text-rose-400" : "text-amber-400"}`}
+                  className={`text-xs tabular-nums font-bold ${isOver ? "text-rose-400" : "text-amber-400"}`}
                 >
                   {item.percent}%
                 </span>

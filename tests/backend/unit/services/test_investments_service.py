@@ -575,7 +575,7 @@ class TestInvestmentsServiceEdgeCases:
         snapshots = service.get_balance_snapshots(stock_fund.id)
         snap_id = snapshots[0]["id"]
 
-        service.update_balance_snapshot(snap_id, balance=16000.0)
+        service.update_balance_snapshot(stock_fund.id, snap_id, balance=16000.0)
 
         updated = service.get_balance_snapshots(stock_fund.id)
         assert updated[0]["balance"] == 16000.0

@@ -84,7 +84,9 @@ class SnapshotsMixin:
             }
         ]
 
-    def update_balance_snapshot(self, snapshot_id: int, **fields: Any) -> None:
+    def update_balance_snapshot(
+        self, investment_id: int, snapshot_id: int, **fields: Any
+    ) -> None:
         """Update a balance snapshot, making it the user's own.
 
         The edited snapshot becomes ``"manual"``: one still marked
@@ -93,6 +95,8 @@ class SnapshotsMixin:
 
         Parameters
         ----------
+        investment_id : int
+            ID of the investment the snapshot belongs to.
         snapshot_id : int
             ID of the snapshot to update.
         **fields
@@ -101,24 +105,33 @@ class SnapshotsMixin:
         Raises
         ------
         EntityNotFoundException
-            If no snapshot with ``snapshot_id`` exists.
+            If the investment has no snapshot with ``snapshot_id``.
         EntityAlreadyExistsException
             If the new date already holds another snapshot of the investment.
         """
+        self.snapshots_repo.require_snapshot(investment_id, snapshot_id)
         if not fields:
             return
         self.snapshots_repo.update_snapshot(
             snapshot_id, **{**fields, "source": "manual"}
         )
 
-    def delete_balance_snapshot(self, snapshot_id: int) -> None:
-        """Delete a balance snapshot by ID.
+    def delete_balance_snapshot(self, investment_id: int, snapshot_id: int) -> None:
+        """Delete one of an investment's balance snapshots.
 
         Parameters
         ----------
+        investment_id : int
+            ID of the investment the snapshot belongs to.
         snapshot_id : int
             ID of the snapshot to delete.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the investment has no snapshot with ``snapshot_id``.
         """
+        self.snapshots_repo.require_snapshot(investment_id, snapshot_id)
         self.snapshots_repo.delete_snapshot(snapshot_id)
 
     def calculate_fixed_rate_snapshots(

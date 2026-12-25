@@ -215,14 +215,14 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
             </span>
             {bar}
             <span
-              className="text-end font-bold font-mono text-xs whitespace-nowrap"
+              className="text-end font-bold tabular-nums text-xs whitespace-nowrap"
               dir="ltr"
               data-testid="ledger-figures"
             >
               {figures}
             </span>
             <span
-              className={`text-end font-mono text-xs whitespace-nowrap ${over ? "text-rose-400" : "text-[var(--text-muted)]"}`}
+              className={`text-end tabular-nums text-xs whitespace-nowrap ${over ? "text-rose-400" : "text-[var(--text-muted)]"}`}
               dir="ltr"
               title={leftLabel}
               data-testid="ledger-remaining"
@@ -234,7 +234,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
                 : "—"}
             </span>
             <span
-              className={`text-end font-mono text-xs font-bold ${pctColor}`}
+              className={`text-end tabular-nums text-xs font-bold ${pctColor}`}
               dir="ltr"
               data-testid="ledger-percent"
             >
@@ -259,7 +259,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
                 {badge}
               </span>
               <span
-                className={`font-mono text-xs font-bold shrink-0 ${pctColor}`}
+                className={`tabular-nums text-xs font-bold shrink-0 ${pctColor}`}
                 dir="ltr"
                 data-testid="ledger-percent"
               >
@@ -269,7 +269,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
             <span className="flex items-center gap-2">
               {bar}
               <span
-                className="font-mono text-2xs text-[var(--text-muted)] whitespace-nowrap"
+                className="tabular-nums text-2xs text-[var(--text-muted)] whitespace-nowrap"
                 dir="ltr"
                 data-testid="ledger-figures"
               >

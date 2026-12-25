@@ -27,5 +27,6 @@ echo "Empty-DB e2e: using FAD_USER_DIR=$tmp_user_dir"
 export FAD_USER_DIR="$tmp_user_dir"
 export E2E_EMPTY_DB=1
 
-exec python .claude/scripts/with_server.py -- \
+# Not `exec`: that replaces this shell, and its EXIT trap with it.
+python .claude/scripts/with_server.py -- \
     bash -c 'cd frontend && npx playwright test e2e/empty-state.spec.ts'

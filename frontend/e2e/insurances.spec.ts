@@ -13,7 +13,7 @@ test.describe("Insurances", () => {
   test("opens on the headline and reveals the rest on tap", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await navigateTo(page, "/insurances");
-    await expectPageTitle(page, /Pension Savings/);
+    await expectPageTitle(page, /Pension savings/);
 
     // --- the headline: six funds totalling 798,000, forecast 31,556 a month ---
     const balance = page.getByTestId("pension-kpi-balance");

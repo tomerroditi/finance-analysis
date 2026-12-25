@@ -127,7 +127,7 @@ test.describe("Loading states", () => {
     await expect(card.getByTestId("loading-spinner")).toHaveCount(0);
 
     await page.unroute(failing);
-    await failure.getByRole("button", { name: "Try Again" }).click();
+    await failure.getByRole("button", { name: "Try again" }).click();
     await expect(card.locator(".recharts-wrapper").first()).toBeVisible({
       timeout: 30_000,
     });
