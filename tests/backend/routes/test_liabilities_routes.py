@@ -9,17 +9,14 @@ class TestLiabilitiesRoutes:
         response = test_client.get("/api/liabilities/")
         assert response.status_code == 200
         data = response.json()
-        assert isinstance(data, list)
-        names = [item["name"] for item in data]
-        assert "Car Loan" in names
+        assert [item["name"] for item in data] == ["Car Loan"]
 
     def test_get_liabilities_include_paid_off(self, test_client, seed_liabilities):
         """GET /api/liabilities/?include_paid_off=true returns all liabilities including paid-off."""
         response = test_client.get("/api/liabilities/?include_paid_off=true")
         assert response.status_code == 200
         data = response.json()
-        names = [item["name"] for item in data]
-        assert "Student Loan" in names
+        assert {item["name"] for item in data} == {"Car Loan", "Student Loan"}
 
     def test_create_liability(self, test_client):
         """POST /api/liabilities/ creates a new liability and it appears in the list."""
@@ -170,29 +167,6 @@ class TestLiabilitiesRoutes:
         get_resp = test_client.get(f"/api/liabilities/{liability_id}")
         assert get_resp.status_code == 404
 
-    def test_get_analysis(self, test_client, seed_liabilities):
-        """GET /api/liabilities/{id}/analysis returns schedule, transactions, actual_vs_expected, summary."""
-        list_resp = test_client.get("/api/liabilities/")
-        liability_id = list_resp.json()[0]["id"]
-
-        response = test_client.get(f"/api/liabilities/{liability_id}/analysis")
-        assert response.status_code == 200
-        data = response.json()
-        assert "schedule" in data
-        assert "transactions" in data
-        assert "actual_vs_expected" in data
-        assert "summary" in data
-
-    def test_get_transactions(self, test_client, seed_liabilities):
-        """GET /api/liabilities/{id}/transactions returns a list of transactions."""
-        list_resp = test_client.get("/api/liabilities/")
-        liability_id = list_resp.json()[0]["id"]
-
-        response = test_client.get(f"/api/liabilities/{liability_id}/transactions")
-        assert response.status_code == 200
-        data = response.json()
-        assert isinstance(data, list)
-
     def test_reads_survive_recorded_payments(self, test_client, seed_liabilities):
         """Both reads answer once a loan holds real and recorded payments."""
         liability_id = seed_liabilities["liabilities"][0].id
@@ -211,7 +185,18 @@ class TestLiabilitiesRoutes:
             "bank_transactions",
             "liability_transactions",
         }
-        assert analysis.json()["transactions"] == transactions.json()
+        data = analysis.json()
+        assert data["transactions"] == transactions.json()
+        assert data["summary"]["total_receipts"] == 50000.0
+        assert data["summary"]["total_payments"] == 3 * 1150.0 + 1140.0
+        paid = {e["date"][:7]: e["actual_payment"] for e in data["actual_vs_expected"]}
+        assert [paid[f"2023-{month:02d}"] for month in range(7, 12)] == [
+            1150.0,
+            1150.0,
+            1150.0,
+            1140.0,
+            0.0,
+        ]
 
     def test_a_recorded_payment_can_be_changed_and_removed(
         self, test_client, seed_liabilities

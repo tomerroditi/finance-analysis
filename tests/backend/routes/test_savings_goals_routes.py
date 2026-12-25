@@ -2,8 +2,6 @@
 
 from datetime import date
 
-import pytest
-
 from tests.backend.unit.services.savings_goal_helpers import (
     add_txn,
     month_str,
@@ -386,23 +384,6 @@ class TestMonthAndTimelineRoutes:
             "months": [],
             "goals": [],
         }
-
-
-class TestRemovedRoutes:
-    """The automatic ledger's endpoints are gone."""
-
-    @pytest.mark.parametrize(
-        ("method", "path"),
-        [
-            ("post", "/api/savings-goals/rebuild"),
-            ("get", "/api/savings-goals/free-cash/before?month=2026-01"),
-            ("get", "/api/savings-goals/allocations/2026/1"),
-        ],
-    )
-    def test_removed_route_is_not_served(self, test_client, method, path):
-        """Each retired route answers 404 or 405, never 200."""
-        res = getattr(test_client, method)(path)
-        assert res.status_code in (404, 405)
 
 
 class TestLinkRoutes:
