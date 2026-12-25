@@ -1,3 +1,30 @@
+## v2.34.6 (2026-12-25)
+
+### Fix
+
+- **deps**: bump the backend-minor-patch group across 1 directory with 21 updates (#489)
+- **fire**: read a blank portfolio fee as no fee, as the reference does (#477)
+
+## v2.34.5 (2026-12-25)
+
+### Fix
+
+- **demo**: never show a half-built demo database during a reset (#588)
+
+## v2.34.4 (2026-12-25)
+
+### Fix
+
+- **retirement**: credit advice that makes a chosen retirement age work (#586)
+
+## v2.34.3 (2026-12-25)
+
+### Fix
+
+- **uninstall**: remove the demo mode passwords too (#585)
+- **insurance**: show unreported pension amounts as unknown instead of zero (#584)
+- **frontend**: refresh a screen opened while a write's first reads are out (#587)
+
 ## v2.34.2 (2026-12-25)
 
 ### Fix

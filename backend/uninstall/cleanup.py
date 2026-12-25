@@ -88,14 +88,26 @@ def _resolve_user_dir() -> Path:
 def _enumerate_credential_keys_from_db(
     user_dir: Path,
 ) -> list[tuple[str, str, str]]:
-    """List ``(service, provider, account_name)`` triples from the credentials DB.
+    """List ``(service, provider, account_name)`` triples from the credentials DBs.
 
-    Used to delete the Keychain entries we know about. Best-effort: if the
-    DB doesn't exist, isn't readable, or hasn't been initialised yet we
-    return an empty list and let the caller fall back to the
+    Used to delete the Keychain entries we know about. Demo Mode keeps its
+    accounts in databases of its own, so those are read too. Best-effort: a
+    DB that doesn't exist, isn't readable, or hasn't been initialised yet
+    contributes nothing, and the caller falls back to the
     ``finance-analysis-app`` service-level wipe.
     """
-    db_path = user_dir / "data.db"
+    demo_dir = user_dir / "demo_env"
+    db_paths = [
+        user_dir / "data.db",
+        demo_dir / "demo_data.db",
+        *sorted(demo_dir.glob("sessions/*/demo_data.db")),
+    ]
+    triples = [triple for path in db_paths for triple in _read_credential_keys(path)]
+    return list(dict.fromkeys(triples))
+
+
+def _read_credential_keys(db_path: Path) -> list[tuple[str, str, str]]:
+    """List one database's credential triples; empty when it can't be read."""
     if not db_path.is_file():
         return []
     try:

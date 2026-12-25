@@ -29,6 +29,8 @@ test.describe("Loading states", () => {
     await navigateTo(page, "/budget");
 
     await page.getByRole("button", { name: /Project Budgets/i }).first().click();
+    // The Overview has spinners of its own until the tab has switched.
+    await expect(page.getByTestId("overview-attention")).toHaveCount(0);
     await expect(page.getByTestId("loading-spinner")).toBeVisible();
     await expect(page.getByText(/No Projects Found/i)).toHaveCount(0);
 

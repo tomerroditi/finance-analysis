@@ -190,10 +190,13 @@ test.describe("Dashboard", () => {
     const mobileCategory = mobilePanel.getByRole("button").nth(0);
     const mobileTag = mobilePanel.getByRole("button").nth(1);
 
-    const categoryBox = (await mobileCategory.boundingBox())!;
-    const tagBox = (await mobileTag.boundingBox())!;
-    // Stacked, not side by side.
-    expect(tagBox.y).toBeGreaterThanOrEqual(categoryBox.y + categoryBox.height);
+    // Stacked, not side by side. Retried: the panel is still opening, so two
+    // boxes read in turn may come from different frames.
+    await expect(async () => {
+      const categoryBox = (await mobileCategory.boundingBox())!;
+      const tagBox = (await mobileTag.boundingBox())!;
+      expect(tagBox.y).toBeGreaterThanOrEqual(categoryBox.y + categoryBox.height);
+    }).toPass({ timeout: 10_000 });
 
     for (const trigger of [mobileCategory, mobileTag]) {
       // Geometry alone can't prove the fix when the current value happens to

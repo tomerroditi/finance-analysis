@@ -180,6 +180,12 @@ jobs:
           # another at 1 min.
           npx playwright test --reporter=list,html $(python3 ../.claude/scripts/e2e_shard_files.py "$SHARD_INDEX" "$SHARD_TOTAL")
 
+      # A spec that passes on its retry leaves no report behind, so a 500 the
+      # backend answered on the way would otherwise go unexplained.
+      - name: Show backend errors
+        if: always()
+        run: grep -A60 -E '^Traceback|^ERROR' /tmp/backend.log | tail -n 400 || true
+
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v7
