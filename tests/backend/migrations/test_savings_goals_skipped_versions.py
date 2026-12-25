@@ -4,26 +4,16 @@ The "restate the ledger" revisions emptied open goals' allocation rows for an
 engine to recompute on the next read. An install that skips versions runs them
 together with the revision that turns those rows into goal entries, with no
 read in between, so they must leave the rows alone.
-
-``backend.database.get_database_url`` is monkeypatched so Alembic's online
-``env.py`` targets the throwaway file instead of the user's real data DB.
 """
-
-import os
 
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from alembic.config import Config
 from sqlalchemy.orm import Session
 
 from backend.models.base import Base
 from backend.services.savings_goals import SavingsGoalService
-
-PROJECT_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
-)
-ALEMBIC_DIR = os.path.join(PROJECT_ROOT, "backend", "alembic")
+from tests.backend.migrations.alembic_helpers import execute, query, upgrade_from
 
 ENGINE_REVISION = "a3e5c7b9d1f4"
 RESTATE_REVISIONS = (
@@ -76,36 +66,14 @@ _KEPT = [
 ]
 
 
-def _config(url: str) -> Config:
-    """Build an Alembic Config pointed at the project's migration env."""
-    cfg = Config()
-    cfg.set_main_option("script_location", ALEMBIC_DIR)
-    cfg.set_main_option("sqlalchemy.url", url)
-    return cfg
-
-
-def _query(url: str, sql: str) -> list[tuple]:
-    """Run one read query against the throwaway database."""
-    engine = sa.create_engine(url)
-    try:
-        with engine.connect() as conn:
-            return [tuple(row) for row in conn.exec_driver_sql(sql).fetchall()]
-    finally:
-        engine.dispose()
-
-
 @pytest.fixture
-def old_db(tmp_path, monkeypatch):
+def old_db(db_url):
     """An install from the allocation-engine era, after startup's ``create_all``."""
-    url = f"sqlite:///{tmp_path / 'old.db'}"
-    engine = sa.create_engine(url)
-    with engine.begin() as conn:
-        for statement in (*_OLD_SCHEMA, *_OLD_ROWS):
-            conn.exec_driver_sql(statement)
+    execute(db_url, *_OLD_SCHEMA, *_OLD_ROWS)
+    engine = sa.create_engine(db_url)
     Base.metadata.create_all(engine)
     engine.dispose()
-    monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
-    return url
+    return db_url
 
 
 class TestUpgradeAcrossTheRestatements:
@@ -114,17 +82,13 @@ class TestUpgradeAcrossTheRestatements:
     @pytest.mark.parametrize("last_run", [ENGINE_REVISION, *RESTATE_REVISIONS])
     def test_goals_keep_what_they_held(self, old_db, last_run):
         """One ``upgrade head`` from any older revision keeps the stored ledger."""
-        cfg = _config(old_db)
-        command.stamp(cfg, last_run)
-        command.upgrade(cfg, "head")
+        upgrade_from(old_db, last_run, "head")
 
-        assert _query(old_db, _ENTRIES_SQL) == _KEPT
+        assert query(old_db, _ENTRIES_SQL) == _KEPT
 
     def test_the_app_shows_the_kept_money(self, old_db):
         """The goal service reads the same holding off the upgraded database."""
-        cfg = _config(old_db)
-        command.stamp(cfg, ENGINE_REVISION)
-        command.upgrade(cfg, "head")
+        upgrade_from(old_db, ENGINE_REVISION, "head")
 
         engine = sa.create_engine(old_db)
         try:
@@ -136,17 +100,12 @@ class TestUpgradeAcrossTheRestatements:
 
     def test_a_database_already_past_them_is_untouched(self, old_db):
         """Starting again on an upgraded database changes no goal or entry."""
-        cfg = _config(old_db)
-        command.stamp(cfg, ENGINE_REVISION)
-        command.upgrade(cfg, "head")
-        engine = sa.create_engine(old_db)
-        with engine.begin() as conn:
-            conn.exec_driver_sql("DELETE FROM savings_goal_entries WHERE goal_id = 1")
-        engine.dispose()
-        goals = _query(old_db, "SELECT * FROM savings_goals")
-        entries = _query(old_db, "SELECT * FROM savings_goal_entries")
+        cfg = upgrade_from(old_db, ENGINE_REVISION, "head")
+        execute(old_db, "DELETE FROM savings_goal_entries WHERE goal_id = 1")
+        goals = query(old_db, "SELECT * FROM savings_goals")
+        entries = query(old_db, "SELECT * FROM savings_goal_entries")
 
         command.upgrade(cfg, "head")
 
-        assert _query(old_db, "SELECT * FROM savings_goals") == goals
-        assert _query(old_db, "SELECT * FROM savings_goal_entries") == entries
+        assert query(old_db, "SELECT * FROM savings_goals") == goals
+        assert query(old_db, "SELECT * FROM savings_goal_entries") == entries
