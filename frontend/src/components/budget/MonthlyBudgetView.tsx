@@ -7,7 +7,6 @@ import { budgetApi } from "../../services/api";
 import { Skeleton } from "../common/Skeleton";
 import { LoadError } from "../common/LoadError";
 import { EmptyState } from "../common/EmptyState";
-import { DemoModeConfirmPopover } from "../common/DemoModeConfirmPopover";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
 import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 import type { Transaction } from "../../types/transaction";
@@ -85,7 +84,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     false,
   );
   const [ruleSort, setRuleSort] = useRuleSort();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
 
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
@@ -483,12 +481,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           title={t("emptyStates.budget.title")}
           description={t("emptyStates.budget.description")}
           cta={{ label: t("budget.addRule"), onClick: () => setIsRuleModalOpen(true) }}
-          demoOffer={() => setShowDemoConfirm(true)}
-          footer={
-            showDemoConfirm ? (
-              <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-            ) : undefined
-          }
+          demoOffer
         />
       )}
 

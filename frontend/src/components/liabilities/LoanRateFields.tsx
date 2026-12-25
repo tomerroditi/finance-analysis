@@ -3,12 +3,7 @@ import { useTranslation } from "react-i18next";
 import { TrendingUp } from "lucide-react";
 import type { CurrentRates } from "../../services/api";
 import { formatDate } from "../../utils/dateFormatting";
-import { isPrimeBased } from "./loanTypes";
-
-const LABEL =
-  "type-label block text-[var(--text-muted)] mb-2";
-const INPUT =
-  "w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium";
+import { FIELD_INPUT, FIELD_LABEL, isPrimeBased } from "./loanTypes";
 
 /** The part of a loan form its rate is worked out from, as typed. */
 export interface LoanRateForm {
@@ -32,13 +27,13 @@ export function LoanRateFields({ form, onChange, currentRates }: Props) {
   if (!isPrimeBased(form.loan_type)) {
     return (
       <div>
-        <label htmlFor={`${fieldId}-interest-rate`} className={LABEL}>{t("liabilities.interestRate")} (%) *</label>
+        <label htmlFor={`${fieldId}-interest-rate`} className={FIELD_LABEL}>{t("liabilities.interestRate")} (%) *</label>
         <input
           id={`${fieldId}-interest-rate`}
           type="number"
           step="0.01"
           aria-label={t("liabilities.interestRate")}
-          className={INPUT}
+          className={FIELD_INPUT}
           value={form.interest_rate}
           onChange={(e) => onChange({ interest_rate: e.target.value })}
         />
@@ -72,7 +67,7 @@ export function LoanRateFields({ form, onChange, currentRates }: Props) {
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label htmlFor={`${fieldId}-rate-spread`} className={LABEL}>{t("liabilities.rateSpread")} (%) *</label>
+          <label htmlFor={`${fieldId}-rate-spread`} className={FIELD_LABEL}>{t("liabilities.rateSpread")} (%) *</label>
           <input
             id={`${fieldId}-rate-spread`}
             type="number"
@@ -80,20 +75,20 @@ export function LoanRateFields({ form, onChange, currentRates }: Props) {
             aria-label={t("liabilities.rateSpread")}
             placeholder={t("liabilities.spreadPlaceholder")}
             dir={form.rate_spread ? "ltr" : undefined}
-            className={`${INPUT} rtl:text-right`}
+            className={`${FIELD_INPUT} rtl:text-right`}
             value={form.rate_spread}
             onChange={(e) => onChange({ rate_spread: e.target.value })}
           />
         </div>
         {form.loan_type === "variable_unlinked" && (
           <div>
-            <label htmlFor={`${fieldId}-rate-reset-months`} className={LABEL}>{t("liabilities.rateResetMonths")} *</label>
+            <label htmlFor={`${fieldId}-rate-reset-months`} className={FIELD_LABEL}>{t("liabilities.rateResetMonths")} *</label>
             <input
               id={`${fieldId}-rate-reset-months`}
               type="number"
               min="1"
               aria-label={t("liabilities.rateResetMonths")}
-              className={INPUT}
+              className={FIELD_INPUT}
               value={form.rate_reset_months}
               onChange={(e) => onChange({ rate_reset_months: e.target.value })}
             />
