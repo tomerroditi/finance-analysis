@@ -200,7 +200,7 @@ export function BudgetRuleModal({
                       setSelectedTags([...(availableTags as string[])]);
                     }
                   }}
-                  className="text-xs text-[var(--primary)] hover:underline font-medium"
+                  className="text-xs text-[var(--primary-text)] hover:underline font-medium"
                 >
                   {selectedTags.length === availableTags.length
                     ? t("modals.budgetRule.deselectAll")

@@ -226,7 +226,7 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
         <Link
           to="/data-sources"
           onClick={() => setShowDetails(false)}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary)] hover:underline"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("budget.freshness.syncNow")}
           <ArrowRight size={13} className="shrink-0 rtl:rotate-180" />

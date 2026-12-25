@@ -26,7 +26,7 @@ export function FeedSearchBox({ value, onChange }: FeedSearchBoxProps) {
         data-testid="recent-tx-search"
         className={`group absolute bottom-0 end-0 z-10 flex h-[30px] w-8 cursor-text items-center overflow-hidden rounded-lg border bg-[var(--surface-base)] transition-[width] duration-200 focus-within:w-full focus-within:border-[var(--primary)] motion-reduce:transition-none @2xl:w-32 @2xl:focus-within:w-full ${
           value
-            ? "border-[var(--primary)] text-[var(--primary)]"
+            ? "border-[var(--primary)] text-[var(--primary-text)]"
             : "border-[var(--surface-light)] text-[var(--text-muted)]"
         }`}
       >

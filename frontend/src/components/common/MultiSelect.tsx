@@ -170,7 +170,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
           {selected.slice(0, 2).map((s) => (
             <span
               key={s}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary)] text-2xs font-medium max-w-full"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary-text)] text-2xs font-medium max-w-full"
             >
               <span className="truncate" dir="auto">
                 {s.length > 18 ? s.slice(0, 18) + "..." : s}
@@ -229,7 +229,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
                 type="button"
                 data-testid="multiselect-select-all"
                 onClick={toggleAllFiltered}
-                className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-[var(--primary)] hover:bg-[var(--surface-light)] border-b border-[var(--surface-light)] transition-colors text-start"
+                className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-[var(--primary-text)] hover:bg-[var(--surface-light)] border-b border-[var(--surface-light)] transition-colors text-start"
               >
                 <CheckCheck size={12} className="shrink-0" />
                 <span className="truncate">

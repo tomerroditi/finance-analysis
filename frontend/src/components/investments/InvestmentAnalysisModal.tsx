@@ -190,7 +190,7 @@ export function InvestmentAnalysisModal({
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
         <div className="sticky top-0 z-10 bg-[var(--surface)]/95 backdrop-blur border-b border-[var(--surface-light)] p-6 flex justify-between items-center">
           <h2 id={titleId} className="type-section-title flex items-center gap-3">
-            <BarChart2 className="text-[var(--primary)]" /> {t("investments.investmentAnalysis")}
+            <BarChart2 className="text-[var(--primary-text)]" /> {t("investments.investmentAnalysis")}
           </h2>
           <button
             onClick={onClose}

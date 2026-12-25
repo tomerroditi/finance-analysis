@@ -28,7 +28,7 @@ export function SavingsGoalsBudgetSection({ month }: { month?: SavingsGoalMonth 
     >
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
+          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)]">
             <Target size={16} />
           </div>
           <p className="type-card-title truncate">{t("budget.goals.title")}</p>

@@ -407,7 +407,7 @@ export function Investments() {
             <div className="flex items-center justify-between gap-2 mb-3 md:mb-4">
               <h2 className="type-section-title flex items-center gap-2">
                 {t("investments.activeInvestments")}
-                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
                   {activeInvestments.length}
                 </span>
               </h2>
@@ -655,7 +655,7 @@ export function Investments() {
                     updateCloseDateMutation.mutate({ id: closeForm.investmentId!, closedDate: closeForm.date });
                   }
                 }}
-                className="flex-[2] py-3 bg-red-500 rounded-xl text-white font-bold hover:bg-red-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-3 bg-red-600 rounded-xl text-white font-bold hover:bg-red-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {closeMutation.isPending || updateCloseDateMutation.isPending
                   ? t("investments.saving")

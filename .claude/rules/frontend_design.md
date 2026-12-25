@@ -19,8 +19,9 @@ screen is not proof that a pattern is allowed.
   `var(--text-primary)` fails silently: text inherits its parent's colour and a
   background turns transparent. Text is `--text` / `--text-muted`.
 - **White text goes on `--primary-solid` (test)**, with
-  `hover:bg-[var(--primary-solid-hover)]`. `--primary` is for blue text, icons,
-  borders and bars; white on it is only 3.7:1. Small text needs 4.5:1.
+  `hover:bg-[var(--primary-solid-hover)]`. Blue text and icons use
+  `--primary-text`; `--primary` is for bars, dots, borders and tints. White on
+  `--primary` is only 3.7:1. Small text needs 4.5:1.
 - **Status is said in words or an icon too**, never by colour alone.
 
 ## Spacing and alignment

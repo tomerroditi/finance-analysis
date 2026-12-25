@@ -116,7 +116,7 @@ export function EmptyState({
                 </p>
               </div>
               {i < steps.length - 1 && (
-                <ForwardArrow className="text-[var(--primary)] text-base shrink-0 mt-3" />
+                <ForwardArrow className="text-[var(--primary-text)] text-base shrink-0 mt-3" />
               )}
             </Fragment>
           ))}

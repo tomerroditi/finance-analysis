@@ -309,11 +309,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
               data-testid="overview-recurring-nudge"
               className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-sm hover:bg-[var(--primary)]/15 transition-colors"
             >
-              <Repeat size={16} className="shrink-0 text-[var(--primary)]" />
+              <Repeat size={16} className="shrink-0 text-[var(--primary-text)]" />
               <span className="flex-1 min-w-0 text-pretty">
                 {t("budget.overview.recurringNudge", { count: pendingRecurring })}
               </span>
-              <span className="shrink-0 font-semibold text-[var(--primary)] whitespace-nowrap">
+              <span className="shrink-0 font-semibold text-[var(--primary-text)] whitespace-nowrap">
                 {t("budget.overview.recurringNudgeAction")} <ForwardArrow />
               </span>
             </Link>

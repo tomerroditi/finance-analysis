@@ -318,8 +318,9 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     (item: BudgetAnalysisItem) => !isTotalBudget(item.rule),
   );
   const daysInMonth = new Date(year, month, 0).getDate();
-  // Today counts: the last day of the month still has a day left in it.
-  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() + 1 : daysInMonth;
+  // The days after today, as the Overview and the forecast count them: their
+  // per-day figures divide by this number.
+  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() : daysInMonth;
   const isPastMonth = viewedIdx < todayIdx;
 
 
@@ -437,7 +438,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           footer={
             <button
               onClick={() => setShowTotalTransactions((v) => !v)}
-              className="text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+              className="text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
             >
               {showTotalTransactions
                 ? t("budget.hideTransactions")
