@@ -273,7 +273,7 @@ class TestFutureBillingMonth:
         """With default options the month after the current one is fetched."""
         requested: list[date] = []
 
-        async def fake_fetch(page, options, services_url, start_date, month_date):
+        async def fake_fetch(page, services_url, start_date, month_date):
             requested.append(month_date)
             return {}
 

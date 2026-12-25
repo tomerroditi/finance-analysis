@@ -54,28 +54,10 @@ async def fill_input(
     await page_or_frame.type(selector, value)
 
 
-async def set_value(
-    page_or_frame: Page | Frame, selector: str, value: str
-) -> None:
-    """Set an input's value directly via JS (no keystrokes)."""
-    await page_or_frame.evaluate(
-        "([selector, value]) => { const el = document.querySelector(selector); if (el) el.value = value; }",
-        [selector, value],
-    )
-
-
 async def click_button(page_or_frame: Page | Frame, selector: str) -> None:
     """Click an element via JS click()."""
     await page_or_frame.evaluate(
         "(selector) => { const el = document.querySelector(selector); if (el) el.click(); }",
-        selector,
-    )
-
-
-async def click_link(page: Page, selector: str) -> None:
-    """Click a link element if it exists."""
-    await page.evaluate(
-        "(selector) => { const el = document.querySelector(selector); if (el && typeof el.click !== 'undefined') el.click(); }",
         selector,
     )
 

@@ -334,7 +334,6 @@ async def _fetch_accounts(
 
 async def _fetch_transactions_for_month(
     page,
-    options: ScraperOptions,
     services_url: str,
     start_date: date,
     month_date: date,
@@ -349,8 +348,6 @@ async def _fetch_transactions_for_month(
     ----------
     page : Page
         The Playwright browser page.
-    options : ScraperOptions
-        Scraper options.
     services_url : str
         The base services proxy URL.
     start_date : date
@@ -403,11 +400,7 @@ async def _fetch_transactions_for_month(
                     )
                     all_txns.extend(converted)
 
-            if not options.combine_installments:
-                all_txns = fix_installments(all_txns)
-            all_txns = filter_old_transactions(
-                all_txns, start_date, options.combine_installments
-            )
+            all_txns = filter_old_transactions(fix_installments(all_txns), start_date)
 
             account_txns[account["account_number"]] = {
                 "account_number": account["account_number"],
@@ -453,7 +446,7 @@ async def _fetch_all_transactions(
     results: list[dict[str, dict]] = []
     for month_date in all_months:
         result = await _fetch_transactions_for_month(
-            page, options, services_url, keep_from, month_date
+            page, services_url, keep_from, month_date
         )
         results.append(result)
 

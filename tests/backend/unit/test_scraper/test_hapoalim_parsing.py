@@ -167,7 +167,6 @@ class TestHapoalimTransactionsReply:
         """Read one account's transactions from a canned reply."""
         return asyncio.run(
             _get_account_transactions(
-                "https://bank.example.invalid",
                 "https://bank.example.invalid/api",
                 _BankPage(status, body),
                 "12-345-678",

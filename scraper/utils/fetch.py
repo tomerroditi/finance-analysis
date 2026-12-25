@@ -167,23 +167,6 @@ def _raise_for_status_with_body(resp: httpx.Response) -> None:
         ) from error
 
 
-async def fetch_get(
-    url: str,
-    extra_headers: dict[str, str] | None = None,
-    client: httpx.AsyncClient | None = None,
-) -> Any:
-    """HTTP GET returning parsed JSON. Uses httpx (no browser)."""
-    headers = {**_json_headers(), **(extra_headers or {})}
-    _client = client or httpx.AsyncClient()
-    try:
-        resp = await _client.get(url, headers=headers)
-        _raise_for_status_with_body(resp)
-        return resp.json()
-    finally:
-        if not client:
-            await _client.aclose()
-
-
 async def fetch_post(
     url: str,
     data: dict[str, Any],
