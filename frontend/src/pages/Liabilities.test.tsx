@@ -136,7 +136,7 @@ describe("Liabilities", () => {
       fireEvent.click(await screen.findByRole("button", { name: /Analysis/ }));
       const dialog = await screen.findByRole("dialog", { name: "Home Mortgage" });
 
-      expect(await within(dialog).findByText(/1 month has no payment/)).toBeInTheDocument();
+      expect(await within(dialog).findByText(/1 scheduled payment has nothing on file/)).toBeInTheDocument();
       expect(within(dialog).getByText("Missing")).toBeInTheDocument();
 
       fireEvent.click(within(dialog).getByRole("tab", { name: "Amortization Schedule" }));

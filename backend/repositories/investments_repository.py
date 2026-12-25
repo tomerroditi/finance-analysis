@@ -279,7 +279,9 @@ class InvestmentsRepository:
                 f"No investment found with ID {investment_id}"
             )
 
-    def close_investment(self, investment_id: int, closed_date: str) -> None:
+    def close_investment(
+        self, investment_id: int, closed_date: str, sync_closure: str | None = None
+    ) -> None:
         """Close an investment by setting is_closed flag and closed_date.
 
         Parameters
@@ -288,6 +290,8 @@ class InvestmentsRepository:
             Primary key of the investment to close.
         closed_date : str
             Date the investment was closed, in YYYY-MM-DD format.
+        sync_closure : str, optional
+            ``SYNC_CLOSED`` when a sync closes it; ``None`` for the user.
 
         Raises
         ------
@@ -297,7 +301,7 @@ class InvestmentsRepository:
         stmt = (
             update(Investment)
             .where(Investment.id == investment_id)
-            .values(is_closed=1, closed_date=closed_date)
+            .values(is_closed=1, closed_date=closed_date, sync_closure=sync_closure)
         )
         result = self.db.execute(stmt)
         self.db.commit()
@@ -306,13 +310,17 @@ class InvestmentsRepository:
                 f"No investment found with ID {investment_id}"
             )
 
-    def reopen_investment(self, investment_id: int) -> None:
+    def reopen_investment(
+        self, investment_id: int, sync_closure: str | None = None
+    ) -> None:
         """Reopen a closed investment.
 
         Parameters
         ----------
         investment_id : int
             Primary key of the investment to reopen.
+        sync_closure : str, optional
+            ``SYNC_DECLINED`` when the user reopens it; ``None`` for a sync.
 
         Raises
         ------
@@ -322,7 +330,7 @@ class InvestmentsRepository:
         stmt = (
             update(Investment)
             .where(Investment.id == investment_id)
-            .values(is_closed=0, closed_date=None)
+            .values(is_closed=0, closed_date=None, sync_closure=sync_closure)
         )
         result = self.db.execute(stmt)
         self.db.commit()

@@ -1,5 +1,7 @@
 """Tests for the budget claim ledger — pure, on hand-built frames."""
 
+import random
+
 import pandas as pd
 import pytest
 
@@ -268,3 +270,85 @@ class TestInvariants:
         assert {BUDGET_YEAR, BUDGET_MONTH, CLAIM_KIND, CLAIM_RULE_ID} <= set(
             claims.columns
         )
+
+
+class TestAgainstRowByRow:
+    """The per-combination lookup gives what claiming row by row would."""
+
+    CATEGORIES = ("Food", "Home", "Kids", "Total Budget", None)
+    TAGS = ("a", "b", "c", "", None)
+
+    @staticmethod
+    def _expected(row: dict, rules: list[dict]) -> tuple[str, int | None]:
+        """Claim one row by scanning every rule, most specific first."""
+
+        def named(period: str, **scope: int) -> list[dict]:
+            """Return the period's rules on the row's category, claiming order."""
+            matching = [
+                rule
+                for rule in rules
+                if rule["period_type"] == period
+                and rule["category"] == row["category"]
+                and all(rule[key] == value for key, value in scope.items())
+            ]
+            return sorted(
+                matching, key=lambda r: (is_all_tags(r["tags"]), len(r["tags"]))
+            )
+
+        year, month = row["date"].year, row["date"].month
+        projects = named("project")
+        if projects:
+            by_tag = [r["id"] for r in projects if row["tag"] in r["tags"]]
+            return KIND_PROJECT, by_tag[0] if by_tag else None
+        pools = [(KIND_YEARLY, named("yearly", year=year))]
+        if row["category"] != "Total Budget":
+            pools.append((KIND_MONTHLY, named("monthly", year=year, month=month)))
+        for kind, candidates in pools:
+            for rule in candidates:
+                if is_all_tags(rule["tags"]) or row["tag"] in rule["tags"]:
+                    return kind, rule["id"]
+        return KIND_OTHER, None
+
+    @pytest.mark.parametrize("seed", range(20))
+    def test_matches_scanning_every_rule_for_every_row(self, seed: int) -> None:
+        """Random rows and rules, missing and empty tags included, claim alike."""
+        rnd = random.Random(seed)
+        values = [
+            (
+                f"{rnd.choice([2025, 2026])}-0{rnd.randint(1, 3)}-05",
+                rnd.choice(self.CATEGORIES),
+                rnd.choice(self.TAGS),
+                -1.0,
+            )
+            for _ in range(120)
+        ]
+        rules = []
+        for id_ in range(1, rnd.choice([3, 15, 40])):
+            period = rnd.choice(["monthly", "yearly", "project"])
+            tags = rnd.sample(["a", "b", "c"], rnd.randint(1, 3))
+            rules.append(
+                _rule(
+                    id_,
+                    period,
+                    # Only a monthly rule can be the Total Budget.
+                    rnd.choice(self.CATEGORIES[: 4 if period == "monthly" else 3]),
+                    rnd.choice([["all_tags"], ["All_Tags"], [], [""], tags]),
+                    None if period == "project" else rnd.choice([2025, 2026]),
+                    rnd.randint(1, 3) if period == "monthly" else None,
+                )
+            )
+
+        claims = assign_claims(_rows(*values), _rules(*rules), NO_OVERRIDES)
+
+        claimed = [
+            (kind, None if pd.isna(rule_id) else int(rule_id))
+            for kind, rule_id in zip(
+                claims[CLAIM_KIND], claims[CLAIM_RULE_ID], strict=True
+            )
+        ]
+        assert claimed == [
+            self._expected(
+                {"date": pd.Timestamp(date), "category": category, "tag": tag}, rules
+            )
+            for date, category, tag, _ in values
+        ]

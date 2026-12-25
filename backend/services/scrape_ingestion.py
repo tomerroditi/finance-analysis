@@ -467,7 +467,7 @@ class InsuranceIngestion(ScrapeIngestion):
         emptied = {
             id(account)
             for account in result.accounts
-            if account.metadata and account.metadata.pop("is_emptied", False)
+            if account.metadata and account.metadata.get("is_emptied")
         }
         stored: dict[str, str] = {}
         try:
@@ -516,20 +516,23 @@ class InsuranceIngestion(ScrapeIngestion):
                 saved = []
                 for meta in accounts_to_upsert:
                     history = meta.pop("balance_history", None)
-                    saved.append((service.upsert(**meta), history))
+                    is_emptied = meta.pop("is_emptied", False)
+                    saved.append((service.upsert(**meta), history, is_emptied))
                 logger.info(
                     "%s: Saved metadata for %d insurance accounts",
                     scrub(self._log_id),
                     len(accounts_to_upsert),
                 )
 
-                self._sync_policy_loans(db, [account for account, _ in saved])
+                self._sync_policy_loans(db, [account for account, _, _ in saved])
                 inv_service = InvestmentsService(db)
-                for account, history in saved:
+                for account, history, is_emptied in saved:
                     if account.policy_type != "hishtalmut":
                         continue
                     try:
-                        inv_service.sync_from_insurance_account(account, history)
+                        inv_service.sync_from_insurance_account(
+                            account, history, is_emptied
+                        )
                         logger.info(
                             "%s: Synced hishtalmut investment for policy %s",
                             scrub(self._log_id),

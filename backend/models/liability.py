@@ -102,10 +102,10 @@ class Liability(Base, TimestampMixin):
 
 
 class LiabilityTransaction(Base, TimestampMixin):
-    """Auto-generated transaction for a liability payment.
+    """A loan payment the user recorded, having no transaction for it.
 
-    These transactions are separate from bank/CC transactions so they don't
-    pollute scraped data. They are only used within the liabilities page.
+    Kept apart from bank/CC transactions: it is a record on the loan only, and
+    no account, budget or cash-flow figure reads it.
 
     Attributes
     ----------
@@ -116,7 +116,8 @@ class LiabilityTransaction(Base, TimestampMixin):
     amount : float
         Payment amount (negative = payment out).
     payment_number : int
-        1-based payment number from the amortization schedule.
+        The scheduled payment it stands for (1-based), or 0 for one made on
+        top of the plan.
     description : str
         Human-readable description.
     """

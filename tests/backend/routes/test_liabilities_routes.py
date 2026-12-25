@@ -193,13 +193,14 @@ class TestLiabilitiesRoutes:
         data = response.json()
         assert isinstance(data, list)
 
-    def test_reads_survive_generated_payments(self, test_client, seed_liabilities):
-        """Both reads answer once a loan holds real and generated payments."""
+    def test_reads_survive_recorded_payments(self, test_client, seed_liabilities):
+        """Both reads answer once a loan holds real and recorded payments."""
         liability_id = seed_liabilities["liabilities"][0].id
-        generated = test_client.post(
-            f"/api/liabilities/{liability_id}/generate-transactions"
+        added = test_client.post(
+            f"/api/liabilities/{liability_id}/payments",
+            json={"payments": [{"date": "2023-10-01", "amount": 1140.0}]},
         )
-        assert generated.json()["transactions_created"] > 0
+        assert added.json()["payments_added"] == 1
 
         analysis = test_client.get(f"/api/liabilities/{liability_id}/analysis")
         transactions = test_client.get(f"/api/liabilities/{liability_id}/transactions")
@@ -211,6 +212,65 @@ class TestLiabilitiesRoutes:
             "liability_transactions",
         }
         assert analysis.json()["transactions"] == transactions.json()
+
+    def test_a_recorded_payment_can_be_changed_and_removed(
+        self, test_client, seed_liabilities
+    ):
+        """POST, PUT and DELETE on /payments show up in the analysis."""
+        base = f"/api/liabilities/{seed_liabilities['liabilities'][0].id}"
+
+        def recorded() -> list[dict]:
+            """The payments the analysis lists as recorded."""
+            return test_client.get(f"{base}/analysis").json()["recorded_payments"]
+
+        test_client.post(
+            f"{base}/payments",
+            json={"payments": [{"date": "2023-10-01", "amount": 1140.0}]},
+        )
+        [payment] = recorded()
+        assert (payment["date"], payment["amount"]) == ("2023-10-01", 1140.0)
+
+        url = f"{base}/payments/{payment['id']}"
+        body = {"date": "2023-10-03", "amount": 1150.0}
+        assert test_client.put(url, json=body).status_code == 200
+        [changed] = recorded()
+        assert (changed["date"], changed["amount"]) == ("2023-10-03", 1150.0)
+
+        assert test_client.delete(url).status_code == 200
+        assert recorded() == []
+        assert test_client.delete(url).status_code == 404
+        assert test_client.put(url, json=body).status_code == 404
+
+    def test_a_payment_belongs_to_its_own_loan(self, test_client, seed_liabilities):
+        """A payment is not reachable through another loan's address."""
+        car, student = seed_liabilities["liabilities"]
+        test_client.post(
+            f"/api/liabilities/{car.id}/payments",
+            json={"payments": [{"date": "2023-10-01", "amount": 1140.0}]},
+        )
+        [payment] = test_client.get(f"/api/liabilities/{car.id}/analysis").json()[
+            "recorded_payments"
+        ]
+
+        response = test_client.delete(
+            f"/api/liabilities/{student.id}/payments/{payment['id']}"
+        )
+
+        assert response.status_code == 404
+
+    def test_recorded_payments_reject_bad_input(self, test_client, seed_liabilities):
+        """POST refuses an empty list, a non-date and a non-positive amount."""
+        url = f"/api/liabilities/{seed_liabilities['liabilities'][0].id}/payments"
+
+        for payments, status in [
+            ([], 400),
+            ([{"date": "soon", "amount": 5}], 422),
+            ([{"date": "2023-10-01", "amount": 0}], 400),
+            ([{"date": "2999-01-01", "amount": 5}], 400),
+            ([{"date": "2023-01-01", "amount": 5}], 400),
+        ]:
+            response = test_client.post(url, json={"payments": payments})
+            assert response.status_code == status, payments
 
     def test_update_rejects_invalid_terms(self, test_client, seed_liabilities):
         """PUT refuses a negative or cleared rate, a cleared name and a non-date."""
