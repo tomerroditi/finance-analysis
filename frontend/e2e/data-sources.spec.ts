@@ -96,6 +96,15 @@ test.describe("DataSources", () => {
     await expect(page.getByText(/Enter an Israeli mobile number/)).toHaveCount(0);
     await expect(finishButton).toBeEnabled();
 
+    // The palette opened over the wizard takes its own Escape: what was typed
+    // into the wizard is still there.
+    await page.keyboard.press("Control+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    await expect(phoneInput).toHaveValue("501234567");
+
     await page.getByRole("button", { name: "Back" }).click();
 
     // --- another provider starts from an empty form ---

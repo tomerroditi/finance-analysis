@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../test-utils";
@@ -80,6 +81,35 @@ describe("TransactionEditorModal amount field", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(puts).toBe(1);
+  });
+});
+
+describe("TransactionEditorModal creating a tag inline", () => {
+  it("keeps what is typed while the new tag is being saved", async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post("/api/tagging/tags", async () => {
+        await held;
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+    const user = userEvent.setup();
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: /^Tag/ }));
+    await user.click(await screen.findByRole("button", { name: "Create new" }));
+    await user.type(screen.getByPlaceholderText("Enter name..."), "Bakery{Enter}");
+
+    const note = screen.getByTestId("tx-note-input");
+    fireEvent.change(note, { target: { value: "Birthday cake" } });
+    answer();
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Tag/ })).toHaveTextContent("Bakery"),
+    );
+    expect(note).toHaveValue("Birthday cake");
   });
 });
 
