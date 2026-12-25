@@ -214,7 +214,7 @@ shared DB → no cross-shard races → every shard runs concurrently.
 
 **Measured 2026-09-05 on a 12-core M-series Mac (8P+4E): 72 s for 4 shards vs
 ~240 s serial — 3.3×.** This is the local default in the checklist above; CI
-keeps its single-backend-per-job 6-shard matrix, but packs its shards the same
+keeps its single-backend-per-job 4-shard matrix, but packs its shards the same
 way (below) and serves the production build rather than the dev server.
 
 **The runner only ever drives servers it started.** A shard pinned to a
@@ -256,7 +256,7 @@ a positional filter falls back to `--shard`. Because each shard is given
 explicit files, `demo.setup.ts` and `demo.teardown.ts` must be in every
 shard's list — their projects match nothing otherwise and Demo Mode is never
 enabled. CI uses the same packing: each matrix job runs
-`playwright test $(python3 ../.claude/scripts/e2e_shard_files.py N 6)` —
+`playwright test $(python3 ../.claude/scripts/e2e_shard_files.py N 4)` —
 count-based `--shard=N/4` had left one job at 2.5 min of tests beside another
 at 1 min. CI also runs against `vite build` + `vite preview` instead of
 `npm run dev` (each test's fresh browser context otherwise re-fetches hundreds

@@ -106,7 +106,7 @@ LIFECYCLE_SPECS = ["e2e/demo.setup.ts", "e2e/demo.teardown.ts"]
 def spec_files() -> list[str]:
     """Every `.spec.ts` under `frontend/e2e`, as paths relative to `frontend/`."""
     return sorted(
-        str(path.relative_to(FRONTEND_DIR))
+        path.relative_to(FRONTEND_DIR).as_posix()
         for path in (FRONTEND_DIR / "e2e").rglob("*.spec.ts")
     )
 

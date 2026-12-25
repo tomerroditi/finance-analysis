@@ -244,3 +244,13 @@ class TestLogDirIsolation:
         """
         assert runner.LOG_DIR.name.startswith("e2e-isolated-")
         assert runner.REPO_ROOT.name in runner.LOG_DIR.name
+
+
+class TestSpecFiles:
+    """Spec paths are the keys the shard timings are looked up by."""
+
+    def test_recorded_timings_match_the_specs_on_every_platform(self):
+        """Windows separators match no timing, so every spec would weigh the same."""
+        files = runner.spec_files()
+        assert not any("\\" in name for name in files)
+        assert set(files) & set(runner.load_timings())
