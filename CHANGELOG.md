@@ -1,3 +1,9 @@
+## v2.36.0 (2026-12-25)
+
+### Feat
+
+- **budget**: break the monthly "Other Expenses" row down by category (#425)
+
 ## v2.35.1 (2026-12-25)
 
 ### Fix
