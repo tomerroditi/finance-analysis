@@ -824,7 +824,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
           scroller's scrollbar; a scroll container cannot round its own. */}
       <div className="rounded-lg border border-[var(--surface-light)] overflow-hidden">
         <div className="overflow-x-auto">
-        <table className="w-full min-w-[950px] text-sm text-start table-fixed">
+        <table className="w-full min-w-[975px] text-sm text-start table-fixed">
           <thead className="bg-[var(--surface-light)] text-[var(--text-muted)] font-medium">
             <tr>
               {showSelection && (
@@ -866,7 +866,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   label={t("transactions.table.amount")}
                   sortKey="amount"
                   align="right"
-                  width="120px"
+                  width="148px"
                 />
               )}
               {visibleColumns.has("account") && (

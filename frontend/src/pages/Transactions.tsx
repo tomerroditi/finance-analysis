@@ -537,7 +537,9 @@ export function Transactions() {
                       })}
                     </p>
                   )}
-                {phoneRows.length === 0 && (!!phoneFilters.filterText || phoneFilterCount > 0) && (
+                {/* The open filter panel has its own clear button once a filter is on. */}
+                {phoneRows.length === 0 &&
+                  (phoneFilterCount > 0 ? !phoneFiltersOpen : !!phoneFilters.filterText) && (
                   <button
                     type="button"
                     onClick={resetPhoneFilters}

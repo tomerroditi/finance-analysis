@@ -147,7 +147,8 @@ test.describe("Yearly budget", () => {
       1,
     );
 
-    await page.getByRole("button", { name: /add yearly rule/i }).click();
+    // An empty year offers the same button again under "No yearly rules yet".
+    await page.getByRole("button", { name: /add yearly rule/i }).last().click();
     const addDialog = page.getByRole("dialog", { name: /add yearly rule/i });
     await expect(addDialog).toBeVisible();
 
