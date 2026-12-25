@@ -17,10 +17,10 @@ export interface PolicyRepresentative {
 }
 
 export interface PolicyLoan {
-  amount: number;
-  balance: number;
+  amount: number | null;
+  balance: number | null;
   interest_pct: number | null;
-  monthly_payment: number;
+  monthly_payment: number | null;
   payments_months: number | null;
   received: string | null;
   ends: string | null;

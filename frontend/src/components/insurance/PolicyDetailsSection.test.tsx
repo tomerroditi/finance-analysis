@@ -44,6 +44,32 @@ describe("PolicyDetailsSection", () => {
     expect(screen.getAllByTestId("policy-loan-row")).toHaveLength(1);
   });
 
+  it("shows a dash, not ₪0, for loan amounts nobody reported", () => {
+    render(
+      <PolicyDetailsSection
+        isPension={false}
+        details={{
+          loans: [
+            {
+              amount: 40000,
+              balance: null,
+              interest_pct: null,
+              monthly_payment: null,
+              payments_months: null,
+              received: "2025-01-26",
+              ends: "2030-01-26",
+            },
+          ],
+        }}
+      />,
+    );
+
+    const row = screen.getByTestId("policy-loan-row");
+    expect(row.textContent).toContain("40,000");
+    expect(row.textContent?.match(/—/g)).toHaveLength(2);
+    expect(row.textContent).not.toMatch(/(^|[^\d,.])0\s*₪|₪\s*0(?!\d)/);
+  });
+
   it("says so when a Keren Hishtalmut has no agent, and leaves loans out", () => {
     render(<PolicyDetailsSection isPension={false} details={{ balance_forecast: 652576 }} />);
 
