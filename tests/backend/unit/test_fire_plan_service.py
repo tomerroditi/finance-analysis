@@ -20,6 +20,7 @@ from backend.models.investment import Investment
 from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
 from backend.models.liability import Liability
 from backend.models.retirement_goal import RetirementGoal
+from backend.models.transaction import ManualInvestmentTransaction
 from backend.services.fire_plan_service import FirePlanService
 
 
@@ -105,6 +106,33 @@ class TestTrackedData:
         assert row.source == f"investment:{tracked['stocks'].id}"
         assert row.fields["portfolioBalance"] == "200000"
         assert row.seed["portfolioFee"] == "0.07"
+
+    def test_profit_fraction_never_passes_the_whole_balance(
+        self, db_session: Session, tracked: dict
+    ) -> None:
+        """A holding that returned more than went in is all gain: 100%, not 200%."""
+        db_session.add_all(
+            ManualInvestmentTransaction(
+                id=f"flow-{amount}",
+                date=day,
+                provider="manual_investments",
+                account_name="Broker",
+                description="flow",
+                amount=amount,
+                category="Investments",
+                tag="Stocks",
+                source="manual_investment_transactions",
+                type="normal",
+                status="completed",
+            )
+            for day, amount in (("2024-01-01", -100_000.0), ("2024-05-01", 300_000.0))
+        )
+        db_session.commit()
+
+        (row,) = _service(db_session).tracked().rows["portfolio"]
+
+        assert row.fields["portfolioBalance"] == "200000"
+        assert row.fields["portfolioProfitFraction"] == "100"
 
     def test_keren_is_its_own_section(self, db_session: Session, tracked: dict) -> None:
         """A keren hishtalmut is a keren row, never a portfolio."""

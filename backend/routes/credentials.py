@@ -65,7 +65,7 @@ def get_accounts(
     return service.get_accounts_list()
 
 
-@router.get("/{service}/{provider}/{account_name}")
+@router.get("/{service}/{provider}/{account_name:path}")
 def get_credential_details(
     service: str,
     provider: str,
@@ -116,7 +116,7 @@ def get_provider_fields(provider: str) -> dict[str, list[str]]:
 
 
 @router.delete(
-    "/{service}/{provider}/{account_name}",
+    "/{service}/{provider}/{account_name:path}",
     response_model=DeleteAccountResponse,
 )
 def delete_credential(

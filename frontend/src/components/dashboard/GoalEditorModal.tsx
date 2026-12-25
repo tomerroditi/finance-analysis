@@ -139,7 +139,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.monthlyHint")}
             </p>
           </div>
@@ -158,7 +158,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.initialHint")}
             </p>
           </div>
@@ -177,7 +177,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.startMonthHint")}
             </p>
           </div>
@@ -227,7 +227,7 @@ export function GoalEditorModal({
             type="button"
             onClick={handleSubmit}
             disabled={!canSave}
-            className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary)] text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
+            className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary-solid)] text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
           >
             {t("common.save")}
           </PendingButton>

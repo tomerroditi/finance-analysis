@@ -44,12 +44,6 @@ export interface PlatformFeature {
   highlights: string[];
 }
 
-export interface Callout {
-  icon: string;
-  title: string;
-  text: string;
-}
-
 /* ------------------------------------------------------------------ */
 /*  Content interface — everything that varies by language              */
 /* ------------------------------------------------------------------ */
@@ -158,11 +152,11 @@ const layerStructure: LayerStructure[] = [
       { id: "recurring-svc", icon: "\u{1F501}", badge: "5 CADENCE BANDS" },
       { id: "insights-svc", icon: "\u{1F4A1}", badge: "DISMISSIBLE" },
       { id: "budget-svc", icon: "\u{1F3AF}" },
-      { id: "goals-svc", icon: "\u{1F30A}", badge: "SURPLUS WATERFALL" },
+      { id: "goals-svc", icon: "\u{1F4D2}", badge: "EARMARKS YOU SET" },
       { id: "invest-svc", icon: "\u{1F4C8}" },
       { id: "liab-svc", icon: "\u{1F4C9}" },
       { id: "rates-svc", icon: "\u{1F4B9}", badge: "PRIME" },
-      { id: "retire-svc", icon: "\u{1F3D6}\uFE0F", badge: "REAL TERMS" },
+      { id: "retire-svc", icon: "\u{1F3D6}\uFE0F", badge: "REFERENCE CLONE" },
     ],
   },
   {
@@ -171,7 +165,7 @@ const layerStructure: LayerStructure[] = [
     badgeColors: { bg: "rgba(244,114,182,0.1)", text: "#f472b6", border: "rgba(244,114,182,0.2)" },
     nodes: [
       { id: "onboarding-page", icon: "\u{1F680}", badge: "FIRST RUN" },
-      { id: "dashboard", icon: "\u{1F5A5}\uFE0F", badge: "14 CARDS" },
+      { id: "dashboard", icon: "\u{1F5A5}\uFE0F", badge: "11 CARDS" },
       { id: "txn-page", icon: "\u{1F4D1}" },
       { id: "budget-page", icon: "\u{1F4B0}" },
       { id: "categories-page", icon: "\u{1F3F7}\uFE0F" },
@@ -268,7 +262,8 @@ export const connectionDefs: ConnectionDef[] = [
   { from: "txn-tables", to: "forecast-svc", color: "#34d399" },
   { from: "bank-bal", to: "forecast-svc", color: "#34d399" },
   { from: "goal-tables", to: "goals-svc", color: "#34d399" },
-  { from: "inv-snapshots", to: "goals-svc", color: "#34d399" },
+  { from: "bank-bal", to: "goals-svc", color: "#34d399" },
+  { from: "cash-bal", to: "goals-svc", color: "#34d399" },
   { from: "decision-tables", to: "insights-svc", color: "#34d399" },
   { from: "decision-tables", to: "recurring-svc", color: "#34d399" },
   { from: "meta-tables", to: "rates-svc", color: "#34d399" },
@@ -310,12 +305,6 @@ export const connectionDefs: ConnectionDef[] = [
 ];
 
 /* ------------------------------------------------------------------ */
-/*  Callout icons — shared across languages                            */
-/* ------------------------------------------------------------------ */
-
-const calloutIcons = ["\u26A1", "\u26A1", "\u26A1", "\u26A1", "\u26A1", "\u26A1", "\u26A1"];
-
-/* ------------------------------------------------------------------ */
 /*  Platform feature icons — shared across languages                   */
 /* ------------------------------------------------------------------ */
 
@@ -347,13 +336,5 @@ export function buildPlatformFeatures(content: DataFlowContent): PlatformFeature
     title: f.title,
     desc: f.desc,
     highlights: f.highlights,
-  }));
-}
-
-export function buildCallouts(content: DataFlowContent): Callout[] {
-  return content.callouts.map((c, i) => ({
-    icon: calloutIcons[i] ?? "\u26A1",
-    title: c.title,
-    text: c.text,
   }));
 }

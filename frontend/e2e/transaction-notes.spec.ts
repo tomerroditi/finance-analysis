@@ -184,7 +184,7 @@ test.describe("Transaction notes", () => {
     const editor = page.getByRole("dialog");
     await expect(editor.getByTestId("tx-note-input")).toHaveValue(note);
     await editor.getByTestId("tx-note-input").fill("Dana's gift");
-    await editor.getByRole("button", { name: "Save Changes" }).click();
+    await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor).toHaveCount(0);
     await expect(page.getByTestId("transaction-note-row").getByTestId("tx-note")).toHaveText(
       "Dana's gift",

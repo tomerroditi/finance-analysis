@@ -7,10 +7,6 @@ from backend.errors import EntityAlreadyExistsException, EntityNotFoundException
 from backend.models.category import Category
 from backend.repositories.tagging_repository import TaggingRepository
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
 
 @pytest.fixture
 def seeded_repo(db_session):
@@ -25,11 +21,6 @@ def seeded_repo(db_session):
 def empty_repo(db_session):
     """Create a TaggingRepository with no categories."""
     return TaggingRepository(db_session)
-
-
-# ---------------------------------------------------------------------------
-# Class 1: Read operations
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositoryRead:
@@ -61,11 +52,6 @@ class TestTaggingRepositoryRead:
     def test_get_categories_icons_empty(self, empty_repo):
         """Verify get_categories_icons returns empty dict when no categories."""
         assert empty_repo.get_categories_icons() == {}
-
-
-# ---------------------------------------------------------------------------
-# Class 2: Category operations
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositoryCategoryOperations:
@@ -109,11 +95,6 @@ class TestTaggingRepositoryCategoryOperations:
             seeded_repo.delete_category("NonExistent")
 
 
-# ---------------------------------------------------------------------------
-# Class 3: Tag operations
-# ---------------------------------------------------------------------------
-
-
 class TestTaggingRepositoryTagOperations:
     """Tests for adding and deleting tags within categories."""
 
@@ -149,11 +130,6 @@ class TestTaggingRepositoryTagOperations:
         """Verify deleting a tag from a nonexistent category raises EntityNotFoundException."""
         with pytest.raises(EntityNotFoundException, match="NonExistent"):
             seeded_repo.delete_tag("NonExistent", "SomeTag")
-
-
-# ---------------------------------------------------------------------------
-# Class 4: Relocate tag
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositoryRelocate:
@@ -194,11 +170,6 @@ class TestTaggingRepositoryRelocate:
         assert result["Shopping"].count("Groceries") == 1
 
 
-# ---------------------------------------------------------------------------
-# Class 5: Icon operations
-# ---------------------------------------------------------------------------
-
-
 class TestTaggingRepositoryIcons:
     """Tests for category icon loading and updating."""
 
@@ -231,11 +202,6 @@ class TestTaggingRepositoryIcons:
         """Verify updating icon for nonexistent category raises EntityNotFoundException."""
         with pytest.raises(EntityNotFoundException, match="NonExistent"):
             seeded_repo.update_category_icon("NonExistent", "❓")
-
-
-# ---------------------------------------------------------------------------
-# Class 6: Seeding from YAML
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositorySeeding:
@@ -273,11 +239,6 @@ class TestTaggingRepositorySeeding:
         result = seeded_repo.get_categories()
         assert "NewCat" not in result
         assert "Food" in result
-
-
-# ---------------------------------------------------------------------------
-# Class 7: Renames
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositoryRename:

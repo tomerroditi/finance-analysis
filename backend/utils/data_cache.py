@@ -114,6 +114,42 @@ def _version(path: str) -> _Version:
     return (counter, *fingerprint)
 
 
+def file_version(path: str) -> _Version | None:
+    """Return the invalidation token of a database file.
+
+    Parameters
+    ----------
+    path : str
+        Filesystem path of the database.
+
+    Returns
+    -------
+    tuple or None
+        The token :func:`cached` compares entries of that database by, or
+        ``None`` when there is no such file.
+    """
+    version = _version(path)
+    return None if version[1] < 0 else version
+
+
+def current_version(db: Session) -> _Version:
+    """Return the invalidation token of the database a session is bound to.
+
+    Parameters
+    ----------
+    db : Session
+        The session whose database to version.
+
+    Returns
+    -------
+    tuple
+        A token that changes whenever the data could have (see
+        :func:`_version`). An in-memory database is versioned by the write
+        counter alone.
+    """
+    return _version(_db_path(db))
+
+
 def _has_pending_state(db: Session) -> bool:
     """Whether the session holds uncommitted ORM changes.
 
@@ -265,13 +301,17 @@ def cached[T](db: Session, key: tuple[Hashable, ...], compute: Callable[[], T]) 
 
 
 def clear() -> None:
-    """Drop every cached entry.
+    """Drop every cached entry and retire every version handed out.
 
     Used when a database file is replaced underneath the process (backup
-    restore, demo rebuild) and in test teardown.
+    restore, demo rebuild) and in test teardown. The replacement can carry
+    the size and modification time of the file it replaced, so the counter
+    moves too.
     """
+    global _write_counter
     with _lock:
         _generations.clear()
+        _write_counter += 1
 
 
 @event.listens_for(Session, "after_commit")

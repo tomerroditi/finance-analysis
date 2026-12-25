@@ -300,7 +300,9 @@ class FirePlanService:
             balance = float(result["current_balance"])
             if balance <= 0:
                 continue
-            gain = max(balance - float(result["net_invested"]), 0.0)
+            # Capped at the balance: once more has come out than went in, all
+            # that is left is gain.
+            gain = min(max(balance - float(result["net_invested"]), 0.0), balance)
             seed = {
                 "portfolioDesignation": "withdraw",
                 "portfolio_type": "portfolio",

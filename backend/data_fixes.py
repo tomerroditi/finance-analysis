@@ -38,10 +38,22 @@ def _align_linked_refund_tags(db: Session) -> None:
         logger.info("Aligned %d linked refunds with their purchases' tags", aligned)
 
 
+def _apply_reported_loan_balances(db: Session) -> None:
+    """Give loans against pension policies the balance already on file for them.
+
+    The clearing house's figure was stored with the policy but never reached
+    the loan, which showed its original amount until a payment was tagged.
+    """
+    from backend.services.liabilities_service import LiabilitiesService
+
+    LiabilitiesService(db).apply_stored_loan_balances()
+
+
 #: Every one-time fix, by the name recorded once it has run. Never rename an
 #: entry: the name is how a database knows the fix already ran.
 DATA_FIXES: dict[str, Callable[[Session], None]] = {
     "align_linked_refund_tags": _align_linked_refund_tags,
+    "apply_reported_loan_balances": _apply_reported_loan_balances,
 }
 
 

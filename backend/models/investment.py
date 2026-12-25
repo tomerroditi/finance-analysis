@@ -5,6 +5,9 @@ from sqlalchemy import Column, Float, Integer, String, Text
 from backend.constants.tables import Tables
 from backend.models.base import Base, TimestampMixin
 
+SYNC_CLOSED = "closed"
+SYNC_DECLINED = "declined"
+
 
 class Investment(Base, TimestampMixin):
     """ORM model for a tracked investment instrument.
@@ -56,6 +59,11 @@ class Investment(Base, TimestampMixin):
     insurance_policy_id : str, optional
         Policy ID of the scraped insurance account (e.g. a Keren Hishtalmut)
         this investment was auto-synced from; ``NULL`` for user-created ones.
+    sync_closure : str, optional
+        What the sync did about this policy being empty: ``SYNC_CLOSED`` when
+        it closed the investment (so it may reopen it), ``SYNC_DECLINED`` when
+        the user reopened it by hand (so it may not close it again until the
+        policy holds money); ``NULL`` otherwise, a closure by hand included.
     """
 
     __tablename__ = Tables.INVESTMENTS.value
@@ -82,3 +90,4 @@ class Investment(Base, TimestampMixin):
     notes = Column(Text, nullable=True)
     prior_wealth_amount = Column(Float, nullable=False, default=0.0)
     insurance_policy_id = Column(String, nullable=True, unique=True)
+    sync_closure = Column(String, nullable=True)

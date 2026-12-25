@@ -109,13 +109,9 @@ class TestInvestmentBalanceSnapshotErrors:
     """Tests for error paths on balance snapshot endpoints."""
 
     def test_get_snapshots_nonexistent_investment(self, test_client):
-        """GET /api/investments/99999/balances returns empty or 404.
-
-        Depending on implementation, querying snapshots for a non-existent
-        investment should either return an empty list or a 404.
-        """
+        """GET /api/investments/99999/balances returns 404."""
         response = test_client.get("/api/investments/99999/balances")
-        assert response.status_code in (200, 404)
+        assert response.status_code == 404
 
     @pytest.mark.parametrize(
         "payload",
@@ -150,6 +146,36 @@ class TestInvestmentBalanceSnapshotErrors:
             json={"balance": 15000.0},
         )
         assert response.status_code == 404
+
+    def test_create_snapshot_nonexistent_investment(self, test_client):
+        """POST /api/investments/99999/balances returns 404 instead of an orphan row."""
+        response = test_client.post(
+            "/api/investments/99999/balances",
+            json={"date": "2024-06-01", "balance": 100.0},
+        )
+        assert response.status_code == 404
+
+    def test_update_snapshot_onto_a_taken_date(self, test_client, seed_investments):
+        """PUT moving a balance onto another balance's date returns 409."""
+        inv_id = seed_investments["investments"][0].id
+        for day, balance in (("2024-06-01", 100.0), ("2024-07-01", 200.0)):
+            created = test_client.post(
+                f"/api/investments/{inv_id}/balances",
+                json={"date": day, "balance": balance},
+            )
+            assert created.status_code == 200
+        first = test_client.get(f"/api/investments/{inv_id}/balances").json()[0]
+
+        response = test_client.put(
+            f"/api/investments/{inv_id}/balances/{first['id']}",
+            json={"date": "2024-07-01"},
+        )
+
+        assert response.status_code == 409
+        assert [
+            (s["date"], s["balance"])
+            for s in test_client.get(f"/api/investments/{inv_id}/balances").json()
+        ] == [("2024-06-01", 100.0), ("2024-07-01", 200.0)]
 
 
 class TestInvestmentDateValidation:
@@ -193,15 +219,6 @@ class TestInvestmentDateValidation:
             test_client.get(f"/api/investments/{investment_id}/balances").status_code
             == 200
         )
-
-    def test_create_snapshot_accepts_iso_date(self, test_client, seed_investments):
-        """POST /api/investments/{id}/balances with a valid ISO date succeeds."""
-        investment_id = test_client.get("/api/investments/").json()[0]["id"]
-        response = test_client.post(
-            f"/api/investments/{investment_id}/balances",
-            json={"date": "2024-06-01", "balance": 100.0},
-        )
-        assert response.status_code == 200
 
     def test_update_snapshot_rejects_garbage_date(self, test_client):
         """PUT /api/investments/1/balances/1 with a non-ISO date returns 422."""

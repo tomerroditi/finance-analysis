@@ -51,6 +51,13 @@ def to_kebab_case(snake: str) -> str:
     return snake.replace("_", "-")
 
 
+def to_singular(snake: str) -> str:
+    """Drop a plural "s", leaving words that end in one anyway (``address``)."""
+    if snake.endswith(("ss", "us", "is")):
+        return snake
+    return snake.removesuffix("s")
+
+
 def generate_names(feature_name: str) -> FeatureNames:
     """Generate all naming variations for a feature."""
     snake = feature_name.lower().replace("-", "_").replace(" ", "_")
@@ -60,7 +67,7 @@ def generate_names(feature_name: str) -> FeatureNames:
         camel_case=to_camel_case(snake),
         kebab_case=to_kebab_case(snake),
         table_name=snake if snake.endswith("s") else f"{snake}s",
-        singular=snake.rstrip("s") if snake.endswith("s") else snake,
+        singular=to_singular(snake),
     )
 
 
@@ -373,7 +380,7 @@ def scaffold_feature(feature_name: str, output_dir: Path) -> None:
             continue
 
         filepath.parent.mkdir(parents=True, exist_ok=True)
-        filepath.write_text(content)
+        filepath.write_text(content, encoding="utf-8")
         print(f"  Created: {filepath}")
 
     print(generate_instructions(names))

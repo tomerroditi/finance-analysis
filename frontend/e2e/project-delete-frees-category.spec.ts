@@ -75,6 +75,18 @@ test.describe("Project deletion frees its category", () => {
       hasText: /delete this project/i,
     });
     await expect(dialog).toBeVisible();
+    // From here on nothing may ask for the deleted project: the page moves to
+    // the next one instead of waiting on a read that can only answer 404.
+    const askedAgain: string[] = [];
+    page.on("request", (req) => {
+      const { pathname } = new URL(req.url());
+      if (
+        req.method() === "GET" &&
+        decodeURIComponent(pathname) === `/api/budget/projects/${target}`
+      ) {
+        askedAgain.push(req.url());
+      }
+    });
     await dialog.getByRole("button", { name: /^Delete$/i }).click();
 
     // Backend: the project is gone from the list...
@@ -112,6 +124,7 @@ test.describe("Project deletion frees its category", () => {
       name: new RegExp(`^${escapeRegExp(target)}$`, "i"),
     });
     await expect(freedOption).toBeVisible();
+    expect(askedAgain).toEqual([]);
 
     // Recreate it. `create_project` writes the category-wide anchor rule
     // tagged with the backend's lowercase `all_tags` constant; the view finds

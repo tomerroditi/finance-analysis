@@ -23,7 +23,7 @@ from backend.constants.budget import (
 )
 from backend.constants.tables import TransactionsTableFields
 from backend.repositories.budget_repository import BudgetRepository
-from backend.services.budget.ledger import assign_claims, is_all_tags
+from backend.services.budget.ledger import assign_claims
 from backend.services.budget.rules import BudgetRuleStore
 from backend.services.budget_month_override_service import BudgetMonthOverrideService
 from backend.services.pending_refunds_service import (
@@ -122,8 +122,6 @@ class BudgetService:
             If no rule with ``id_`` exists.
         """
         self.rules.delete(id_)
-
-    _is_all_tags = staticmethod(is_all_tags)
 
     def _copy_rules(
         self,
@@ -269,7 +267,6 @@ class BudgetService:
     def get_filtered_expenses(
         self,
         exclude_pending_refunds: bool = True,
-        include_split_parents: bool = False,
         net_refunds: bool = False,
     ) -> pd.DataFrame:
         """
@@ -284,9 +281,6 @@ class BudgetService:
         exclude_pending_refunds : bool, optional
             When ``True``, excludes transactions marked as pending refunds.
             Default is ``True``.
-        include_split_parents : bool, optional
-            When ``True``, include parent transactions alongside split children.
-            Default is ``False``.
         net_refunds : bool, optional
             When ``True``, net matched refunds against the purchases they pay
             back by amount instead of dropping whole rows, so a refund cancels
@@ -304,9 +298,7 @@ class BudgetService:
             negative (raw convention). The caller should negate to get
             positive expense values.
         """
-        all_data = self.transactions_service.get_data_for_analysis(
-            include_split_parents
-        )
+        all_data = self.transactions_service.get_data_for_analysis()
 
         if all_data.empty:
             return all_data

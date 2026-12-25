@@ -17,7 +17,7 @@ class RecurringDecision(Base, TimestampMixin):
     Attributes
     ----------
     normalized : str
-        Normalized merchant key (``RecurringService.normalize_description``).
+        Normalized merchant key (``recurring_detection.normalize``).
         Unique — one verdict per merchant.
     label : str, optional
         Human-readable description as it read when the user decided. Kept for

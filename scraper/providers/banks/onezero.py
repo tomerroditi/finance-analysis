@@ -68,6 +68,10 @@ class OneZeroMtlsError(Exception):
     """
 
 
+class OneZeroReplyError(Exception):
+    """The bank answered, but without the value the request was for."""
+
+
 GET_CUSTOMER = """
 query GetCustomer {
   customer {
@@ -624,28 +628,6 @@ fragment MovementsFragment on Movements {
 }"""
 
 
-def _mask_phone(phone_number: object) -> str:
-    """Mask a phone number down to its last 4 digits for logging.
-
-    Every log line that mentions a phone number must go through this — the
-    prepare path masked it while the SMS-provider-block branch 15 lines
-    later logged it in full, defeating the masking for exactly the users
-    hitting a problem.
-
-    Parameters
-    ----------
-    phone_number : object
-        The raw phone number (may be None).
-
-    Returns
-    -------
-    str
-        ``"***"`` plus at most the trailing 4 characters.
-    """
-    text = str(phone_number or "")
-    return f"***{text[-4:]}" if len(text) > 4 else "***"
-
-
 def _movement_date_str(movement: dict) -> str:
     """Israel-local ``YYYY-MM-DD`` date a movement is recorded under.
 
@@ -730,25 +712,49 @@ def _extract_result_data(response: dict, key: str) -> any:
 
     Raises
     ------
-    Exception
+    OneZeroReplyError
         If the response is missing ``resultData`` or the requested key.
     """
     if not isinstance(response, dict):
-        raise Exception(f"Unexpected API response type: {type(response).__name__}")
+        raise OneZeroReplyError(
+            f"Unexpected API response type: {type(response).__name__}"
+        )
 
     result_data = response.get("resultData")
     if result_data is None:
         error_msg = response.get("errorMessage") or response.get("message") or ""
         error_code = response.get("errorCode") or response.get("resultCode") or ""
         detail = f" (code={error_code}, message={error_msg})" if error_code or error_msg else ""
-        raise Exception(f"API error — no resultData in response{detail}")
+        raise OneZeroReplyError(f"API error — no resultData in response{detail}")
 
     if key not in result_data:
-        raise Exception(
+        raise OneZeroReplyError(
             f"Missing '{key}' in resultData (keys: {list(result_data.keys())})"
         )
 
     return result_data[key]
+
+
+def _is_auth_rejection(error: Exception) -> bool:
+    """Tell the bank refusing the sign-in apart from not reaching the bank.
+
+    Only a refusal says anything about the stored token. A dropped connection,
+    a timeout or a server error leaves it as good as it was, and asking for a
+    code then sends an SMS nobody needs for a login that fails all the same.
+
+    Parameters
+    ----------
+    error : Exception
+        What opening the session raised.
+
+    Returns
+    -------
+    bool
+        True for an HTTP 400, 401 or 403, or a reply without the token.
+    """
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code in (400, 401, 403)
+    return isinstance(error, OneZeroReplyError)
 
 
 def _is_sms_provider_block(error: httpx.HTTPStatusError) -> bool:
@@ -879,9 +885,6 @@ class OneZeroScraper(ApiScraper):
             (Twilio) as blocked, or if a prior call already recorded such
             a block and the cooldown hasn't elapsed yet.
         """
-        # Masked from the caller's value: normalizing never changes the last
-        # four digits, and it keeps the normalized number out of every log.
-        masked_phone = _mask_phone(phone_number)
         # Accounts saved before the +972 form was enforced may hold the local
         # 05X form, which the OTP endpoint rejects.
         phone_number = normalize_israeli_mobile(phone_number)
@@ -901,9 +904,7 @@ class OneZeroScraper(ApiScraper):
         )
         device_token = _extract_result_data(device_token_response, "deviceToken")
 
-        logger.debug(
-            "Sending OTP to phone number ending in %s", masked_phone
-        )
+        logger.debug("Sending OTP to the account's phone number")
         try:
             otp_prepare_response = await fetch_post(
                 f"{IDENTITY_SERVER_URL}/otp/prepare",
@@ -918,8 +919,7 @@ class OneZeroScraper(ApiScraper):
             if not _is_sms_provider_block(error):
                 raise
             logger.warning(
-                "SMS provider blocked phone number %s; arming cooldown",
-                masked_phone,
+                "SMS provider blocked the account's phone number; arming cooldown"
             )
             otp_prepare_rate_limiter.record_provider_block(phone_number)
             raise OtpProviderBlockedError(OTP_PROVIDER_BLOCKED_MESSAGE) from error
@@ -1113,6 +1113,8 @@ class OneZeroScraper(ApiScraper):
         InvalidOtpError
             When the bank rejects the typed verification code, so the run is
             recorded as ``INVALID_OTP`` rather than a generic failure.
+        AutomationBlockedError
+            When the bank's edge refuses the client, whatever the token.
         """
         try:
             otp_token = await self._resolve_otp_token()
@@ -1134,8 +1136,10 @@ class OneZeroScraper(ApiScraper):
 
         try:
             await self._open_session(otp_token)
+        except ScraperError:
+            raise
         except Exception as e:
-            if not self._stored_token_failed(otp_token):
+            if not (self._stored_token_failed(otp_token) and _is_auth_rejection(e)):
                 logger.error("Login failed: %s", e)
                 return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
             # The stored long-term token was rejected (expired or revoked).

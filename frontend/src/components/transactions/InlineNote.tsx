@@ -89,7 +89,7 @@ export function InlineNote({
           <span
             data-testid="inline-note-count"
             dir="ltr"
-            className={`shrink-0 text-[11px] tabular-nums ${
+            className={`shrink-0 text-2xs tabular-nums ${
               left < 0 ? "text-rose-400" : "text-[var(--text-muted)]"
             }`}
           >

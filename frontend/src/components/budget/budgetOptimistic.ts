@@ -3,16 +3,17 @@ import type { Transaction } from "../../types/transaction";
 import type { PendingRefund, ProjectStatus } from "../../services/api";
 import { qkPrefix } from "../../services/queryKeys";
 import type { RefreshPlan } from "../../queryInvalidation";
+import { isOfSplit, isPart, rowKey, wholeRowKey, type RowIdentity } from "../../utils/rowAddress";
+import { isAllTagsRule } from "../../utils/budgetRules";
+import { isTotalBudget } from "./monthTransactions";
 
 /**
- * A category/tag write, in the shape `transactionsApi.bulkTag` sends it.
+ * A category/tag write on one listed row, whole or a split part.
  *
  * `undefined` keeps the row's current value and `""` clears it, exactly as
  * the backend's `_filter_updates_for_source` reads the same fields.
  */
-export interface RetagEdit {
-  source: string;
-  unique_id: string | number;
+export interface RetagEdit extends RowIdentity {
   category?: string | null;
   tag?: string | null;
 }
@@ -65,9 +66,7 @@ export interface ClaimContext {
   yearlyRules: ReadonlyMap<number, { category: string; tags?: string | string[] }[]>;
 }
 
-const TOTAL_BUDGET = "Total Budget";
 const OTHER_EXPENSES = "Other Expenses";
-const ALL_TAGS = "all_tags";
 
 /**
  * Categories the budget never counts (`NON_EXPENSE_CATEGORIES` in
@@ -83,16 +82,8 @@ const NON_EXPENSE = new Set([
   "Other Income",
 ]);
 
-const rowKey = (source: string | undefined, uniqueId: string | number | undefined) =>
-  `${source ?? ""}_${uniqueId ?? ""}`;
-
 const parseTags = (tags: string | string[] | undefined): string[] =>
   typeof tags === "string" ? tags.split(";") : (tags ?? []);
-
-const isAllTags = (tags: string | string[] | undefined) => {
-  const list = parseTags(tags);
-  return list.length === 1 && list[0].trim().toLowerCase() === ALL_TAGS;
-};
 
 const matches = (
   rule: { category: string; tags?: string | string[] },
@@ -100,9 +91,9 @@ const matches = (
   tag: string | null,
 ) =>
   rule.category === category &&
-  (isAllTags(rule.tags) || (tag !== null && parseTags(rule.tags).includes(tag)));
+  (isAllTagsRule(rule) || (tag !== null && parseTags(rule.tags).includes(tag)));
 
-const isTotal = (item: AnalysisItem) => item.rule.name === TOTAL_BUDGET;
+const isTotal = (item: AnalysisItem) => isTotalBudget(item.rule);
 const isOther = (item: AnalysisItem) =>
   typeof item.rule.id === "string" && item.rule.id.endsWith("_Other_Expenses");
 
@@ -141,7 +132,7 @@ function claim(
     .filter(({ item }) => !isTotal(item) && !isOther(item))
     .sort(
       (a, b) =>
-        Number(isAllTags(a.item.rule.tags)) - Number(isAllTags(b.item.rule.tags)) ||
+        Number(isAllTagsRule(a.item.rule)) - Number(isAllTagsRule(b.item.rule)) ||
         parseTags(a.item.rule.tags).length - parseTags(b.item.rule.tags).length ||
         a.index - b.index,
     );
@@ -151,9 +142,6 @@ function claim(
 
 const inPool = (owner: Owner) =>
   owner.kind === "rule" || owner.kind === "other" || owner.kind === "total";
-
-/** A row's identity in a month: its table and id, and its split part if it is one. */
-const identity = (row: AnalysisRow) => `${rowKey(row.source, row.unique_id)}#${row.split_id ?? ""}`;
 
 /**
  * What becomes of a row a write reaches: the rows it turns into in this
@@ -205,7 +193,7 @@ export function applyRowChanges(
   const leaving: { row: AnalysisRow; from: Owner; into: AnalysisRow[] }[] = [];
   const listed = new Set<string>();
   const visit = (row: AnalysisRow, from: Owner) => {
-    const id = identity(row);
+    const id = rowKey(row);
     if (listed.has(id)) return;
     listed.add(id);
     const into = change(row);
@@ -223,7 +211,7 @@ export function applyRowChanges(
       visit(row, { kind: "project", category: project.category }),
     ),
   );
-  const arrivals = arriving.filter((row) => !listed.has(identity(row)));
+  const arrivals = arriving.filter((row) => !listed.has(rowKey(row)));
   if (leaving.length === 0 && arrivals.length === 0) return analysis;
 
   let uncategorizedCount = analysis.uncategorized_count;
@@ -236,17 +224,17 @@ export function applyRowChanges(
   const otherIndex = () => items.findIndex(isOther);
 
   const remove = (row: AnalysisRow, from: Owner) => {
-    const id = identity(row);
+    const id = rowKey(row);
     const cost = costOf(row);
     if (from.kind === "rule" || from.kind === "other") {
       const item = items[from.kind === "rule" ? from.index : otherIndex()];
-      item.data = item.data.filter((r) => identity(r) !== id);
+      item.data = item.data.filter((r) => rowKey(r) !== id);
       item.current_amount -= cost;
     } else if (from.kind === "total") {
-      total!.data = total!.data.filter((r) => identity(r) !== id);
+      total!.data = total!.data.filter((r) => rowKey(r) !== id);
     } else if (from.kind === "project") {
       const project = projects.find((p) => p.category === from.category)!;
-      project.transactions = (project.transactions ?? []).filter((r) => identity(r) !== id);
+      project.transactions = (project.transactions ?? []).filter((r) => rowKey(r) !== id);
       project.spent -= cost;
       projectsTotal -= cost;
     }
@@ -335,37 +323,17 @@ export function applyRowChanges(
 }
 
 /**
- * Re-derive a month's analysis as if a batch of category/tag writes had
- * landed.
+ * The row change a batch of category/tag writes makes.
  *
- * A retag invalidates the whole budget, and the analysis behind the Monthly
- * tab is the slowest read on the page, so waiting for it left the row in its
- * old rule for seconds after the click. This moves each written row — and its
- * cost — to the rule the backend's claim order would give it.
- *
- * Rows a retag cannot place from here are left alone for the server: split
- * parts (their write lands on the parent) and rows no list of this month
- * shows (a yearly envelope's rows live in the Yearly tab's analysis).
- *
- * @param analysis - The cached month to re-derive.
- * @param edits - The writes being sent.
- * @param ctx - The project categories and yearly rules known to the client.
- * @returns A new analysis; the input is left untouched.
+ * A split part moves on its own, apart from its parent and siblings. Rows no
+ * list of this month shows (a yearly envelope's rows live in the Yearly tab's
+ * analysis) are left for the server.
  */
-export function applyRetag(
-  analysis: MonthlyAnalysis,
-  edits: RetagEdit[],
-  ctx: ClaimContext,
-): MonthlyAnalysis {
-  if (!analysis?.rules?.length || edits.length === 0) return analysis;
-  return applyRowChanges(analysis, retagChange(edits), ctx);
-}
-
-function retagChange(edits: RetagEdit[]): RowChange {
-  const pending = new Map(edits.map((edit) => [rowKey(edit.source, edit.unique_id), edit]));
+export function retagChange(edits: RetagEdit[]): RowChange {
+  const pending = new Map(edits.map((edit) => [rowKey(edit), edit]));
   return (row) => {
-    const edit = pending.get(rowKey(row.source, row.unique_id));
-    if (!edit || row.split_id != null) return undefined;
+    const edit = pending.get(rowKey(row));
+    if (!edit) return undefined;
     const category = edit.category === undefined ? (row.category ?? null) : edit.category || null;
     const tag = edit.tag === undefined ? (row.tag ?? null) : edit.tag || null;
     return [{ ...row, category: category ?? undefined, tag: tag ?? undefined }];
@@ -489,7 +457,7 @@ export function patchBudget(
   const months = new Set<string>();
   const tracked: RowChange = (row) => {
     const into = change(row);
-    if (into) found.add(rowKey(row.source, row.unique_id));
+    if (into) found.add(rowKey(row));
     return into;
   };
   for (const [key, data] of before) {
@@ -559,7 +527,7 @@ export function patchBudgetForRetag(
   const patch = patchBudget(
     client,
     retagChange(edits),
-    edits.map((edit) => rowKey(edit.source, edit.unique_id)),
+    edits.map(rowKey),
   );
   return {
     restore: patch.restore,
@@ -567,19 +535,10 @@ export function patchBudgetForRetag(
     // to one of those can move it.
     refresh: budgetRefresh(client, patch, [
       ...UNCHANGED_BY_RETAG,
-      ...(edits.some((edit) => edit.source.includes("cash")) ? [] : [qkPrefix.cashBalances]),
+      ...(edits.some((edit) => edit.source?.includes("cash")) ? [] : [qkPrefix.cashBalances]),
     ]),
   };
 }
-
-/** A row named by its table and id, the way a write addresses it. */
-export interface RowRef {
-  source?: string;
-  unique_id?: string | number;
-  id?: string | number;
-}
-
-const refKey = (ref: RowRef) => rowKey(ref.source, ref.unique_id ?? ref.id);
 
 /**
  * Take deleted rows out of every cached budget month, now.
@@ -588,13 +547,12 @@ const refKey = (ref: RowRef) => rowKey(ref.source, ref.unique_id ?? ref.id);
  * @param rows - The rows being deleted.
  * @returns What the patch did, for {@link budgetRefresh} and a failed write.
  */
-export function patchBudgetForDelete(client: QueryClient, rows: readonly RowRef[]): BudgetPatch {
-  const names = new Set(rows.map(refKey));
-  return patchBudget(
-    client,
-    (row) => (row.split_id == null && names.has(rowKey(row.source, row.unique_id)) ? [] : undefined),
-    [...names],
-  );
+export function patchBudgetForDelete(
+  client: QueryClient,
+  rows: readonly RowIdentity[],
+): BudgetPatch {
+  const names = new Set(rows.map(rowKey));
+  return patchBudget(client, (row) => (names.has(rowKey(row)) ? [] : undefined), [...names]);
 }
 
 /** One part of a split being written, as `transactionsApi.split` sends it. */
@@ -631,29 +589,95 @@ export function splitRows<T extends Transaction>(parent: T, parts: readonly Spli
 }
 
 /**
+ * The transaction a split part was cut from, rebuilt from what the part
+ * carries about it; a whole row is itself.
+ */
+export function wholeOf<T extends Transaction>(row: T): T {
+  if (!isPart(row)) return row;
+  return {
+    ...row,
+    unique_id: String(row.parent_unique_id),
+    split_id: null,
+    type: "normal",
+    amount: row.parent_amount ?? row.amount,
+    category: row.parent_category ?? undefined,
+    tag: row.parent_tag ?? undefined,
+    net_amount: null,
+    parent_unique_id: null,
+    parent_category: null,
+    parent_tag: null,
+    parent_amount: null,
+  };
+}
+
+/**
+ * Replace the parts of an already split transaction in every cached month.
+ *
+ * Whatever comes instead is new to the budget — a month move or a refund on
+ * an old part goes with the part — so it lands in the month of the
+ * transaction's own date.
+ */
+function patchBudgetForParts(
+  client: QueryClient,
+  row: RowIdentity,
+  replacement: (whole: AnalysisRow) => AnalysisRow[],
+): BudgetPatch {
+  const whole = wholeRowKey(row);
+  let part: AnalysisRow | undefined;
+  for (const [, data] of client.getQueriesData<MonthlyAnalysis>({
+    queryKey: qkPrefix.budgetAnalysis,
+  })) {
+    if (data) part ??= listedRows(data).find((listed) => wholeRowKey(listed) === whole);
+  }
+  const date = new Date(part?.date ?? "");
+  const year = date.getFullYear();
+  const month = date.getMonth() + 1;
+  const rows = part
+    ? replacement({ ...wholeOf(part), budget_year: year, budget_month: month })
+    : [];
+  return patchBudget(
+    client,
+    (listed) => (wholeRowKey(listed) === whole ? [] : undefined),
+    // Never found under this name, so the refresh covers every month: a part
+    // could have been in any.
+    [whole],
+    (y, m) => (y === year && m === month ? rows : []),
+  );
+}
+
+/**
  * Replace a split transaction by its parts in every cached budget month, now:
- * each part goes to the rule that claims its own category and tag.
+ * each part goes to the rule that claims its own category and tag. Splitting
+ * again replaces the parts already there.
  *
  * @param client - The app's query client.
- * @param parent - The row being split.
+ * @param row - The row being split, or any row of a split being changed.
  * @param parts - The parts being sent.
  * @returns What the patch did, for {@link budgetRefresh} and a failed write.
  */
 export function patchBudgetForSplit(
   client: QueryClient,
-  parent: RowRef,
+  row: RowIdentity,
   parts: readonly SplitPart[],
 ): BudgetPatch {
-  const name = refKey(parent);
+  if (isOfSplit(row)) return patchBudgetForParts(client, row, (whole) => splitRows(whole, parts));
+  const name = rowKey(row);
   return patchBudget(
     client,
-    (row) =>
-      row.split_id == null && rowKey(row.source, row.unique_id) === name
-        ? splitRows(row, parts)
-        : undefined,
+    (listed) => (rowKey(listed) === name ? splitRows(listed, parts) : undefined),
     [name],
   );
 }
+
+/**
+ * Put a split transaction back together in every cached budget month, now.
+ *
+ * @param client - The app's query client.
+ * @param row - Any row of the split being undone.
+ * @returns What the patch did, for {@link budgetRefresh} and a failed write.
+ */
+export const patchBudgetForUnsplit = (client: QueryClient, row: RowIdentity): BudgetPatch =>
+  patchBudgetForParts(client, row, (whole) => [whole]);
 
 /** A row being re-monthed for the budget, as `planMonthMove` receives it. */
 export interface BudgetMonthMove {
@@ -678,9 +702,8 @@ export interface BudgetMonthMove {
  */
 export function patchBudgetForMonthMove(client: QueryClient, move: BudgetMonthMove): BudgetPatch {
   const { tx, fromYear, fromMonth, year, month } = move;
-  const name = refKey(tx);
-  const matches = (row: AnalysisRow) =>
-    rowKey(row.source, row.unique_id) === name && (row.split_id ?? null) === (tx.split_id ?? null);
+  const name = rowKey(tx);
+  const matches = (row: AnalysisRow) => rowKey(row) === name;
 
   let listed: AnalysisRow | undefined;
   for (const [, data] of client.getQueriesData<MonthlyAnalysis>({
@@ -717,7 +740,7 @@ export function patchBudgetNets(
   return patchBudget(
     client,
     (row) => {
-      const net = row.split_id == null ? nets.get(rowKey(row.source, row.unique_id)) : undefined;
+      const net = nets.get(rowKey(row));
       if (!net) return undefined;
       const value = net(row);
       return [{ ...row, net_amount: value === null || value === row.amount ? null : value }];

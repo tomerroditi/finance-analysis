@@ -8,6 +8,16 @@ from sqlalchemy.orm import Session
 
 from backend.models.tagging_rules import TaggingRule
 
+RULE_COLUMNS = [
+    "id",
+    "name",
+    "conditions",
+    "category",
+    "tag",
+    "created_at",
+    "updated_at",
+]
+
 
 class TaggingRulesRepository:
     """Repository for managing tagging rules in the database."""
@@ -35,35 +45,11 @@ class TaggingRulesRepository:
             if no rules exist.
         """
         query = select(TaggingRule).order_by(TaggingRule.id)
-
         rules = self.db.execute(query).scalars().all()
-        data = [
-            {
-                "id": r.id,
-                "name": r.name,
-                "conditions": r.conditions,
-                "category": r.category,
-                "tag": r.tag,
-                "created_at": r.created_at,
-                "updated_at": r.updated_at,
-            }
-            for r in rules
-        ]
-
-        if not data:
-            return pd.DataFrame(
-                columns=[
-                    "id",
-                    "name",
-                    "conditions",
-                    "category",
-                    "tag",
-                    "created_at",
-                    "updated_at",
-                ]
-            )
-
-        return pd.DataFrame(data)
+        return pd.DataFrame(
+            [{column: getattr(r, column) for column in RULE_COLUMNS} for r in rules],
+            columns=RULE_COLUMNS,
+        )
 
     def get_rule_by_id(self, rule_id: int) -> TaggingRule | None:
         """

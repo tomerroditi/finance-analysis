@@ -1,6 +1,9 @@
 """Tests for the /api/rates API endpoints."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from backend.models.investment import Investment
+from backend.models.transaction import ManualInvestmentTransaction
 
 
 class TestRatesRoutes:
@@ -46,13 +49,35 @@ class TestRatesRoutes:
         assert response.status_code == 200
         assert response.json()["status"] == "unavailable"
 
-    def test_refresh_updated_recalculates_prime_linked_investments(self, test_client):
+    def test_refresh_updated_recalculates_prime_linked_investments(
+        self, test_client, db_session
+    ):
         """POST /api/rates/refresh recalculates prime-linked balances when a new rate lands."""
-        from unittest.mock import MagicMock
-
+        investment = Investment(
+            category="Investments",
+            tag="Pakam",
+            type="deposit",
+            name="Pakam",
+            interest_rate_type="prime_linked",
+            rate_spread=-1.5,
+            created_date="2024-01-15",
+            is_closed=0,
+        )
+        deposit = ManualInvestmentTransaction(
+            id="pakam_deposit",
+            date="2024-01-15",
+            provider="manual_investments",
+            account_name="Pakam",
+            description="Deposit",
+            amount=-10000.0,
+            category="Investments",
+            tag="Pakam",
+            source="manual_investment_transactions",
+        )
+        db_session.add_all([investment, deposit])
+        db_session.commit()
         response = MagicMock()
         response.json.return_value = {"currentInterest": 3.75}
-        response.raise_for_status.return_value = None
 
         with patch(
             "backend.services.rates_service.httpx.get", return_value=response
@@ -62,6 +87,8 @@ class TestRatesRoutes:
         assert result.status_code == 200
         body = result.json()
         assert body["status"] == "updated"
-        # No prime-linked investments exist in the test DB — count is zero,
-        # but the field proves the recalc hook ran.
-        assert body["investments_recalculated"] == 0
+        assert body["investments_recalculated"] == 1
+        balances = test_client.get(
+            f"/api/investments/{investment.id}/balances"
+        ).json()
+        assert balances and {b["source"] for b in balances} == {"calculated"}

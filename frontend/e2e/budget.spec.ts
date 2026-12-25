@@ -110,7 +110,7 @@ test.describe("Budget", () => {
     // offers to add a rule, not to "try demo mode" — that's where we are ---
     await stripColumns.first().click();
     await expect(page.getByText("No budgets configured")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add Rule" }).last()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add rule" }).last()).toBeVisible();
     await expect(page.getByRole("button", { name: /Try demo mode/i })).toHaveCount(0);
     await page.getByRole("button", { name: "Today" }).click();
     await expect(monthLabel).toHaveText(initialMonth ?? "");
@@ -129,7 +129,16 @@ test.describe("Budget", () => {
     // over line reads like a rule card's, with the edit pencil at its end ---
     const bar = band.getByTestId("budget-total-bar");
     const daysLeft = bar.getByTestId("days-left");
-    await expect(daysLeft).toHaveText(/\d+ days? left/);
+    // The same count the Overview shows and divides its per-day figures by:
+    // the days after today.
+    const today = new Date();
+    const daysAfterToday =
+      new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate();
+    await expect(daysLeft).toHaveText(
+      daysAfterToday === 0
+        ? "Last day of the month"
+        : `${daysAfterToday} ${daysAfterToday === 1 ? "day" : "days"} left`,
+    );
     const remainingLine = bar.getByTestId("budget-total-remaining");
     await expect(remainingLine).toHaveText(/(remaining|over)$/);
     const editTotal = bar.getByTestId("edit-total-budget");
@@ -196,7 +205,7 @@ test.describe("Budget", () => {
 
     // --- The rule list is always shown; the band's label is no longer a toggle ---
     await expect(
-      page.getByRole("button", { name: /^\s*Total Budget\s*$/ }),
+      page.getByRole("button", { name: /^\s*Total Budget\s*$/i }),
     ).toHaveCount(0);
     await expect(band.getByText(/Total Budget/i).first()).toBeVisible();
 
@@ -221,6 +230,9 @@ test.describe("Budget", () => {
       const monthFeed = page.locator("[data-scroll-root]").filter({ visible: true }).first();
       await expect(monthFeed.getByTestId("recent-tx-row").first()).toBeVisible();
       await expect(monthFeed.getByTestId("recent-tx-date").first()).toBeVisible();
+      // A split's parent counts for nothing in a month's pool, so there is no
+      // control offering to list it here.
+      await expect(page.getByRole("button", { name: "Show split parents" })).toHaveCount(0);
       if ((await monthFeed.getByTestId("recent-tx-row").count()) >= 20) {
         await expect(monthFeed).toHaveCSS("overflow-y", /^(auto|scroll)$/);
       }
@@ -299,6 +311,26 @@ test.describe("Budget", () => {
     const projectRows = page.getByTestId("ledger-figures");
     await expect(projectRows.first()).toBeVisible();
     await expect(page.getByTestId("ledger-sublabel")).toHaveCount(0);
+
+    // --- Showing split parents keeps the project up while it is asked again ---
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const withParents = /\/api\/budget\/projects\/.*include_split_parents=true/;
+    await page.route(withParents, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const splitParents = page.getByRole("button", { name: "Show split parents" });
+    await projectRows.first().click();
+    const asked = page.waitForRequest(withParents);
+    await splitParents.first().click();
+    await asked;
+    await expect(splitParents.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(projectRows.first()).toBeVisible();
+    answer();
+    await expect(projectRows.first()).toBeVisible();
   });
 
   // Its own test because the assertion is about layout at a mobile width.
@@ -325,9 +357,8 @@ test.describe("Budget", () => {
     await expect(bar.getByText("Bills paid")).toBeVisible();
     await expect(bar.getByText("Bills still due")).toBeVisible();
 
-    // --- One answer leads the page, and the legend does not repeat it ---
+    // --- One answer leads the page, what has happened, not a forecast ---
     await expect(page.getByTestId("overview-headline")).toHaveText(/₪/);
-    await expect(bar.getByText("Free to spend")).toHaveCount(0);
 
     // --- Three pools, stated as three pools, under the month's true total ---
     await expect(page.getByTestId("budget-across-all-three")).toBeVisible();
@@ -403,7 +434,7 @@ test.describe("Budget", () => {
     const isProject = /project/i.test((await firstRule.textContent()) ?? "");
     await firstRule.click();
     await expect(
-      page.getByRole("button", { name: isProject ? "Project Budgets" : "Yearly" }).first(),
+      page.getByRole("button", { name: isProject ? "Project budgets" : "Yearly" }).first(),
     ).toHaveAttribute("aria-pressed", "true");
 
     // --- ...and a rule that needs attention opens the tab it lives on ---
@@ -475,7 +506,7 @@ test.describe("Budget", () => {
 
     // --- The month stepper, freshness chip and Add Rule share one row: the
     // chip and the button shrink to their icons, keeping their names ---
-    const addRule = page.getByRole("button", { name: "Add Rule" });
+    const addRule = page.getByRole("button", { name: "Add rule" });
     const stepper = page.getByRole("button", { name: "Previous" }).first();
     const addBox = (await addRule.boundingBox())!;
     const stepperBox = (await stepper.boundingBox())!;
@@ -581,13 +612,11 @@ test.describe("Budget", () => {
     const bell = page.getByRole("button", { name: /Budget Alerts/i }).first();
     await expect(bell).toBeVisible();
 
-    // The settings control is a <label>, so scope to it.
     await page.locator('aside a[href="/settings"]').click();
-    const toggleRow = page
-      .locator("label", { hasText: "Budget Alerts" })
-      .first();
-    await expect(toggleRow).toBeVisible();
-    await toggleRow.click();
+    const toggle = page.getByRole("switch", { name: "Budget alerts" });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
 
     await expect(page.getByRole("button", { name: /Budget Alerts/i })).toHaveCount(0);
   });
@@ -605,7 +634,19 @@ test.describe("Budget", () => {
     await expect(dialog.getByText(/^Category$/i)).toHaveCount(0);
     await expect(dialog.getByText(/^Tags$/i)).toHaveCount(0);
 
-    await dialog.locator('input[type="number"]').fill("987654");
+    // The dialog's entrance animation is one the stylesheet defines, and Save
+    // is the blue that white text reads on (--primary-solid).
+    await expect(dialog).toHaveCSS("animation-name", "enter");
+    await expect(dialog.getByRole("button", { name: /Save Rule/i })).toHaveCSS(
+      "background-color",
+      "rgb(37, 99, 235)",
+    );
+    // A label focuses the field it names.
+    const amount = dialog.locator('input[type="number"]');
+    await dialog.locator("label", { hasText: /amount/i }).click();
+    await expect(amount).toBeFocused();
+
+    await amount.fill("987654");
     await dialog.getByRole("button", { name: /Save Rule/i }).click();
 
     await expect(dialog).toBeHidden();

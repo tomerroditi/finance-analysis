@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { renderHook, act, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createElement } from "react";
+import { DialogProvider } from "../context/DialogContext";
 import {
   useScraping,
   RESEND_COOLDOWN_SECONDS,
@@ -10,6 +11,7 @@ import {
 } from "./useScraping";
 import { useScrapingPoller } from "./useScrapingPoller";
 import { scrapingApi } from "../services/api";
+import { useScrapingStore } from "../stores/scrapingStore";
 import type { ScraperState } from "./useScraping";
 
 vi.mock("../services/api", () => ({
@@ -17,6 +19,7 @@ vi.mock("../services/api", () => ({
     start: vi.fn().mockResolvedValue({ data: 1 }),
     getStatus: vi.fn().mockResolvedValue({ data: { status: "in_progress" } }),
     getActive: vi.fn().mockResolvedValue({ data: [] }),
+    getLastScrapes: vi.fn().mockResolvedValue({ data: [] }),
     abort: vi.fn().mockResolvedValue({ data: { status: "aborted" } }),
     submit2fa: vi.fn().mockResolvedValue({ data: { status: "success" } }),
     resend2fa: vi
@@ -27,7 +30,11 @@ vi.mock("../services/api", () => ({
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = new QueryClient();
-  return createElement(QueryClientProvider, { client: qc }, children);
+  return createElement(
+    QueryClientProvider,
+    { client: qc },
+    createElement(DialogProvider, null, children),
+  );
 }
 
 const acc = { service: "banks", provider: "onezero", account_name: "Acc" };
@@ -54,6 +61,55 @@ const waitingScraper: ScraperState = {
   status: "waiting_for_2fa",
   last_updated: Date.now(),
 };
+
+describe("useScraping when the server refuses", () => {
+  const refusal = Object.assign(new Error("500"), { response: { status: 500 } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("says a sync did not start", async () => {
+    vi.mocked(scrapingApi.start).mockRejectedValueOnce(refusal);
+    const { result } = renderScraping();
+    await act(() => result.current.startScraper(acc, null));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("names every account that did not start in one notice", async () => {
+    vi.mocked(scrapingApi.start)
+      .mockRejectedValueOnce(refusal)
+      .mockResolvedValueOnce({ data: 2 } as never)
+      .mockRejectedValueOnce(refusal);
+    const { result } = renderScraping();
+    act(() =>
+      result.current.scrapeAll(
+        ["First", "Second", "Third"].map((account_name) => ({ ...acc, account_name })),
+        null,
+      ),
+    );
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
+  });
+
+  it("says a running sync did not stop, and keeps showing it as running", async () => {
+    vi.mocked(scrapingApi.start).mockResolvedValueOnce({ data: 9 } as never);
+    vi.mocked(scrapingApi.abort).mockRejectedValueOnce(refusal);
+    const { result } = renderScraping();
+    await act(() => result.current.startScraper(acc, null));
+    const running = result.current.getScraperForAccount(acc)!;
+    await act(() => result.current.abortScraper(running));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(result.current.getScraperForAccount(acc)?.status).toBe("in_progress");
+  });
+
+  it("leaves a server it could not reach to the app-wide notice", async () => {
+    vi.mocked(scrapingApi.start).mockRejectedValueOnce(new Error("Network Error"));
+    const { result } = renderScraping();
+    await act(() => result.current.startScraper(acc, null));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
 
 describe("useScraping hydration from the backend", () => {
   // Scraper state now lives in a store that outlives every component, so
@@ -244,6 +300,50 @@ describe("useScraping.scrapeAll", () => {
     });
 
     await waitFor(() => expect(scrapingApi.start).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("useScraping.submitTfa", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  /** Track the waiting scrape the way hydration does. */
+  function trackWaiting() {
+    act(() => {
+      useScrapingStore.getState().hydrate([{ ...acc, process_id: 1, status: "waiting_for_2fa" }]);
+    });
+  }
+
+  it("reads as in progress once the code is accepted", async () => {
+    const { result } = renderScraping();
+    trackWaiting();
+
+    let sent: boolean | undefined;
+    await act(async () => {
+      sent = await result.current.submitTfa(waitingScraper, "123456");
+    });
+
+    expect(sent).toBe(true);
+    expect(result.current.getScraperForAccount(acc)?.status).toBe("in_progress");
+    expect(result.current.tfaIsPending).toBe(false);
+  });
+
+  it("goes back to waiting when the code never reached the server", async () => {
+    // The scrape is still parked on its prompt; left as "in progress" the
+    // code box vanished and there was no way to try again.
+    vi.mocked(scrapingApi.submit2fa).mockRejectedValueOnce(new Error("offline"));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { result } = renderScraping();
+    trackWaiting();
+
+    let sent: boolean | undefined;
+    await act(async () => {
+      sent = await result.current.submitTfa(waitingScraper, "123456");
+    });
+
+    expect(sent).toBe(false);
+    expect(result.current.getScraperForAccount(acc)?.status).toBe("waiting_for_2fa");
+    expect(result.current.tfaIsPending).toBe(false);
+    consoleError.mockRestore();
   });
 });
 
@@ -467,7 +567,11 @@ describe("useScraping — cache invalidation on scrape completion", () => {
     const qc = new QueryClient();
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     const localWrapper = ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client: qc }, children);
+      createElement(
+    QueryClientProvider,
+    { client: qc },
+    createElement(DialogProvider, null, children),
+  );
 
     (scrapingApi.start as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       data: 77,
@@ -510,7 +614,11 @@ describe("useScraping — cache invalidation on scrape completion", () => {
     const qc = new QueryClient();
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     const localWrapper = ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client: qc }, children);
+      createElement(
+    QueryClientProvider,
+    { client: qc },
+    createElement(DialogProvider, null, children),
+  );
 
     (scrapingApi.start as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       data: 78,
@@ -720,7 +828,11 @@ describe("useScraping.abortScraper", () => {
     const qc = new QueryClient();
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     const { result } = renderScraping(({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client: qc }, children),
+      createElement(
+    QueryClientProvider,
+    { client: qc },
+    createElement(DialogProvider, null, children),
+  ),
     );
     await act(async () => {
       await result.current.startScraper(acc, null);

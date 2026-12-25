@@ -143,7 +143,7 @@ export function InfoTooltip({
           maxWidth: maxWidth ?? "calc(100vw - 3rem)",
           transform: `translateX(${shift}px)`,
         }}
-        className={`absolute start-0 ${placementClasses} p-2 rounded-lg bg-[var(--surface-light)] text-[10px] leading-snug text-white pointer-events-none z-20 shadow-xl border border-white/5 ${show ? "block" : "hidden"} md:group-hover/tip:block`}
+        className={`absolute start-0 ${placementClasses} p-2 rounded-lg bg-[var(--surface-light)] text-2xs leading-snug text-white pointer-events-none z-20 shadow-xl border border-white/5 ${show ? "block" : "hidden"} md:group-hover/tip:block`}
       >
         {text}
       </span>

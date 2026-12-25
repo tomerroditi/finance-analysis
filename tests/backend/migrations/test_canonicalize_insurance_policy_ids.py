@@ -8,21 +8,12 @@ stored ``"007-916-407357 (8296857)"`` and a second that reported the same
 policy as ``"007-916-407357 (08296857)"``, forking a duplicate insurance
 account, a duplicate Keren Hishtalmut investment (so its balance was counted
 twice in net worth) and a second copy of every deposit.
-
-As in ``test_drop_legacy_unique_constraints``, ``backend.database.
-get_database_url`` is monkeypatched so Alembic's online ``env.py`` targets the
-throwaway file instead of the user's real data DB.
 """
-
-import os
 
 import pytest
 import sqlalchemy as sa
-from alembic import command
-from alembic.config import Config
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-ALEMBIC_DIR = os.path.join(PROJECT_ROOT, "backend", "alembic")
+from tests.backend.migrations.alembic_helpers import query, upgrade_from
 
 PREV_REVISION = "a3e5c7b9d1f4"
 REVISION = "b7d4f1a9c3e2"
@@ -74,14 +65,6 @@ CREATE TABLE insurance_transactions (
     category VARCHAR, tag VARCHAR, source VARCHAR
 );
 """
-
-
-def _alembic_config(url: str) -> Config:
-    """Build an Alembic Config pointed at the project's migration env."""
-    cfg = Config()
-    cfg.set_main_option("script_location", ALEMBIC_DIR)
-    cfg.set_main_option("sqlalchemy.url", url)
-    return cfg
 
 
 def _seed(conn):
@@ -146,35 +129,15 @@ def _seed(conn):
 
 
 @pytest.fixture
-def forked_db(tmp_path, monkeypatch):
+def forked_db(db_url):
     """Create a temp DB holding the forked duplicates, wired into Alembic's env."""
-    url = f"sqlite:///{tmp_path / 'forked.db'}"
-    engine = sa.create_engine(url)
+    engine = sa.create_engine(db_url)
     with engine.begin() as conn:
         for statement in filter(None, (s.strip() for s in _SCHEMA.split(";"))):
             conn.exec_driver_sql(statement)
         _seed(conn)
     engine.dispose()
-
-    monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
-    return url
-
-
-def _rows(url, sql):
-    """Run ``sql`` against the DB at ``url`` and return the rows as tuples."""
-    engine = sa.create_engine(url)
-    try:
-        with engine.connect() as conn:
-            return conn.exec_driver_sql(sql).fetchall()
-    finally:
-        engine.dispose()
-
-
-def _upgrade(url):
-    """Stamp the DB one revision below the migration and upgrade to head."""
-    cfg = _alembic_config(url)
-    command.stamp(cfg, PREV_REVISION)
-    command.upgrade(cfg, REVISION)
+    return db_url
 
 
 class TestCanonicalizeInsurancePolicyIds:
@@ -182,9 +145,9 @@ class TestCanonicalizeInsurancePolicyIds:
 
     def test_duplicate_insurance_accounts_are_merged(self, forked_db):
         """Verify the two spellings collapse to one account with the fresh balance."""
-        _upgrade(forked_db)
+        upgrade_from(forked_db, PREV_REVISION, REVISION)
 
-        rows = _rows(
+        rows = query(
             forked_db,
             "SELECT policy_id, balance, balance_date, custom_name "
             "FROM insurance_accounts WHERE policy_type = 'hishtalmut'",
@@ -193,9 +156,9 @@ class TestCanonicalizeInsurancePolicyIds:
 
     def test_pension_account_is_untouched(self, forked_db):
         """Verify a bare numeric policy ID survives the migration unchanged."""
-        _upgrade(forked_db)
+        upgrade_from(forked_db, PREV_REVISION, REVISION)
 
-        rows = _rows(
+        rows = query(
             forked_db,
             "SELECT policy_id, balance FROM insurance_accounts "
             "WHERE policy_type = 'pension'",
@@ -204,9 +167,9 @@ class TestCanonicalizeInsurancePolicyIds:
 
     def test_duplicate_investment_is_removed_and_retagged(self, forked_db):
         """Verify one investment survives, keeping the older ID and a clean tag."""
-        _upgrade(forked_db)
+        upgrade_from(forked_db, PREV_REVISION, REVISION)
 
-        rows = _rows(
+        rows = query(
             forked_db, "SELECT id, tag, insurance_policy_id FROM investments"
         )
         assert rows == [
@@ -215,9 +178,9 @@ class TestCanonicalizeInsurancePolicyIds:
 
     def test_snapshots_are_carried_onto_the_surviving_investment(self, forked_db):
         """Verify the duplicate's fresh snapshot moves over without doubling a date."""
-        _upgrade(forked_db)
+        upgrade_from(forked_db, PREV_REVISION, REVISION)
 
-        rows = _rows(
+        rows = query(
             forked_db,
             "SELECT date, balance FROM investment_balance_snapshots "
             "ORDER BY date",
@@ -230,9 +193,9 @@ class TestCanonicalizeInsurancePolicyIds:
 
     def test_duplicate_deposits_are_dropped_keeping_user_edits(self, forked_db):
         """Verify each deposit survives once, as the row carrying the user's tag."""
-        _upgrade(forked_db)
+        upgrade_from(forked_db, PREV_REVISION, REVISION)
 
-        rows = _rows(
+        rows = query(
             forked_db,
             "SELECT date, account_number, tag FROM insurance_transactions "
             "WHERE account_number = '" + CANONICAL + "' ORDER BY date",
@@ -244,9 +207,9 @@ class TestCanonicalizeInsurancePolicyIds:
 
     def test_deposit_ids_become_reformat_insensitive(self, forked_db):
         """Verify dedup IDs are rekeyed so a future restyle cannot re-report them."""
-        _upgrade(forked_db)
+        upgrade_from(forked_db, PREV_REVISION, REVISION)
 
-        rows = _rows(
+        rows = query(
             forked_db,
             "SELECT id FROM insurance_transactions "
             "WHERE account_number = '" + CANONICAL + "' ORDER BY date",
@@ -258,8 +221,8 @@ class TestCanonicalizeInsurancePolicyIds:
 
     def test_upgrade_is_idempotent_on_already_clean_data(self, forked_db):
         """Verify re-running the upgrade over merged data changes nothing further."""
-        _upgrade(forked_db)
-        snapshot = _rows(
+        upgrade_from(forked_db, PREV_REVISION, REVISION)
+        snapshot = query(
             forked_db,
             "SELECT id, tag, insurance_policy_id FROM investments "
             "UNION ALL SELECT unique_id, id, account_number "
@@ -281,7 +244,7 @@ class TestCanonicalizeInsurancePolicyIds:
             engine.dispose()
 
         assert (
-            _rows(
+            query(
                 forked_db,
                 "SELECT id, tag, insurance_policy_id FROM investments "
                 "UNION ALL SELECT unique_id, id, account_number "

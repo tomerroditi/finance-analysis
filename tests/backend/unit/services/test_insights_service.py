@@ -110,8 +110,11 @@ class TestInsights:
             _add(db_session, "NETFLIX 1", -45.0, _months_ago(n), category="Streaming")
         db_session.commit()
 
-        for insight in InsightsService(db_session).get_insights():
-            assert "code" in insight
+        insights = InsightsService(db_session).get_insights()
+
+        assert insights
+        for insight in insights:
+            assert insight["code"]
             assert insight["severity"] in {"positive", "info", "warning"}
             assert isinstance(insight["data"], dict)
 
@@ -132,18 +135,6 @@ class TestInsights:
         codes = {i["code"] for i in InsightsService(db_session).get_insights()}
         assert "newRecurring" in codes
         assert "recurringToReview" not in codes
-
-    def test_category_spike_detected(self, db_session):
-        """A category spending far above its trend produces a categorySpike."""
-        # Three prior months of modest Food spend.
-        for n in range(1, 4):
-            _add(db_session, f"GROCER {n}", -300.0, _months_ago(n), category="Food")
-        # Current month: a big jump.
-        _add(db_session, "GROCER NOW", -1500.0, _months_ago(0), category="Food")
-        db_session.commit()
-
-        codes = {i["code"] for i in InsightsService(db_session).get_insights()}
-        assert "categorySpike" in codes
 
     def test_one_blowout_charge_produces_one_card_not_two(self, db_session):
         """The charge that blew up a category is the news the spike already gave."""

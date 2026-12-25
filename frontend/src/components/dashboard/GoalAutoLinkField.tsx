@@ -55,7 +55,7 @@ export function GoalAutoLinkField({
           <span />
         )}
       </div>
-      <p className="text-[10px] text-[var(--text-muted)] mt-1">{hint}</p>
+      <p className="text-2xs text-[var(--text-muted)] mt-1">{hint}</p>
     </div>
   );
 }

@@ -5,14 +5,6 @@ import pytest
 from backend.config import AppConfig
 
 
-@pytest.fixture(autouse=True)
-def _clear_forced_mode():
-    """Ensure no test leaks a process-wide demo pin into its neighbours."""
-    AppConfig._forced_mode = None
-    yield
-    AppConfig._forced_mode = None
-
-
 class TestDemoModeHeader:
     """Tests that the header drives per-request mode resolution."""
 

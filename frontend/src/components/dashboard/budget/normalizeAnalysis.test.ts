@@ -70,6 +70,17 @@ describe("normalizeAnalysis", () => {
     expect(result.totalSpent).toBe(42);
   });
 
+  it("recognises a monthly total the user renamed, by its category", () => {
+    const renamed: AnalysisEntry = {
+      rule: { id: 1, name: "Household", category: "Total Budget", amount: 12000 },
+      current_amount: 700,
+    };
+    const result = normalizeAnalysis([renamed, entry(2, "Groceries", 2000, 500)]);
+    expect(result.totalBudget).toBe(12000);
+    expect(result.totalSpent).toBe(700);
+    expect(result.rules.map((r) => r.name)).toEqual(["Groceries"]);
+  });
+
   it("returns zeroed totals and no rules for an empty payload", () => {
     expect(normalizeAnalysis([])).toEqual({
       rules: [],

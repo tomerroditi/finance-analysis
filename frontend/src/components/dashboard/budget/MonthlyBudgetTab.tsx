@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { budgetApi } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
 import { formatMonthYear } from "../../../utils/dateFormatting";
 import { BudgetRuleGrid } from "./BudgetRuleGrid";
@@ -59,7 +60,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
     }
   };
 
-  const { data, isLoading, isPlaceholderData } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, isPlaceholderData, refetch } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: async () => {
       const res = await budgetApi.getAnalysis(year, month, false);
@@ -95,7 +96,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
         >
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center">
+        <p data-testid="dashboard-budget-month" className="text-sm font-semibold w-32 sm:w-36 text-center">
           {monthName}
         </p>
         <button
@@ -123,6 +124,15 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
     );
   }
 
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
   if (!analysis || analysis.rules.length === 0) {
     return (
       <div className="flex flex-1 flex-col min-h-0">
@@ -133,7 +143,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
           </p>
           <Link
             to={budgetLink("monthly", { year, month })}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.addRule")}
@@ -153,7 +163,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
       <div className="text-end">
         <Link
           to={budgetLink("monthly", { year, month })}
-          className="text-sm font-medium text-[var(--primary)] hover:underline"
+          className="text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
         </Link>

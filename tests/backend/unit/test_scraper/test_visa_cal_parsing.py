@@ -1,6 +1,15 @@
-"""Tests for the Visa Cal provider's pure parsing helpers."""
+"""Tests for the Visa Cal provider's parsing and card fetching."""
 
+import asyncio
+from datetime import date
+
+import httpx
+import pytest
+from dateutil.relativedelta import relativedelta
+
+from scraper.exceptions import AutomationBlockedError
 from scraper.models.transaction import TransactionStatus, TransactionType
+from scraper.providers.credit_cards import visa_cal
 from scraper.providers.credit_cards.visa_cal import (
     _convert_parsed_data_to_transactions,
     _is_pending,
@@ -239,3 +248,108 @@ class TestConvertPendingTransactions:
     def test_no_data_yields_empty_list(self):
         """Empty month data and no pending data produce no transactions."""
         assert _convert_parsed_data_to_transactions([]) == []
+
+
+class TestFetchCardData:
+    """What one card's fetch hands back, and what it admits to missing."""
+
+    @staticmethod
+    def _fetch(monkeypatch, pending, charges, start_date=None):
+        """Fetch one card against canned replies.
+
+        Parameters
+        ----------
+        monkeypatch : pytest.MonkeyPatch
+            Replaces the provider's HTTP helper.
+        pending : dict or Exception
+            The pending endpoint's reply, or what the request raises.
+        charges : dict[tuple[int, int], list[dict]]
+            Completed charges, keyed by the (year, month) asked for.
+        start_date : date, optional
+            Start of the wanted window; the 1st of this month by default.
+
+        Returns
+        -------
+        tuple[VisaCalScraper, AccountResult]
+            The scraper, for its ``extras``, and the card it fetched.
+        """
+
+        async def fake_post(url, data, _headers, _client):
+            """Answer one Cal API call."""
+            if url == visa_cal.PENDING_TRANSACTIONS_REQUEST_ENDPOINT:
+                if isinstance(pending, Exception):
+                    raise pending
+                return pending
+            if url == visa_cal.TRANSACTIONS_REQUEST_ENDPOINT:
+                month = (int(data["year"]), int(data["month"]))
+                return {"statusCode": 1, **_month_data(charges.get(month, []))}
+            return {}
+
+        monkeypatch.setattr(visa_cal, "fetch_post", fake_post)
+        scraper = visa_cal.VisaCalScraper("visa cal", {})
+        account = asyncio.run(
+            scraper._fetch_card_data(
+                {"cardUniqueId": "uid", "last4Digits": "1234"},
+                start_date or date.today().replace(day=1),
+                0,
+                {},
+                None,
+            )
+        )
+        return scraper, account
+
+    @staticmethod
+    def _charge_this_month() -> dict[tuple[int, int], list[dict]]:
+        """Return one completed charge made on the 1st of this month."""
+        first = date.today().replace(day=1)
+        charge = _completed_txn(trnPurchaseDate=f"{first.isoformat()}T12:00:00Z")
+        return {(first.year, first.month): [charge]}
+
+    @pytest.mark.parametrize(
+        "pending",
+        [
+            httpx.ReadTimeout("slow"),
+            AutomationBlockedError("blocked"),
+            {"statusCode": 500, "title": "שגיאה"},
+        ],
+        ids=["timeout", "blocked", "error-status"],
+    )
+    def test_an_unread_pending_list_is_admitted(self, monkeypatch, pending):
+        """The completed charges are kept and the gap is flagged.
+
+        Without the flag the missing pending rows read as settled ones, and
+        ingestion deleted the user's tagged rows.
+        """
+        scraper, account = self._fetch(
+            monkeypatch, pending, self._charge_this_month()
+        )
+
+        assert scraper.extras["pending_incomplete"] is True
+        assert [t.status for t in account.transactions] == [
+            TransactionStatus.COMPLETED
+        ]
+
+    @pytest.mark.parametrize("status_code", [1, 96])
+    def test_a_read_pending_list_is_not_flagged(self, monkeypatch, status_code):
+        """Status 96 is how Cal says that nothing is pending."""
+        scraper, account = self._fetch(
+            monkeypatch, {"statusCode": status_code}, self._charge_this_month()
+        )
+
+        assert "pending_incomplete" not in scraper.extras
+        assert len(account.transactions) == 1
+
+    def test_a_charge_that_posted_late_is_kept(self, monkeypatch):
+        """One dated before the window, in a month fetched whole, is returned."""
+        month = date.today().replace(day=1) - relativedelta(months=1)
+        bought = month.replace(day=5).isoformat()
+        late = _completed_txn(trnPurchaseDate=f"{bought}T12:00:00Z")
+
+        _, account = self._fetch(
+            monkeypatch,
+            {"statusCode": 96},
+            {(month.year, month.month): [late]},
+            start_date=month.replace(day=20),
+        )
+
+        assert [t.date for t in account.transactions] == [bought]

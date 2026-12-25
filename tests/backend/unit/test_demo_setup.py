@@ -1,7 +1,10 @@
 """Unit tests for demo database preparation (``backend.demo_setup``)."""
 
 import json
+import os
 import shutil
+import sqlite3
+import threading
 from datetime import date, timedelta
 
 import pytest
@@ -93,15 +96,17 @@ class TestShiftBudgetMonthOverrides:
             ).fetchone()
         return date.fromisoformat(txn[:10]), ov[0], ov[1]
 
-    def test_move_back_override_stays_one_month_before(self):
+    @pytest.mark.parametrize("offset", [70, 101])
+    def test_move_back_override_stays_one_month_before(self, offset):
         """A 'previous month' override stays one month before the shifted txn."""
         engine = _make_engine()
         # Txn in Feb, override in Jan (one month back).
         self._seed_txn_and_override(engine, "2026-02-05", 2026, 1)
 
-        _shift_dates(engine, 101)  # push ~3.3 months forward
+        _shift_dates(engine, offset)
 
         txn_date, oy, om = self._read(engine)
+        assert txn_date == date(2026, 2, 5) + timedelta(days=offset)
         rel = (oy * 12 + (om - 1)) - (txn_date.year * 12 + (txn_date.month - 1))
         assert rel == -1, f"expected override one month before txn, got rel={rel}"
 
@@ -126,22 +131,6 @@ class TestShiftBudgetMonthOverrides:
 
         _, oy, om = self._read(engine)
         assert (oy, om) == (2026, 1)
-
-    def test_override_shift_matches_manual_calculation(self):
-        """The shifted override equals txn-new-month plus original direction."""
-        engine = _make_engine()
-        self._seed_txn_and_override(engine, "2026-02-05", 2026, 1)
-        offset = 70
-
-        _shift_dates(engine, offset)
-
-        txn_date, oy, om = self._read(engine)
-        expected_txn = date(2026, 2, 5) + timedelta(days=offset)
-        assert txn_date == expected_txn
-        # Original direction was -1, so override = new txn month - 1.
-        expected_index = (expected_txn.year * 12 + (expected_txn.month - 1)) - 1
-        assert oy == expected_index // 12
-        assert om == expected_index % 12 + 1
 
 
 class TestShiftCategoriesCreatedAt:
@@ -174,26 +163,13 @@ class TestShiftCategoriesCreatedAt:
             ).scalar()
 
     def test_created_at_shifts_by_offset_days(self):
-        """A positive offset moves ``created_at`` forward by exactly that many days."""
+        """The date moves by the offset and the time of day is kept."""
         engine = _make_engine()
         self._seed_category(engine, "2026-02-25 10:23:45")
 
         _shift_dates(engine, 30)
 
-        shifted = self._read_created_at(engine)
-        assert date.fromisoformat(shifted[:10]) == date(2026, 2, 25) + timedelta(
-            days=30
-        )
-
-    def test_created_at_preserves_time_of_day(self):
-        """The time-of-day component survives the shift (datetime(), not date())."""
-        engine = _make_engine()
-        self._seed_category(engine, "2026-02-25 10:23:45")
-
-        _shift_dates(engine, 30)
-
-        shifted = self._read_created_at(engine)
-        assert shifted[11:19] == "10:23:45"
+        assert self._read_created_at(engine) == "2026-03-27 10:23:45"
 
     def test_zero_offset_leaves_created_at_untouched(self):
         """A zero-day offset is a no-op for categories, same as other tables."""
@@ -468,6 +444,7 @@ class TestFrozenDemoSnapshotContents:
                 for row in conn.execute(text("SELECT DISTINCT status FROM scraping_history"))
             }
 
+        assert ScrapingHistoryRepository.SUCCESS in statuses
         assert statuses <= {
             ScrapingHistoryRepository.SUCCESS,
             ScrapingHistoryRepository.FAILED,
@@ -475,16 +452,6 @@ class TestFrozenDemoSnapshotContents:
             ScrapingHistoryRepository.IN_PROGRESS,
             ScrapingHistoryRepository.WAITING_FOR_2FA,
         }, f"unrecognised scrape status casing in the demo snapshot: {statuses}"
-
-    def test_a_successful_scrape_is_findable_by_the_watermark_query(self):
-        """The end the casing serves — a card can show a last-synced date."""
-        with self._snapshot().connect() as conn:
-            found = conn.execute(
-                text("SELECT COUNT(*) FROM scraping_history WHERE status = :status"),
-                {"status": ScrapingHistoryRepository.SUCCESS},
-            ).scalar()
-
-        assert found > 0
 
     def test_the_demo_data_sources_are_present(self):
         """Credentials ship in the snapshot, not seeded by the demo toggle.
@@ -505,6 +472,28 @@ class TestFrozenDemoSnapshotContents:
         assert ("credit_cards", "max", "Family Card") in accounts
         assert ("credit_cards", "visa cal", "Online Shopping") in accounts
         assert ("insurance", "mislaka", "The Cohens") in accounts
+
+    @pytest.mark.parametrize("merchant", ["NETFLIX", "SPOTIFY"])
+    def test_a_subscription_rule_agrees_with_its_charges(self, merchant):
+        """Verify applying a demo rule gives a subscription the tag it already has."""
+        with self._snapshot().connect() as conn:
+            rules = conn.execute(
+                text(
+                    "SELECT category, tag FROM tagging_rules "
+                    "WHERE conditions LIKE :merchant"
+                ),
+                {"merchant": f"%{merchant}%"},
+            ).fetchall()
+            charges = conn.execute(
+                text(
+                    "SELECT DISTINCT category, tag FROM credit_card_transactions "
+                    "WHERE description LIKE :merchant AND tag IS NOT NULL"
+                ),
+                {"merchant": f"%{merchant}%"},
+            ).fetchall()
+
+        assert len(rules) == 1
+        assert rules == charges
 
     def test_every_seeded_account_can_resolve_a_scrape_watermark(self):
         """Account names must line up with the scrape history.
@@ -566,6 +555,9 @@ class TestInstallSnapshotIsAtomic:
     500s every request until the next one.
     """
 
+    @pytest.mark.skipif(
+        os.name == "nt", reason="Windows cannot replace a file while it is open"
+    )
     def test_destination_inode_is_replaced_not_rewritten(self, tmp_path):
         """A reader holding the old file keeps a coherent view of it.
 
@@ -585,6 +577,42 @@ class TestInstallSnapshotIsAtomic:
 
         assert destination.read_bytes() == b"new-contents"
         assert destination.stat().st_ino != before
+
+    def test_waits_for_a_request_still_reading_the_old_database(self, tmp_path):
+        """A connection open when the reset starts delays the swap, not fails it."""
+        source = tmp_path / "snapshot.db"
+        source.write_bytes(b"new-contents")
+        destination = tmp_path / "demo.db"
+        reader = sqlite3.connect(destination, check_same_thread=False)
+        reader.execute("CREATE TABLE t (x)")
+        reader.commit()
+        release = threading.Timer(0.3, reader.close)
+        release.start()
+
+        _install_snapshot(str(source), str(destination))
+        release.join()
+
+        assert destination.read_bytes() == b"new-contents"
+
+    def test_gives_up_cleanly_when_the_database_stays_open(
+        self, tmp_path, monkeypatch
+    ):
+        """The old database stays and the staging copy goes when time runs out."""
+        source = tmp_path / "snapshot.db"
+        source.write_bytes(b"new")
+        destination = tmp_path / "demo.db"
+        destination.write_bytes(b"old")
+
+        def refuse(*_args):
+            raise PermissionError("in use")
+
+        monkeypatch.setattr("backend.demo_setup.os.replace", refuse)
+
+        with pytest.raises(PermissionError):
+            _install_snapshot(str(source), str(destination), timeout=0)
+
+        assert destination.read_bytes() == b"old"
+        assert not (tmp_path / "demo.db.incoming").exists()
 
     def test_leaves_no_staging_file_behind(self, tmp_path):
         """The sibling used for the swap must not survive it."""

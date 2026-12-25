@@ -64,6 +64,12 @@ class Liability(Base, TimestampMixin):
         Free-text notes.
     created_date : str
         Date the record was created (YYYY-MM-DD).
+    reported_balance : float, optional
+        What the provider last said is still owed. Only a loan against a
+        pension policy has one; it replaces the balance worked out from the
+        payments.
+    reported_balance_date : str, optional
+        The date that figure is as of (YYYY-MM-DD).
     """
 
     __tablename__ = Tables.LIABILITIES.value
@@ -91,13 +97,15 @@ class Liability(Base, TimestampMixin):
     notes = Column(Text, nullable=True)
     created_date = Column(String, nullable=False)
     insurance_loan_key = Column(String, nullable=True, unique=True)
+    reported_balance = Column(Float, nullable=True)
+    reported_balance_date = Column(String, nullable=True)
 
 
 class LiabilityTransaction(Base, TimestampMixin):
-    """Auto-generated transaction for a liability payment.
+    """A loan payment the user recorded, having no transaction for it.
 
-    These transactions are separate from bank/CC transactions so they don't
-    pollute scraped data. They are only used within the liabilities page.
+    Kept apart from bank/CC transactions: it is a record on the loan only, and
+    no account, budget or cash-flow figure reads it.
 
     Attributes
     ----------
@@ -108,7 +116,8 @@ class LiabilityTransaction(Base, TimestampMixin):
     amount : float
         Payment amount (negative = payment out).
     payment_number : int
-        1-based payment number from the amortization schedule.
+        The scheduled payment it stands for (1-based), or 0 for one made on
+        top of the plan.
     description : str
         Human-readable description.
     """

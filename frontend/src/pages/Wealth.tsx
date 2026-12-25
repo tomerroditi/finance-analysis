@@ -6,25 +6,36 @@ import { Landmark, PiggyBank, Scale, Sunset, TrendingUp, type LucideIcon } from 
 import { analyticsApi, insuranceAccountsApi, liabilitiesApi } from "../services/api";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { NetWorthCard } from "../components/dashboard/NetWorthCard";
+import { LoadError } from "../components/common/LoadError";
 import { Skeleton } from "../components/common/Skeleton";
 import { ForwardArrow } from "../components/common/ForwardArrow";
 import { formatChange, formatCurrency } from "../utils/numberFormatting";
 
 const TILE =
-  "flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 transition-colors";
+  "flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-3 transition-colors sm:p-4";
 
 interface TileProps {
   testId: string;
   icon: LucideIcon;
   label: string;
-  /** `undefined` while the read is out. */
-  value: number | undefined;
+  /** `undefined` while the read is out, `null` when it failed. */
+  value: number | null | undefined;
   hint?: ReactNode;
   to?: string;
   tone?: "default" | "debt";
 }
 
+/** What a tile shows for one read: its figure, or why there is none yet. */
+function tileValue(
+  read: { isPending: boolean; isLoadingError: boolean },
+  value: number,
+): TileProps["value"] {
+  if (read.isPending) return undefined;
+  return read.isLoadingError ? null : value;
+}
+
 function Tile({ testId, icon: Icon, label, value, hint, to, tone = "default" }: TileProps) {
+  const { t } = useTranslation();
   const body = (
     <>
       <span className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
@@ -35,16 +46,22 @@ function Tile({ testId, icon: Icon, label, value, hint, to, tone = "default" }: 
         {to && <ForwardArrow className="shrink-0 opacity-60 group-hover:opacity-100" />}
       </span>
       {value === undefined ? (
-        <Skeleton variant="text" lines={1} className="mt-1 h-7 w-32" />
+        <Skeleton variant="text" lines={1} className="mt-1 h-7 w-full max-w-32" />
+      ) : value === null ? (
+        <span className="type-figure text-[var(--text-muted)]">—</span>
       ) : (
         <span
           dir="ltr"
-          className={`truncate text-start text-2xl font-bold tabular-nums ${tone === "debt" && value > 0 ? "text-rose-400" : ""}`}
+          className={`type-figure truncate text-start tabular-nums ${tone === "debt" && value > 0 ? "text-rose-400" : ""}`}
         >
           {formatCurrency(value)}
         </span>
       )}
-      {hint && <span className="truncate text-xs text-[var(--text-muted)]">{hint}</span>}
+      {(hint || value === null) && (
+        <span className="text-xs text-[var(--text-muted)] sm:truncate">
+          {value === null ? t("common.loadFailed") : hint}
+        </span>
+      )}
     </>
   );
   return to ? (
@@ -74,18 +91,25 @@ export function Wealth() {
   const { t } = useTranslation();
   const qk = useQueryKeys();
 
-  const { data: netWorth, isPending: netWorthPending } = useQuery({
+  const netWorthRead = useQuery({
     queryKey: qk.analytics.netWorthOverTime(),
     queryFn: () => analyticsApi.getNetWorthOverTime().then((res) => res.data),
   });
-  const { data: policies, isPending: policiesPending } = useQuery({
+  const policiesRead = useQuery({
     queryKey: qk.insurance.accounts(),
     queryFn: () => insuranceAccountsApi.getAll().then((res) => res.data),
   });
-  const { data: liabilities, isPending: liabilitiesPending } = useQuery({
+  const liabilitiesRead = useQuery({
     queryKey: qk.liabilities.list(true),
     queryFn: () => liabilitiesApi.getAll(true).then((res) => res.data),
   });
+
+  const { data: netWorth } = netWorthRead;
+  const { data: policies } = policiesRead;
+  const { data: liabilities } = liabilitiesRead;
+  const failedReads = [netWorthRead, policiesRead, liabilitiesRead].filter(
+    (read) => read.isLoadingError,
+  );
 
   const latest = netWorth?.length ? netWorth[netWorth.length - 1] : undefined;
   const previous = netWorth && netWorth.length > 1 ? netWorth[netWorth.length - 2] : undefined;
@@ -94,13 +118,13 @@ export function Wealth() {
   const debt = openLoans.reduce((sum, liability) => sum + liability.remaining_balance, 0);
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-300">
-      <div data-testid="wealth-summary" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="space-y-1.5">
+      <div data-testid="wealth-summary" className="grid grid-cols-2 gap-1.5 xl:grid-cols-4">
         <Tile
           testId="wealth-net-worth"
           icon={Scale}
           label={t("wealth.netWorth")}
-          value={netWorthPending ? undefined : (latest?.net_worth ?? 0)}
+          value={tileValue(netWorthRead, latest?.net_worth ?? 0)}
           hint={
             latest && previous ? (
               <>
@@ -121,7 +145,7 @@ export function Wealth() {
           testId="wealth-investments"
           icon={TrendingUp}
           label={t("sidebar.investments")}
-          value={netWorthPending ? undefined : (latest?.investment_value ?? 0)}
+          value={tileValue(netWorthRead, latest?.investment_value ?? 0)}
           hint={t("wealth.investmentsHint")}
           to="/investments"
         />
@@ -129,20 +153,29 @@ export function Wealth() {
           testId="wealth-pension"
           icon={PiggyBank}
           label={t("sidebar.insurance")}
-          value={policiesPending ? undefined : pension}
-          hint={t("wealth.pensionHint", { count: policies?.length ?? 0 })}
+          value={tileValue(policiesRead, pension)}
+          hint={policies && t("wealth.pensionHint", { count: policies.length })}
           to="/insurances"
         />
         <Tile
           testId="wealth-debt"
           icon={Landmark}
           label={t("wealth.debt")}
-          value={liabilitiesPending ? undefined : debt}
-          hint={t("wealth.debtHint", { count: openLoans.length })}
+          value={tileValue(liabilitiesRead, debt)}
+          hint={liabilities && t("wealth.debtHint", { count: openLoans.length })}
           to="/liabilities"
           tone="debt"
         />
       </div>
+
+      {/* One retry for the tiles: they are links, which cannot hold a button. */}
+      {failedReads.length > 0 && (
+        <LoadError
+          onRetry={() => failedReads.forEach((read) => read.refetch())}
+          size="inline"
+          className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] px-4"
+        />
+      )}
 
       <NetWorthCard />
 
@@ -158,7 +191,7 @@ export function Wealth() {
           <span className="block text-sm font-semibold">{t("sidebar.earlyRetirement")}</span>
           <span className="block truncate text-xs text-[var(--text-muted)]">{t("wealth.retirementHint")}</span>
         </span>
-        <ForwardArrow className="shrink-0 text-[var(--text-muted)] group-hover:text-[var(--primary)]" />
+        <ForwardArrow className="shrink-0 text-[var(--text-muted)] group-hover:text-[var(--primary-text)]" />
       </Link>
     </div>
   );

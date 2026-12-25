@@ -13,6 +13,7 @@ from scraper.base.base_scraper import (
     OtpCanceledError,
     ScraperOptions,
 )
+from scraper.exceptions import AutomationBlockedError
 from scraper.models.result import LoginResult
 from scraper.providers.banks import onezero
 from scraper.providers.banks.onezero import IDENTITY_SERVER_URL, OneZeroScraper
@@ -23,12 +24,7 @@ from scraper.utils.otp_rate_limit import (
 )
 
 
-@pytest.fixture(autouse=True)
-def reset_otp_rate_limiter():
-    """Reset the shared rate limiter so tests never leak state between runs."""
-    otp_prepare_rate_limiter.reset()
-    yield
-    otp_prepare_rate_limiter.reset()
+pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
 class TestRefreshedOtpToken:
@@ -69,6 +65,14 @@ class TestRefreshedOtpToken:
         assert scraper.refreshed_otp_long_term_token is None
 
 
+def _http_error(status: int) -> httpx.HTTPStatusError:
+    """Build the error an HTTP reply with ``status`` raises."""
+    request = httpx.Request("POST", "https://identity.example.invalid")
+    return httpx.HTTPStatusError(
+        f"HTTP {status}", request=request, response=httpx.Response(status)
+    )
+
+
 class TestStoredTokenFallback:
     """A rejected stored token falls back to the SMS flow once."""
 
@@ -87,7 +91,19 @@ class TestStoredTokenFallback:
         scraper.on_otp_request = on_otp
         return scraper
 
-    def test_rejected_token_asks_for_a_code_and_records_the_new_token(self):
+    @pytest.mark.parametrize(
+        "rejection",
+        [
+            _http_error(400),
+            _http_error(401),
+            _http_error(403),
+            onezero.OneZeroReplyError("API error — no resultData in response"),
+        ],
+        ids=["http-400", "http-401", "http-403", "no-token-in-reply"],
+    )
+    def test_rejected_token_asks_for_a_code_and_records_the_new_token(
+        self, rejection
+    ):
         """The stale token fails, a code is asked for, and the new token is kept."""
         scraper = self._scraper(AsyncMock(return_value="123456"))
         presented: list[str] = []
@@ -96,7 +112,7 @@ class TestStoredTokenFallback:
             """Reject the stale token, accept the fresh one."""
             presented.append(token)
             if token == "STALE":
-                raise RuntimeError("401")
+                raise rejection
 
         async def run():
             with patch.object(scraper, "_open_session", new=open_session), patch.object(
@@ -120,11 +136,48 @@ class TestStoredTokenFallback:
 
         async def run():
             with patch.object(
-                scraper, "_open_session", new=AsyncMock(side_effect=RuntimeError("401"))
+                scraper, "_open_session", new=AsyncMock(side_effect=_http_error(401))
             ):
                 return await scraper.login()
 
         assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+
+    @pytest.mark.parametrize(
+        "failure",
+        [httpx.ConnectError("offline"), httpx.ReadTimeout("slow"), _http_error(500)],
+        ids=["offline", "timeout", "http-500"],
+    )
+    def test_a_failure_that_says_nothing_of_the_token_sends_no_sms(self, failure):
+        """The stored token is kept for the next run instead of being replaced."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        trigger = AsyncMock(return_value={"success": True})
+
+        async def run():
+            with patch.object(
+                scraper, "_open_session", new=AsyncMock(side_effect=failure)
+            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
+                return await scraper.login()
+
+        assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+        trigger.assert_not_called()
+        assert scraper.credentials["otpLongTermToken"] == "STALE"
+
+    def test_an_edge_block_keeps_its_own_error_and_sends_no_sms(self):
+        """A block is recorded as one, whatever the token."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        trigger = AsyncMock(return_value={"success": True})
+
+        async def run():
+            with patch.object(
+                scraper,
+                "_open_session",
+                new=AsyncMock(side_effect=AutomationBlockedError("blocked")),
+            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
+                await scraper.login()
+
+        with pytest.raises(AutomationBlockedError):
+            asyncio.run(run())
+        trigger.assert_not_called()
 
 
 def _make_scraper() -> OneZeroScraper:
@@ -361,13 +414,11 @@ class TestSmsProviderBlockCircuitBreaker:
 
         The failure must propagate as the original HTTPStatusError
         unchanged (not converted to OtpProviderBlockedError), and a
-        subsequent call for a *different* phone (isolating this test from
-        the pre-existing, unrelated min-interval rule) must not be
-        short-circuited by a provider block.
+        retry straight away may hit the ordinary minimum interval but not a
+        provider block.
         """
         scraper = _make_scraper()
         phone = "+15551234567"
-        other_phone = "+15557654321"
         device_ok = {"resultData": {"deviceToken": "dt"}}
 
         async def run():
@@ -381,16 +432,14 @@ class TestSmsProviderBlockCircuitBreaker:
                     ]
                 ),
             ):
-                with pytest.raises(httpx.HTTPStatusError) as exc_info:
+                with pytest.raises(httpx.HTTPStatusError):
                     await scraper._trigger_two_factor_auth(phone)
-                return exc_info.value
 
-        error = asyncio.run(run())
-        assert not isinstance(error, OtpProviderBlockedError)
+        asyncio.run(run())
 
-        # Must not raise — no block was armed for any phone number,
-        # including the one that just saw the generic 500.
-        otp_prepare_rate_limiter.check_and_record(other_phone)
+        with pytest.raises(OtpRateLimitError) as exc_info:
+            otp_prepare_rate_limiter.check_and_record(phone)
+        assert not isinstance(exc_info.value, OtpProviderBlockedError)
 
     def test_verify_error_otp_code_does_not_arm_the_block(self):
         """The 401 ErrorOtpCode (wrong code, on verify) never arms the block.
@@ -489,16 +538,15 @@ class TestOtpCancel:
             asyncio.run(run())
 
 
-class TestPhoneNumberMasking:
-    """Phone numbers must never reach the logs in full.
+class TestPhoneNumberLogging:
+    """No part of the phone number may reach the logs.
 
-    The prepare path deliberately masks the number to its last 4 digits;
-    the SMS-provider-block branch a few lines later logged it in full,
-    defeating the masking for exactly the users hitting a problem.
+    The SMS-provider-block branch once logged it in full, for exactly the
+    users hitting a problem and about to share their log.
     """
 
-    def test_provider_block_warning_masks_the_phone_number(self, caplog):
-        """The provider-block warning logs only the last 4 digits."""
+    def test_code_request_logs_leave_out_the_phone_number(self, caplog):
+        """Neither the send nor the provider-block line carries any of it."""
         scraper = _make_scraper()
         phone = "+15551234567"
 
@@ -515,22 +563,13 @@ class TestPhoneNumberMasking:
             ):
                 await scraper._trigger_two_factor_auth(phone)
 
-        with caplog.at_level(logging.WARNING, logger=onezero.__name__):
+        with caplog.at_level(logging.DEBUG, logger=onezero.__name__):
             with pytest.raises(OtpProviderBlockedError):
                 asyncio.run(run())
 
-        assert phone not in caplog.text
-        assert "4567" in caplog.text
-
-    def test_mask_phone_keeps_only_the_last_four_digits(self):
-        """The masking helper never emits more than the trailing 4 digits."""
-        assert onezero._mask_phone("+15551234567") == "***4567"
-        assert "1234" not in onezero._mask_phone("+15551234567")
-
-    def test_mask_phone_handles_short_and_missing_values(self):
-        """Short or missing numbers mask entirely rather than leaking."""
-        assert onezero._mask_phone("123") == "***"
-        assert onezero._mask_phone(None) == "***"
+        assert "Sending OTP" in caplog.text
+        assert "SMS provider blocked" in caplog.text
+        assert "4567" not in caplog.text
 
 
 def _movement(**overrides) -> dict:

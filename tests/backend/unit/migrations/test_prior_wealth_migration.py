@@ -1,22 +1,8 @@
 """Tests for the seed-investment-prior-wealth migration (b8d0f2a4c6e8)."""
 
-import importlib.util
-from pathlib import Path
+from tests.backend.unit.migrations.migration_helpers import run_upgrade
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
-
-
-def _load_migration():
-    """Import the prior-wealth migration module by file path."""
-    path = (
-        Path(__file__).resolve().parents[4]
-        / "backend/alembic/versions/b8d0f2a4c6e8_seed_investment_prior_wealth.py"
-    )
-    spec = importlib.util.spec_from_file_location("prior_wealth_mig", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+MIGRATION = "b8d0f2a4c6e8_seed_investment_prior_wealth"
 
 
 class TestPriorWealthMigration:
@@ -47,11 +33,8 @@ class TestPriorWealthMigration:
         ))
         db_session.commit()
 
-        mig = _load_migration()
-        ctx = MigrationContext.configure(db_session.connection())
-        with Operations.context(ctx):
-            mig.upgrade()
-            mig.upgrade()  # second run must be a no-op, not an error
+        # The second run must be a no-op, not an error.
+        run_upgrade(db_session.connection(), MIGRATION, times=2)
 
         db_session.expire_all()
         refreshed = db_session.query(Investment).one()

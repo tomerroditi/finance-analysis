@@ -1,10 +1,17 @@
-"""Tests for the Isracard/Amex base provider's pure parsing helpers."""
+"""Tests for the Isracard/Amex base provider's parsing and month fetching."""
 
-from datetime import date, datetime
+import asyncio
+import json
+from datetime import date, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 
+import pytest
 from dateutil.relativedelta import relativedelta
 
+from scraper.base import ScraperOptions
+from scraper.exceptions import AutomationBlockedError
 from scraper.models.transaction import TransactionStatus, TransactionType
+from scraper.providers.credit_cards import isracard_amex_base
 from scraper.providers.credit_cards.isracard_amex_base import (
     _convert_currency,
     _convert_transactions,
@@ -264,21 +271,18 @@ class TestFutureBillingMonth:
 
     def test_default_options_request_next_billing_month(self, monkeypatch):
         """With default options the month after the current one is fetched."""
-        import asyncio
-
-        from scraper.base import ScraperOptions
-        from scraper.providers.credit_cards import isracard_amex_base as base
-
         requested: list[date] = []
 
-        async def fake_fetch(page, options, services_url, start_date, month_date):
+        async def fake_fetch(page, services_url, start_date, month_date):
             requested.append(month_date)
             return {}
 
-        monkeypatch.setattr(base, "_fetch_transactions_for_month", fake_fetch)
+        monkeypatch.setattr(
+            isracard_amex_base, "_fetch_transactions_for_month", fake_fetch
+        )
 
         asyncio.run(
-            base._fetch_all_transactions(
+            isracard_amex_base._fetch_all_transactions(
                 page=None,
                 options=ScraperOptions(),
                 services_url="https://x",
@@ -288,3 +292,142 @@ class TestFutureBillingMonth:
 
         next_month = (date.today().replace(day=1) + relativedelta(months=1))
         assert next_month in requested
+
+
+class _ServicesPage:
+    """Page stand-in answering the services requests for a login's cards.
+
+    Parameters
+    ----------
+    cards : list[str]
+        The login's card numbers, listed on every month's dashboard.
+    charges : dict[tuple[int, int], list[dict]]
+        Raw charges of the first card, keyed by the (year, month) asked for.
+    blocked : tuple[int, int], optional
+        The month whose transactions request the site refuses.
+    unavailable : tuple[int, int], optional
+        The month answered in full, with a status other than "1".
+    """
+
+    def __init__(self, cards, charges=None, blocked=None, unavailable=None):
+        self._cards = cards
+        self._charges = charges or {}
+        self._blocked = blocked
+        self._unavailable = unavailable
+
+    async def evaluate(self, _script, url: str) -> dict:
+        """Answer one in-page request."""
+        query = {key: v[0] for key, v in parse_qs(urlsplit(url).query).items()}
+        status = "1"
+        if query["reqName"] == "DashboardMonth":
+            body = {
+                "DashboardMonthBean": {
+                    "cardsCharges": [
+                        {
+                            "cardIndex": i,
+                            "cardNumber": number,
+                            "billingDate": "02/01/2024",
+                        }
+                        for i, number in enumerate(self._cards)
+                    ]
+                }
+            }
+        else:
+            month = (int(query["year"]), int(query["month"]))
+            if month == self._blocked:
+                return {"__data": "block automation", "__status": 429}
+            if month == self._unavailable:
+                status = "-1"
+            groups = [{"txnIsrael": self._charges.get(month, []), "txnAbroad": None}]
+            body = {
+                "CardsTransactionsListBean": {
+                    "Index0": {"CurrentCardTransactions": groups}
+                }
+            }
+        reply = {"Header": {"Status": status}, **body}
+        return {"__data": json.dumps(reply), "__status": 200}
+
+
+class TestMonthsFetched:
+    """What a scrape over several billing months hands back."""
+
+    @pytest.fixture(autouse=True)
+    def no_pauses(self, monkeypatch):
+        """Skip the pauses that keep the request cadence human."""
+
+        async def skip(*_args) -> None:
+            """Return at once."""
+
+        monkeypatch.setattr(isracard_amex_base, "random_delay", skip)
+        monkeypatch.setattr("scraper.utils.fetch.random_delay", skip)
+
+    @staticmethod
+    def _fetch(page: _ServicesPage, start_date: date):
+        """Fetch every month from ``start_date`` on."""
+        return asyncio.run(
+            isracard_amex_base._fetch_all_transactions(
+                page, ScraperOptions(), "https://x/services", start_date
+            )
+        )
+
+    def test_a_blocked_month_fails_the_scrape(self):
+        """A month that never answered is not a month without charges.
+
+        It used to be skipped and the scrape recorded as a success, which moved
+        the next window past the charges that were lost.
+        """
+        today = date.today()
+        page = _ServicesPage(["1234"], blocked=(today.year, today.month))
+
+        with pytest.raises(AutomationBlockedError):
+            self._fetch(page, today)
+
+    def test_a_month_the_site_has_no_list_for_is_an_empty_month(self):
+        """A complete reply with another status does not fail the scrape."""
+        month = date.today().replace(day=1)
+        last_month = month - relativedelta(months=1)
+        bought = last_month.replace(day=7).strftime("%d/%m/%Y")
+        page = _ServicesPage(
+            ["1234"],
+            {
+                (last_month.year, last_month.month): [
+                    _domestic_txn(fullPurchaseDate=bought)
+                ]
+            },
+            unavailable=(month.year, month.month),
+        )
+
+        accounts = self._fetch(page, last_month)
+
+        assert len(accounts[0].transactions) == 1
+
+    def test_a_charge_that_posted_late_is_kept(self):
+        """One dated before the window, in a month fetched whole, is returned."""
+        month = date.today().replace(day=1) - relativedelta(months=1)
+        late = _domestic_txn(fullPurchaseDate=month.replace(day=5).strftime("%d/%m/%Y"))
+        page = _ServicesPage(["1234"], {(month.year, month.month): [late]})
+
+        accounts = self._fetch(page, month.replace(day=20))
+
+        assert [t.date[:10] for t in accounts[0].transactions] == [
+            month.replace(day=5).isoformat()
+        ]
+
+    def test_a_charge_from_before_the_first_month_is_left_out(self):
+        """The window still ends at the first fetched month."""
+        month = date.today().replace(day=1) - relativedelta(months=1)
+        old = _domestic_txn(
+            fullPurchaseDate=(month - timedelta(days=1)).strftime("%d/%m/%Y")
+        )
+        page = _ServicesPage(["1234"], {(month.year, month.month): [old]})
+
+        accounts = self._fetch(page, month.replace(day=20))
+
+        assert accounts[0].transactions == []
+
+    def test_idle_cards_are_returned_without_transactions(self):
+        """A login whose cards had no charges is not one that returned nothing."""
+        accounts = self._fetch(_ServicesPage(["1234", "5678"]), date.today())
+
+        assert [a.account_number for a in accounts] == ["1234", "5678"]
+        assert all(a.transactions == [] for a in accounts)

@@ -90,11 +90,16 @@ describe("useTransactionFilters", () => {
   });
 
   describe("onlyUntagged filter", () => {
-    it("filters to transactions with no tag or dash tag", () => {
-      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+    it("keeps the rows the sidebar counts: those with no category, tag or not", () => {
+      const rows = [
+        ...sampleTransactions,
+        makeTx({ id: 6, category: undefined, tag: undefined }),
+        makeTx({ id: 7, category: "Food", tag: undefined }),
+        makeTx({ id: 8, category: undefined, tag: undefined, type: "split_parent" }),
+      ];
+      const { result } = renderHook(() => useTransactionFilters(rows));
       act(() => result.current.updateFilters({ onlyUntagged: true }));
-      expect(result.current.filteredTransactions).toHaveLength(1);
-      expect(result.current.filteredTransactions[0].tag).toBe("-");
+      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([6]);
     });
 
     it("increments active filter count", () => {
@@ -116,6 +121,7 @@ describe("useTransactionFilters", () => {
       ...sampleTransactions,
       makeTx({ id: 6, description: "Allowance", source: "cash_transactions" }),
     ];
+    const uncategorized = makeTx({ id: 7, description: "Kiosk", category: undefined, tag: undefined });
 
     it("keeps bank/credit-card rows no rule matches, dropping cash rows", () => {
       const { result } = renderHook(() => useTransactionFilters(withCash, [fuelRule]));
@@ -131,9 +137,11 @@ describe("useTransactionFilters", () => {
     });
 
     it("combines with onlyUntagged", () => {
-      const { result } = renderHook(() => useTransactionFilters(withCash, [fuelRule]));
+      const { result } = renderHook(() =>
+        useTransactionFilters([...withCash, uncategorized], [fuelRule]),
+      );
       act(() => result.current.updateFilters({ onlyWithoutRule: true, onlyUntagged: true }));
-      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([3]);
+      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([7]);
     });
   });
 

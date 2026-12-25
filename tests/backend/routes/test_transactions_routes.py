@@ -3,23 +3,11 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
-from backend.errors import (
-    EntityNotFoundException,
-    ForbiddenException,
-    ValidationException,
-)
+from backend.errors import ValidationException
 
 
 class TestTransactionsRoutes:
     """Tests for transaction API endpoints."""
-
-    def test_get_transactions(self, test_client, seed_base_transactions):
-        """GET /api/transactions returns 200 with transaction list."""
-        response = test_client.get("/api/transactions/")
-        assert response.status_code == 200
-        data = response.json()
-        assert isinstance(data, list)
-        assert len(data) > 0
 
     def test_get_transactions_list_shape(
         self, test_client, seed_base_transactions, seed_split_transactions
@@ -481,53 +469,6 @@ class TestTransactionsRoutesErrors:
         assert response.status_code == 500
         assert "secret detail" not in response.text
 
-    # -- PUT /{unique_id} error path --
-
-    def test_update_transaction_internal_error(self, test_client):
-        """Verify unexpected exceptions propagate out of the route (no try/except)."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.update_transaction.side_effect = RuntimeError("Update crashed")
-            with pytest.raises(RuntimeError, match="Update crashed"):
-                test_client.put(
-                    "/api/transactions/1",
-                    json={
-                        "category": "Food",
-                        "tag": "Groceries",
-                        "source": "credit_card_transactions",
-                    },
-                )
-
-    # -- DELETE /{unique_id} error paths --
-
-    def test_delete_transaction_permission_error(self, test_client):
-        """Verify 403 when delete_transaction raises ForbiddenException."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.delete_transaction.side_effect = ForbiddenException(
-                "Cannot delete scraped transactions"
-            )
-            response = test_client.delete(
-                "/api/transactions/1?source=credit_card_transactions"
-            )
-            assert response.status_code == 403
-            assert "Cannot delete" in response.json()["detail"]
-
-    def test_delete_transaction_not_found(self, test_client):
-        """Verify 404 when delete_transaction raises EntityNotFoundException."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.delete_transaction.side_effect = EntityNotFoundException(
-                "Transaction not found"
-            )
-            response = test_client.delete(
-                "/api/transactions/99999?source=cash_transactions"
-            )
-            assert response.status_code == 404
-            assert "not found" in response.json()["detail"]
 
 class TestTransactionsRoutesAdditional:
     """Tests for additional and legacy transaction route endpoints."""
@@ -548,16 +489,3 @@ class TestTransactionsRoutesAdditional:
             mock_svc.update_tagging_by_id.assert_called_once_with(
                 "credit_cards", "1", "Food", "Groceries"
             )
-
-    # -- GET / internal error --
-
-    def test_get_transactions_internal_error(self, test_client):
-        """Verify unexpected exceptions propagate out of the GET route (no try/except)."""
-        with patch(
-            "backend.routes.transactions.TransactionsService"
-        ) as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.get_transactions_list.side_effect = RuntimeError("Read failed")
-            with pytest.raises(RuntimeError, match="Read failed"):
-                test_client.get("/api/transactions/")

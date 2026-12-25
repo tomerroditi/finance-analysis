@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Modal } from "../common/Modal";
 import { PendingButton } from "../common/PendingButton";
+import { LiabilityField } from "./LiabilityFields";
 
 export interface PayOffForm {
   id: number | null;
@@ -33,17 +34,12 @@ export function LiabilityPayOffModal({
       maxWidth="sm"
     >
       <div className="p-4 md:p-6 overflow-y-auto">
-        <div>
-          <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
-            {t("liabilities.paidOffDate")}
-          </label>
-          <input
-            type="date"
-            className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-            value={form.date}
-            onChange={(e) => setForm({ ...form, date: e.target.value })}
-          />
-        </div>
+        <LiabilityField
+          label={t("liabilities.paidOffDate")}
+          type="date"
+          value={form.date}
+          onChange={(date) => setForm({ ...form, date })}
+        />
         <div className="flex gap-3 mt-6">
           <button
             onClick={onClose}
