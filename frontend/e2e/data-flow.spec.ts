@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 test.describe("DataFlow diagram", () => {
   test("diagram does not scroll after mouse button is released", async ({ page }) => {
@@ -162,8 +162,68 @@ test.describe("DataFlow diagram", () => {
       .not.toBe(scrollBefore);
     await expect(detailPanel).toHaveClass(/translate-y-full/);
 
+    // --- The same panel from the keyboard ------------------------------
+    // Enter opens a node and moves into its panel, which comes last in the
+    // page; Escape closes it and puts the reader back on the node.
+    const goalsNode = page.getByRole("button", { name: "Goals Ledger" });
+    await goalsNode.focus();
+    await page.keyboard.press("Enter");
+    const goalsPanel = page.getByRole("dialog", { name: "Goals Ledger" });
+    await expect(goalsPanel).toBeFocused();
+    await expect(goalsNode).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Tab");
+    await expect(goalsPanel.getByRole("button", { name: "Close" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(goalsPanel).toHaveCount(0);
+    await expect(goalsNode).toBeFocused();
+    await expect(goalsNode).toHaveAttribute("aria-expanded", "false");
+
     // --- Feature cards and callouts render below the diagram ------------
     await expect(page.getByText(/Recurring Charges, Confirmed By You/i)).toBeVisible();
     await expect(page.getByText(/Nothing is decided behind your back/i)).toBeVisible();
+  });
+
+  test("the lines run from card to card in both reading directions", async ({ browser }) => {
+    /**
+     * How far the ends of one line are from the card edges they belong to.
+     * Reading order decides the edges: out of the side the next column is on.
+     */
+    const gaps = (page: Page) =>
+      page.evaluate(() => {
+        const line = document.querySelector<SVGPathElement>(
+          '[data-connection="scraper:adapter"]',
+        );
+        const from = document.querySelector('[data-node="scraper"]');
+        const to = document.querySelector('[data-node="adapter"]');
+        if (!line || !from || !to) return null;
+        const rtl = document.documentElement.dir === "rtl";
+        const toScreen = line.getScreenCTM()!;
+        const start = line.getPointAtLength(0).matrixTransform(toScreen);
+        const end = line.getPointAtLength(line.getTotalLength()).matrixTransform(toScreen);
+        const source = from.getBoundingClientRect();
+        const target = to.getBoundingClientRect();
+        return {
+          rtl,
+          start: Math.abs(start.x - (rtl ? source.left : source.right)),
+          end: Math.abs(end.x - (rtl ? target.right : target.left)),
+        };
+      });
+
+    for (const lang of ["en", "he"]) {
+      const context = await browser.newContext();
+      await context.addInitScript((value) => localStorage.setItem("language", value), lang);
+      const page = await context.newPage();
+      await page.goto("/data-flow");
+      await expect(page.locator('[data-connection="scraper:adapter"]')).toBeAttached();
+      // The lines are redrawn when the auto-fit changes the zoom, so ask until
+      // they have settled.
+      await expect
+        .poll(async () => {
+          const gap = await gaps(page);
+          return gap && gap.rtl === (lang === "he") && Math.max(gap.start, gap.end) < 6;
+        }, `${lang}: a line does not meet its cards`)
+        .toBe(true);
+      await context.close();
+    }
   });
 });

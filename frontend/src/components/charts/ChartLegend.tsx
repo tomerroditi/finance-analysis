@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { CHART_TEXT_COLOR } from "../../utils/chartStyle";
+import { CHART_FONT_SIZE, CHART_TEXT_COLOR } from "../../utils/chartStyle";
 
 interface LegendEntry {
   value?: string | number;
@@ -11,10 +11,6 @@ interface LegendEntry {
 
 interface ChartLegendProps {
   payload?: LegendEntry[];
-  /** Text size in px (Plotly-era legends used 10–11). */
-  fontSize?: number;
-  /** Extra top gap between the plot area and the legend row. */
-  gapTop?: number;
   /**
    * Series keys currently hidden. Only meaningful alongside `onToggle` —
    * without it the legend stays the plain, unclickable row it has always been.
@@ -42,15 +38,13 @@ const DOUBLE_CLICK_GRACE_MS = 220;
  */
 export function ChartLegend({
   payload,
-  fontSize = 11,
-  gapTop = 6,
   hidden,
   onToggle,
   onIsolate,
 }: ChartLegendProps) {
   // A double-click also fires two clicks, so a click holds back long enough to
   // find out which it was. Held in a ref: a pending click must not re-render.
-  const pendingClick = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingClick = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   const entries = (payload ?? []).filter(
     (e) => e.value !== undefined && e.payload?.legendType !== "none" && e.type !== "none",
@@ -61,16 +55,23 @@ export function ChartLegend({
     entry.dataKey !== undefined ? String(entry.dataKey) : String(entry.value);
 
   const handleClick = (key: string) => {
-    if (pendingClick.current) return;
-    pendingClick.current = setTimeout(() => {
+    const waiting = pendingClick.current;
+    if (waiting?.key === key) return;
+    if (waiting) {
+      // A click on another series can't be the second half of a double.
+      clearTimeout(waiting.timer);
+      onToggle?.(waiting.key);
+    }
+    const timer = setTimeout(() => {
       pendingClick.current = null;
       onToggle?.(key);
     }, DOUBLE_CLICK_GRACE_MS);
+    pendingClick.current = { key, timer };
   };
 
   const handleDoubleClick = (key: string) => {
     if (pendingClick.current) {
-      clearTimeout(pendingClick.current);
+      clearTimeout(pendingClick.current.timer);
       pendingClick.current = null;
     }
     onIsolate?.(key);
@@ -79,7 +80,7 @@ export function ChartLegend({
   return (
     <ul
       className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1"
-      style={{ paddingTop: gapTop, fontSize, color: CHART_TEXT_COLOR }}
+      style={{ paddingTop: 6, fontSize: CHART_FONT_SIZE, color: CHART_TEXT_COLOR }}
     >
       {entries.map((entry, i) => {
         const key = keyOf(entry);

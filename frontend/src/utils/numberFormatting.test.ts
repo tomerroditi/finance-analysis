@@ -5,6 +5,8 @@ import {
   formatCompactCurrency,
   formatChange,
   formatPercentChange,
+  formatShortAmount,
+  formatShortCurrency,
   parseAmountInput,
 } from "./numberFormatting";
 
@@ -20,6 +22,7 @@ describe("formatCurrency", () => {
   it("renders positives with sign-magnitude-currency wrapped in LRI/PDI", () => {
     expect(formatCurrency(1_003_211)).toBe(wrap("1,003,211"));
     expect(formatCurrency(700)).toBe(wrap("700"));
+    expect(formatCurrency(322.7, 2, 2)).toBe(wrap("322.70"));
   });
 
   it("renders negatives with sign-magnitude-shekel", () => {
@@ -31,9 +34,21 @@ describe("formatCurrency", () => {
     expect(formatCurrency(0)).toBe(wrap("0"));
   });
 
+  it("puts no minus on a negative that rounds to zero", () => {
+    expect(formatCurrency(-0.3)).toBe(wrap("0"));
+    expect(formatCurrency(-0.004, 2, 2)).toBe(wrap("0.00"));
+    expect(formatCurrency(-0.3, 1)).toBe(wrap("-0.3"));
+  });
+
   it("respects maximumFractionDigits", () => {
     expect(formatCurrency(1234.5678, 2)).toBe(wrap("1,234.57"));
     expect(formatCurrency(-1234.5678, 2)).toBe(wrap("-1,234.57"));
+  });
+
+  it("keeps trailing zeros when a column asks for them", () => {
+    expect(formatCurrency(-322.7, 2, 2)).toBe(wrap("-322.70"));
+    expect(formatCurrency(150, 2, 2)).toBe(wrap("150.00"));
+    expect(formatCurrency(150, 2)).toBe(wrap("150"));
   });
 
   it("uses non-breaking space so digits and ₪ never line-wrap apart", () => {
@@ -72,6 +87,54 @@ describe("formatCompactCurrency", () => {
 
   it("renders zero without a sign", () => {
     expect(formatCompactCurrency(0)).toBe(wrap("0"));
+    expect(formatCompactCurrency(-0.3)).toBe(wrap("0"));
+  });
+
+  it("rolls over to the next unit instead of printing 1000K", () => {
+    expect(formatCompactCurrency(999.6)).toBe(wrap("1.0K"));
+    expect(formatCompactCurrency(9_960)).toBe(wrap("10K"));
+    expect(formatCompactCurrency(999_400)).toBe(wrap("999K"));
+    expect(formatCompactCurrency(999_600)).toBe(wrap("1.0M"));
+    expect(formatCompactCurrency(-999_600)).toBe(wrap("-1.0M"));
+  });
+});
+
+describe("formatShortCurrency", () => {
+  it("keeps one decimal of thousands, so a small deposit still shows", () => {
+    expect(formatShortCurrency(46_000)).toBe(wrap("46K"));
+    expect(formatShortCurrency(46_500)).toBe(wrap("46.5K"));
+    expect(formatShortCurrency(149_600)).toBe(wrap("149.6K"));
+  });
+
+  it("drops empty decimals", () => {
+    expect(formatShortCurrency(5_000)).toBe(wrap("5K"));
+    expect(formatShortCurrency(1_000_000)).toBe(wrap("1M"));
+  });
+
+  it("keeps two decimals of millions", () => {
+    expect(formatShortCurrency(1_254_000)).toBe(wrap("1.25M"));
+  });
+
+  it("rolls over to the next unit instead of printing 1000", () => {
+    expect(formatShortCurrency(999.6)).toBe(wrap("1K"));
+    expect(formatShortCurrency(999_960)).toBe(wrap("1M"));
+  });
+
+  it("renders small values in whole shekels", () => {
+    expect(formatShortCurrency(300)).toBe(wrap("300"));
+    expect(formatShortCurrency(0)).toBe(wrap("0"));
+  });
+
+  it("puts the minus first, and none on what rounds to zero", () => {
+    expect(formatShortCurrency(-54_708)).toBe(wrap("-54.7K"));
+    expect(formatShortCurrency(-0.3)).toBe(wrap("0"));
+  });
+});
+
+describe("formatShortAmount", () => {
+  it("is the same figure without the currency", () => {
+    expect(formatShortAmount(46_500)).toBe(bare("46.5K"));
+    expect(formatShortAmount(-2_000)).toBe(bare("-2K"));
   });
 });
 
@@ -79,6 +142,8 @@ describe("formatChange", () => {
   it("always includes a leading + on non-negative values", () => {
     expect(formatChange(35_000)).toBe(wrap("+35K"));
     expect(formatChange(0)).toBe(wrap("+0"));
+    expect(formatChange(-0.3)).toBe(wrap("+0"));
+    expect(formatChange(-0.3, { compact: false })).toBe(wrap("+0"));
   });
 
   it("always includes a leading - on negative values", () => {
@@ -89,6 +154,7 @@ describe("formatChange", () => {
   it("uses M suffix for millions", () => {
     expect(formatChange(1_100_000)).toBe(wrap("+1.1M"));
     expect(formatChange(-603_000)).toBe(wrap("-603K"));
+    expect(formatChange(999_600)).toBe(wrap("+1.0M"));
   });
 
   it("renders sub-thousand deltas without abbreviation but in canonical layout", () => {
@@ -121,6 +187,7 @@ describe("formatPercentChange", () => {
     expect(formatPercentChange(2.5)).toBe("+2.5%");
     expect(formatPercentChange(-1.6)).toBe("-1.6%");
     expect(formatPercentChange(0)).toBe("+0.0%");
+    expect(formatPercentChange(-0.04)).toBe("+0.0%");
   });
 
   it("respects fractionDigits", () => {
@@ -137,6 +204,7 @@ describe("formatAmount", () => {
 
   it("keeps the minus with its digits inside the isolate", () => {
     expect(formatAmount(-132)).toBe(`${LRI}-132${PDI}`);
+    expect(formatAmount(-0.3)).toBe(`${LRI}0${PDI}`);
   });
 
   it("is isolated like the currency helpers, so RTL cannot reorder it", () => {

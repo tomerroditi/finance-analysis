@@ -71,7 +71,7 @@ class CashBalanceService:
         if balance < 0:
             raise ValidationException("Balance must be >= 0")
 
-        txn_sum = self._get_account_transaction_sum(account_name)
+        txn_sum = self.cash_repo.sum_amount(account_name)
         prior_wealth = balance - txn_sum
 
         record = self.cash_balance_repo.upsert(
@@ -99,25 +99,12 @@ class CashBalanceService:
             Updated balance record as a dict.
         """
         existing = self.cash_balance_repo.get_by_account_name(account_name)
-        if not existing:
-            txn_sum = self._get_account_transaction_sum(account_name)
-            record = self.cash_balance_repo.upsert(
-                account_name=account_name,
-                balance=txn_sum,
-                prior_wealth_amount=0.0,
-            )
-            return self._record_to_dict(record)
-
-        prior_wealth = existing.prior_wealth_amount
-        txn_sum = self._get_account_transaction_sum(account_name)
-        new_balance = prior_wealth + txn_sum
-
+        prior_wealth = existing.prior_wealth_amount if existing else 0.0
         record = self.cash_balance_repo.upsert(
             account_name=account_name,
-            balance=new_balance,
+            balance=prior_wealth + self.cash_repo.sum_amount(account_name),
             prior_wealth_amount=prior_wealth,
         )
-
         return self._record_to_dict(record)
 
     def get_by_account_name(self, account_name: str) -> dict[str, Any] | None:
@@ -155,9 +142,10 @@ class CashBalanceService:
         """Delete the cash balance record for a cash account.
 
         Prevents deletion of the default "Wallet" account. Both the account's
-        transactions **and** its prior wealth are folded into "Wallet" before
-        deletion, so the envelope's money is preserved rather than dropped
-        from net worth and the overview.
+        transactions **and** its prior wealth are folded into "Wallet", so the
+        envelope's money is preserved rather than dropped from net worth and
+        the overview. It all lands in one commit: a failure part-way leaves
+        the envelope as it was.
 
         Parameters
         ----------
@@ -182,37 +170,25 @@ class CashBalanceService:
         # Carry the envelope's prior wealth over to Wallet. Deleting the row
         # without this silently destroys money that predates tracked
         # transactions — the migrated transactions alone don't represent it.
-        carried_prior_wealth = float(deleted.prior_wealth_amount or 0.0)
+        wallet = self.cash_balance_repo.get_by_account_name("Wallet")
+        prior_wealth = float(deleted.prior_wealth_amount or 0.0) + (
+            float(wallet.prior_wealth_amount or 0.0) if wallet else 0.0
+        )
+        balance = (
+            prior_wealth
+            + self.cash_repo.sum_amount("Wallet")
+            + self.cash_repo.sum_amount(account_name)
+        )
 
-        self._migrate_transactions_to_wallet(account_name)
-        self.cash_balance_repo.delete_by_account_name(account_name)
-
-        if carried_prior_wealth:
-            wallet = self.cash_balance_repo.get_by_account_name("Wallet")
-            wallet_prior_wealth = (
-                float(wallet.prior_wealth_amount or 0.0) if wallet else 0.0
-            ) + carried_prior_wealth
-            self.cash_balance_repo.upsert(
-                account_name="Wallet",
-                balance=wallet_prior_wealth
-                + self._get_account_transaction_sum("Wallet"),
-                prior_wealth_amount=wallet_prior_wealth,
-            )
-
-    def _get_account_transaction_sum(self, account_name: str) -> float:
-        """Calculate the sum of all cash transactions for an account.
-
-        Parameters
-        ----------
-        account_name : str
-            Cash account name.
-
-        Returns
-        -------
-        float
-            Sum of all cash transaction amounts for the account.
-        """
-        return self.cash_repo.sum_amount(account_name)
+        self.cash_balance_repo.delete_by_account_name(account_name, commit=False)
+        self.cash_balance_repo.upsert(
+            account_name="Wallet",
+            balance=balance,
+            prior_wealth_amount=prior_wealth,
+            commit=False,
+        )
+        # Its commit takes the two staged balance rows with it.
+        self.cash_repo.rename_account(account_name, "Wallet")
 
     def migrate_from_transactions(self) -> list[dict[str, Any]]:
         """Seed cash_balances from existing cash transaction history.
@@ -260,22 +236,6 @@ class CashBalanceService:
     def _delete_prior_wealth_transaction(self) -> None:
         """Delete the synthetic Prior Wealth offset row from cash_transactions."""
         self.cash_repo.delete_by_account_and_tag("Prior Wealth", "Prior Wealth")
-
-    def _migrate_transactions_to_wallet(self, account_name: str) -> None:
-        """Migrate all transactions from a deleted account to "Wallet".
-
-        Updates the account_name field for all transactions from the source
-        account to "Wallet", then recalculates balances for both accounts.
-
-        Parameters
-        ----------
-        account_name : str
-            Source account name to migrate from.
-        """
-        self.cash_repo.rename_account(account_name, "Wallet")
-
-        self.recalculate_current_balance(account_name)
-        self.recalculate_current_balance("Wallet")
 
     @staticmethod
     def _record_to_dict(record: CashBalance) -> dict[str, Any]:

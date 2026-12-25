@@ -5,7 +5,7 @@ Usage
     python -m scraper --list
     python -m scraper hapoalim --start-date 2024-01-01
     python -m scraper max --days 30 --output json
-    python -m scraper onezero --headless false
+    python -m scraper onezero --show-browser
 """
 
 import argparse
@@ -13,6 +13,7 @@ import asyncio
 import dataclasses
 import getpass
 import json
+import logging
 import os
 import sys
 from datetime import date, timedelta
@@ -71,9 +72,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run browser in headless mode (default: true).",
     )
     parser.add_argument(
+        "--show-browser",
+        action="store_const",
+        const="false",
+        dest="headless",
+        help="Run with a visible browser (same as --headless false).",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
-        help="Enable verbose logging.",
+        help="Print the scraper's debug log to stderr.",
     )
     return parser
 
@@ -225,7 +233,6 @@ async def run_scraper(args: argparse.Namespace) -> int:
     options = ScraperOptions(
         start_date=start_date,
         show_browser=show_browser,
-        verbose=args.verbose,
     )
 
     scraper = create_scraper(provider, credentials, options)
@@ -274,6 +281,10 @@ def main() -> None:
 
     if not args.provider:
         parser.error("provider is required (or use --list)")
+
+    if args.verbose:
+        logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+        logging.getLogger("scraper").setLevel(logging.DEBUG)
 
     exit_code = asyncio.run(run_scraper(args))
     sys.exit(exit_code)

@@ -13,7 +13,6 @@ from backend.repositories.investments_repository import InvestmentsRepository
 from contextlib import contextmanager
 
 from sqlalchemy import event
-from sqlalchemy.engine import Engine
 
 
 @contextmanager

@@ -27,7 +27,6 @@ interface DataFreshnessBadgeProps {
 interface TierStyle {
   icon: React.ReactNode;
   chip: string;
-  text: string;
 }
 
 /**
@@ -75,41 +74,30 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
     if (showDetails) nudgeIntoView();
   }, [showDetails, nudgeIntoView]);
 
-  const styles: Record<FreshnessTier | "syncing", TierStyle> = {
+  const styles: Record<Exclude<FreshnessTier, "none"> | "syncing", TierStyle> = {
     syncing: {
       icon: <RefreshCw size={13} className="animate-spin shrink-0" />,
       chip: "bg-blue-500/10 border-blue-500/20 text-blue-400",
-      text: "text-blue-400",
     },
     fresh: {
       icon: <CheckCircle2 size={13} className="shrink-0" />,
       chip: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400",
-      text: "text-emerald-400",
     },
     aging: {
       icon: <Clock size={13} className="shrink-0" />,
       chip: "bg-[var(--surface-light)]/40 border-[var(--surface-light)] text-[var(--text-muted)]",
-      text: "text-[var(--text-muted)]",
     },
     stale: {
       icon: <Clock size={13} className="shrink-0" />,
       chip: "bg-amber-500/10 border-amber-500/20 text-amber-400",
-      text: "text-amber-400",
     },
     veryStale: {
       icon: <AlertTriangle size={13} className="shrink-0" />,
       chip: "bg-rose-500/10 border-rose-500/20 text-rose-400",
-      text: "text-rose-400",
     },
     never: {
       icon: <AlertTriangle size={13} className="shrink-0" />,
       chip: "bg-rose-500/10 border-rose-500/20 text-rose-400",
-      text: "text-rose-400",
-    },
-    none: {
-      icon: null,
-      chip: "",
-      text: "",
     },
   };
 
@@ -150,7 +138,7 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
 
   const chip = (
     <span
-      className={`${BAR_CONTROL} inline-flex items-center gap-1.5 rounded-full border text-[11px] font-medium ${
+      className={`${BAR_CONTROL} inline-flex items-center gap-1.5 rounded-full border text-2xs font-medium ${
         isSevere ? "px-2" : quiet ? "px-2.5 sm:px-3" : "px-3"
       } ${style.chip} ${hasDetails ? "cursor-pointer" : ""}`}
       // Opens rather than toggles: a mouse click is preceded by a hover, which
@@ -215,7 +203,7 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
               >
                 {group.range ?? t("budget.freshness.neverSynced")}
               </p>
-              <p className="text-[10px] text-[var(--text-muted)]" dir="auto">
+              <p className="text-2xs text-[var(--text-muted)]" dir="auto">
                 {group.accounts
                   .map((acc) => `${humanizeProvider(acc.provider)} · ${acc.accountName}`)
                   .join(", ")}
@@ -226,7 +214,7 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
         <Link
           to="/data-sources"
           onClick={() => setShowDetails(false)}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary)] hover:underline"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("budget.freshness.syncNow")}
           <ArrowRight size={13} className="shrink-0 rtl:rotate-180" />

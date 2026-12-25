@@ -137,7 +137,7 @@ export const BudgetTrendChart: React.FC<BudgetTrendChartProps> = ({ data, onSele
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <div className="flex items-center gap-4 text-[11px] text-[var(--text-muted)]">
+      <div className="flex items-center gap-4 text-2xs text-[var(--text-muted)]">
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden className="w-2.5 h-2.5 rounded-[3px]" style={{ background: GREEN }} />
           {t("budget.overview.spent")}

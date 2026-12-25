@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { TransactionNote } from "./TransactionNote";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight, RotateCcw, Wand2 } from "lucide-react";
-import { taggingApi, transactionsApi, type ConditionNode, type TaggingRule } from "../../services/api";
+import { taggingApi, tagRow, type ConditionNode, type TaggingRule } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { Modal } from "../common/Modal";
 import { SelectDropdown } from "../common/SelectDropdown";
@@ -11,10 +11,9 @@ import { useCategories } from "../../hooks/useCategories";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { useNotify } from "../../context/DialogContext";
-import { patchBudgetForRetag, widenForCascade, UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
-import { patchTransactionLists } from "../../writePlans";
-import { qkPrefix } from "../../services/queryKeys";
-import type { RefreshPlan } from "../../queryInvalidation";
+import { patchBudgetForRetag, widenForCascade } from "../budget/budgetOptimistic";
+import { RULE_SAVE_PLAN, patchTransactionLists } from "../../writePlans";
+import { serverMessage } from "../../utils/serverMessage";
 import {
   appendDescriptionConditions,
   evalConditionTree,
@@ -32,6 +31,8 @@ import {
 } from "./ruleConflicts";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
+import { rowKey } from "../../utils/rowAddress";
+import { isUncategorized } from "../../utils/uncategorized";
 import { suggestTags, type TagSuggestion } from "./tagSuggestions";
 
 interface TagReviewQueueProps {
@@ -41,14 +42,6 @@ interface TagReviewQueueProps {
   transactions: Transaction[];
   categoryIcons?: Record<string, string>;
 }
-
-/** Saving a rule applies it at once, so every tag-fed read refreshes, the rule list first. */
-const RULE_SAVE_PLAN: { refresh: RefreshPlan } = {
-  refresh: {
-    first: [qkPrefix.taggingRules],
-    skip: UNCHANGED_BY_RETAG.filter((key) => key[0] !== qkPrefix.taggingRules[0]),
-  },
-};
 
 const RESOLVE_BUTTON =
   "block w-full rounded-lg border border-[var(--surface-light)] bg-[var(--surface)] px-2.5 py-2 text-start transition-colors hover:border-[var(--primary)]/60";
@@ -72,8 +65,6 @@ function amountWording(option: AmountResolution, tx: Transaction): string {
 const amountShown = (option: AmountResolution, tx: Transaction) =>
   formatCurrency(isExpenseSplit(option, tx) ? Math.abs(option.threshold) : option.threshold);
 
-const keyOf = (tx: Transaction) => `${tx.source ?? ""}:${tx.unique_id ?? tx.id ?? ""}`;
-const isUntagged = (tx: Transaction) => !tx.category || tx.category === "Uncategorized";
 const describe = (tx: Transaction) => (tx.description ?? tx.desc ?? "").trim();
 
 /**
@@ -120,13 +111,14 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     kind: ConflictResolution["kind"];
   } | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
+  const queueRef = useRef<HTMLDivElement>(null);
 
   // Snapshot the queue as the dialog opens (state adjusted during render,
   // not in an effect, so the first paint already has it).
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
-      setQueue(transactions.filter(isUntagged).map(keyOf));
+      setQueue(transactions.filter(isUncategorized).map(rowKey));
       setIndex(0);
       setTaggedCount(0);
       setCategory("");
@@ -135,18 +127,27 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     }
   }
 
-  const byKey = useMemo(() => new Map(transactions.map((tx) => [keyOf(tx), tx])), [transactions]);
+  const byKey = useMemo(() => new Map(transactions.map((tx) => [rowKey(tx), tx])), [transactions]);
 
   // The current row: the first from `index` on that is still untagged — a
   // rule saved for one merchant tags its other rows behind the queue's back.
   const position = useMemo(() => {
     for (let i = index; i < queue.length; i += 1) {
       const tx = byKey.get(queue[i]);
-      if (tx && isUntagged(tx)) return i;
+      if (tx && isUncategorized(tx)) return i;
     }
     return queue.length;
   }, [index, queue, byKey]);
   const current = position < queue.length ? byKey.get(queue[position]) : undefined;
+  // What Back returns to: the last row passed over that still waits. The ones
+  // tagged on the way are done, and stepping onto one would only bounce back.
+  const previous = useMemo(() => {
+    for (let i = position - 1; i >= 0; i -= 1) {
+      const tx = byKey.get(queue[i]);
+      if (tx && isUncategorized(tx)) return i;
+    }
+    return -1;
+  }, [position, queue, byKey]);
 
   // The pairs the rules matching this row assign, one each. A single pair
   // is the strongest suggestion there is — rules only tag rows when applied,
@@ -172,9 +173,9 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   const tagMutation = useMutation({
     mutationFn: ({ tx, category, tag }: { tx: Transaction; category: string; tag: string }) =>
-      transactionsApi.updateTag(String(tx.unique_id ?? tx.id), category, tag, tx.source || ""),
+      tagRow(tx, category, tag),
     onMutate: ({ tx, category, tag }) => {
-      const edit = { source: tx.source || "", unique_id: tx.unique_id ?? tx.id ?? "", category, tag };
+      const edit = { ...tx, category, tag };
       const budget = patchBudgetForRetag(queryClient, [edit]);
       const restoreLists = patchTransactionLists(queryClient, [edit]);
       return {
@@ -219,11 +220,8 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
         conditions: { type: "OR", subconditions: [branch] },
       });
     },
-    onMutate: () => RULE_SAVE_PLAN,
-    onError: (err: unknown) => {
-      const detail = (err as { response?: { data?: { detail?: string } } }).response?.data?.detail;
-      notify.error(detail || t("transactions.review.ruleFailed"));
-    },
+    onMutate: () => ({ refresh: RULE_SAVE_PLAN }),
+    onError: (err) => notify.error(serverMessage(err) ?? t("transactions.review.ruleFailed")),
   });
 
   const canMakeRule =
@@ -232,7 +230,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   // What the saved rule matches on. It starts as the whole description and
   // can be trimmed to the merchant ("UBER TRIP 1234" → "UBER"); an edit
   // belongs to the transaction it was typed for, so moving on starts afresh.
-  const currentKey = current ? keyOf(current) : "";
+  const currentKey = current ? rowKey(current) : "";
   const matchText =
     matchEdit && matchEdit.key === currentKey ? matchEdit.text : current ? describe(current) : "";
   const matchNeedle = matchText.trim().toLowerCase();
@@ -301,7 +299,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     for (const tx of transactions) {
       if (!isRuleApplicable(tx) || !evalConditionTree(ruleBranch, tx)) continue;
       total += 1;
-      if (isUntagged(tx)) untagged += 1;
+      if (isUncategorized(tx)) untagged += 1;
     }
     return { total, untagged };
   }, [ruleOn, ruleBranch, transactions]);
@@ -315,9 +313,16 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   const apply = useCallback(
     (pickedCategory: string, pickedTag: string) => {
-      if (!current || !pickedCategory || !pickedTag) return;
+      if (!current || !pickedCategory) return;
       if (always && canMakeRule) {
         if (!matchValid) return;
+        // A merchant can have been given a category alone, but a rule needs a
+        // tag: stage the category and leave the tag to be picked.
+        if (!pickedTag) {
+          setCategory(pickedCategory);
+          setTag("");
+          return;
+        }
         // A suggestion's pair may conflict where the staged one did not (or
         // nothing was staged yet): stage it, so the conflict and its ways
         // round are shown for the pair actually being saved.
@@ -366,29 +371,26 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
   );
 
   const back = useCallback(() => {
-    setIndex(Math.max(0, position - 1));
+    setIndex(previous);
     setCategory("");
     setTag("");
     setAlways(false);
-  }, [position]);
+  }, [previous]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      // An open picker owns its own keys, Escape included.
-      if (target?.closest("input, textarea, select, [role='listbox'], [contenteditable='true']")) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
+      // An open picker owns its own keys, and so does anything over the queue.
+      if (target !== document.body && !queueRef.current?.closest("[role='dialog']")?.contains(target)) return;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (!current) return;
       const digit = Number(e.key);
       if (digit >= 1 && digit <= suggestions.length) {
         e.preventDefault();
         apply(suggestions[digit - 1].category, suggestions[digit - 1].tag);
-      } else if (e.key === "Enter" && category && tag) {
+      } else if (e.key === "Enter" && category && tag && !target?.closest("button")) {
         e.preventDefault();
         apply(category, tag);
       } else if (e.key.toLowerCase() === "s") {
@@ -398,7 +400,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, current, suggestions, category, tag, apply, advance, onClose]);
+  }, [isOpen, current, suggestions, category, tag, apply, advance]);
 
   const categoryOptions = Object.keys(categories ?? {}).map((name) => ({
     value: name,
@@ -410,18 +412,18 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={t("transactions.review.title")} maxWidth="lg">
-      <div data-testid="tag-review-queue" className="space-y-4 p-4 sm:p-6">
+      <div ref={queueRef} data-testid="tag-review-queue" className="space-y-4 p-4 sm:p-6">
         {!current ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <CheckCircle2 size={40} className="text-emerald-400" />
-            <p className="text-lg font-bold">{t("transactions.review.doneTitle")}</p>
+            <p className="type-section-title">{t("transactions.review.doneTitle")}</p>
             <p className="text-sm text-[var(--text-muted)]">
               {t("transactions.review.doneSummary", { tagged: taggedCount, total: queue.length })}
             </p>
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
+              className="mt-2 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-solid-hover)]"
             >
               {t("common.done")}
             </button>
@@ -448,12 +450,12 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
               className="rounded-xl border border-[var(--surface-light)] bg-[var(--background)]/50 p-4"
             >
               <div className="flex items-start justify-between gap-3">
-                <p dir="auto" className="min-w-0 break-words text-lg font-bold">
+                <p dir="auto" className="type-stat min-w-0 break-words">
                   {describe(current) || t("transactions.review.noDescription")}
                 </p>
                 <p
                   dir="ltr"
-                  className={`shrink-0 text-lg font-bold tabular-nums ${current.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}
+                  className={`type-stat shrink-0 tabular-nums ${current.amount < 0 ? "text-rose-400" : "text-emerald-400"}`}
                 >
                   {formatCurrency(current.amount)}
                 </p>
@@ -491,9 +493,9 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                       data-testid="tag-review-suggestion"
                       onClick={() => apply(s.category, s.tag)}
                       disabled={always && canMakeRule && !matchValid}
-                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
+                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
                     >
-                      <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-[10px] font-bold md:inline">
+                      <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-2xs font-bold md:inline">
                         {i + 1}
                       </kbd>
                       <span dir="auto">
@@ -578,7 +580,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                         className={`min-w-0 flex-1 rounded-lg border bg-[var(--background)] px-2.5 py-1.5 text-sm outline-none ${
                           matchValid
                             ? "border-[var(--surface-light)] focus:border-[var(--primary)]"
-                            : "border-rose-500/60"
+                            : "border-rose-500/60 focus:border-rose-500"
                         }`}
                       />
                       {matchText !== describe(current) && (
@@ -714,9 +716,9 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
               <button
                 type="button"
                 onClick={back}
-                disabled={position === 0}
+                disabled={previous === -1}
                 className={`flex items-center gap-1 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/40 px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-light)] active:bg-[var(--surface-light)]/80 ${
-                  position === 0 ? "invisible" : ""
+                  previous === -1 ? "invisible" : ""
                 }`}
               >
                 <Back size={16} /> {t("common.back")}
@@ -728,16 +730,16 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                   className="rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/40 px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-light)] active:bg-[var(--surface-light)]/80"
                 >
                   {t("transactions.review.skip")}
-                  <kbd className="ms-1.5 hidden rounded border border-[var(--surface-light)] px-1 text-[10px] md:inline">S</kbd>
+                  <kbd className="ms-1.5 hidden rounded border border-[var(--surface-light)] px-1 text-2xs md:inline">S</kbd>
                 </button>
                 <button
                   type="button"
                   onClick={() => apply(category, tag)}
                   disabled={!category || !tag || ruleBlocked}
-                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:opacity-40"
                 >
                   <Check size={16} /> {t("transactions.review.apply")}
-                  <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-[10px] md:inline">↵</kbd>
+                  <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-2xs md:inline">↵</kbd>
                 </button>
               </div>
             </div>

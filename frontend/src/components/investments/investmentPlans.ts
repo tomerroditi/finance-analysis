@@ -10,11 +10,25 @@ export const PAGE_FIRST: readonly QueryKey[] = [
 ];
 
 /**
+ * The savings-goal reads an investment cannot change: every one but
+ * `["savings-goals", "yearly"]`, which measures net worth growth.
+ */
+const GOALS_EXCEPT_GROWTH: readonly QueryKey[] = [
+  ["savings-goals", false],
+  ["savings-goals", true],
+  ["savings-goals", "free-cash"],
+  ["savings-goals", "month"],
+  ["savings-goals", "timeline"],
+  ["savings-goals", "links"],
+];
+
+/**
  * How an investment write refreshes the cache.
  *
  * An investment record (and its snapshots) feeds the investments reads, net
- * worth and the other analytics, and the retirement plan — never a
- * transaction, the budget, a cash balance or a savings goal, and none of the
+ * worth (its yearly growth included) and the other analytics, and the
+ * retirement plan — never a transaction, the budget, a cash balance or what a
+ * savings goal holds, and none of the
  * app's static families except two: an edit can rename a synced fund
  * (`custom_name`, shown on the Insurances page), and creating or deleting
  * one flips the onboarding check's `has_investments`.
@@ -37,7 +51,7 @@ export function investmentPlan(
         qkPrefix.pendingRefunds,
         qkPrefix.budget,
         qkPrefix.cashBalances,
-        qkPrefix.savingsGoals,
+        ...GOALS_EXCEPT_GROWTH,
         ...staticExcept(...keep),
       ],
     },

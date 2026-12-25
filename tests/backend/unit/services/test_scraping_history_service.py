@@ -15,7 +15,7 @@ class TestGetLastScrapeDates:
     """
 
     @staticmethod
-    def _service(accounts, dates):
+    def _service(accounts, dates, by_status=()):
         """Build a service over stubbed repositories."""
         svc = ScrapingHistoryService(MagicMock())
         svc.credentials_repo = MagicMock()
@@ -23,6 +23,9 @@ class TestGetLastScrapeDates:
         svc.scraping_history_repo = MagicMock()
         svc.scraping_history_repo.get_last_successful_scrape_date.side_effect = (
             lambda s, p, a: dates.get((s, p, a))
+        )
+        svc.scraping_history_repo.get_last_scrape_dates_by_status.return_value = list(
+            by_status
         )
         return svc
 
@@ -45,12 +48,14 @@ class TestGetLastScrapeDates:
                 "provider": "hapoalim",
                 "account_name": "Main",
                 "last_scrape_date": "2026-09-01T08:30:00",
+                "last_failed_date": None,
             },
             {
                 "service": "credit_cards",
                 "provider": "max",
                 "account_name": "Family",
                 "last_scrape_date": "2026-09-02T08:35:00",
+                "last_failed_date": None,
             },
         ]
 
@@ -68,8 +73,25 @@ class TestGetLastScrapeDates:
                 "provider": "leumi",
                 "account_name": "Savings",
                 "last_scrape_date": None,
+                "last_failed_date": None,
             }
         ]
+
+    def test_reports_the_last_failure_and_only_failures(self):
+        """A failed attempt is dated; a success or an abort is not one."""
+        accounts = [
+            {"service": "banks", "provider": "hapoalim", "account_name": "Main"},
+            {"service": "banks", "provider": "leumi", "account_name": "Main"},
+        ]
+        by_status = [
+            ("banks", "hapoalim", "Main", "failed", "2026-09-03T09:00:00"),
+            ("banks", "hapoalim", "Main", "success", "2026-09-01T08:30:00"),
+            ("banks", "leumi", "Main", "canceled", "2026-09-04T09:00:00"),
+        ]
+
+        result = self._service(accounts, {}, by_status).get_last_scrape_dates()
+
+        assert [r["last_failed_date"] for r in result] == ["2026-09-03T09:00:00", None]
 
     def test_no_configured_accounts_yields_no_rows(self):
         """Nothing connected is an empty list, not an error."""

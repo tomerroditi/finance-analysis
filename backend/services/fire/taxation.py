@@ -2,7 +2,8 @@
 
 Israeli CGT is 25% on real gains, and the reference applies it by grossing the
 withdrawal up: to spend `need` net you must sell enough that what remains after
-tax equals `need`.
+tax equals `need`. The 25% is withheld at every age; what the seller really
+owed on the year's gains is settled the following January (settlement.py).
 
 The `flat` lot method — the reference's default — treats every shekel of the
 balance as the same blend of principal and gain:
@@ -101,74 +102,34 @@ class TaxableAccount:
                 lot.value *= self._unsettled
             self._unsettled = 1.0
 
-    def withdraw_net(
-        self,
-        need: float,
-        age: float = 0.0,
-        statutory_age: int = 67,
-        taxable_income: float = 0.0,
-        exemption: float = israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION,
-    ) -> tuple[float, float]:
-        """Sell enough to net `need`. Returns `(net_received, tax_paid)`.
+    def withdraw_net(self, need: float) -> tuple[float, float]:
+        """Sell enough to net `need`. Returns `(net_received, tax_withheld)`.
 
-        Below 60 the tax is a flat share of the realised gain, so the gross-up
-        is closed form: pooled under `flat`, and a walk down the lot ladder
-        under FIFO or LIFO (lots.py). From 60 the gain is taxed on the
-        progressive brackets instead, which no longer decomposes lot by lot, so
-        the gross-up is solved numerically — the tax is monotone in the gross,
-        which makes bisection safe.
+        25% of the realised gain is withheld at source whatever the seller's
+        age, so the gross-up is closed form: pooled under `flat`, and a walk
+        down the lot ladder under FIFO or LIFO (lots.py). What the gain really
+        costs is worked out once a year (settlement.py).
         """
         if self.balance <= 0 or need <= 0:
             return 0.0, 0.0
         self._settle()
 
-        gain_share = self.gain_fraction
-
-        def gain_on(gross: float) -> float:
-            if self.method is LotMethod.FLAT:
-                return gross * gain_share
-            return lot_math.realised_gain(self.lots, self.method, gross, commit=False)
-
-        # The tax on the other income is the same for every gross the
-        # bisection below tries; price it once.
-        base_tax = israeli_tax.stacked_base_tax(
-            age, statutory_age, taxable_income, exemption
-        )
-
-        def tax_on(gross: float) -> float:
-            return israeli_tax.capital_gains_tax(
-                gain_on(gross), age, statutory_age, taxable_income, exemption, base_tax
-            )
-
-        ceiling = need / max(1 - CAPITAL_GAINS_RATE * gain_share, 1e-9)
-        if age <= israeli_tax.MARGINAL_TREATMENT_AGE:
-            gross = (
-                ceiling
-                if self.method is LotMethod.FLAT
-                else lot_math.gross_for_net(
-                    self.lots, self.method, need, CAPITAL_GAINS_RATE
-                )
-            )
-        else:
-            ceiling = max(ceiling, need / max(1 - CAPITAL_GAINS_RATE, 1e-9))
-            low, high = need, ceiling
-            for _ in range(60):
-                mid = (low + high) / 2
-                if mid - tax_on(mid) < need:
-                    low = mid
-                else:
-                    high = mid
-            gross = (low + high) / 2
-
-        gross = min(gross, self.balance)
         if self.method is LotMethod.FLAT:
-            tax = tax_on(gross)
-            self.basis -= gross * (1 - gain_share)
-        else:
-            realised = lot_math.realised_gain(self.lots, self.method, gross)
-            tax = israeli_tax.capital_gains_tax(
-                realised, age, statutory_age, taxable_income, exemption
+            gain_share = self.gain_fraction
+            gross = min(
+                need / max(1 - CAPITAL_GAINS_RATE * gain_share, 1e-9), self.balance
             )
+            gain = gross * gain_share
+            self.basis -= gross - gain
+        else:
+            gross = min(
+                lot_math.gross_for_net(
+                    self.lots, self.method, need, CAPITAL_GAINS_RATE
+                ),
+                self.balance,
+            )
+            gain = lot_math.realised_gain(self.lots, self.method, gross)
             self.basis = sum(lot.basis for lot in self.lots)
         self.balance -= gross
+        tax = CAPITAL_GAINS_RATE * gain
         return gross - tax, tax

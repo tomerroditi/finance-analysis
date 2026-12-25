@@ -6,14 +6,10 @@ interface NoteFieldProps {
   value: string;
   onChange: (value: string) => void;
   autoFocus?: boolean;
-  /** Classes for the label, so the field matches the form it sits in. */
-  labelClassName?: string;
-  /** Classes for the input, so the field matches the form it sits in. */
-  inputClassName?: string;
 }
 
 const LABEL =
-  "block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1";
+  "type-label block text-[var(--text-muted)] mb-1.5 ms-1";
 const INPUT =
   "w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] transition-all";
 
@@ -25,8 +21,6 @@ export function NoteField({
   value,
   onChange,
   autoFocus = false,
-  labelClassName = LABEL,
-  inputClassName = INPUT,
 }: NoteFieldProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -37,13 +31,13 @@ export function NoteField({
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className={labelClassName}>
+        <label htmlFor={id} className={LABEL}>
           {t("transactions.note.label")}
         </label>
         <span
           data-testid="tx-note-count"
           dir="ltr"
-          className={`me-1 text-[11px] tabular-nums ${
+          className={`me-1 text-2xs tabular-nums ${
             tooLong ? "text-rose-400" : "text-[var(--text-muted)]"
           }`}
         >
@@ -63,7 +57,7 @@ export function NoteField({
         aria-describedby={`${id}-hint`}
         enterKeyHint="done"
         dir="auto"
-        className={inputClassName}
+        className={INPUT}
       />
       <p id={`${id}-hint`} className={`ms-1 mt-1.5 text-xs ${tooLong ? "text-rose-400" : "text-[var(--text-muted)]"}`}>
         {tooLong

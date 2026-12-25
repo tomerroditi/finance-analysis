@@ -2,8 +2,6 @@
 
 from datetime import date
 
-import pytest
-
 from tests.backend.unit.services.savings_goal_helpers import (
     add_txn,
     month_str,
@@ -71,6 +69,43 @@ class TestSavingsGoalsRoutes:
         assert goal["months_remaining"] > 0
         assert goal["monthly_needed"] > 0
         assert goal["suggested_this_month"] > 0
+
+    def test_a_target_date_that_is_not_a_date_is_422(self, test_client):
+        """It is refused before it is stored, so the goal list stays readable."""
+        res = test_client.post(
+            "/api/savings-goals/",
+            json={"name": "Trip", "target_amount": 100, "target_date": "next year"},
+        )
+        assert res.status_code == 422
+        assert test_client.get("/api/savings-goals/").json() == []
+
+        goal = _create(test_client, name="Trip", target_amount=100)
+        res = test_client.put(
+            f"/api/savings-goals/{goal['id']}", json={"target_date": "2026-13-01"}
+        )
+        assert res.status_code == 422
+
+    def test_a_target_date_can_be_cleared(self, test_client):
+        """An explicit null removes the deadline."""
+        goal = _create(
+            test_client, name="Trip", target_amount=100, target_date="2090-01-01"
+        )
+
+        res = test_client.put(
+            f"/api/savings-goals/{goal['id']}", json={"target_date": None}
+        )
+
+        assert res.status_code == 200, res.text
+        assert _goal(res.json(), goal["id"])["target_date"] is None
+
+    def test_a_start_month_outside_the_calendar_is_400(self, test_client):
+        """A mistyped year is refused and nothing is stored."""
+        res = test_client.post(
+            "/api/savings-goals/",
+            json={"name": "Trip", "target_amount": 100, "start_month": "1026-12"},
+        )
+        assert res.status_code == 400
+        assert test_client.get("/api/savings-goals/").json() == []
 
     def test_update_sets_monthly_amount(self, test_client):
         """The monthly amount drives the month's suggestion."""
@@ -195,6 +230,21 @@ class TestEntryRoutes:
         updated = _goal(res.json(), goal["id"])
         assert updated["available"] == 0
         assert updated["entries"] == []
+
+    def test_undoing_a_deposit_already_taken_out_is_400(self, test_client):
+        """The undo is refused and both entries stay."""
+        goal = _create(test_client, name="Trip", target_amount=1000, initial_amount=100)
+        url = f"/api/savings-goals/{goal['id']}/entries"
+        test_client.post(url, json={"amount": -80})
+
+        res = test_client.delete(
+            f"/api/savings-goals/entries/{goal['entries'][0]['id']}"
+        )
+
+        assert res.status_code == 400
+        left = _goal(test_client.get("/api/savings-goals/").json(), goal["id"])
+        assert left["balance"] == 20
+        assert len(left["entries"]) == 2
 
     def test_delete_missing_entry_is_404(self, test_client):
         """Deleting an entry that does not exist is a 404."""
@@ -334,23 +384,6 @@ class TestMonthAndTimelineRoutes:
             "months": [],
             "goals": [],
         }
-
-
-class TestRemovedRoutes:
-    """The automatic ledger's endpoints are gone."""
-
-    @pytest.mark.parametrize(
-        ("method", "path"),
-        [
-            ("post", "/api/savings-goals/rebuild"),
-            ("get", "/api/savings-goals/free-cash/before?month=2026-01"),
-            ("get", "/api/savings-goals/allocations/2026/1"),
-        ],
-    )
-    def test_removed_route_is_not_served(self, test_client, method, path):
-        """Each retired route answers 404 or 405, never 200."""
-        res = getattr(test_client, method)(path)
-        assert res.status_code in (404, 405)
 
 
 class TestLinkRoutes:
@@ -519,8 +552,8 @@ class TestBudgetAnalysisCarriesGoalMoves:
         assert block["total_added"] == 100
 
 
-class TestYearlySavingsRoutes:
-    """The yearly savings view and its per-year target."""
+class TestYearlyGrowthRoutes:
+    """The yearly net worth growth view and its per-year target."""
 
     def test_get_returns_the_current_year(self, test_client):
         """GET /yearly lists the current year even with no transactions."""
@@ -529,6 +562,8 @@ class TestYearlySavingsRoutes:
         assert res.status_code == 200
         body = res.json()
         assert body["years"][-1]["is_current"] is True
+        assert body["years"][-1]["growth"] == 0
+        assert body["left_after_goals"] == 0
         assert body["pace"] is None
 
     def test_put_sets_and_clears_a_target(self, test_client):

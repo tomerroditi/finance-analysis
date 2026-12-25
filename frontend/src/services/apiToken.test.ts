@@ -1,36 +1,46 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { captureApiTokenFromUrl } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { exchangeStoredApiToken } from "./api";
 
-describe("captureApiTokenFromUrl", () => {
+const STORAGE_KEY = "fad_api_token";
+
+describe("exchangeStoredApiToken", () => {
+  const fetchMock = vi.fn();
+
   beforeEach(() => {
     localStorage.clear();
-    window.history.replaceState(null, "", "/");
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
   });
 
-  it("persists the token and strips it from the URL", () => {
-    window.history.replaceState(null, "", "/?apiToken=abc123");
-
-    captureApiTokenFromUrl();
-
-    expect(localStorage.getItem("fad_api_token")).toBe("abc123");
-    expect(window.location.search).toBe("");
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it("does nothing when no token parameter is present", () => {
-    window.history.replaceState(null, "", "/?foo=bar");
+  it("trades a stored token for the cookie and forgets it", async () => {
+    localStorage.setItem(STORAGE_KEY, "abc+123");
+    fetchMock.mockResolvedValue({ ok: true });
 
-    captureApiTokenFromUrl();
+    await exchangeStoredApiToken();
 
-    expect(localStorage.getItem("fad_api_token")).toBeNull();
-    expect(window.location.search).toBe("?foo=bar");
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/?apiToken=abc%2B123");
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it("preserves unrelated query parameters", () => {
-    window.history.replaceState(null, "", "/?foo=bar&apiToken=tok");
+  it.each([
+    ["the server is unreachable", () => Promise.reject(new TypeError("offline"))],
+    ["the server fails", () => Promise.resolve({ ok: false })],
+  ])("keeps the token for the next start when %s", async (_, answer) => {
+    localStorage.setItem(STORAGE_KEY, "abc123");
+    fetchMock.mockImplementation(answer);
 
-    captureApiTokenFromUrl();
+    await exchangeStoredApiToken();
 
-    expect(localStorage.getItem("fad_api_token")).toBe("tok");
-    expect(window.location.search).toBe("?foo=bar");
+    expect(localStorage.getItem(STORAGE_KEY)).toBe("abc123");
+  });
+
+  it("asks for nothing when no token is stored", async () => {
+    await exchangeStoredApiToken();
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

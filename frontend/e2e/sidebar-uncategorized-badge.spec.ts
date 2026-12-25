@@ -44,12 +44,14 @@ test.describe("sidebar uncategorized badge", () => {
     expect(res.ok()).toBeTruthy();
     const { count } = await res.json();
 
-    await page.goto("/");
-    await page.waitForResponse(
+    // Listening before the page loads: it can ask, and be answered, while
+    // `goto` is still waiting for the rest of the page.
+    const counted = page.waitForResponse(
       (r) =>
         r.url().includes("/api/transactions/uncategorized-count") && r.ok(),
     );
-    await page.waitForLoadState("domcontentloaded");
+    await page.goto("/");
+    await counted;
 
     const transactionsLink = page
       .getByRole("link", { name: /transactions/i })

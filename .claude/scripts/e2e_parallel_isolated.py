@@ -41,7 +41,9 @@ ownership honest, and all four are load-bearing:
   ``E2E_BACKEND_PORT_BASE`` / ``E2E_FRONTEND_PORT_BASE``);
 * Vite runs with ``--strictPort`` so a taken port is a hard failure rather than
   a silent fall-forward to the next free one — and a server that loses the race
-  between the free-port probe and its own bind is retried on fresh ports;
+  between the free-port probe and its own bind is retried on fresh ports.
+  ``--bypass-lock`` turns off Vite's one-dev-server-per-project check, which
+  would stop every shard but the first;
 * readiness means *our* server answered — the backend must have created
   ``data.db`` inside this shard's ``FAD_USER_DIR``, which a squatter cannot
   fake — and server output goes to per-shard log files, not ``/dev/null``.
@@ -90,6 +92,9 @@ DEFAULT_FRONTEND_PORT_BASE = 5273
 # How far past a base the allocator searches before giving up.
 PORT_SEARCH_SPAN = 200
 
+# What uvicorn logs right after it has bound its port.
+UVICORN_BOUND = "Uvicorn running on"
+
 # Per-spec wall times from the last successful run, used to pack shards evenly.
 # Committed on purpose: absolute times are machine-specific but the *ratios*
 # are stable, and that is all the packer needs — so a fresh clone gets balanced
@@ -104,14 +109,14 @@ LIFECYCLE_SPECS = ["e2e/demo.setup.ts", "e2e/demo.teardown.ts"]
 def spec_files() -> list[str]:
     """Every `.spec.ts` under `frontend/e2e`, as paths relative to `frontend/`."""
     return sorted(
-        str(path.relative_to(FRONTEND_DIR))
+        path.relative_to(FRONTEND_DIR).as_posix()
         for path in (FRONTEND_DIR / "e2e").rglob("*.spec.ts")
     )
 
 
 def load_timings() -> dict[str, float]:
     try:
-        return json.loads(TIMINGS_PATH.read_text())
+        return json.loads(TIMINGS_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -161,7 +166,7 @@ def collect_timings(report_paths: list[Path]) -> dict[str, float]:
 
     for path in report_paths:
         try:
-            report = json.loads(path.read_text())
+            report = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         for suite in report.get("suites", []):
@@ -477,7 +482,7 @@ class Pair:
         )
 
     def _spawn(self, argv: list[str], cwd: Path, env: dict, log_path: Path) -> subprocess.Popen:
-        handle = open(log_path, "w")
+        handle = open(log_path, "w", encoding="utf-8")
         self._log_handles.append(handle)
         return subprocess.Popen(
             argv,
@@ -505,7 +510,10 @@ class Pair:
             # `--strictPort`: without it Vite quietly falls forward to the next
             # free port when its assigned one is taken, and this run would then
             # pin its shard to a server it neither started nor can kill.
-            ["npm", "run", "dev", "--", "--strictPort"],
+            # `--bypass-lock`: Vite (8.4+) allows one dev server per project
+            # and exits when it finds another, but N of them is the point here;
+            # each already owns its port and backend.
+            ["npm", "run", "dev", "--", "--strictPort", "--bypass-lock"],
             FRONTEND_DIR,
             {
                 **os.environ,
@@ -553,18 +561,29 @@ class Pair:
         "ready in 0s" and then drive stale servers. Our backend creates
         `data.db` inside this shard's private `FAD_USER_DIR` during startup, so
         that file's existence is identity a squatter cannot fake.
+
+        It is not enough on its own: uvicorn runs that startup *before* it
+        binds, so a process that took the port meanwhile answers the accept
+        while ours is still on its way to a bind error. uvicorn logs
+        `UVICORN_BOUND` only once the port is its own.
         """
         marker = Path(self.user_dir) / "data.db"
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if marker.exists():
+            if marker.exists() and UVICORN_BOUND in read_log(self.backend_log):
                 return
             if self.backend is not None and self.backend.poll() is not None:
+                if marker.exists() and not port_is_free(self.backend_port):
+                    raise PortRaceError(
+                        f"shard {self.index} backend lost :{self.backend_port} to "
+                        f"another process while it was starting\n"
+                        f"    log: {self.backend_log}\n{log_tail(self.backend_log)}"
+                    )
                 break
             time.sleep(0.25)
         raise RuntimeError(
             f"shard {self.index} backend on :{self.backend_port} is not ours — it never "
-            f"created {marker}.\n"
+            f"created {marker} and bound the port.\n"
             f"    Something else is listening on that port; this run would have tested "
             f"against it.\n"
             f"    log: {self.backend_log}\n{log_tail(self.backend_log)}"
@@ -747,7 +766,7 @@ def main() -> int:
                 *split,
                 *extra,
             ]
-            with open(log_path, "w") as log:
+            with open(log_path, "w", encoding="utf-8") as log:
                 shard_procs.append(
                     subprocess.Popen(cmd, cwd=str(FRONTEND_DIR), env=shard_env, stdout=log, stderr=subprocess.STDOUT)
                 )
@@ -784,7 +803,7 @@ def main() -> int:
     measured = collect_timings(reports)
     if len(measured) >= 0.8 * len(spec_files()):
         merged = {**load_timings(), **measured}
-        TIMINGS_PATH.write_text(json.dumps(dict(sorted(merged.items())), indent=2) + "\n")
+        TIMINGS_PATH.write_text(json.dumps(dict(sorted(merged.items())), indent=2) + "\n", encoding="utf-8")
         print(f"\nRecorded {len(measured)} spec timings -> {TIMINGS_PATH.name}")
 
     return 0 if all(rc == 0 for rc in returncodes) else 1

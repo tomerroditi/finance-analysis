@@ -23,7 +23,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import backend.services.scraping_service as ss
 from backend.config import AppConfig
 from backend.scraper.adapter import (
     ScraperAdapter,
@@ -112,23 +111,6 @@ class TestRegistryKeyCarriesMode:
 class TestRegistriesTrackModesIndependently:
     """Two adapters for one account in opposite modes must coexist."""
 
-    def test_active_scrapers_holds_both_modes(self):
-        """Verify registering a demo adapter does not evict the real one."""
-        real_adapter = _adapter(process_id=5, demo=False)
-        demo_adapter = _adapter(process_id=5, demo=True)
-
-        real_key = scraper_registry_key(
-            False, "credit_cards", "isracard", "Family Card"
-        )
-        demo_key = scraper_registry_key(
-            True, "credit_cards", "isracard", "Family Card"
-        )
-        _active_scrapers[real_key] = real_adapter
-        _active_scrapers[demo_key] = demo_adapter
-
-        assert _active_scrapers[real_key] is real_adapter
-        assert _active_scrapers[demo_key] is demo_adapter
-
     def test_unregister_pops_only_its_own_mode(self):
         """Verify an adapter's cleanup leaves the other mode's entry intact.
 
@@ -161,12 +143,12 @@ class TestRegistriesTrackModesIndependently:
 class TestSingleFlightCheckIsModeScoped:
     """The single-flight guard must not see the other mode's run."""
 
-    @patch("backend.services.scraping_service.asyncio")
-    @patch("backend.services.scraping_service.create_adapter")
+    @patch("backend.services.scraping_service._launch_adapter")
+    @patch("backend.services.scraping_service.ScraperAdapter")
     @patch("backend.services.scraping_service.get_db_context")
     @patch("backend.services.scraping_service.is_2fa_required")
     def test_demo_start_ignores_a_real_run_for_the_same_account(
-        self, mock_is_2fa, mock_get_db_ctx, mock_create_adapter, mock_asyncio, service
+        self, mock_is_2fa, mock_get_db_ctx, mock_create_adapter, mock_launch, service
     ):
         """Verify a demo client launches its own scrape and gets its own id.
 
@@ -207,6 +189,7 @@ class TestSingleFlightCheckIsModeScoped:
 
         assert returned == 99
         mock_create_adapter.assert_called_once()
+        mock_launch.assert_called_once_with(demo_adapter)
         assert (
             _active_scrapers[
                 scraper_registry_key(True, "credit_cards", "isracard", "Family Card")

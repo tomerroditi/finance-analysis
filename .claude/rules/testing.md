@@ -16,6 +16,11 @@ A targeted run needs `--no-cov` or the gate fails it (see `CLAUDE.md` → Comman
 traces for a fraction of settrace's cost. The full run with coverage takes
 ~30 s on 4 cores (it took ~3.5 min serial under settrace). Consequences:
 
+- **A run that names one or two test files is serial by itself**
+  (`tests/worker_count.py`, applied in the root `conftest.py`): starting the
+  workers costs more than the tests. Three files, a directory or no path keep
+  the workers; `-n 4` forces them. A single file that takes ~30 s+ serially
+  belongs in `ALWAYS_PARALLEL` there.
 - Pass `-n0` to run serially (`pdb`, `print` debugging, `-x` on the first
   failure in file order).
 - **A test must not assume what ran before it on its worker.** Any
@@ -101,7 +106,6 @@ Composable, function-scoped seed data — tests pick only what they need:
 | `seed_tagging_rules` | Auto-tagging rules (Supermarket, Uber, Netflix) |
 | `seed_investments` | Investment records + manual investment transactions |
 | `sample_categories_yaml` | Categories-to-tags mapping dict (no DB) |
-| `sample_credentials_yaml` | Fake credentials dict (no DB — name is legacy; credentials are DB+Keyring now) |
 
 ### Route conftest (`tests/backend/routes/conftest.py`)
 Overrides `db_engine` with **StaticPool** (`make_memory_engine(poolclass=StaticPool)`, required for TestClient sharing the same in-memory DB) and provides `test_client` fixture with dependency overrides.

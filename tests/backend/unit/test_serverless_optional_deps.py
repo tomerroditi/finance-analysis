@@ -13,7 +13,9 @@ keyring_store -> import keyring``.
 """
 
 import importlib
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -123,14 +125,22 @@ class TestCryptographyOptional:
 class TestScrapeHistoryWithoutTheScraper:
     """``/last-scrapes`` must not depend on Playwright."""
 
-    def test_readonly_route_module_imports_without_the_scraper(self, monkeypatch):
-        """The module must not reach the scraper adapter, directly or not."""
-        _block(monkeypatch, "playwright", "playwright.async_api")
-        module = _reimport(monkeypatch, "backend.routes.scraping_readonly")
-        assert module.router is not None
+    def test_readonly_route_imports_without_the_scraper(self):
+        """Neither the route nor the service behind it reaches the adapter.
 
-    def test_history_service_does_not_import_the_scraper(self, monkeypatch):
-        """Same for the service behind it."""
-        _block(monkeypatch, "playwright", "playwright.async_api")
-        module = _reimport(monkeypatch, "backend.services.scraping_history_service")
-        assert module.ScrapingHistoryService is not None
+        Runs in a fresh interpreter: here an earlier test has usually imported
+        the adapter already, which would hide a new import of it.
+        """
+        script = (
+            "import sys; sys.modules['playwright'] = None; "
+            "import backend.routes.scraping_readonly; "
+            "assert 'backend.services.scraping_history_service' in sys.modules; "
+            "assert 'backend.scraper.adapter' not in sys.modules"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr

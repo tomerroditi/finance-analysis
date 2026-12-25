@@ -27,11 +27,9 @@ from backend.models.transaction import (
     SplitTransaction,
     TransactionBase,
 )
+from backend.utils.log_sanitize import scrub
 
 logger = logging.getLogger(__name__)
-
-DEPOSIT_TYPE = "deposit"
-WITHDRAWAL_TYPE = "withdrawal"
 
 
 @dataclass
@@ -42,7 +40,6 @@ class ManualTransactionDTO:
     account_name: str
     description: str
     amount: float
-    transaction_type: Literal["deposit", "withdrawal"] | None = None
     provider: str | None = None
     account_number: str | None = None
     category: str | None = None
@@ -71,6 +68,9 @@ class ServiceRepository:
     table: str
 
     unique_columns: ClassVar[list[str]] = ["id", "provider", "date", "amount"]
+    #: Whether a matching row scraped through another login must also name the
+    #: same account number to count as the same transaction.
+    dedup_by_account: ClassVar[bool] = True
 
     def __init__(self, db: Session) -> None:
         """Initialize the repository with a database session.
@@ -92,6 +92,28 @@ class ServiceRepository:
         """
         stmt = select(self.model)
         return pd.read_sql(stmt, self.db.bind)
+
+    def oldest_pending_date(self, provider: str, account_name: str) -> str | None:
+        """Return the date of an account's oldest charge still waiting to post.
+
+        Parameters
+        ----------
+        provider : str
+            Provider the account belongs to.
+        account_name : str
+            The user's label of the account.
+
+        Returns
+        -------
+        str or None
+            ``YYYY-MM-DD``, or ``None`` when nothing is pending.
+        """
+        stmt = select(func.min(self.model.date)).where(
+            self.model.provider == provider,
+            self.model.account_name == account_name,
+            self.model.status == "pending",
+        )
+        return self.db.execute(stmt).scalar()
 
     def sum_amount(
         self,
@@ -252,8 +274,8 @@ class ServiceRepository:
         except SQLAlchemyError:
             logger.exception(
                 "Account delete failed for %s/%s in %s",
-                provider,
-                account_name,
+                scrub(provider),
+                scrub(account_name),
                 self.model.__tablename__,
             )
             self.db.rollback()
@@ -382,18 +404,13 @@ class ServiceRepository:
         self.db.execute(stmt)
         self.db.commit()
 
-    def add_transaction(self, transaction: ManualTransactionDTO) -> bool:
+    def add_transaction(self, transaction: ManualTransactionDTO) -> None:
         """Insert a manually created transaction into this service's table.
 
         Parameters
         ----------
         transaction : ManualTransactionDTO
             Data transfer object with all transaction fields.
-
-        Returns
-        -------
-        bool
-            True once the row is inserted.
 
         Raises
         ------
@@ -428,7 +445,6 @@ class ServiceRepository:
 
             self.db.add(new_tx)
             self.db.commit()
-            return True
         except SQLAlchemyError:
             logger.exception("Insert failed in %s", self.model.__tablename__)
             self.db.rollback()
@@ -534,6 +550,7 @@ class InsuranceRepository(ServiceRepository):
     table = Tables.INSURANCE.value
 
     unique_columns: ClassVar[list[str]] = ["id", "date", "amount"]
+    dedup_by_account: ClassVar[bool] = False
 
     def get_latest_for_policy(self, policy_id: str) -> InsuranceTransaction | None:
         """Return a policy's most recent transaction.

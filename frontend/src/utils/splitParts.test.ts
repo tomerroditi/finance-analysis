@@ -28,4 +28,16 @@ describe("splitParts", () => {
     const rows = [part(1, 1000), part(2, 2000), part(3, 50, "credit_card_transactions")];
     expect(splitSiblings(rows, rows[0]).map((t) => t.unique_id)).toEqual(["split_2", "split_1"]);
   });
+
+  it("lists them from the split transaction itself as well", () => {
+    const parent: Transaction = {
+      unique_id: "7",
+      amount: 3000,
+      date: "2026-05-01",
+      source: "bank_transactions",
+      type: "split_parent",
+    };
+    const rows = [parent, part(1, 1000), part(2, 2000)];
+    expect(splitSiblings(rows, parent).map((t) => t.unique_id)).toEqual(["split_2", "split_1"]);
+  });
 });

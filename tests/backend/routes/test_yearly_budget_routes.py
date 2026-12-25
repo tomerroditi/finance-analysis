@@ -152,18 +152,6 @@ class TestCloseYearlyRuleRoute:
             if e["rule"]["id"] == rule_id
         )
         assert entry["closed"] is True
-
-    def test_close_is_not_a_delete(self, test_client):
-        """The rule keeps its row, its amount and its year."""
-        rule_id = self._create(test_client, year=2036)
-        test_client.put(
-            f"/api/budget/yearly/rules/{rule_id}/closed", json={"closed": True}
-        )
-        entry = next(
-            e
-            for e in test_client.get("/api/budget/yearly/2036/analysis").json()["rules"]
-            if e["rule"]["id"] == rule_id
-        )
         assert entry["rule"]["amount"] == 6000
 
     def test_reopen_clears_the_flag(self, test_client):

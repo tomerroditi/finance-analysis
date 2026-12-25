@@ -7,7 +7,6 @@ exact path resolves directly (no 307 trailing-slash redirect).
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 
 from backend.errors import BadRequestException, EntityNotFoundException
 

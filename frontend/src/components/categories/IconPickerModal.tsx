@@ -72,7 +72,7 @@ export function IconPickerModal({ isOpen, onClose, category, currentIcon, onSave
         </div>
 
         <div>
-          <p className="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider mb-3">
+          <p className="type-label text-[var(--text-muted)] mb-3">
             {t("categories.customEmojiOrText")}
           </p>
           <input
@@ -98,7 +98,7 @@ export function IconPickerModal({ isOpen, onClose, category, currentIcon, onSave
         </button>
         <button
           onClick={() => { if (tempIcon) onSave(tempIcon); }}
-          className="flex-1 py-2 bg-[var(--primary)] rounded-xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all"
+          className="flex-1 py-2 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all"
         >
           {t("common.save")}
         </button>

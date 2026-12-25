@@ -11,7 +11,7 @@ import {
   type SavingsGoalMonth,
 } from "../../services/api";
 import { formatCurrency } from "../../utils/numberFormatting";
-import { formatShortDate } from "../../utils/dateFormatting";
+import { formatMonthYear, formatShortDate } from "../../utils/dateFormatting";
 import type { BudgetLinkParams, BudgetTabId } from "../../utils/budgetNavigation";
 import { Skeleton } from "../common/Skeleton";
 import { ForwardArrow } from "../common/ForwardArrow";
@@ -24,30 +24,23 @@ import { useIsAnyScraping } from "../../stores/scrapingStore";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
 import { CommitmentBar } from "./overview/CommitmentBar";
+import { MonthHeadline } from "./overview/MonthHeadline";
 import { AcrossAllThree } from "./overview/AcrossAllThree";
 import { AttentionList, type AttentionItem } from "./overview/AttentionList";
 import { BudgetTrendChart } from "./overview/BudgetTrendChart";
 import { LongRules } from "./overview/LongRules";
 import { TidyUp } from "./overview/TidyUp";
-import { monthStatus, type MonthStatus } from "./overview/overviewStatus";
+import { monthStatus } from "./overview/overviewStatus";
 import { monthlyAlerts, percentOf, rankRules, type MonthlyAlert } from "./overview/ruleMath";
 import { uncategorizedSummary } from "./monthTransactions";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LoadError } from "../common/LoadError";
 
 /** Months in the budget-vs-actual figure. Closed months compare cleanly. */
 const TREND_MONTHS = 12;
 
 /** A rule is "close to its limit" once this full — the ledger rows' threshold. */
 const HOT = 90;
-
-const HEADLINE_TONE: Record<MonthStatus["kind"], string> = {
-  free: "text-emerald-400",
-  closedUnder: "text-emerald-400",
-  over: "text-rose-400",
-  closedOver: "text-rose-400",
-  notStarted: "",
-  noBudget: "",
-};
 
 interface OverviewBudgetViewProps {
   /** Tab group rendered into the shared command bar. */
@@ -94,7 +87,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const today = new Date();
   const [{ year, month }, setPeriod] = useEntryPeriod("budget.period", initialYear, initialMonth);
 
-  const { data: overview, isLoading } = useQuery({
+  const { data: overview, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.overview(year, month, false),
     queryFn: () => budgetApi.getOverview(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -104,7 +97,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   // its leftovers (unbudgeted, uncategorized, refunds, goals) and the monthly
   // rules' fill, which ride along on the month analysis rather than being
   // asked of a second endpoint.
-  const { data: analysis } = useQuery({
+  const {
+    data: analysis,
+    isLoadingError: analysisFailed,
+    refetch: refetchAnalysis,
+  } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: () => budgetApi.getAnalysis(year, month, false).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -134,14 +131,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const freshness = useBudgetFreshness();
   const isAnyScraping = useIsAnyScraping();
 
-  const trend = useBudgetTrend(year, month, TREND_MONTHS, false);
+  const trend = useBudgetTrend(year, month, TREND_MONTHS);
 
   const locale = i18n.language === "he" ? "he-IL" : "en-US";
   const monthLabel = new Date(year, month - 1).toLocaleString(locale, { month: "long" });
-  const periodLabel = new Date(year, month - 1).toLocaleString(locale, {
-    month: "long",
-    year: "numeric",
-  });
+  const periodLabel = formatMonthYear(new Date(year, month - 1));
   const isCurrentMonth =
     year === today.getFullYear() && month === today.getMonth() + 1;
 
@@ -198,7 +192,16 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
     </BudgetCommandBar>
   );
 
-  if (isLoading || !overview) {
+  if (isLoadingError) {
+    return (
+      <div className="space-y-1.5">
+        {commandBar}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
+  if (!overview) {
     return (
       <div className="space-y-1.5">
         {commandBar}
@@ -211,10 +214,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
   const {
     is_current_month: isCurrent,
-    monthly_spent: spent,
-    monthly_budget: budget,
     charges_due: chargesDue,
-    days_left: daysLeft,
     long_envelopes: longRules,
   } = overview;
 
@@ -252,6 +252,8 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           onOpen: () => openLongRule(rule),
         }))
     : [];
+  // Not the current month and not started either: nothing in it is settled.
+  const isPast = !isCurrent && overview.days_elapsed > 0;
   const attention = [...monthlyAttention, ...longAttention].sort(
     (a, b) => b.percent - a.percent,
   );
@@ -268,33 +270,6 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const intoGoals = (goals?.goals ?? []).reduce((sum, row) => sum + row.added + row.income, 0);
   const hasTidyUp = uncategorizedCount > 0 || unbudgetedAmount > 0 || refundsCount > 0;
 
-  const headlineLabel = {
-    free: t("budget.overview.freeToSpend"),
-    over: t("budget.overview.headlineOver"),
-    closedUnder: t("budget.overview.headlineClosedUnder"),
-    closedOver: t("budget.overview.headlineClosedOver"),
-    notStarted: t("budget.overview.headlineNotStarted"),
-    noBudget: t("budget.overview.headlineNoBudget"),
-  }[status.kind];
-
-  const chip =
-    status.kind === "free"
-      ? {
-          tone: "bg-emerald-500/15 text-emerald-400",
-          text: t("budget.overview.chipOnTrack", { amount: formatCurrency(status.delta) }),
-        }
-      : status.kind === "over"
-        ? {
-            tone: "bg-rose-500/15 text-rose-400",
-            text:
-              status.delta < 0
-                ? t("budget.overview.chipHeadingOver", {
-                    amount: formatCurrency(Math.abs(status.delta)),
-                  })
-                : t("budget.overview.chipCommittedOver"),
-          }
-        : null;
-
   return (
     <div className="space-y-1.5">
       {commandBar}
@@ -305,69 +280,37 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           data-testid="overview-hero"
           className="xl:col-span-7 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3.5"
         >
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div className="flex flex-col gap-1 min-w-0">
-              <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
-                {isCurrent
-                  ? t("budget.overview.whereItStands")
-                  : status.kind === "notStarted"
-                    ? t("budget.overview.notStartedYet", { month: monthLabel })
-                    : isSettled
-                      ? t("budget.overview.howItClosed", { month: monthLabel })
-                      : t("budget.overview.soFarNotFinal", { month: monthLabel })}
-              </p>
-              <p className="flex items-baseline gap-2 flex-wrap">
-                <span
-                  data-testid="overview-headline"
-                  className={`text-3xl md:text-4xl font-bold font-mono leading-none ${HEADLINE_TONE[status.kind]}`}
-                >
-                  {formatCurrency(status.amount)}
-                </span>
-                <span className="text-sm font-semibold">{headlineLabel}</span>
-              </p>
-              <p className="text-xs text-[var(--text-muted)]">
-                {budget > 0
-                  ? t("budget.overview.spentOfBudget", {
-                      spent: formatCurrency(spent),
-                      budget: formatCurrency(budget),
-                      percent: status.spentPercent,
-                    })
-                  : t("budget.overview.noBudgetForMonth")}
-                {status.perDay !== null && (
-                  <>
-                    {" · "}
-                    {t("budget.overview.perDayLeft", {
-                      amount: formatCurrency(status.perDay),
-                      count: daysLeft,
-                    })}
-                  </>
-                )}
-              </p>
-            </div>
-            {chip && (
-              <span
-                data-testid="overview-status-chip"
-                className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold ${chip.tone}`}
-              >
-                {chip.text}
-              </span>
-            )}
-          </div>
+          <MonthHeadline
+            overview={overview}
+            eyebrow={
+              isCurrent
+                ? t("budget.overview.whereItStands")
+                : status.kind === "notStarted"
+                  ? t("budget.overview.notStartedYet", { month: monthLabel })
+                  : isSettled
+                    ? t("budget.overview.howItClosed", { month: monthLabel })
+                    : t("budget.overview.soFarNotFinal", { month: monthLabel })
+            }
+          />
 
-          {/* The headline already states what is free, so the legend does not. */}
-          <CommitmentBar overview={overview} height={16} hideFreeInLegend={isCurrent} />
+          {/* With no bill still due, what is free is the headline's own figure. */}
+          <CommitmentBar
+            overview={overview}
+            height={16}
+            hideFreeInLegend={isCurrent && overview.committed_remaining <= 0}
+          />
 
           {pendingRecurring > 0 && (
             <Link
               to={dashboardCardLink("recurring")}
               data-testid="overview-recurring-nudge"
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-[13px] hover:bg-[var(--primary)]/15 transition-colors"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-sm hover:bg-[var(--primary)]/15 transition-colors"
             >
-              <Repeat size={16} className="shrink-0 text-[var(--primary)]" />
+              <Repeat size={16} className="shrink-0 text-[var(--primary-text)]" />
               <span className="flex-1 min-w-0 text-pretty">
                 {t("budget.overview.recurringNudge", { count: pendingRecurring })}
               </span>
-              <span className="shrink-0 font-semibold text-[var(--primary)] whitespace-nowrap">
+              <span className="shrink-0 font-semibold text-[var(--primary-text)] whitespace-nowrap">
                 {t("budget.overview.recurringNudgeAction")} <ForwardArrow />
               </span>
             </Link>
@@ -375,7 +318,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
           {isCurrent && chargesDue.length > 0 && (
             <div className="flex flex-col gap-1.5">
-              <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+              <p className="type-label text-[var(--text-muted)]">
                 {t("budget.overview.stillToLand")}
               </p>
               <ul className="flex flex-wrap gap-1.5">
@@ -388,7 +331,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
                     <span className="font-semibold truncate" dir="auto">
                       {charge.label}
                     </span>
-                    <span className="font-mono">{formatCurrency(charge.amount)}</span>
+                    <span className="tabular-nums">{formatCurrency(charge.amount)}</span>
                     <span className="text-[var(--text-muted)]">
                       {formatShortDate(charge.expected_date)}
                     </span>
@@ -412,7 +355,18 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
         {/* The action: rules that need a decision. */}
         <div className="xl:col-span-5">
-          <AttentionList items={attention} isPast={!isCurrent} monthLabel={monthLabel} />
+          <AttentionList
+            items={attention}
+            isPast={isPast}
+            monthLabel={monthLabel}
+            unread={
+              analysis ? undefined : analysisFailed ? (
+                <LoadError onRetry={refetchAnalysis} size="inline" />
+              ) : (
+                <LoadingSpinner size="inline" />
+              )
+            }
+          />
         </div>
       </div>
 
@@ -436,9 +390,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
         <div
           className={`${hasTidyUp ? "xl:col-span-7" : "xl:col-span-12"} bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3`}
         >
-          <p className="font-bold text-sm md:text-base">{t("budget.overview.trendTitle")}</p>
+          <p className="type-card-title">{t("budget.overview.trendTitle")}</p>
           {trend.isLoading ? (
             <LoadingSpinner size="inline" />
+          ) : trend.isLoadingError ? (
+            <LoadError onRetry={trend.refetch} size="inline" />
           ) : trend.hasData ? (
             <BudgetTrendChart
               data={trend.data}
@@ -457,7 +413,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
       <LongRules
         rules={rankRules(longRules)}
         monthLabel={monthLabel}
-        isPast={!isCurrent}
+        isPast={isPast}
         onOpen={openLongRule}
       />
     </div>

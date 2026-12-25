@@ -6,6 +6,7 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
+from backend.models.scraping import ScrapingHistory
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 
 
@@ -126,26 +127,27 @@ class TestScrapingHistoryRepository:
         assert repo.get_error(scrape_id) == ("something went wrong", None)
 
     def test_get_last_successful_scrape_date(self, db_session: Session):
-        """Verify getting last successful scrape date for an account."""
+        """The newest success counts, not an older one or a later failure."""
         repo = ScrapingHistoryRepository(db_session)
-
-        # Record a failed scrape first
-        id1 = repo.record_scrape_start(
-            "credit_cards", "isracard", "Main Card", date(2024, 1, 10)
+        db_session.add_all(
+            ScrapingHistory(
+                service_name="credit_cards", provider_name="isracard",
+                account_name="Main Card", date=scraped_at, status=status,
+            )
+            for scraped_at, status in (
+                ("2024-01-15T09:00:00", repo.SUCCESS),
+                ("2024-01-10T09:00:00", repo.SUCCESS),
+                ("2024-01-20T09:00:00", repo.FAILED),
+            )
         )
-        repo.record_scrape_end(id1, repo.FAILED, "Error")
+        db_session.commit()
 
-        # Then a successful one
-        id2 = repo.record_scrape_start(
-            "credit_cards", "isracard", "Main Card", date(2024, 1, 15)
+        assert (
+            repo.get_last_successful_scrape_date(
+                "credit_cards", "isracard", "Main Card"
+            )
+            == "2024-01-15T09:00:00"
         )
-        repo.record_scrape_end(id2, repo.SUCCESS)
-
-        result = repo.get_last_successful_scrape_date(
-            "credit_cards", "isracard", "Main Card"
-        )
-        assert result is not None
-        assert isinstance(result, str)
 
     def test_get_last_successful_scrape_date_none(self, db_session: Session):
         """Verify None returned when no successful scrapes exist."""

@@ -32,7 +32,7 @@ test.describe("Bar chart hover shows the tooltip without the cursor rectangle", 
 
     // The default "All" view is a LineChart; the per-series views draw the
     // monthly-change bars this guard is about.
-    await card.getByRole("button", { name: /^Net Worth$/ }).click();
+    await card.getByRole("button", { name: /^Net worth$/ }).click();
 
     const bar = card.locator(".recharts-bar-rectangle, .recharts-rectangle").first();
     await expect(bar).toBeVisible({ timeout: 10_000 });

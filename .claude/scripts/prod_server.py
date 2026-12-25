@@ -48,6 +48,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shlex
@@ -79,6 +80,7 @@ HEALTH_CHECK_INTERVAL_SECONDS = 10
 HEALTH_PROBE_TIMEOUT_SECONDS = 5
 HEALTH_FAILURES_BEFORE_RESTART = 3
 TAILSCALE_WAIT_POLL_SECONDS = 2
+SHARE_RETRY_SECONDS = 60
 
 
 def log(message: str) -> None:
@@ -88,8 +90,14 @@ def log(message: str) -> None:
 
 def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     """Run a git command in the checkout and capture its output."""
+    # git writes UTF-8 whatever the console's code page is.
     return subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, text=True, check=check
+        ["git", *args],
+        cwd=ROOT,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=check,
     )
 
 
@@ -165,8 +173,13 @@ def _manifest_without_app_version(commit: str, path: str) -> dict | None:
     result = git("show", f"{commit}:{path}", check=False)
     if result.returncode != 0:
         return None
+    return parse_without_app_version(result.stdout)
+
+
+def parse_without_app_version(text: str) -> dict | None:
+    """Parse an npm manifest, dropping the version Commitizen rewrites."""
     try:
-        doc = json.loads(result.stdout)
+        doc = json.loads(text)
     except json.JSONDecodeError:
         return None
     if not isinstance(doc, dict):
@@ -465,6 +478,17 @@ def stop_process(proc: subprocess.Popen | None, name: str) -> None:
         proc.wait()
 
 
+def probe_host(bind_host: str) -> str:
+    """Return the URL host a server bound to ``bind_host`` answers on.
+
+    A server bound to every address answers on loopback; one bound to a single
+    address (``BIND_HOST=192.168.1.5``) answers nowhere else.
+    """
+    if bind_host in ("", "0.0.0.0", "::", "localhost"):
+        return "127.0.0.1"
+    return f"[{bind_host}]" if ":" in bind_host else bind_host
+
+
 class Server:
     """The uvicorn process serving the API and the built frontend."""
 
@@ -498,9 +522,14 @@ class Server:
 
     def healthy(self, timeout: float = HEALTH_PROBE_TIMEOUT_SECONDS) -> bool:
         """Whether ``/health`` answers 200 within ``timeout`` seconds."""
-        url = f"http://127.0.0.1:{self.port}/health"
+        # The probe goes to the address uvicorn listens on, but names loopback:
+        # the server refuses a Host header that is not on its allowlist.
+        request = urllib.request.Request(
+            f"http://{probe_host(self.host)}:{self.port}/health",
+            headers={"Host": f"127.0.0.1:{self.port}"},
+        )
         try:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status == 200
         except (urllib.error.URLError, OSError):
             return False
@@ -554,13 +583,62 @@ def run_step(argv: list[str], cwd: Path) -> bool:
     )
 
 
-def build_frontend(install_deps: bool) -> bool:
-    """Build the frontend into ``dist-next/`` without touching the live ``dist/``."""
+def frontend_deps_hash() -> str | None:
+    """Hash the dependencies ``package-lock.json`` pins, or None if unreadable.
+
+    The app's own version is left out: every release rewrites it, and nothing
+    has to be installed for that.
+    """
+    try:
+        text = (FRONTEND / "package-lock.json").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    lock = parse_without_app_version(text)
+    if lock is None:
+        return None
+    return hashlib.sha256(json.dumps(lock, sort_keys=True).encode()).hexdigest()
+
+
+def frontend_deps_stamp() -> Path:
+    """Where the hash of the last completed ``npm ci`` is recorded."""
+    return FRONTEND / "node_modules" / ".prod-lock-hash"
+
+
+def frontend_deps_current() -> bool:
+    """Whether ``node_modules`` came from a completed install of this lockfile.
+
+    ``npm ci`` deletes ``node_modules`` first, so an interrupted one leaves a
+    directory that exists but cannot build, and takes the stamp with it.
+    """
+    wanted = frontend_deps_hash()
+    try:
+        installed = frontend_deps_stamp().read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return wanted is not None and installed == wanted
+
+
+def install_frontend_deps(npm: str) -> bool:
+    """Run ``npm ci`` and record what it installed."""
+    if not run_step([npm, "ci"], FRONTEND):
+        return False
+    installed = frontend_deps_hash()
+    if installed is not None:
+        frontend_deps_stamp().write_text(installed, encoding="utf-8")
+    return True
+
+
+def build_frontend() -> bool:
+    """Build the frontend into ``dist-next/`` without touching the live ``dist/``.
+
+    Installs the npm dependencies first whenever ``node_modules`` is not a
+    completed install of the current lockfile.
+    """
     npm = shutil.which("npm")
     if not npm:
         log("npm not found on PATH - cannot build the frontend.")
         return False
-    if install_deps and not run_step([npm, "ci"], FRONTEND):
+    if not frontend_deps_current() and not install_frontend_deps(npm):
         return False
     shutil.rmtree(DIST_NEXT, ignore_errors=True)
     ok = run_step(
@@ -610,12 +688,13 @@ class Supervisor:
         self.ts_bin: str | None = None
         self.share: TailnetShare | None = None
         self.serve_proc: subprocess.Popen | None = None
+        self.next_share_check = 0.0
         self.health_failures = 0
 
     def run(self) -> int:
         """Build, start and supervise until interrupted."""
         log(f"Building frontend for {self.deployed[:8]}...")
-        if not build_frontend(install_deps=not (FRONTEND / "node_modules").is_dir()):
+        if not build_frontend():
             log("Initial frontend build failed.")
             return 1
         swap_in_new_dist()
@@ -640,6 +719,7 @@ class Supervisor:
                 next_health_check = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS
                 if self.check_health():
                     last_restart = time.monotonic()
+            self.check_share()
             if time.monotonic() < next_poll:
                 continue
             next_poll = time.monotonic() + self.poll_seconds
@@ -721,7 +801,7 @@ class Supervisor:
             f"HEAD moved {self.deployed[:8]} -> {head[:8]} - redeploying "
             f"({', '.join(steps + ['restart'])})."
         )
-        if plan.build_frontend and not build_frontend(plan.install_frontend_deps):
+        if plan.build_frontend and not build_frontend():
             log(
                 f"Frontend build failed - still serving {self.deployed[:8]}. "
                 "Fix it and commit; the next commit is picked up automatically."
@@ -740,10 +820,27 @@ class Supervisor:
         else:
             log(f"Server failed to start on {head[:8]} - will keep retrying.")
 
+    def check_share(self) -> None:
+        """Restart ``tailscale serve`` if it ended while the server runs.
+
+        The foreground share ends whenever the Tailscale service it is
+        connected to restarts (its own auto-update, for one). Nothing else
+        would bring the tailnet URL back before the next prod restart.
+        """
+        if not self.share or time.monotonic() < self.next_share_check:
+            return
+        if self.serve_proc is not None and self.serve_proc.poll() is None:
+            return
+        log("The tailnet share ended - starting it again.")
+        self.start_share()
+        if self.serve_proc is not None:
+            log(f"Tailnet: {self.share.url}")
+
     def start_share(self) -> None:
         """Run ``tailscale serve`` in the foreground as a child process."""
         if not (self.ts_bin and self.share):
             return
+        self.next_share_check = time.monotonic() + SHARE_RETRY_SECONDS
         self.serve_proc = subprocess.Popen(
             [
                 self.ts_bin,

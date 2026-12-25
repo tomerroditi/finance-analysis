@@ -1,16 +1,20 @@
 """
 Net-balance / net-worth trends.
 
-Provides the ``NetWorthMixin`` with the cumulative net-balance series and
-the monthly net-worth reconstruction (bank + investments + cash). Mixed into
-``AnalysisService`` (see ``core.py``).
+Provides the ``NetWorthMixin`` with the cumulative net-balance series, the
+monthly net-worth reconstruction (bank + investments + cash) and how much net
+worth grew in each calendar year. Mixed into ``AnalysisService`` (see
+``core.py``).
 """
 
+from datetime import date
 from typing import Any
 
 import pandas as pd
 
+from backend.constants.categories import INVESTMENTS_CATEGORY
 from backend.constants.tables import Tables
+from backend.utils import data_cache
 from backend.utils.dataframe_dates import to_month_series
 
 
@@ -94,7 +98,24 @@ class NetWorthMixin:
             - ``investment_value`` – snapshot-resolved investment value at month end.
             - ``cash`` – reconstructed cash balance at month end.
             - ``net_worth`` – ``bank_balance + investment_value + cash``.
+
+        Notes
+        -----
+        A pure function of the stored rows (it reads no clock), so it is
+        shared across requests through ``data_cache``: the Net Worth card and
+        the yearly growth both read it on one dashboard load. Every caller
+        gets its own copy of the rows. It sits above
+        ``investments.valuation_inputs`` in the cache's lock order.
         """
+        rows = data_cache.cached(
+            self.db,
+            ("analysis.net_worth_over_time",),
+            self._compute_net_worth_over_time,
+        )
+        return [dict(row) for row in rows]
+
+    def _compute_net_worth_over_time(self) -> list[dict[str, Any]]:
+        """Do the reconstruction behind :meth:`get_net_worth_over_time`."""
         bank_prior_wealth = self.bank_balance_service.get_total_prior_wealth()
         investment_prior_wealth = self.investments_service.get_total_prior_wealth()
         cash_prior_wealth = self.cash_balance_service.get_total_prior_wealth()
@@ -154,13 +175,8 @@ class NetWorthMixin:
 
             inv_value = inv_values[month_end_str]
 
-            cash_balance = (
-                cash_prior_wealth
-                + float(
-                    cash_df.loc[cash_df["date_parsed"] <= month_end, "amount"].sum()
-                )
-                if not cash_df.empty
-                else cash_prior_wealth
+            cash_balance = cash_prior_wealth + float(
+                cash_df.loc[cash_df["date_parsed"] <= month_end, "amount"].sum()
             )
 
             result.append(
@@ -174,3 +190,81 @@ class NetWorthMixin:
             )
 
         return result
+
+    def get_net_worth_growth_by_year(self) -> list[dict[str, Any]]:
+        """
+        Get how much net worth grew in each calendar year.
+
+        A year's growth is net worth at its end (now, for the running year)
+        less net worth at the end of the year before; the first year on record
+        starts from the anchor of :meth:`get_net_worth_over_time`, the money
+        that was there before tracking began. Loans are not subtracted, exactly
+        as on the Net Worth card.
+
+        Growth splits into what the household put aside — the change in bank
+        and cash plus the net money moved into investments — and what the
+        investments themselves gained or lost on top of that money.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            One entry per year from the first on record through the current
+            one, oldest first, each with ``year``, ``growth``, ``put_aside``
+            and ``investment_growth`` (the last two sum to ``growth``). Empty
+            when nothing is recorded yet.
+        """
+        rows = self.get_net_worth_over_time()
+        today = date.today()
+        current_month = today.strftime("%Y-%m")
+        # Later months overwrite earlier ones, so each year keeps its last.
+        closing = {
+            int(row["month"][:4]): row
+            for row in rows[1:]
+            if row["month"] <= current_month
+        }
+        if not closing:
+            return []
+
+        invested = self._net_invested_by_year(current_month)
+        growth_by_year = []
+        previous = rows[0]
+        for year in range(min(closing), today.year + 1):
+            row = closing.get(year, previous)
+            growth = row["net_worth"] - previous["net_worth"]
+            investment_growth = (
+                row["investment_value"]
+                - previous["investment_value"]
+                - invested.get(year, 0.0)
+            )
+            growth_by_year.append(
+                {
+                    "year": year,
+                    "growth": round(growth, 2) + 0.0,
+                    "put_aside": round(growth - investment_growth, 2) + 0.0,
+                    "investment_growth": round(investment_growth, 2) + 0.0,
+                }
+            )
+            previous = row
+        return growth_by_year
+
+    def _net_invested_by_year(self, last_month: str) -> dict[int, float]:
+        """
+        Get the net money moved into investments each year.
+
+        Parameters
+        ----------
+        last_month : str
+            Last month to count (inclusive), in ``YYYY-MM`` format.
+
+        Returns
+        -------
+        dict[int, float]
+            Deposits less withdrawals by calendar year.
+        """
+        df = self.repo.get_cashflow_transactions()
+        if df.empty:
+            return {}
+        months = to_month_series(df["date"])
+        counted = (df["category"] == INVESTMENTS_CATEGORY) & (months <= last_month)
+        moved = df.loc[counted, "amount"].groupby(months[counted].str[:4]).sum()
+        return {int(year): -float(amount) for year, amount in moved.items()}

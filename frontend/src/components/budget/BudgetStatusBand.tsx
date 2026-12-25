@@ -9,12 +9,6 @@ export interface BandStat {
   value?: React.ReactNode;
   /** Trend cell — rendered under the label instead of a value. */
   trend?: React.ReactNode;
-  /**
-   * Give this stat the row's leftover width (and the full row on mobile).
-   * Used by the budget-vs-actual figure, which is the only stat whose value
-   * is a drawing rather than a number and therefore reads better wide.
-   */
-  grow?: boolean;
 }
 
 interface BudgetStatusBandProps {
@@ -59,10 +53,9 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
   const { t } = useTranslation();
 
   const staleValue = isStale ? "opacity-60" : "";
-  const pair = stats.length === 2;
 
   const heading = (
-    <span className="flex items-center gap-1.5 min-w-0 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+    <span className="type-label flex items-center gap-1.5 min-w-0 text-[var(--text-muted)]">
       <span className="truncate" dir="auto">
         {label}
       </span>
@@ -115,18 +108,13 @@ export const BudgetStatusBand: React.FC<BudgetStatusBandProps> = ({
           </div>
         </div>
 
-        {/* Two stats share the phone row (the wide one takes the slack);
-            three keep the 3-column grid with the wide one on its own row. */}
         {stats.length > 0 && (
           <div
-            className={`grid ${pair ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-3"} xl:flex xl:flex-1 xl:items-start gap-2 xl:gap-5 min-w-0 xl:border-s xl:border-[var(--surface-light)] xl:ps-5`}
+            className="grid grid-cols-3 xl:flex xl:flex-1 xl:items-start gap-2 xl:gap-5 min-w-0 xl:border-s xl:border-[var(--surface-light)] xl:ps-5"
           >
             {stats.map((stat) => (
-              <div
-                key={stat.key}
-                className={`min-w-0 ${stat.grow ? `${pair ? "" : "col-span-3"} xl:flex-1 xl:min-w-[180px]` : ""}`}
-              >
-                <p className="text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide truncate">
+              <div key={stat.key} className="min-w-0">
+                <p className="type-label text-[var(--text-muted)] truncate">
                   {stat.label}
                 </p>
                 <div className={`mt-1 ${staleValue}`}>{stat.trend ?? stat.value}</div>
