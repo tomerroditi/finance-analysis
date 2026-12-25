@@ -84,7 +84,7 @@ test.describe("DataSources", () => {
     const phoneInput = page.locator("#credential-phone");
     await expect(phoneInput).toBeVisible();
     await expect(page.getByText("+972", { exact: true })).toBeVisible();
-    await page.getByPlaceholder(/My Investment Account/).fill("E2E OneZero");
+    await page.getByPlaceholder(/My investment account/).fill("E2E OneZero");
     const finishButton = page.getByRole("button", { name: "Finish setup" });
     await phoneInput.fill("050123");
     await phoneInput.blur();
