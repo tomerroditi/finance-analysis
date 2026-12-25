@@ -14,6 +14,7 @@ import pandas as pd
 
 from backend.constants.categories import INVESTMENTS_CATEGORY
 from backend.models.insurance_account import InsuranceAccount
+from backend.models.investment import SYNC_CLOSED
 from backend.repositories.insurance_account_repository import InsuranceAccountRepository
 from backend.services.investments.valuation import HISHTALMUT_TYPE
 
@@ -128,6 +129,7 @@ class InsuranceSyncMixin:
         self,
         account: InsuranceAccount,
         balance_history: list[dict[str, Any]] | None = None,
+        is_emptied: bool = False,
     ) -> None:
         """Sync a hishtalmut investment from a persisted insurance account.
 
@@ -141,6 +143,9 @@ class InsuranceSyncMixin:
             The stored insurance account.
         balance_history : list[dict], optional
             Earlier ``[{date, balance}]`` points to snapshot as well.
+        is_emptied : bool
+            Whether the report explicitly listed the policy as inactive and
+            empty, which closes the investment.
         """
         self.sync_from_insurance(
             {
@@ -157,6 +162,66 @@ class InsuranceSyncMixin:
                 "balance_history": balance_history,
             }
         )
+        self._follow_policy_balance(account, is_emptied)
+
+    def _follow_policy_balance(
+        self, account: InsuranceAccount, is_emptied: bool
+    ) -> None:
+        """Close an emptied policy's investment, reopen it if money is back.
+
+        Only a closure this method made is ever undone, and an investment the
+        user reopened stays open for as long as the policy stays empty.
+
+        Parameters
+        ----------
+        account : InsuranceAccount
+            The stored insurance account.
+        is_emptied : bool
+            Whether the report explicitly listed the policy as empty.
+        """
+        matches = self.investments_repo.get_by_insurance_policy_id(account.policy_id)
+        if matches.empty:
+            return
+        investment = matches.iloc[0]
+        inv_id = int(investment["id"])
+        is_closed = bool(investment["is_closed"])
+        sync_closure = investment["sync_closure"]
+
+        if account.balance:
+            if is_closed and sync_closure == SYNC_CLOSED:
+                self.investments_repo.reopen_investment(inv_id)
+            elif not is_closed and pd.notna(sync_closure):
+                self.investments_repo.update_investment(inv_id, sync_closure=None)
+        elif is_emptied and not is_closed and pd.isna(sync_closure):
+            emptied_on = self._emptied_since(inv_id)
+            if emptied_on is not None:
+                self.investments_repo.close_investment(inv_id, emptied_on, SYNC_CLOSED)
+
+    def _emptied_since(self, inv_id: int) -> str | None:
+        """Return the first date of the zero balances an investment ends on.
+
+        Parameters
+        ----------
+        inv_id : int
+            Investment to read the snapshots of.
+
+        Returns
+        -------
+        str or None
+            ``None`` when its newest snapshot is not zero, i.e. the user
+            recorded money in it on or after the report's date.
+        """
+        snapshots = self.snapshots_repo.get_snapshots_for_investment(inv_id)
+        since = None
+        for day, balance in zip(
+            reversed(snapshots["date"].tolist()),
+            reversed(snapshots["balance"].tolist()),
+            strict=True,
+        ):
+            if balance:
+                break
+            since = day
+        return since
 
     def backfill_from_insurance_accounts(self) -> int:
         """Sync investments for all existing hishtalmut insurance accounts.

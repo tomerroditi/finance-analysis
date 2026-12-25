@@ -57,6 +57,13 @@ describe("BudgetLedgerRow", () => {
       expect(container.textContent).toContain("net refund");
       expect(fillWidth(container)).toBe("0%");
     });
+
+    it("keeps red for what is over budget, not for money that came back", () => {
+      const remaining = (container: HTMLElement) =>
+        container.querySelector('[data-testid="ledger-remaining"]')!;
+      expect(remaining(renderRow(-46, 1000).container).className).not.toContain("rose");
+      expect(remaining(renderRow(1200, 1000).container).className).toContain("rose");
+    });
   });
 
   describe("expand affordance", () => {

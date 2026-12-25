@@ -51,10 +51,10 @@ export const AcrossAllThree: React.FC<AcrossAllThreeProps> = ({
       className="border-t border-[var(--surface-light)] pt-3 flex flex-col gap-2.5"
     >
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
-        <span className="text-xs uppercase tracking-wide text-[var(--text-muted)]">
+        <span className="type-label text-[var(--text-muted)]">
           {t("budget.overview.leftYourAccounts", { month: monthLabel })}
         </span>
-        <span data-testid="overview-total-out" className="text-base font-mono font-bold">
+        <span data-testid="overview-total-out" className="type-stat tabular-nums">
           {formatCurrency(totalOut)}
         </span>
       </div>
@@ -68,17 +68,17 @@ export const AcrossAllThree: React.FC<AcrossAllThreeProps> = ({
             data-testid={`overview-pool-${tab}`}
             className="flex items-center gap-2.5 min-w-0 px-3 py-2 rounded-xl border border-[var(--surface-light)] text-start hover:bg-[var(--surface-light)]/40 transition-colors"
           >
-            <Icon size={16} className="shrink-0 text-[var(--primary)]" />
+            <Icon size={16} className="shrink-0 text-[var(--primary-text)]" />
             <span className="flex flex-col min-w-0">
-              <span className="text-[13px] font-mono font-bold">{formatCurrency(amount)}</span>
-              <span className="text-[11px] text-[var(--text-muted)] truncate">{label}</span>
+              <span className="text-sm tabular-nums font-bold">{formatCurrency(amount)}</span>
+              <span className="text-2xs text-[var(--text-muted)] truncate">{label}</span>
             </span>
           </button>
         ))}
       </div>
 
       {(pools.length > 1 || intoGoals > 0) && (
-        <p className="text-[11px] text-[var(--text-muted)] text-pretty">
+        <p className="text-2xs text-[var(--text-muted)] text-pretty">
           {pools.length > 1 && t("budget.overview.separatePools")}
           {intoGoals > 0 && (
             <span className="inline-flex items-center gap-1 ms-1">

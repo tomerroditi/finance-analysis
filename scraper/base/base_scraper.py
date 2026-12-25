@@ -17,6 +17,11 @@ logger = logging.getLogger(__name__)
 # as an OTP code. Kept in sync with ``ScraperAdapter.CANCEL``.
 OTP_CANCEL_SENTINEL = "cancel"
 
+# How long cleanup may take. The scrape's own time limit stops counting once
+# the data is in, so a browser that never closes would otherwise keep the
+# account locked until the app restarts.
+TERMINATE_TIMEOUT_SECONDS = 15
+
 
 class OtpCanceledError(Exception):
     """Raised when the user cancels the interactive OTP flow.
@@ -71,9 +76,6 @@ class ScraperOptions:
     # month; the current calendar month's purchases live in next month's
     # list. Upstream defaults this to 1 — 0 silently drops up to a month.
     future_months_to_scrape: int = 1
-    combine_installments: bool = False
-    store_failure_screenshot_path: Optional[str] = None
-    verbose: bool = False
 
 
 class BaseScraper(ABC):
@@ -123,11 +125,9 @@ class BaseScraper(ABC):
         try:
             await self.initialize()
         except ScraperError as e:
-            return self._phase_failure(
-                "initialize", e.error_type.value, e, terminate=False
-            )
+            return self._phase_failure("initialize", e.error_type.value, e)
         except Exception as e:
-            return self._phase_failure("initialize", "INIT_ERROR", e, terminate=False)
+            return self._phase_failure("initialize", "INIT_ERROR", e)
 
         self._emit_progress("logging in")
         try:
@@ -194,9 +194,17 @@ class BaseScraper(ABC):
         """
 
     async def _safe_terminate(self, success: bool) -> None:
-        """Call terminate with exception suppression."""
+        """Call terminate within its time limit, with exception suppression."""
         try:
-            await self.terminate(success)
+            await asyncio.wait_for(
+                self.terminate(success), TERMINATE_TIMEOUT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                "Cleanup for %s did not finish within %s seconds",
+                self.provider,
+                TERMINATE_TIMEOUT_SECONDS,
+            )
         except Exception as e:
             logger.warning(
                 "Error during terminate for %s: %s", self.provider, e
@@ -227,11 +235,7 @@ class BaseScraper(ABC):
             self.on_progress(message)
 
     def _phase_failure(
-        self,
-        phase: str,
-        error_type: str,
-        exc: BaseException,
-        terminate: bool = True,
+        self, phase: str, error_type: str, exc: BaseException
     ) -> ScrapingResult:
         """Log and build the ScrapingResult for a failed lifecycle phase.
 
@@ -245,16 +249,12 @@ class BaseScraper(ABC):
             Failure category for the record.
         exc : BaseException
             The exception that ended the phase.
-        terminate : bool, optional
-            Unused here; see :meth:`_phase_failure_async`, which awaits cleanup.
-            Present so both share one signature.
 
         Returns
         -------
         ScrapingResult
             A failed result carrying the category and a described exception.
         """
-        del terminate  # cleanup is the async variant's job
         detail = describe_exception(exc)
         logger.error(
             "%s failed for %s: [%s] %s", phase, self.provider, error_type, detail

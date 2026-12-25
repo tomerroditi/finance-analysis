@@ -2,6 +2,11 @@
 Tagging API routes.
 
 Provides endpoints for category and tag management.
+
+Names are the user's own text and may contain a slash, which a server decodes
+before matching the path. A route naming one thing therefore takes it as a
+``:path`` parameter; one naming two (a tag within a category) takes them
+outside the path, where they cannot be split in the wrong place.
 """
 
 from typing import Any
@@ -48,6 +53,8 @@ class CategoryRename(BaseModel):
 class TagRename(BaseModel):
     """Request body for renaming a tag."""
 
+    category: str
+    name: str
     new_name: str
 
 
@@ -90,19 +97,21 @@ def add_category(
     return {"status": "success"}
 
 
-@router.delete("/categories/{name}")
+@router.delete("/categories/{name:path}")
 def delete_category(name: str, db: Session = Depends(get_database)) -> dict[str, str]:
     """Delete a category and all its tags.
 
     Transactions that were assigned to this category or any of its tags
-    have their ``category`` and ``tag`` fields set to ``NULL`` in the DB.
+    have their ``category`` and ``tag`` fields set to ``NULL`` in the DB, and
+    its tagging and budget rules are deleted.
 
     Raises
     ------
     EntityNotFoundException
         404 if no such category exists.
     ValidationException
-        400 if the category is protected.
+        400 if the category is protected, or an investment or liability is
+        tracked by one of its tags.
     """
     CategoriesTagsService(db).delete_category(name)
     return {"status": "success"}
@@ -123,14 +132,14 @@ def create_tag(tag: TagCreate, db: Session = Depends(get_database)) -> dict[str,
     return {"status": "success"}
 
 
-@router.delete("/tags/{category}/{name}")
+@router.delete("/tags")
 def delete_tag(
     category: str, name: str, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Delete a tag from a category.
 
     Transactions tagged with this tag have their ``category`` and ``tag``
-    fields set to ``NULL`` in the DB.
+    fields set to ``NULL`` in the DB, and the tag leaves every budget rule.
 
     Raises
     ------
@@ -170,7 +179,7 @@ def relocate_tag(
     return {"status": "success"}
 
 
-@router.put("/categories/{name}")
+@router.put("/categories/{name:path}")
 def rename_category(
     name: str, data: CategoryRename, db: Session = Depends(get_database)
 ) -> dict[str, str]:
@@ -183,18 +192,18 @@ def rename_category(
     return {"status": "success"}
 
 
-@router.put("/tags/{category}/{name}")
-def rename_tag(
-    category: str, name: str, data: TagRename, db: Session = Depends(get_database)
-) -> dict[str, str]:
+@router.put("/tags")
+def rename_tag(data: TagRename, db: Session = Depends(get_database)) -> dict[str, str]:
     """Rename a tag and cascade the change across all tables.
 
     Investments and liabilities tracked by the tag follow it to the new name.
     """
-    success = CategoriesTagsService(db).rename_tag(category, name, data.new_name)
+    success = CategoriesTagsService(db).rename_tag(
+        data.category, data.name, data.new_name
+    )
     if not success:
         raise ValidationException(
-            f"Cannot rename tag '{name}'. It may be protected, not found, or '{data.new_name}' already exists in '{category}'."
+            f"Cannot rename tag '{data.name}'. It may be protected, not found, or '{data.new_name}' already exists in '{data.category}'."
         )
     return {"status": "success"}
 
@@ -205,7 +214,7 @@ def get_category_icons(db: Session = Depends(get_database)) -> dict[str, str]:
     return CategoriesTagsService(db).get_categories_icons()
 
 
-@router.put("/icons/{category}")
+@router.put("/icons/{category:path}")
 def update_category_icon(
     category: str, icon: str, db: Session = Depends(get_database)
 ) -> dict[str, str | bool]:

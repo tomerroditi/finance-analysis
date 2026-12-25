@@ -28,16 +28,12 @@ async function mockLastScrapes(
 ) {
   await page.route("**/scraping/last-scrapes", async (route) => {
     await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(
-        accounts.map((a) => ({
-          service: a.service ?? "banks",
-          provider: a.provider,
-          account_name: a.account_name,
-          last_scrape_date: a.last_scrape_date,
-        })),
-      ),
+      json: accounts.map((a) => ({
+        service: a.service ?? "banks",
+        provider: a.provider,
+        account_name: a.account_name,
+        last_scrape_date: a.last_scrape_date,
+      })),
     });
   });
 }
@@ -45,10 +41,6 @@ async function mockLastScrapes(
 const badgeOf = (page: Page) => page.getByRole("button", { name: /Show sync details/i });
 
 test.describe("Budget data freshness", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });

@@ -20,7 +20,7 @@ from backend.models.savings_goal import (
     SavingsGoal,
 )
 from backend.repositories.savings_goal_repository import SavingsGoalRepository
-from backend.services.savings_goals import DAYS_PER_MONTH, SavingsGoalService
+from backend.services.savings_goals import SavingsGoalService
 from tests.backend.unit.services.savings_goal_helpers import (
     add_txn,
     month_str,
@@ -28,24 +28,11 @@ from tests.backend.unit.services.savings_goal_helpers import (
 )
 
 
-def _months_until(target_date: str) -> int:
-    """Mirror the service's month-diff formula relative to today."""
-    today = pd.Timestamp.today().normalize()
-    target = pd.Timestamp(target_date)
-    return max(0, (target.year - today.year) * 12 + (target.month - today.month))
-
-
-def _runway_months_until(target_date: str) -> float:
-    """Mirror the service's day-based runway relative to today.
-
-    `months_remaining` (above) is a calendar-month difference that ignores
-    the day of month; `monthly_needed` is deliberately sized off the real
-    runway in days instead, so a goal due on the 1st two months out isn't
-    treated as two full months when only ~39 days remain.
-    """
-    today = pd.Timestamp.today().normalize()
-    target = pd.Timestamp(target_date)
-    return max(0, (target - today).days) / DAYS_PER_MONTH
+def _pin_today(monkeypatch, today: str) -> None:
+    """Make the target-date maths read ``today`` as the current day."""
+    monkeypatch.setattr(
+        pd.Timestamp, "today", classmethod(lambda cls, tz=None: pd.Timestamp(today))
+    )
 
 
 def _months_ahead(months: int) -> str:
@@ -124,6 +111,17 @@ class TestSavingsGoalServiceCrud:
         """A malformed start month is refused rather than silently ignored."""
         with pytest.raises(ValidationException):
             service.create(name="Vacation", target_amount=1000, start_month="nope")
+
+    @pytest.mark.parametrize("start_month", ["1026-12", "2101-01"])
+    def test_a_start_month_outside_the_calendar_is_refused(self, service, start_month):
+        """A mistyped year would stretch the month-by-month ledger over centuries."""
+        with pytest.raises(ValidationException):
+            service.create(name="Trip", target_amount=1000, start_month=start_month)
+        goal = _only(service.create(name="Trip", target_amount=1000))
+        with pytest.raises(ValidationException):
+            service.update(goal["id"], start_month=start_month)
+
+        assert _only(service.get_all())["start_month"] == goal["start_month"]
 
     def test_create_refuses_income_another_goal_already_claims(self, service):
         """One income can feed only one goal."""
@@ -250,6 +248,19 @@ class TestGoalLifecycle:
         assert all(e["source"] != ENTRY_CLOSE for e in reopened["entries"])
         assert service.get_free_cash()["free_cash"] == 700
 
+    def test_close_of_a_closed_goal_is_refused(self, db_session, service):
+        """A second close must not move the month the goal stopped claiming."""
+        created = _only(service.create(name="Vacation", target_amount=1000))
+        service.close(created["id"])
+        goal = db_session.get(SavingsGoal, created["id"])
+        goal.closed_month = "2024-03"
+        db_session.commit()
+
+        with pytest.raises(ValidationException):
+            service.close(created["id"])
+
+        assert _only(service.get_all())["closed_month"] == "2024-03"
+
     def test_close_missing_raises_not_found(self, service):
         """Closing an unknown goal surfaces a 404-mapped exception."""
         with pytest.raises(EntityNotFoundException):
@@ -319,6 +330,15 @@ class TestEntries:
         with pytest.raises(ValidationException):
             service.add_entry(goal["id"], 100, entry_date="tomorrow")
 
+    def test_a_date_outside_the_calendar_is_refused(self, service):
+        """A mistyped year is refused rather than stretching the ledger."""
+        goal = _only(service.create(name="Trip", target_amount=1000))
+
+        with pytest.raises(ValidationException):
+            service.add_entry(goal["id"], 100, entry_date="0026-12-21")
+
+        assert _only(service.get_all())["entries"] == []
+
     def test_closed_goal_takes_no_entries(self, service):
         """Money cannot move into or out of a closed goal."""
         goal = _only(service.create(name="Trip", target_amount=1000))
@@ -344,6 +364,71 @@ class TestEntries:
 
         assert after["available"] == 100
         assert [e["amount"] for e in after["entries"]] == [100]
+
+    def test_a_deposit_taken_out_again_cannot_be_undone(self, service):
+        """Undoing it alone would leave the goal holding less than nothing."""
+        goal = _only(service.create(name="Trip", target_amount=1000))
+        added = _only(service.add_entry(goal["id"], 100))
+        deposit = added["entries"][0]["id"]
+        service.add_entry(goal["id"], -80)
+
+        with pytest.raises(ValidationException, match="Undo that withdrawal first"):
+            service.delete_entry(deposit)
+
+        after = _only(service.get_all())
+        assert after["balance"] == 20
+        assert [e["amount"] for e in after["entries"]] == [-80, 100]
+
+    def test_undoing_the_withdrawal_first_frees_the_deposit(self, service):
+        """Following the message works: withdrawal, then deposit."""
+        goal = _only(service.create(name="Trip", target_amount=1000))
+        service.add_entry(goal["id"], 100)
+        withdrawn = _only(service.add_entry(goal["id"], -80))
+        withdrawal, deposit = (e["id"] for e in withdrawn["entries"])
+
+        assert _only(service.delete_entry(withdrawal))["balance"] == 100
+        assert _only(service.delete_entry(deposit))["balance"] == 0
+
+    def test_a_deposit_can_be_undone_while_other_money_covers_it(self, service):
+        """What is left still pays for the withdrawal, so the undo stands."""
+        goal = _only(
+            service.create(name="Trip", target_amount=1000, initial_amount=500)
+        )
+        added = _only(service.add_entry(goal["id"], 100))
+        deposit = next(e["id"] for e in added["entries"] if e["amount"] == 100)
+        service.add_entry(goal["id"], -80)
+
+        assert _only(service.delete_entry(deposit))["balance"] == 420
+
+    def test_a_goal_with_its_own_income_may_go_below_zero(self, service):
+        """Such a goal owes free cash until its income lands, as with its bills."""
+        goal = _only(
+            service.create(
+                name="Wedding",
+                target_amount=1000,
+                contribution_category="Other Income",
+            )
+        )
+        added = _only(service.add_entry(goal["id"], 100))
+        service.add_entry(goal["id"], -80)
+
+        after = _only(service.delete_entry(added["entries"][0]["id"]))
+
+        assert after["owed"] == 80
+
+    def test_a_closed_goals_entries_cannot_be_undone(self, service):
+        """Its money went back to free cash; reopening is what brings it back."""
+        goal = _only(
+            service.create(name="Trip", target_amount=1000, initial_amount=300)
+        )
+        service.close(goal["id"])
+
+        with pytest.raises(ValidationException, match="Reopen the goal"):
+            service.delete_entry(goal["entries"][0]["id"])
+
+        after = _only(service.get_all())
+        assert after["balance"] == 0
+        assert len(after["entries"]) == 2
 
     def test_delete_unknown_entry_raises_not_found(self, service):
         """Deleting an entry that does not exist surfaces a 404."""
@@ -526,17 +611,16 @@ class TestSavingsGoalEnrichment:
         assert after["remaining"] == 600
         assert after["progress_pct"] == 40.0
 
-    def test_future_target_date_sets_monthly_needed(self, service):
+    def test_future_target_date_sets_monthly_needed(self, service, monkeypatch):
         """A dated goal reports the contribution needed over its real runway."""
-        target_date = _months_ahead(5)
+        _pin_today(monkeypatch, "2026-03-15")
         goal = _only(
-            service.create(name="Trip", target_amount=1000, target_date=target_date)
+            service.create(name="Trip", target_amount=1000, target_date="2026-08-15")
         )
 
-        assert goal["months_remaining"] == _months_until(target_date)
-        assert goal["monthly_needed"] == pytest.approx(
-            round(1000 / _runway_months_until(target_date), 2)
-        )
+        assert goal["months_remaining"] == 5
+        # 153 days left, at 30.44 days a month.
+        assert goal["monthly_needed"] == pytest.approx(198.95)
 
     def test_past_target_date_needs_full_remaining_now(self, service):
         """An overdue goal asks for everything that is left, immediately."""
@@ -605,20 +689,30 @@ class TestSuggestedThisMonth:
 
         assert goal["suggested_this_month"] == 300
 
-    def test_target_date_drives_the_suggestion_without_a_monthly_amount(self, service):
-        """Remaining over the runway; funding part of it lowers it by as much."""
-        target_date = _months_ahead(5)
+    def test_older_deposits_leave_only_the_rest_to_suggest(self, service):
+        """Money put in long ago lowers what is left, not this month's amount."""
         goal = _only(
-            service.create(name="Trip", target_amount=1000, target_date=target_date)
+            service.create(name="Trip", target_amount=5000, monthly_amount=800)
         )
-        runway = _runway_months_until(target_date)
-        assert goal["suggested_this_month"] == pytest.approx(1000 / runway, abs=0.01)
+
+        after = _only(service.add_entry(goal["id"], 4800, entry_date="2020-01-01"))
+
+        assert after["suggested_this_month"] == 200
+
+    def test_target_date_drives_the_suggestion_without_a_monthly_amount(self, service):
+        """The date sizes the suggestion; funding part of it lowers it by as much."""
+        goal = _only(
+            service.create(
+                name="Trip", target_amount=1000, target_date=_months_ahead(5)
+            )
+        )
+        needed = goal["monthly_needed"]
+        assert needed > 50
+        assert goal["suggested_this_month"] == pytest.approx(needed, abs=0.01)
 
         after = _only(service.add_entry(goal["id"], 50))
 
-        assert after["suggested_this_month"] == pytest.approx(
-            1000 / runway - 50, abs=0.01
-        )
+        assert after["suggested_this_month"] == pytest.approx(needed - 50, abs=0.01)
 
     def test_no_monthly_amount_and_no_date_suggests_nothing(self, service):
         """Without a plan there is nothing to suggest."""
@@ -647,28 +741,15 @@ class TestRunwayUsesRealDays:
     def test_monthly_needed_accounts_for_partial_first_month(
         self, service, monkeypatch
     ):
-        """A goal due early next month asks for more than a naive month split.
-
-        Today is pinned mid-month: on the 1st, a target on the 1st two months
-        out is two whole months away, so there is no partial first month and
-        the runway is no shorter than the calendar-month count.
-        """
-        mid_month = pd.Timestamp.today().normalize().replace(day=15)
-        monkeypatch.setattr(
-            pd.Timestamp, "today", classmethod(lambda cls, tz=None: mid_month)
-        )
-        target_ts = (
-            pd.Timestamp.today().normalize() + pd.DateOffset(months=2)
-        ).replace(day=1)
-        target_date = target_ts.strftime("%Y-%m-%d")
+        """A goal due on the 1st two months out gets 47 days, not two whole months."""
+        _pin_today(monkeypatch, "2026-03-15")
         goal = _only(
-            service.create(name="Soon", target_amount=1000, target_date=target_date)
+            service.create(name="Soon", target_amount=1000, target_date="2026-05-01")
         )
 
-        runway = _runway_months_until(target_date)
-        assert goal["monthly_needed"] == pytest.approx(round(1000 / runway, 2))
-        # The calendar-month count would understate the required contribution.
-        assert goal["monthly_needed"] > 1000 / max(1, _months_until(target_date))
+        assert goal["months_remaining"] == 2
+        # Two calendar months would ask for only 500.
+        assert goal["monthly_needed"] == pytest.approx(647.66)
 
 
 class TestReadModels:

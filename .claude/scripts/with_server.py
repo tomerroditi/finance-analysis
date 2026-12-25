@@ -322,7 +322,7 @@ def make_log_file(port: int) -> "tuple[Path, IO]":
     fd, path_str = tempfile.mkstemp(prefix=f"with_server_port{port}_", suffix=".log")
     os.close(fd)
     path = Path(path_str)
-    handle = path.open("w", buffering=1)
+    handle = path.open("w", buffering=1, encoding="utf-8")
     return path, handle
 
 
@@ -343,7 +343,7 @@ def tail_log(path: Path, lines: int = 50) -> str:
         the file couldn't be read.
     """
     try:
-        content = path.read_text(errors="replace").splitlines()
+        content = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as exc:
         return f"(could not read log file {path}: {exc})"
     return "\n".join(content[-lines:]) if content else "(log file is empty)"
@@ -391,6 +391,16 @@ def terminate_server(process: subprocess.Popen, grace_seconds: float = 5.0) -> N
         )
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=grace_seconds)
+
+
+def resolve_argv(argv: list[str]) -> list[str]:
+    """Return ``argv`` with its program as the full path PATH leads to.
+
+    Windows starts a program without a shell only by its exact file name, so a
+    bare ``npm`` (really ``npm.cmd``) is not found. An unknown program is
+    left as it is, for the launch itself to report.
+    """
+    return [shutil.which(argv[0]) or argv[0], *argv[1:]] if argv else argv
 
 
 def main() -> None:
@@ -486,7 +496,7 @@ def main() -> None:
                 popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
 
             process = subprocess.Popen(
-                argv,
+                resolve_argv(argv),
                 cwd=cwd if cwd is None else os.path.abspath(cwd),
                 shell=False,
                 stdout=log_handle,
@@ -524,10 +534,10 @@ def main() -> None:
 
         # Run the command
         print(f"Running: {' '.join(args.command)}\n")
-        result = subprocess.run(args.command)
+        result = subprocess.run(resolve_argv(args.command))
         sys.exit(result.returncode)
 
-    except RuntimeError as exc:
+    except (RuntimeError, OSError) as exc:
         print(f"\nError: {exc}")
         if managed_servers:
             print("\nServer logs for debugging:")

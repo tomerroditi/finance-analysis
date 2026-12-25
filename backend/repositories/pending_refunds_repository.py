@@ -1,5 +1,7 @@
 """Pending refunds repository with SQLAlchemy ORM."""
 
+from collections.abc import Collection
+
 import pandas as pd
 from sqlalchemy import ColumnElement, Select, delete, select, update
 from sqlalchemy.orm import Session
@@ -77,14 +79,17 @@ class PendingRefundsRepository:
         self.db.refresh(pending)
         return pending
 
-    def get_all_pending_refunds(self, status: str | None = None) -> pd.DataFrame:
+    def get_all_pending_refunds(
+        self, status: str | Collection[str] | None = None
+    ) -> pd.DataFrame:
         """
         Get all pending refunds, optionally filtered by status.
 
         Parameters
         ----------
-        status : str, optional
-            Filter by status ('pending', 'partial', 'resolved', or 'closed').
+        status : str or collection of str, optional
+            Filter by status ('pending', 'partial', 'resolved', or 'closed'),
+            or by any of several.
 
         Returns
         -------
@@ -93,7 +98,8 @@ class PendingRefundsRepository:
         """
         stmt = select(PendingRefund)
         if status:
-            stmt = stmt.where(PendingRefund.status == status)
+            wanted = [status] if isinstance(status, str) else list(status)
+            stmt = stmt.where(PendingRefund.status.in_(wanted))
         return pd.read_sql(stmt, self.db.bind)
 
     def get_by_id(self, pending_id: int) -> PendingRefund | None:
@@ -349,7 +355,7 @@ class PendingRefundsRepository:
 
     def delete_for_transactions(
         self, source_tables: list[str], unique_ids: list[int]
-    ) -> None:
+    ) -> set[int]:
         """
         Purge every refund record tied to a deleted transaction.
 
@@ -368,10 +374,17 @@ class PendingRefundsRepository:
             store the service name rather than the table name.
         unique_ids : list[int]
             unique_ids of the deleted transactions.
+
+        Returns
+        -------
+        set[int]
+            Surviving pending refunds that lost a link, whose status no longer
+            reflects what came back.
         """
         if not unique_ids:
-            return
+            return set()
 
+        unfunded: set[int] = set()
         for chunk in chunked(unique_ids):
             self._purge_pending(
                 PendingRefund.source_type == "transaction",
@@ -380,19 +393,44 @@ class PendingRefundsRepository:
             )
 
             # A transaction may also have funded someone else's refund.
-            self.db.execute(
-                delete(RefundLink).where(
-                    RefundLink.refund_transaction_id.in_(chunk),
-                    RefundLink.refund_source.in_(source_tables),
-                )
+            funded = (
+                RefundLink.refund_transaction_id.in_(chunk),
+                RefundLink.refund_source.in_(source_tables),
             )
+            unfunded.update(
+                self.db.execute(
+                    select(RefundLink.pending_refund_id).where(*funded)
+                ).scalars()
+            )
+            self.db.execute(delete(RefundLink).where(*funded))
+        self.delete_leftover_dismissals(source_tables, unique_ids, commit=False)
+        self.db.commit()
+        return unfunded
+
+    def delete_leftover_dismissals(
+        self, source_tables: list[str], unique_ids: list[int], *, commit: bool = True
+    ) -> None:
+        """
+        Forget that the remainders of these transactions were dismissed.
+
+        Parameters
+        ----------
+        source_tables : list[str]
+            Every accepted spelling of the source table.
+        unique_ids : list[int]
+            unique_ids of the transactions.
+        commit : bool, optional
+            ``False`` leaves the deletes to the caller's own commit.
+        """
+        for chunk in chunked(unique_ids):
             self.db.execute(
                 delete(RefundLeftoverDismissal).where(
                     RefundLeftoverDismissal.refund_transaction_id.in_(chunk),
                     RefundLeftoverDismissal.refund_source.in_(source_tables),
                 )
             )
-        self.db.commit()
+        if commit:
+            self.db.commit()
 
     def delete_for_splits(self, split_ids: list[int]) -> None:
         """

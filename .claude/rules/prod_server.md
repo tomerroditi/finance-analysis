@@ -70,3 +70,10 @@ Auto-pull stands down while the main checkout has uncommitted changes or has div
 from its upstream; the server then stays on the old commit and says so once
 (`Auto-pull skipped: ...`). Work in a worktree, and when prod is behind, read that line
 in the output of the mode you found.
+
+The supervisor repairs two things by itself. `tailscale serve` ends whenever the
+Tailscale service restarts (its own update, for one), so the share is started again,
+at most once a minute. And `npm ci` runs before a build whenever
+`frontend/node_modules/.prod-lock-hash` does not match `package-lock.json` (the app's
+own version aside): an install cut short, or a lockfile pulled while prod was down,
+used to fail the first build and end the process.

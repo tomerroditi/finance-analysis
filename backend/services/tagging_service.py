@@ -27,6 +27,7 @@ from backend.repositories.transactions import (
     CreditCardRepository,
     TransactionsRepository,
 )
+from backend.utils import data_cache
 from backend.utils.db_path_cache import cache_key
 from backend.utils.text_utils import to_title_case
 
@@ -34,13 +35,23 @@ from backend.utils.text_utils import to_title_case
 # (see ``backend.utils.db_path_cache``).
 _categories_cache: dict[str, dict[str, list[str]]] = {}
 
+# Bumped whenever cached categories are dropped, so a read that began before a
+# write cannot publish the old list after it.
+_categories_generation = 0
+
 
 def _forget_categories(db_path: str | None) -> None:
     """Drop the cached categories of one database file, or of every file."""
+    global _categories_generation
+    _categories_generation += 1
     if db_path is None:
         _categories_cache.clear()
     else:
         _categories_cache.pop(db_path, None)
+    # A read that landed between the commit and this drop saw the new database
+    # version with the old categories. Retire that version too, or whatever
+    # the read left behind keeps being served as current.
+    data_cache.clear()
 
 
 database.register_path_cache(_forget_categories)
@@ -110,16 +121,18 @@ class CategoriesTagsService:
             Mapping of category name to list of tag names.
         """
         key = cache_key()
-        if key not in _categories_cache:
-            _categories_cache[key] = self.tagging_repo.get_categories()
+        categories = _categories_cache.get(key)
+        if categories is None:
+            generation = _categories_generation
+            categories = self.tagging_repo.get_categories()
+            if generation == _categories_generation:
+                _categories_cache[key] = categories
 
-        if copy:
-            return deepcopy(_categories_cache[key])
-        return _categories_cache[key]
+        return deepcopy(categories) if copy else categories
 
     def _invalidate_cache(self) -> None:
         """Clear the current context's cache entry and reload from the DB."""
-        _categories_cache.pop(cache_key(), None)
+        _forget_categories(cache_key())
         self.categories_and_tags = self.get_categories_and_tags()
 
     @staticmethod
@@ -240,8 +253,9 @@ class CategoriesTagsService:
 
         Protected categories (``PROTECTED_CATEGORIES``) cannot be deleted.
         All transactions and split transactions referencing this category
-        have their category set to ``NULL``. Associated tagging rules are
-        also deleted, and savings-goal rules on the category are cleared.
+        have their category set to ``NULL``. Associated tagging rules and
+        budget rules (a project on the category included) are deleted, and
+        savings-goal rules on the category are cleared.
 
         Parameters
         ----------
@@ -253,7 +267,8 @@ class CategoriesTagsService:
         EntityNotFoundException
             If no such category exists.
         ValidationException
-            If the category is protected. Nothing is touched when either is
+            If the category is protected, or an investment or liability is
+            tracked by one of its tags. Nothing is touched when either is
             raised.
         """
         if category not in self.categories_and_tags:
@@ -262,10 +277,13 @@ class CategoriesTagsService:
             raise ValidationException(
                 f"Category '{category}' is protected and cannot be deleted"
             )
+        for tag in self.categories_and_tags[category]:
+            self._ensure_no_holding(category, tag, "delete")
 
         self.transactions_repo.nullify_category(category)
         self.split_transactions_repo.nullify_category(category)
         self.tagging_rules_repo.delete_rules_by_category(category)
+        self.budget_repo.drop_category(category)
         self.savings_goal_repo.clear_category(category)
         self.tagging_repo.delete_category(category)
         self._invalidate_cache()
@@ -464,7 +482,7 @@ class CategoriesTagsService:
 
         Transactions and split transactions with the matching category/tag have
         both fields set to ``NULL``. Associated tagging rules are deleted, and
-        savings-goal rules drop the tag (a rule left with none is cleared).
+        budget and savings-goal rules drop the tag (one left with none goes).
 
         Parameters
         ----------
@@ -494,6 +512,7 @@ class CategoriesTagsService:
         self.transactions_repo.nullify_category_and_tag(category, tag)
         self.split_transactions_repo.nullify_category_and_tag(category, tag)
         self.tagging_rules_repo.delete_rules_by_category_and_tag(category, tag)
+        self.budget_repo.drop_tag(category, tag)
         self.savings_goal_repo.drop_tag(category, tag)
         self.tagging_repo.delete_tag(category, tag)
         self._invalidate_cache()
@@ -530,7 +549,7 @@ class CategoriesTagsService:
                 "Delete that record first, or rename the tag instead."
             )
 
-    def add_new_credit_card_tags(self) -> bool:
+    def add_new_credit_card_tags(self) -> None:
         """Add new credit card account tags to the ``Credit Cards`` category.
 
         Queries unique ``provider - account_name - account_number`` combinations
@@ -540,11 +559,6 @@ class CategoriesTagsService:
         ``"Isracard - Main - 1234"``) so a second discovery never adds a
         case-variant duplicate; ``auto_tag_credit_cards_bills`` matches them
         back to the raw rows case-insensitively.
-
-        Returns
-        -------
-        bool
-            Always ``True``.
         """
         cc_accounts = [
             to_title_case(account)
@@ -552,7 +566,6 @@ class CategoriesTagsService:
         ]
         if "Credit Cards" not in self.categories_and_tags:
             self.add_category("Credit Cards", cc_accounts)
-            return True
+            return
         for account in cc_accounts:
             self._add_tag_if_new("Credit Cards", account)
-        return True

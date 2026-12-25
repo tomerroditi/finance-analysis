@@ -70,10 +70,10 @@ class TestSavingsGoalContextCache:
     def test_services_share_one_scan(
         self, db_session, seed_base_transactions, monkeypatch
     ):
-        """The goal list, the yearly figure and a budget month reuse one build."""
+        """The goal list, the yearly growth and a budget month reuse one build."""
         calls = _count(monkeypatch, InputsMixin, "_compute_context")
 
-        SavingsGoalService(db_session).get_yearly_savings()
+        SavingsGoalService(db_session).get_yearly_growth()
         SavingsGoalService(db_session).get_all()
         MonthlyBudgetService(db_session).get_monthly_analysis(2024, 1)
 
@@ -84,10 +84,10 @@ class TestSavingsGoalContextCache:
     ):
         """Any write may change what the goals claim, so it discards the scan."""
         calls = _count(monkeypatch, InputsMixin, "_compute_context")
-        SavingsGoalService(db_session).get_yearly_savings()
+        SavingsGoalService(db_session).get_yearly_growth()
 
         _touch(db_session)
-        SavingsGoalService(db_session).get_yearly_savings()
+        SavingsGoalService(db_session).get_yearly_growth()
 
         assert len(calls) == 2
 
@@ -102,7 +102,7 @@ class TestSavingsGoalContextCache:
 
         reader = SavingsGoalService(db_session)
         reader.get_all()
-        reader.get_yearly_savings()
+        reader.get_yearly_growth()
         reader.get_free_cash()
         reader.get_timeline(months=None)
         reader.get_month(2024, 1)
@@ -318,6 +318,42 @@ class TestValuationInputsCache:
         assert (second["amount"] != 0.0).any()
 
 
+class TestNetWorthCache:
+    """The Net Worth card and the yearly growth share one reconstruction."""
+
+    def test_services_share_one_build(
+        self, db_session, seed_linked_investment, monkeypatch
+    ):
+        """Reading the series and the growth rebuilds net worth once."""
+        calls = _count(monkeypatch, AnalysisService, "_compute_net_worth_over_time")
+
+        AnalysisService(db_session).get_net_worth_over_time()
+        SavingsGoalService(db_session).get_yearly_growth()
+
+        assert len(calls) == 1
+
+    def test_a_commit_rebuilds_it(
+        self, db_session, seed_linked_investment, monkeypatch
+    ):
+        """Any write may move net worth, so it discards the series."""
+        calls = _count(monkeypatch, AnalysisService, "_compute_net_worth_over_time")
+        AnalysisService(db_session).get_net_worth_over_time()
+
+        _touch(db_session)
+        AnalysisService(db_session).get_net_worth_over_time()
+
+        assert len(calls) == 2
+
+    def test_callers_get_their_own_rows(self, db_session, seed_linked_investment):
+        """A caller rewriting its rows must not change the shared ones."""
+        first = AnalysisService(db_session).get_net_worth_over_time()
+        expected = copy.deepcopy(first)
+        first[-1]["net_worth"] = -1.0
+        first.pop(0)
+
+        assert AnalysisService(db_session).get_net_worth_over_time() == expected
+
+
 class TestMonthTotals:
     """The trend and the alerts sum rule spend without listing transactions."""
 
@@ -452,20 +488,3 @@ class TestReadsThatMightAutoFill:
 
         assert result["carried_from"] is None
         assert data_cache._write_counter == before
-
-
-class TestOrderedGoals:
-    """Goals come back in list order from one query."""
-
-    def test_goals_follow_priority_then_id(self, db_session):
-        """Priority orders the list; the id breaks ties."""
-        service = SavingsGoalService(db_session)
-        service.create(name="A", target_amount=100.0)
-        service.create(name="B", target_amount=100.0)
-        first, second = service.repo.get_all_ordered()
-        service.reorder([second.id, first.id])
-
-        names = [g.name for g in SavingsGoalService(db_session)._goals_in_order()]
-
-        assert names == ["B", "A"]
-

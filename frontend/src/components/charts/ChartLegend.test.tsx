@@ -28,6 +28,17 @@ describe("ChartLegend", () => {
     await vi.waitFor(() => expect(onToggle).toHaveBeenCalledWith("free_cash"));
   });
 
+  it("counts quick clicks on two series as one each", async () => {
+    const onToggle = vi.fn();
+    render(<ChartLegend payload={PAYLOAD} onToggle={onToggle} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Emergency Fund" }));
+    fireEvent.click(screen.getByRole("button", { name: "Free cash" }));
+
+    await vi.waitFor(() => expect(onToggle).toHaveBeenCalledTimes(2));
+    expect(onToggle.mock.calls).toEqual([["g1"], ["free_cash"]]);
+  });
+
   it("isolates on a double-click instead of toggling twice", async () => {
     const onToggle = vi.fn();
     const onIsolate = vi.fn();

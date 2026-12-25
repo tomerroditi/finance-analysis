@@ -96,4 +96,24 @@ test.describe("Demo Mode isolation", () => {
       await realContext.close();
     }
   });
+
+  test("a toggle in one tab moves the app's other tabs with it", async ({ context }) => {
+    // Every request reads the shared flag as it goes out, so a tab that kept
+    // showing the old mode would file the other database's answers under it.
+    const first = await context.newPage();
+    const second = await context.newPage();
+    await navigateTo(first, "/settings");
+    await navigateTo(second, "/settings");
+    const demoSwitch = (tab: typeof first) => tab.getByRole("switch", { name: "Demo Mode" });
+    await expect(demoSwitch(first)).not.toBeChecked();
+    await expect(demoSwitch(second)).not.toBeChecked();
+
+    await demoSwitch(second).click();
+    await expect(demoSwitch(second)).toBeChecked();
+    await expect(demoSwitch(first)).toBeChecked();
+
+    // The first tab now shows demo accounts, without a reload.
+    await first.locator('aside a[href="/data-sources"]').click();
+    await expect(first.getByTestId("select-source").first()).toBeVisible();
+  });
 });

@@ -85,10 +85,11 @@ def claim_order(rules: pd.DataFrame) -> list[int]:
     naming more, and all-tags goes last so it covers only what no sibling
     tag rule claimed. Ties keep the rules' own order.
     """
+    rule_tags = rules[TAGS].tolist()
 
     def priority(position: int) -> tuple[bool, int, int]:
         """Sort key: all-tags last, then fewer tags first, then position."""
-        tags = rules.iloc[position][TAGS]
+        tags = rule_tags[position]
         return is_all_tags(tags), len(tags), position
 
     return sorted(range(len(rules)), key=priority)
@@ -177,57 +178,102 @@ def assign_claims(
         return claims
 
     claims[BUDGET_YEAR], claims[BUDGET_MONTH] = budget_months(claims, overrides)
-    claims[CLAIM_KIND] = KIND_OTHER
-    claims[CLAIM_RULE_ID] = pd.array([pd.NA] * len(claims), dtype="Int64")
-    if rules.empty:
-        return claims
-
-    category = claims[TransactionsTableFields.CATEGORY.value]
-    unclaimed = pd.Series(True, index=claims.index)
-
-    projects = rules.loc[rules[PERIOD_TYPE] == PERIOD_PROJECT]
-    for name, project_rules in projects.groupby(CATEGORY, sort=False):
-        rows = unclaimed & (category == name)
-        claims.loc[rows, CLAIM_KIND] = KIND_PROJECT
-        per_tag = project_rules.loc[~project_rules[TAGS].apply(is_all_tags)]
-        _claim(claims, rows, per_tag, KIND_PROJECT)
-        unclaimed &= ~rows
-
-    yearly = rules.loc[rules[PERIOD_TYPE] == PERIOD_YEARLY]
-    for year, year_rules in yearly.groupby(YEAR, sort=False):
-        rows = unclaimed & (claims[BUDGET_YEAR] == year)
-        unclaimed &= ~_claim(claims, rows, year_rules, KIND_YEARLY)
-
-    monthly = rules.loc[
-        (rules[PERIOD_TYPE] == PERIOD_MONTHLY) & (rules[CATEGORY] != TOTAL_BUDGET)
-    ]
-    for (year, month), month_rules in monthly.groupby([YEAR, MONTH], sort=False):
-        rows = (
-            unclaimed & (claims[BUDGET_YEAR] == year) & (claims[BUDGET_MONTH] == month)
+    # What claims a row depends only on its category, tag and budget month, and
+    # a long history repeats few of those. Resolving each distinct combination
+    # once keeps the cost from growing as rows x rules: comparing whole columns
+    # per rule took seconds on a decade of rules.
+    # A missing value factorizes to -1, a code no rule's category or tag has.
+    category_codes, categories = pd.factorize(
+        claims[TransactionsTableFields.CATEGORY.value]
+    )
+    tag_codes, tags = pd.factorize(claims[TransactionsTableFields.TAG.value])
+    combinations = pd.MultiIndex.from_arrays(
+        [category_codes, tag_codes, claims[BUDGET_YEAR], claims[BUDGET_MONTH]]
+    )
+    row_combination, distinct = combinations.factorize()
+    claimants = _Claimants(rules)
+    kinds: list[str] = []
+    rule_ids: list[Any] = []
+    for category_code, tag_code, year, month in distinct:
+        kind, rule_id = claimants.owner(
+            categories[category_code] if category_code >= 0 else None,
+            tags[tag_code] if tag_code >= 0 else None,
+            year,
+            month,
         )
-        unclaimed &= ~_claim(claims, rows, month_rules, KIND_MONTHLY)
-
+        kinds.append(kind)
+        rule_ids.append(pd.NA if rule_id is None else rule_id)
+    claims[CLAIM_KIND] = pd.array(kinds, dtype="str").take(row_combination)
+    claims[CLAIM_RULE_ID] = pd.array(rule_ids, dtype="Int64").take(row_combination)
     return claims
 
 
-def _claim(
-    claims: pd.DataFrame, candidates: pd.Series, rules: pd.DataFrame, kind: str
-) -> pd.Series:
-    """Let ``rules`` claim ``candidates`` most-specific first; return what they took."""
-    category = claims[TransactionsTableFields.CATEGORY.value]
-    tag = claims[TransactionsTableFields.TAG.value]
-    remaining = candidates.copy()
-    for position in claim_order(rules):
-        rule = rules.iloc[position]
-        matched = remaining & (category == rule[CATEGORY])
-        if not is_all_tags(rule[TAGS]):
-            matched &= tag.isin(rule[TAGS])
-        if not matched.any():
-            continue
-        claims.loc[matched, CLAIM_KIND] = kind
-        claims.loc[matched, CLAIM_RULE_ID] = int(rule[ID])
-        remaining &= ~matched
-    return candidates & ~remaining
+class _Claimants:
+    """Every rule that can claim a row, looked up by what it claims.
+
+    Each list holds one category's rules in claiming order (see
+    :func:`claim_order`), as ``(tags, rule_id)`` with ``tags`` ``None`` for an
+    all-tags rule.
+
+    Parameters
+    ----------
+    rules : pd.DataFrame
+        Every budget rule, ``tags`` parsed into lists.
+    """
+
+    def __init__(self, rules: pd.DataFrame) -> None:
+        self._projects: dict[str, list[tuple[frozenset[str] | None, int]]] = {}
+        self._pools: dict[tuple[Any, ...], list[tuple[frozenset[str] | None, int]]] = {}
+        if rules.empty:
+            return
+        columns = [ID, CATEGORY, TAGS, PERIOD_TYPE, YEAR, MONTH]
+        records = list(zip(*(rules[c].tolist() for c in columns), strict=True))
+        for position in claim_order(rules):
+            rule_id, category, tags, period, year, month = records[position]
+            if pd.isna(category):
+                continue
+            all_tags = is_all_tags(tags)
+            entry = (None if all_tags else frozenset(tags), int(rule_id))
+            if period == PERIOD_PROJECT:
+                per_tag = self._projects.setdefault(category, [])
+                # The all-tags anchor is the project's total, never a claimant.
+                if not all_tags:
+                    per_tag.append(entry)
+            elif period == PERIOD_YEARLY and pd.notna(year):
+                self._pools.setdefault((category, int(year)), []).append(entry)
+            elif (
+                period == PERIOD_MONTHLY
+                and category != TOTAL_BUDGET
+                and pd.notna(year)
+                and pd.notna(month)
+            ):
+                key = (category, int(year), int(month))
+                self._pools.setdefault(key, []).append(entry)
+
+    def owner(
+        self, category: str | None, tag: str | None, year: int, month: int
+    ) -> tuple[str, int | None]:
+        """Return the kind and rule id that own a row with these values."""
+        if category in self._projects:
+            return KIND_PROJECT, self._first(self._projects[category], tag)
+        for kind, key in (
+            (KIND_YEARLY, (category, year)),
+            (KIND_MONTHLY, (category, year, month)),
+        ):
+            rule_id = self._first(self._pools.get(key, []), tag)
+            if rule_id is not None:
+                return kind, rule_id
+        return KIND_OTHER, None
+
+    @staticmethod
+    def _first(
+        claimants: list[tuple[frozenset[str] | None, int]], tag: str | None
+    ) -> int | None:
+        """Return the first rule that covers ``tag``, or ``None``."""
+        for tags, rule_id in claimants:
+            if tags is None or tag in tags:
+                return rule_id
+        return None
 
 
 def in_budget_month(claims: pd.DataFrame, year: int, month: int) -> pd.DataFrame:
@@ -284,4 +330,6 @@ def transaction_records(rows: pd.DataFrame) -> list[dict[str, Any]]:
     date = TransactionsTableFields.DATE.value
     if date in listed.columns:
         listed[date] = pd.to_datetime(listed[date]).dt.strftime("%Y-%m-%d")
+    # Cast first: ``where`` alone keeps NaN in a numeric column.
+    listed = listed.astype(object).where(listed.notna(), None)
     return listed.to_dict(orient="records")

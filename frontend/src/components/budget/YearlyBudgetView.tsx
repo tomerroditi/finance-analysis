@@ -2,16 +2,11 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Archive, X, Plus } from "lucide-react";
-import {
-  budgetApi,
-  pendingRefundsApi,
-  type PendingRefund,
-  type RefundLink,
-  type YearlyAnalysis,
-} from "../../services/api";
+import { budgetApi, type YearlyAnalysis } from "../../services/api";
 import { YearlyRuleModal } from "../modals/YearlyRuleModal";
 import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 import { useConfirm, useNotify } from "../../context/DialogContext";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useYearlyRuleMutations } from "./useYearlyRuleMutations";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
@@ -24,6 +19,8 @@ import { isAllTagsRule } from "../../utils/budgetRules";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatMonthCompact } from "../../utils/dateFormatting";
 import { bucketByMonth, monthKeysOfYear } from "../../utils/budgetTrends";
+import { EmptyState } from "../common/EmptyState";
+import { LoadError } from "../common/LoadError";
 
 const MONTHS_IN_YEAR = 12;
 
@@ -42,11 +39,17 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
   const notify = useNotify();
   const qk = useQueryKeys();
   const currentYear = new Date().getFullYear();
-  const [year, setYear] = useState(initialYear ?? currentYear);
+  // Only a year the user stepped to is kept with the entry, so a refresh after
+  // New Year opens on the new one.
+  const [chosenYear, setYear] = useEntryState<number | null>("budget.year", null);
+  const year = chosenYear ?? initialYear ?? currentYear;
   const [modalOpen, setModalOpen] = useState(false);
   const [editRule, setEditRule] = useState<YearlyAnalysis["rules"][number]["rule"] | null>(null);
   const [alertDismissed, setAlertDismissed] = useState(false);
-  const [expandedRuleId, setExpandedRuleId] = useState<number | null>(null);
+  const [expandedRuleId, setExpandedRuleId] = useEntryState<number | null>(
+    "budget.expandedYearlyRule",
+    null,
+  );
 
   useEffect(() => {
     // Reset the dismissed-alert flag when the selected year changes so a
@@ -58,43 +61,10 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
     setAlertDismissed(false);
   }, [year]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });
-
-  // Refund badges for the transactions a rule expands to show — fetched
-  // once a rule is opened. Shares its cache entry with the monthly and
-  // project views, so opening the tab after either of them costs no request.
-  const { data: pendingRefunds } = useQuery({
-    queryKey: qk.pendingRefunds.all(),
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-    enabled: expandedRuleId !== null,
-  });
-
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      map.set(`${pr.source_table}_${pr.source_id}`, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  const refundLinksMap = useMemo(() => {
-    const map = new Map<string, RefundLink[]>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      pr.links?.forEach((link: RefundLink) => {
-        const key = `${link.refund_source}_${link.refund_transaction_id}`;
-        const existing = map.get(key);
-        if (existing) {
-          existing.push(link);
-        } else {
-          map.set(key, [link]);
-        }
-      });
-    });
-    return map;
-  }, [pendingRefunds]);
 
   const { deleteMutation, closedMutation } = useYearlyRuleMutations(year, (kind) =>
     notify.error(t(kind === "closed" ? "budget.yearly.closeFailed" : "budget.yearly.deleteFailed")),
@@ -165,7 +135,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
           key: "spent",
           label: t("budget.yearly.spentYtd"),
           value: (
-            <span className="text-lg md:text-xl font-bold" dir="ltr">
+            <span className="type-stat" dir="ltr">
               {formatCurrency(summary.total_spent)}
             </span>
           ),
@@ -175,33 +145,33 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
           label: t("budget.yearly.health"),
           value: (
             <span className="flex items-baseline gap-1 flex-wrap">
-              <span className="text-lg md:text-xl font-bold text-emerald-400">
+              <span className="type-stat text-emerald-400">
                 {summary.on_track}
               </span>
-              <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+              <span className="text-xs text-[var(--text-muted)]">
                 {t("budget.onTrackLabel")}
               </span>
               {summary.over > 0 && (
                 <>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">·</span>
-                  <span className="text-lg md:text-xl font-bold text-rose-400">
+                  <span className="text-xs text-[var(--text-muted)]">·</span>
+                  <span className="type-stat text-rose-400">
                     {summary.over}
                   </span>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+                  <span className="text-xs text-[var(--text-muted)]">
                     {t("budget.overBudgetLabel")}
                   </span>
                 </>
               )}
               {summary.closed > 0 && (
                 <>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">·</span>
+                  <span className="text-xs text-[var(--text-muted)]">·</span>
                   <span
-                    className="text-lg md:text-xl font-bold text-[var(--text-muted)]"
+                    className="type-stat text-[var(--text-muted)]"
                     data-testid="yearly-closed-count"
                   >
                     {summary.closed}
                   </span>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+                  <span className="text-xs text-[var(--text-muted)]">
                     {t("budget.yearly.closedLabel")}
                   </span>
                 </>
@@ -214,10 +184,10 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
           label: t("budget.yearly.pace"),
           value: (
             <span className="block">
-              <span className="text-lg md:text-xl font-bold" dir="ltr">
+              <span className="type-stat" dir="ltr">
                 {Math.round(paceRatio * 100)}%
               </span>
-              <span className="block text-[10px] sm:text-xs text-[var(--text-muted)] truncate">
+              <span className="block text-xs text-[var(--text-muted)] truncate">
                 {t("budget.yearly.monthsElapsed", {
                   elapsed: elapsedMonths,
                   total: MONTHS_IN_YEAR,
@@ -229,17 +199,19 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
       ]
     : [];
 
+  const openNewRule = () => {
+    setEditRule(null);
+    setModalOpen(true);
+  };
+
   return (
     <div className="space-y-1.5">
       <BudgetCommandBar
         tabs={tabs}
         actions={
           <button
-            onClick={() => {
-              setEditRule(null);
-              setModalOpen(true);
-            }}
-            className={`inline-flex items-center justify-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+            onClick={openNewRule}
+            className={`inline-flex items-center justify-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
           >
             <Plus size={18} className="shrink-0" />
             {t("budget.yearly.addRule")}
@@ -249,8 +221,8 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
         <PeriodNav
           label={year}
           isCurrent={year === currentYear}
-          onPrev={() => setYear((y) => y - 1)}
-          onNext={() => setYear((y) => y + 1)}
+          onPrev={() => setYear(year - 1)}
+          onNext={() => setYear(year + 1)}
           onToday={() => setYear(currentYear)}
           todayTitle={t("budget.yearly.currentYear")}
           ltr
@@ -294,8 +266,14 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
 
       {isLoading ? (
         <p className="text-[var(--text-muted)] text-sm py-8 text-center">{t("common.loading")}</p>
+      ) : isLoadingError ? (
+        <LoadError onRetry={refetch} />
       ) : rules.length === 0 ? (
-        <p className="text-[var(--text-muted)] text-sm py-8 text-center">{t("budget.yearly.empty")}</p>
+        <EmptyState
+          title={t("budget.yearly.emptyTitle")}
+          description={t("budget.yearly.emptyHint")}
+          cta={{ label: t("budget.yearly.addRule"), onClick: openNewRule }}
+        />
       ) : (
         <div className="w-full space-y-1.5">
             {rules.map((entry) => {
@@ -314,7 +292,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
                     entry.closed ? (
                       <span
                         data-testid="yearly-closed-badge"
-                        className="inline-flex items-center gap-1 shrink-0 rounded-full bg-[var(--surface-light)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]"
+                        className="inline-flex items-center gap-1 shrink-0 rounded-full bg-[var(--surface-light)] px-1.5 py-0.5 text-2xs text-[var(--text-muted)]"
                       >
                         <Archive size={10} className="shrink-0" />
                         {t("budget.yearly.closedBadge")}
@@ -327,7 +305,6 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
                   }
                   trend={
                     <RuleSparkline
-                      variant="burn"
                       series={seriesByRule.get(rule.id) ?? []}
                       labels={monthLabels}
                       budget={rule.amount}
@@ -411,8 +388,6 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
                     <TransactionCollapsibleList
                       transactions={entry.data}
                       isOpen
-                      pendingRefundsMap={pendingRefundsMap}
-                      refundLinksMap={refundLinksMap}
                     />
                   </div>
                 </BudgetLedgerRow>

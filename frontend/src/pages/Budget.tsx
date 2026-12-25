@@ -53,7 +53,6 @@ export const Budget: React.FC = () => {
     if (params.month !== undefined) search.month = String(params.month);
     if (params.project) search.project = params.project;
     setSearchParams(search);
-    window.scrollTo({ top: 0 });
   };
 
   // `shrink-0` + `whitespace-nowrap`: on mobile the tabs keep their natural
@@ -62,7 +61,7 @@ export const Budget: React.FC = () => {
   const tabClass = (tab: BudgetTabId) =>
     `shrink-0 whitespace-nowrap flex items-center justify-center gap-1.5 px-2.5 md:px-3.5 rounded-lg font-bold text-xs md:text-sm transition-all ${
       activeTab === tab
-        ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+        ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
         : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
     }`;
 
@@ -104,7 +103,7 @@ export const Budget: React.FC = () => {
   );
 
   return (
-    <div data-testid="budget-page" className="w-full animate-in fade-in duration-500">
+    <div data-testid="budget-page" className="w-full">
       <div className="min-h-[600px]">
         {activeTab === "overview" && (
           <OverviewBudgetView

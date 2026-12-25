@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
 import { renderWithProviders } from "../../test-utils";
@@ -7,13 +8,13 @@ import { server } from "../../mocks/server";
 import { TransactionFormModal } from "./TransactionFormModal";
 
 describe("TransactionFormModal amount field", () => {
-  let posts: number;
+  let posts: unknown[];
 
   beforeEach(() => {
-    posts = 0;
+    posts = [];
     server.use(
-      http.post("/api/transactions/", async () => {
-        posts += 1;
+      http.post("/api/transactions/", async ({ request }) => {
+        posts.push(await request.json());
         return HttpResponse.json({ status: "ok" });
       }),
     );
@@ -51,8 +52,34 @@ describe("TransactionFormModal amount field", () => {
     await waitFor(() =>
       expect(screen.getByText(/valid amount/i)).toBeInTheDocument(),
     );
-    expect(posts).toBe(0);
+    expect(posts).toEqual([]);
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("keeps what is typed while a new category is being saved", async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post("/api/tagging/categories", async () => {
+        await held;
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+    const user = userEvent.setup();
+    const { amountInput } = renderCreate();
+    await user.click(screen.getByRole("button", { name: /^Category/ }));
+    await user.click(await screen.findByRole("button", { name: "Create new" }));
+    await user.type(screen.getByPlaceholderText("Enter name..."), "Hobbies{Enter}");
+
+    fireEvent.change(amountInput, { target: { value: "42.5" } });
+    answer();
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Category/ })).toHaveTextContent("Hobbies"),
+    );
+    expect(amountInput).toHaveValue(42.5);
   });
 
   it("posts a valid amount as a negative expense", async () => {
@@ -61,6 +88,6 @@ describe("TransactionFormModal amount field", () => {
     fireEvent.submit(amountInput.closest("form")!);
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
-    expect(posts).toBe(1);
+    expect(posts).toEqual([expect.objectContaining({ amount: -42.5, service: "cash" })]);
   });
 });

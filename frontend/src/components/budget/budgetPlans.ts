@@ -82,7 +82,9 @@ export function yearlyRulePlan(year: number): RefreshPlan {
 }
 
 /**
- * A project write: its status and details first.
+ * A project write: its status and details first. A deleted project has no
+ * details left to read, so its delete passes no name: it is still on screen
+ * when `first` is refetched, and asking for it again can only answer 404.
  *
  * `structure` — a project created or deleted — claims or frees a whole
  * category, which moves its spend in or out of every analytics read that
@@ -96,7 +98,7 @@ export function projectPlan(
   kind: "structure" | "edit",
 ): RefreshPlan {
   return {
-    first: [PROJECTS_STATUS, name ? ["budget", "project-details", name] : ["budget", "project-details"]],
+    first: name ? [PROJECTS_STATUS, ["budget", "project-details", name]] : [PROJECTS_STATUS],
     skip: [
       ...staticExcept(ONBOARDING, CATEGORY_CONFLICTS, AVAILABLE_PROJECTS, PROJECTS, PROJECTS_STATUS),
       ...LEDGER_FAMILIES,

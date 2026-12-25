@@ -1,21 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
-
-/**
- * Escape a string for safe use inside a RegExp constructor.
- */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * `page.request` is Playwright's own HTTP client for the page's context —
- * it does not run the app's JS, so the axios interceptor that attaches
- * `X-FAD-Demo` from localStorage never runs for it. Every direct backend
- * check below must therefore declare the header itself to read the same
- * database the UI (seeded via `enableDemoMode(page)`) is showing.
- */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+import { DEMO_HEADERS, enableDemoMode, escapeRegExp, navigateTo, resetDemoData } from "./helpers";
 
 interface BudgetRuleRecord {
   id: number;
@@ -36,10 +20,6 @@ function ruleRow(page: Page, name: string) {
 }
 
 test.describe("Yearly budget", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -77,7 +57,7 @@ test.describe("Yearly budget", () => {
     ]);
     expect(rulesRes.ok()).toBeTruthy();
     expect(categoriesRes.ok()).toBeTruthy();
-    expect(spendRes.ok()).toBeTruthy();
+    expect(spendRes.ok(), `${spendRes.status()} ${await spendRes.text()}`).toBeTruthy();
     const allRules: BudgetRuleRecord[] = await rulesRes.json();
     const categoriesMap: Record<string, string[]> = await categoriesRes.json();
 
@@ -147,7 +127,8 @@ test.describe("Yearly budget", () => {
       1,
     );
 
-    await page.getByRole("button", { name: /add yearly rule/i }).click();
+    // An empty year offers the same button again under "No yearly rules yet".
+    await page.getByRole("button", { name: /add yearly rule/i }).last().click();
     const addDialog = page.getByRole("dialog", { name: /add yearly rule/i });
     await expect(addDialog).toBeVisible();
 

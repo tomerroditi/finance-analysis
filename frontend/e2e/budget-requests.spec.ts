@@ -1,5 +1,5 @@
-import { test, expect, request, type Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { test, expect, type Page } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * What the budget screens ask the server for.
@@ -61,7 +61,7 @@ test.describe("budget requests", () => {
     expect(alerts.filter((url) => !url.includes("/alerts/current"))).toEqual([]);
 
     // --- the month's list is the union of the rules' rows --------------------
-    const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
+    const ctx = await demoApi();
     const res = await ctx.get(
       `${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`,
     );

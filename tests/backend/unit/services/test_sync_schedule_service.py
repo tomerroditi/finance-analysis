@@ -5,7 +5,6 @@ from datetime import datetime
 import pytest
 
 from backend.models.scraping import ScrapingHistory
-from backend.services import sync_schedule_service as sss
 from backend.services.credentials_service import CredentialsService
 from backend.services.sync_schedule_service import (
     DEFAULT_HOUR,
@@ -101,6 +100,8 @@ class TestSyncScheduleService:
         entry = service.update_schedule("banks", "hapoalim", "Main", 1, 20)
         assert entry["interval_days"] == 1 and entry["hour"] == 20
         assert entry["is_default"] is False
+        longest = service.update_schedule("banks", "hapoalim", "Main", 90, 9)
+        assert longest["interval_days"] == 90
         with pytest.raises(ValidationException):
             service.update_schedule("banks", "hapoalim", "Main", 91, 9)
         with pytest.raises(ValidationException):
@@ -122,6 +123,15 @@ class TestSyncScheduleService:
         service.update_schedule("banks", "hapoalim", "Main", 0, 9)
         assert service.due_accounts(NOW) == []
 
+    def test_account_that_asks_at_sync_is_never_due(self, db_session, monkeypatch):
+        """Nobody is there to type its password, so it plans no automatic sync."""
+        asking = {**ACCOUNTS[0], "ask_at_sync": [{"name": "password", "required": True}]}
+        monkeypatch.setattr(CredentialsService, "get_accounts_list", lambda self: [asking])
+        _history(db_session, "hapoalim", "Main", datetime(2026, 12, 1, 9), "success")
+        service = SyncScheduleService(db_session)
+        assert service.list_schedules(NOW)[0]["next_run"] is None
+        assert service.due_accounts(NOW) == []
+
     def test_live_scrape_is_not_due(self, db_session, accounts):
         """An account already syncing is skipped until its run is stale."""
         _history(db_session, "hapoalim", "Main", datetime(2026, 12, 1, 9), "success")
@@ -134,4 +144,3 @@ class TestSyncScheduleService:
         service = SyncScheduleService(db_session)
         assert service.list_schedules(NOW) == []
         assert service.due_accounts(NOW) == []
-        assert sss.MAX_INTERVAL_DAYS == 90

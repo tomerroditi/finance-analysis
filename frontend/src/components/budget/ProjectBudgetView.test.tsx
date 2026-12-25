@@ -1,13 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test-utils";
 import { ProjectBudgetView } from "./ProjectBudgetView";
-import {
-  budgetApi,
-  pendingRefundsApi,
-  type PendingRefund,
-  type ProjectStatus,
-} from "../../services/api";
+import { budgetApi, type ProjectStatus } from "../../services/api";
 import type * as ApiModule from "../../services/api";
 
 /**
@@ -28,10 +24,7 @@ vi.mock("../../services/api", async (importOriginal) => {
       ...actual.budgetApi,
       getProjectsStatus: vi.fn(),
       getProjectDetails: vi.fn(),
-    },
-    pendingRefundsApi: {
-      ...actual.pendingRefundsApi,
-      getAll: vi.fn(),
+      deleteProject: vi.fn(),
     },
   };
 });
@@ -58,17 +51,14 @@ async function selectedProject() {
   return vi.mocked(budgetApi.getProjectDetails).mock.calls[0][0];
 }
 
-describe("ProjectBudgetView auto-selection", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(pendingRefundsApi.getAll).mockResolvedValue({
-      data: [] as PendingRefund[],
-    } as Awaited<ReturnType<typeof pendingRefundsApi.getAll>>);
-    vi.mocked(budgetApi.getProjectDetails).mockResolvedValue({
-      data: { name: "", rules: [], total_spent: 0 },
-    } as Awaited<ReturnType<typeof budgetApi.getProjectDetails>>);
-  });
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(budgetApi.getProjectDetails).mockResolvedValue({
+    data: { name: "", rules: [], total_spent: 0 },
+  } as Awaited<ReturnType<typeof budgetApi.getProjectDetails>>);
+});
 
+describe("ProjectBudgetView auto-selection", () => {
   it("skips a closed project for the first one still running", async () => {
     renderWithProjects([
       { name: "Home Renovation", closed: true },
@@ -107,5 +97,30 @@ describe("ProjectBudgetView auto-selection", () => {
     );
 
     expect(await selectedProject()).toBe("Home Renovation");
+  });
+});
+
+describe("ProjectBudgetView after a delete", () => {
+  it("opens the next project instead of asking for the deleted one again", async () => {
+    vi.mocked(budgetApi.deleteProject).mockResolvedValue(
+      {} as Awaited<ReturnType<typeof budgetApi.deleteProject>>,
+    );
+    renderWithProjects([
+      { name: "Home Renovation", closed: false },
+      { name: "Our Wedding", closed: false },
+    ]);
+    expect(await selectedProject()).toBe("Home Renovation");
+    vi.mocked(budgetApi.getProjectDetails).mockClear();
+
+    await userEvent.click(screen.getByTestId("project-delete"));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    // The project list the server last sent still names the deleted project.
+    expect(await selectedProject()).toBe("Our Wedding");
+    expect(
+      vi.mocked(budgetApi.getProjectDetails).mock.calls.map(([name]) => name),
+    ).not.toContain("Home Renovation");
+    expect(screen.getByTestId("project-picker")).toHaveTextContent("Our Wedding");
   });
 });

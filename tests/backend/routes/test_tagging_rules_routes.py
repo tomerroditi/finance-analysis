@@ -8,6 +8,7 @@ import backend.services.tagging_service as ts
 from backend.errors import BadRequestException, EntityNotFoundException
 from backend.models.category import Category
 from backend.models.tagging_rules import TaggingRule
+from backend.models.transaction import CreditCardTransaction
 
 
 @pytest.fixture(autouse=True)
@@ -359,7 +360,6 @@ class TestApplySingleRuleOverwrite:
         Without the flag the same call is a no-op, which is what makes the
         two requests worth asserting back to back.
         """
-        from backend.models.transaction import CreditCardTransaction
         from sqlalchemy import select
 
         row = db_session.execute(
@@ -482,13 +482,24 @@ class TestPreviewLimitBounds:
         )
         assert response.status_code == 422
 
-    def test_omitted_limit_defaults_to_bounded_value(
-        self, test_client, seed_untagged_transactions
-    ):
-        """POST /rules/preview without a limit uses the bounded default."""
+    def test_omitted_limit_defaults_to_bounded_value(self, test_client, db_session):
+        """POST /rules/preview without a limit stops at the default of 100."""
+        db_session.add_all(
+            CreditCardTransaction(
+                id=f"cc_{i}",
+                date="2024-01-07",
+                provider="isracard",
+                account_name="Main Card",
+                description="Coffee",
+                amount=-1.0,
+                source="credit_card_transactions",
+            )
+            for i in range(101)
+        )
+        db_session.commit()
         response = test_client.post(
             "/api/tagging-rules/rules/preview",
             json={"conditions": self._conditions()},
         )
         assert response.status_code == 200
-        assert response.json()["count"] <= 100
+        assert response.json()["count"] == 100

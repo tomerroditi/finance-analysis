@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { TrendingUp, TrendingDown, Scale, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { TrendingUp, TrendingDown, Scale, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { analyticsApi, type RefundMode } from "../../services/api";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
 import { useTranslation } from "react-i18next";
-import { formatCurrency, formatChange, formatCompactCurrency } from "../../utils/numberFormatting";
+import { formatCurrency, formatChange } from "../../utils/numberFormatting";
 import { CHART_COLORS, isTouchDevice } from "../../utils/chartStyle";
 import {
   allTimeKpi,
   barCap,
   formatPeriodLabel,
+  meterShare,
   sliceWindow,
   splitPeriod,
   toAllComposition,
@@ -30,6 +31,7 @@ import {
 } from "./incomeExpensesScope";
 import { IncomeExpensesDonut } from "./IncomeExpensesDonut";
 import { IncomeExpensesFocus } from "./IncomeExpensesFocus";
+import { LoadError } from "../common/LoadError";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import {
   byOriginalTag,
@@ -116,18 +118,30 @@ const DEFAULT_VISIBLE_PERIODS = 12;
 const LEDGER_COLUMNS = "max-content 1fr 1fr max-content";
 
 /**
- * What one KPI summary card shows: a headline figure with its caption, up to
- * two secondary figures, and the baseline its trend chip measures against.
+ * What one KPI summary card shows: a headline figure with its caption, and up
+ * to two secondary figures.
  * Both scopes fill the same shape — monthly with rolling averages, yearly
  * with per-year totals.
  */
 type KpiSummary = {
-  primary: number;
+  /** `null` while the figure is not known: its read is out, or failed. */
+  primary: number | null;
   primaryLabel: string;
-  stats: { label: string; value: number }[];
-  trendBaseline: number;
-  trendTitle: string;
+  stats: { label: string; value: number | null }[];
 };
+
+/** The same card with every figure blanked: a read not in hand is not a zero. */
+function unread(summary: KpiSummary): KpiSummary {
+  return {
+    ...summary,
+    primary: null,
+    stats: summary.stats.map((stat) => ({ ...stat, value: null })),
+  };
+}
+
+function formatKpi(value: number | null): string {
+  return value === null ? "—" : formatCurrency(value);
+}
 
 /**
  * Every series name across a set of breakdown rows, in the order their
@@ -262,7 +276,12 @@ export function IncomeExpensesCard() {
   // different all-time totals on one screen, and left the projects chip
   // filtering a series whose credit-card rows have no category to filter on.
   // See `.claude/rules/kpi_calculations.md` → "The Income & Expenses card".
-  const { data: expensesByCategoryOverTime, isPending: isExpensesLoading } = useQuery({
+  const {
+    data: expensesByCategoryOverTime,
+    isPending: isExpensesLoading,
+    isLoadingError: expensesFailed,
+    refetch: refetchExpenses,
+  } = useQuery({
     queryKey: qk.analytics.expensesByCategoryOverTime(
       refundMode,
       excludeProjects,
@@ -283,7 +302,12 @@ export function IncomeExpensesCard() {
     // dropped — the reader loses their place for the length of a refetch.
     placeholderData: keepPreviousData,
   });
-  const { data: incomeBySourceData, isPending: isIncomeLoading } = useQuery({
+  const {
+    data: incomeBySourceData,
+    isPending: isIncomeLoading,
+    isLoadingError: incomeFailed,
+    refetch: refetchIncome,
+  } = useQuery({
     queryKey: qk.analytics.incomeBySourceOverTime(refundMode, excludeLoans),
     queryFn: async () =>
       (await analyticsApi.getIncomeBySourceOverTime(refundMode, excludeLoans)).data,
@@ -371,8 +395,6 @@ export function IncomeExpensesCard() {
       { label: t("dashboard.mo6"), value: avg6 },
       { label: t("dashboard.mo12"), value: avg12 },
     ],
-    trendBaseline: avg12,
-    trendTitle: t("dashboard.avgTrendTitle"),
   });
 
   const yearlySummary = (kpi: YearlyKpi | null): KpiSummary => ({
@@ -383,8 +405,6 @@ export function IncomeExpensesCard() {
         : kpi.latest.year
       : t("dashboard.scopeYearly"),
     stats: (kpi?.earlier ?? []).map((y) => ({ label: y.year, value: y.value })),
-    trendBaseline: kpi?.baseline ?? 0,
-    trendTitle: kpi?.partial ? t("dashboard.yearTrendTitleYtd") : t("dashboard.yearTrendTitle"),
   });
 
   // The all-scope KPI is the window's own total. Its secondary figure is the
@@ -395,10 +415,6 @@ export function IncomeExpensesCard() {
     primary: kpi.total,
     primaryLabel: t(RANGE_LABEL_KEYS[range]),
     stats: [{ label: t("dashboard.perMonthAvg"), value: kpi.perMonth }],
-    // No like-for-like baseline exists for an all-time total — there is no
-    // earlier "all time" to compare it against — so the trend chip stays off.
-    trendBaseline: 0,
-    trendTitle: "",
   });
 
   const allIncome = useMemo(
@@ -442,6 +458,11 @@ export function IncomeExpensesCard() {
     viewportRef.current?.scrollTo({ top: 0 });
   }, [focus, incomeView, scope, range]);
 
+  // The Totals view needs both reads; each breakdown needs its own.
+  const viewFailed =
+    (incomeView !== "by_category" && incomeFailed) ||
+    (incomeView !== "by_source" && expensesFailed);
+
   // The periods the pager walks, whichever tab is open.
   const activeRows =
     incomeView === "overview" ? ledgerRows : incomeView === "by_source" ? sourceRows : categoryRows;
@@ -471,7 +492,6 @@ export function IncomeExpensesCard() {
           color={colorOf(focus)}
           scope={scope}
           limit={visiblePeriods}
-          allLabel={t("dashboard.scopeAll")}
           onClear={clearFocus}
         />
       );
@@ -501,13 +521,17 @@ export function IncomeExpensesCard() {
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] overflow-hidden flex flex-col">
       <div className="px-3 md:px-6 pt-4 md:pt-5 flex items-center justify-between gap-2">
-        <h2 className="text-sm md:text-base font-bold">{t("dashboard.incomeAndExpenses")}</h2>
+        <h2 className="type-card-title">{t("dashboard.incomeAndExpenses")}</h2>
         <ScopeToggle scope={scope} onChange={changeScope} />
       </div>
       <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 min-h-[400px] md:h-[600px] overflow-y-auto flex flex-col">
         <div className="flex flex-col flex-1 min-h-0">
-          <KpiCards income={incomeSummary} expenses={expenseSummary} net={netSummary} />
-          <p data-testid="card-refund-note" className="text-[11px] md:text-xs text-[var(--text-muted)] -mt-1 mb-3">
+          <KpiCards
+            income={incomeBySourceData ? incomeSummary : unread(incomeSummary)}
+            expenses={expensesByCategoryOverTime ? expenseSummary : unread(expenseSummary)}
+            net={incomeBySourceData && expensesByCategoryOverTime ? netSummary : unread(netSummary)}
+          />
+          <p data-testid="card-refund-note" className="text-xs text-[var(--text-muted)] -mt-1 mb-3">
             {t("dashboard.cardRefundNote")}
           </p>
 
@@ -561,9 +585,9 @@ export function IncomeExpensesCard() {
                   <button
                     key={key}
                     onClick={() => setIncomeView(key)}
-                    className={`px-2 md:px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap ${
+                    className={`px-2 md:px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                       incomeView === key
-                        ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                        ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                         : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
                     }`}
                   >
@@ -598,6 +622,13 @@ export function IncomeExpensesCard() {
                 ? isExpensesLoading
                 : isIncomeLoading || isExpensesLoading) ? (
               <LoadingSpinner />
+            ) : viewFailed ? (
+              <LoadError
+                onRetry={() => {
+                  if (incomeFailed) void refetchIncome();
+                  if (expensesFailed) void refetchExpenses();
+                }}
+              />
             ) : (
               <>
             {incomeView === "overview" && (
@@ -625,13 +656,15 @@ export function IncomeExpensesCard() {
               )}
               </>
             )}
-            <PeriodPager
-              total={activeRows.length}
-              visible={Math.min(activeRows.length, visiblePeriods)}
-              scope={scope}
-              onShowMore={showMore}
-              onShowLess={showLess}
-            />
+            {!viewFailed && (
+              <PeriodPager
+                total={activeRows.length}
+                visible={Math.min(activeRows.length, visiblePeriods)}
+                scope={scope}
+                onShowMore={showMore}
+                onShowLess={showLess}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -656,9 +689,9 @@ function ScopeToggle({ scope, onChange }: { scope: Scope; onChange: (next: Scope
           key={key}
           onClick={() => onChange(key)}
           aria-pressed={scope === key}
-          className={`px-2.5 py-1 rounded-md text-[11px] md:text-xs font-bold whitespace-nowrap transition-all ${
+          className={`px-2 md:px-2.5 py-1 rounded-md text-2xs md:text-xs font-bold whitespace-nowrap transition-all ${
             scope === key
-              ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+              ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
               : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
           }`}
         >
@@ -716,7 +749,7 @@ function RefundModeInfo({ mode, tone }: { mode: RefundMode; tone: string }) {
         aria-expanded={open}
         aria-label={t("dashboard.refundInfo.title")}
         className={`-ms-px flex items-center px-2 rounded-e-lg border border-[var(--surface-light)] bg-[var(--surface-base)] transition-colors hover:border-[var(--primary)] ${tone} ${
-          open ? "text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
+          open ? "text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
         }`}
       >
         <Info size={14} />
@@ -747,7 +780,7 @@ function RefundModeInfo({ mode, tone }: { mode: RefundMode; tone: string }) {
                     <p className="flex items-center justify-between gap-2 font-semibold text-[var(--text-default)]">
                       {t(`dashboard.refundMode.${option}`)}
                       {option === mode && (
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--primary)]">
+                        <span className="type-label text-[var(--primary-text)]">
                           {t("dashboard.refundInfo.current")}
                         </span>
                       )}
@@ -802,7 +835,7 @@ function FilterChip({
       title={title}
       className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${
         active
-          ? "bg-[var(--primary)]/10 border-[var(--primary)]/20 text-[var(--primary)]"
+          ? "bg-[var(--primary)]/10 border-[var(--primary)]/20 text-[var(--primary-text)]"
           : "bg-[var(--surface-light)] border-[var(--surface-light)] text-[var(--text-muted)]"
       }`}
     >
@@ -838,7 +871,7 @@ function RangeChips({
             aria-pressed={range === key}
             className={`shrink-0 whitespace-nowrap px-2 md:px-3 py-1 rounded-lg text-xs font-bold transition-all ${
               range === key
-                ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
             }`}
           >
@@ -853,8 +886,8 @@ function RangeChips({
 /**
  * The three KPI summary cards above the chart — income, expenses, and the net
  * between them. Compact and always side-by-side (one row at every width): the headline figure
- * leads (the 3-month average monthly, this year's total yearly), the other two
- * windows sit beneath, and a trend chip compares the headline to its baseline.
+ * leads (the 3-month average monthly, this year's total yearly) and the other
+ * two windows sit beneath for comparison.
  */
 function KpiCards({ income, expenses, net }: { income: KpiSummary; expenses: KpiSummary; net: KpiSummary }) {
   const { t } = useTranslation();
@@ -896,8 +929,7 @@ function KpiCard({
       className="rounded-xl border border-[var(--surface-light)] p-2.5 md:p-3.5"
       style={{ background: gradient }}
     >
-      {/* Wraps rather than truncating: three cards share a phone's row, and
-          the chip used to squeeze the label down to nothing. */}
+      {/* Wraps rather than truncating: three cards share a phone's row. */}
       <div className="flex flex-wrap items-center gap-1.5 mb-2">
         <div
           className="p-1 rounded-md flex-none"
@@ -905,82 +937,34 @@ function KpiCard({
         >
           <Icon size={13} />
         </div>
-        <span className="text-[11px] md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap me-auto">
+        <span className="text-2xs md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap">
           {label}
         </span>
-        {/* An all-time total has no earlier all-time to measure against, and a
-            0% chip beside it would read as "flat" rather than "not asked". */}
-        {data.trendBaseline !== 0 && (
-          <TrendChip value={data.primary} baseline={data.trendBaseline} kind={kind} title={data.trendTitle} />
-        )}
       </div>
       <div
         data-testid="kpi-primary"
-        className="text-lg md:text-2xl font-extrabold tabular-nums leading-none"
+        className="type-stat md:type-figure tabular-nums leading-none"
       >
-        {kind === "net" ? (
+        {kind === "net" && data.primary !== null ? (
           <span className={data.primary < 0 ? "text-rose-400" : "text-emerald-400"}>
             {formatCurrency(data.primary)}
           </span>
         ) : (
-          formatCurrency(data.primary)
+          formatKpi(data.primary)
         )}
       </div>
-      <div className="text-[10px] text-slate-500 mt-1">{data.primaryLabel}</div>
+      <div className="text-2xs text-slate-500 mt-1">{data.primaryLabel}</div>
       {data.stats.length > 0 && (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-2 pt-2 border-t border-[var(--surface-light)]">
           {data.stats.map((stat) => (
             <div key={stat.label} className="flex items-baseline gap-1.5">
-              <span className="text-[10px] text-slate-500 font-semibold">{stat.label}</span>
-              <span className="text-[11px] md:text-xs font-bold tabular-nums">{formatCurrency(stat.value)}</span>
+              <span className="text-2xs text-slate-500 font-semibold">{stat.label}</span>
+              <span className="text-xs font-bold tabular-nums">{formatKpi(stat.value)}</span>
             </div>
           ))}
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * Trend pill comparing a recent average to a baseline. "Good" is direction-aware:
- * rising income or net is good, falling expenses is good — all render green.
- * The change is measured against the baseline's size, so a net that climbs
- * from a deficit still reads as a rise.
- */
-function TrendChip({
-  value,
-  baseline,
-  kind,
-  title,
-}: {
-  value: number;
-  baseline: number;
-  kind: KpiKind;
-  title: string;
-}) {
-  const d = baseline ? ((value - baseline) / Math.abs(baseline)) * 100 : 0;
-  const up = d >= 0.5;
-  const down = d <= -0.5;
-  const good = kind === "expense" ? down : up;
-  const bad = kind === "expense" ? up : down;
-  const Icon = up ? ArrowUp : down ? ArrowDown : Minus;
-  const cls = good
-    ? "text-emerald-400 bg-emerald-500/15"
-    : bad
-      ? "text-rose-400 bg-rose-500/15"
-      : "text-slate-400 bg-[var(--surface-light)]";
-  return (
-    <span
-      title={title}
-      dir="ltr"
-      className={`inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${cls}`}
-    >
-      <Icon size={11} strokeWidth={2.5} />
-      {/* A net sits near zero and can change sign, so a percentage of it says
-          nothing (a ₪400 baseline turns a ₪5K swing into "1366%"); the net
-          chip states the change in shekels instead. */}
-      {kind === "net" ? formatCompactCurrency(Math.abs(value - baseline)) : `${Math.abs(d).toFixed(1)}%`}
-    </span>
   );
 }
 
@@ -1028,7 +1012,7 @@ function LedgerView({
   return (
     <div className="min-w-[300px]">
       <div className="grid gap-x-1" style={{ gridTemplateColumns: `${LEDGER_COLUMNS}` }}>
-        <div className="col-span-4 grid grid-cols-subgrid px-1 pb-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="type-label col-span-4 grid grid-cols-subgrid px-1 pb-2 text-[var(--text-muted)]">
           <div>
             {scope === "yearly"
               ? t("dashboard.ledgerYear")
@@ -1059,7 +1043,7 @@ function LedgerView({
               <LedgerBar value={d.expenses} kind="expense" cap={expenseCap} color={expenseColor} />
               {/* The ₪ lives in the column heading — see LEDGER_COLUMNS. */}
               <div
-                className="text-xs font-extrabold text-end whitespace-nowrap tabular-nums"
+                className="text-xs font-bold text-end whitespace-nowrap tabular-nums"
                 style={{ color: net >= 0 ? INCOME_COLOR : EXPENSE_COLOR }}
               >
                 {formatChange(net, { compact: false, currency: false })}
@@ -1155,7 +1139,7 @@ function LedgerBar({
           />
         )}
         <span
-          className="relative text-[11px] font-bold px-2 whitespace-nowrap tabular-nums"
+          className="relative text-2xs font-bold px-2 whitespace-nowrap tabular-nums"
           style={{ color: barColor }}
         >
           {formatCurrency(abs)}
@@ -1352,7 +1336,7 @@ function CompositionView({
               })}
             </div>
             <div className="text-end">
-              <div className="text-xs font-extrabold whitespace-nowrap tabular-nums">{formatCurrency(total)}</div>
+              <div className="text-xs font-bold whitespace-nowrap tabular-nums">{formatCurrency(total)}</div>
               {credits.length > 0 && (
                 <button
                   type="button"
@@ -1360,7 +1344,7 @@ function CompositionView({
                   aria-label={`${t("dashboard.creditNetted", { amount: formatCurrency(credit) })} — ${credits
                     .map((c) => `${c.name}: ${formatCurrency(c.value)}`)
                     .join(", ")}`}
-                  className="block ms-auto text-[10px] font-semibold whitespace-nowrap tabular-nums text-[var(--success)] underline decoration-dotted underline-offset-2"
+                  className="block ms-auto text-2xs font-semibold whitespace-nowrap tabular-nums text-[var(--success)] underline decoration-dotted underline-offset-2"
                   onClick={(e) => {
                     if (isTouchDevice) showCreditTip(e, credits, true);
                   }}
@@ -1376,9 +1360,10 @@ function CompositionView({
                 title={total > meterCap ? t("dashboard.barAboveScale") : undefined}
               >
                 <div
+                  data-testid="composition-meter"
                   className="h-full rounded-sm"
                   style={{
-                    width: `${Math.min((total / meterCap) * 100, 100)}%`,
+                    width: `${meterShare(total, meterCap)}%`,
                     background:
                       total > meterCap ? OVER_SCALE_HATCH : "var(--text-muted)",
                   }}
@@ -1453,7 +1438,7 @@ function SegmentTooltip({
       )}
       <div
         data-testid="composition-tooltip"
-        className={`fixed z-50 whitespace-nowrap rounded-lg border border-white/10 bg-[var(--surface-light)] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xl ${
+        className={`fixed z-50 whitespace-nowrap rounded-lg border border-white/10 bg-[var(--surface-light)] px-2.5 py-1.5 text-2xs font-semibold text-white shadow-xl ${
           tip.pinned ? "" : "pointer-events-none"
         }`}
         style={{
@@ -1479,14 +1464,14 @@ function SegmentTooltip({
             type="button"
             data-testid="composition-tooltip-filter"
             onClick={onFilter}
-            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-[11px] font-bold text-[var(--primary)]"
+            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-2xs font-bold text-[var(--primary-text)]"
           >
             {t("dashboard.filterToSeries")}
           </button>
         ) : (
           /* Nothing about a coloured band says it can be clicked, and the
              readout naming it is already under the cursor. */
-          <span className="block text-[10px] font-medium text-[var(--text-muted)]">{hint}</span>
+          <span className="block text-2xs font-medium text-[var(--text-muted)]">{hint}</span>
         )}
       </div>
     </>,
@@ -1520,7 +1505,7 @@ function PeriodPager({
       {hasMore && (
         <button
           onClick={onShowMore}
-          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary)] hover:underline"
+          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary-text)] hover:underline"
         >
           <ChevronDown size={14} />
           {t(scope === "yearly" ? "dashboard.showEarlierYears" : "dashboard.showEarlierMonths", {

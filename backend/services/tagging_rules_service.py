@@ -18,6 +18,8 @@ from backend.errors import (
     ValidationException,
 )
 from backend.repositories.tagging_rule_match_repository import (
+    RULE_TABLE_MODELS,
+    SERVICE_MODELS,
     TaggingRuleMatchRepository,
 )
 from backend.repositories.tagging_rules_repository import TaggingRulesRepository
@@ -44,9 +46,9 @@ VALID_TEXT_OPERATORS: list[str] = [
     "ends_with",
 ]
 VALID_NUMERIC_OPERATORS: list[str] = ["gt", "lt", "gte", "lte", "equals", "between"]
-# ``service`` is not a column: it selects which transaction table(s) a rule
-# runs against, so it only makes sense with ``equals`` and one of these values.
-VALID_SERVICE_VALUES: set[str] = {"bank", "credit_card"}
+# ``service`` is not a column: it names the transaction table a row comes from,
+# so it only makes sense with ``equals`` and one of these values.
+VALID_SERVICE_VALUES: set[str] = set(SERVICE_MODELS)
 
 logger = logging.getLogger(__name__)
 
@@ -199,10 +201,11 @@ class TaggingRulesService:
         Raises
         ------
         ValueError
-            If ``conditions`` is a string that is not valid JSON. Such a rule
-            is broken; callers that iterate stored rules skip it rather than
-            guess at what it meant (e.g. by rewriting it into a
-            ``description contains "<garbage>"`` match).
+            If ``conditions`` is a string that is not valid JSON, or any node
+            is not a condition (a number, ``{}``, a leaf with no value). Such
+            a rule is broken; callers that iterate stored rules skip it rather
+            than guess at what it meant: filled in with defaults, it would
+            read ``description contains ""`` and match every transaction.
         """
         if isinstance(conditions, str):
             try:
@@ -227,19 +230,15 @@ class TaggingRulesService:
                         for c in conditions.get("subconditions", [])
                     ]
                 return conditions
-            return {
-                "type": "CONDITION",
-                "field": conditions.get("field", "description"),
-                "operator": conditions.get("operator", "contains"),
-                "value": conditions.get("value", ""),
-            }
+            if "value" in conditions:
+                return {
+                    "type": "CONDITION",
+                    "field": conditions.get("field", "description"),
+                    "operator": conditions.get("operator", "contains"),
+                    "value": conditions["value"],
+                }
 
-        return {
-            "type": "CONDITION",
-            "field": "description",
-            "operator": "contains",
-            "value": "",
-        }
+        raise ValueError(f"Rule conditions hold no condition: {conditions!r}")
 
     def update_rule(self, rule_id: int, **kwargs: Any) -> int:
         """
@@ -426,10 +425,9 @@ class TaggingRulesService:
             Matching transactions (key fields plus ``source``), newest first.
         """
         conditions = self._normalize_conditions(conditions)
-        tables = self._get_tables_names_for_conditions(conditions)
 
         results = []
-        for table in tables:
+        for table in RULE_TABLE_MODELS:
             df = self.match_repo.preview(table, conditions, limit)
             if not df.empty:
                 df["source"] = table
@@ -532,8 +530,8 @@ class TaggingRulesService:
                         ) from exc
 
             if field == "service":
-                # The table selector only honours ``equals`` with a known
-                # service; anything else would silently match nothing.
+                # A row's table is one of the known services or it is not;
+                # any other comparison would silently match nothing.
                 if operator != "equals":
                     raise BadRequestException(
                         "Field 'service' only supports the 'equals' operator"
@@ -555,6 +553,12 @@ class TaggingRulesService:
                     raise BadRequestException(
                         f"Value for text field '{field}' must not be blank"
                     )
+            return
+
+        raise BadRequestException(
+            f"Unknown condition type '{conditions.get('type')}'. "
+            "Valid types: AND, OR, CONDITION"
+        )
 
     def check_conflicts(
         self,
@@ -592,11 +596,10 @@ class TaggingRulesService:
             If an overlapping rule assigns a different category/tag.
         """
         conditions = self._normalize_conditions(conditions)
-        tables = self._get_tables_names_for_conditions(conditions)
 
         matching_tx_ids_by_table: dict[str, set[int]] = {}
 
-        for table in tables:
+        for table in RULE_TABLE_MODELS:
             ids = self.match_repo.match_ids(table, conditions)
             if ids:
                 matching_tx_ids_by_table[table] = set(ids)
@@ -620,17 +623,10 @@ class TaggingRulesService:
             if not can_overlap(conditions, rule_conds):
                 continue
 
-            r_tables = self._get_tables_names_for_conditions(rule_conds)
-
-            for table in r_tables:
-                if table not in matching_tx_ids_by_table:
-                    continue
-
-                ids_to_check = list(matching_tx_ids_by_table[table])
-                if not ids_to_check:
-                    continue
-
-                if self.match_repo.any_match_among(table, rule_conds, ids_to_check):
+            for table, matching_ids in matching_tx_ids_by_table.items():
+                if self.match_repo.any_match_among(
+                    table, rule_conds, list(matching_ids)
+                ):
                     raise BadRequestException(
                         f"Conflict detected: This rule matches transactions that are also matched by existing rule '{rule['name']}' "
                         f"which assigns a different tag ('{rule['category']} - {rule['tag']}')."
@@ -716,7 +712,7 @@ class TaggingRulesService:
             # explicit rather than rendering a bare ``None``.
             rule_id = rule.get("id")
             logger.warning(
-                "Skipping tagging rule %s: stored conditions are not valid JSON",
+                "Skipping tagging rule %s: stored conditions are malformed",
                 int(rule_id) if rule_id is not None else "of unknown id",
             )
             return None
@@ -747,7 +743,7 @@ class TaggingRulesService:
             if conditions is None:
                 continue
             pair = (rule["category"], rule["tag"])
-            for table in self._get_tables_names_for_conditions(conditions):
+            for table in RULE_TABLE_MODELS:
                 for uid in self.match_repo.match_ids(table, conditions):
                     if answers.setdefault((table, uid), pair) != pair:
                         contested.add((table, uid))
@@ -788,10 +784,9 @@ class TaggingRulesService:
         conditions = self._stored_conditions(rule)
         if conditions is None:
             return set()
-        tables = self._get_tables_names_for_conditions(conditions)
 
         modified_pairs: set[tuple[str, int]] = set()
-        for table in tables:
+        for table in RULE_TABLE_MODELS:
             # Claim first, then narrow to the rows that need writing: a row
             # already carrying this rule's pair is still this rule's.
             matched = {
@@ -829,70 +824,18 @@ class TaggingRulesService:
 
         return modified_pairs
 
-    def _get_tables_names_for_conditions(self, conditions: dict[str, Any]) -> list[str]:
-        """
-        Determine which tables a condition tree runs against.
-
-        A heuristic: every ``service equals`` condition anywhere in the tree
-        is collected regardless of its ``AND``/``OR`` position, and the rule
-        runs against the union of the named services' tables.
-
-        Parameters
-        ----------
-        conditions : dict
-            Normalized condition tree.
-
-        Returns
-        -------
-        list[str]
-            Table names; both transaction tables when no service is named.
-        """
-        services_found: set[str] = set()
-        self._collect_services(conditions, services_found)
-
-        if not services_found:
-            return [Tables.CREDIT_CARD.value, Tables.BANK.value]
-
-        tables = []
-
-        if "credit_card" in services_found:
-            tables.append(Tables.CREDIT_CARD.value)
-        if "bank" in services_found:
-            tables.append(Tables.BANK.value)
-
-        return tables
-
-    def _collect_services(self, node: dict[str, Any], services: set[str]) -> None:
-        """
-        Recursively collect ``service`` field values from a condition tree.
-
-        Parameters
-        ----------
-        node : dict
-            Condition tree node.
-        services : set[str]
-            Mutable set that is updated in-place with any service values found.
-        """
-        if node.get("type") in ["AND", "OR"]:
-            for sub in node.get("subconditions", []):
-                self._collect_services(sub, services)
-        elif (
-            node.get("type") == "CONDITION"
-            and node.get("field") == "service"
-            and node.get("operator") == "equals"
-        ):
-            services.add(str(node.get("value")).lower().replace(" ", "_"))
-
     def auto_tag_credit_cards_bills(self) -> int:
         """
         Auto-tag bank debit transactions as credit card bill payments.
 
         For each untagged bank transaction, checks whether its amount matches the
         total credit card charges for any known CC account in the same calendar month
-        (CC dates are shifted +1 month +1 day to align billing cycles). Matching is
-        done within a ±0.01 tolerance. Exactly one matching bank transaction per
-        CC account per month is tagged with ``"Credit Cards"`` category and the
-        corresponding CC tag.
+        (CC dates are shifted +1 month to align billing cycles). Matching is
+        done within a ±0.01 tolerance. A debit is tagged with the ``"Credit
+        Cards"`` category and the account's tag only when the match is one to
+        one: a total two debits share, or a debit two accounts' totals share,
+        is left for the user. A split debit is already accounted for by its
+        parts and is skipped.
 
         Returns
         -------
@@ -906,7 +849,9 @@ class TaggingRulesService:
         """
         # TODO: figure out why we have so many mismatches between credit card monthly amount and bank cc bill
         bank_data = self.transactions_repo.get_table(service=Tables.BANK.value)
-        bank_data = bank_data[bank_data["category"].isna()].copy()
+        bank_data = bank_data[
+            bank_data["category"].isna() & (bank_data["type"] != "split_child")
+        ].copy()
         bank_data["date"] = pd.to_datetime(bank_data["date"])
         bank_data["month"] = bank_data["date"].dt.strftime("%Y-%m")
 
@@ -914,11 +859,8 @@ class TaggingRulesService:
             return 0
 
         cc_data = self.transactions_repo.get_table(service=Tables.CREDIT_CARD.value)
-        # A card is billed the following month, and its scraped dates run one
-        # day early, so shift by a month and a day to land on the bill's month.
-        cc_data["date"] = pd.to_datetime(cc_data["date"]) + pd.DateOffset(
-            months=1, days=1
-        )
+        # A card is billed the month after the purchase.
+        cc_data["date"] = pd.to_datetime(cc_data["date"]) + pd.DateOffset(months=1)
         cc_data["month"] = cc_data["date"].dt.strftime("%Y-%m")
 
         if cc_data.empty:
@@ -943,12 +885,13 @@ class TaggingRulesService:
             "month"
         ):
             cc_month_data = cc_data[cc_data["month"] == bank_month]
+            tags_by_debit: dict[int, list[str]] = {}
             for cc_tag in cc_tags:
                 parts = cc_tag.rsplit(" - ", 2)
                 if len(parts) != 3:
                     continue
                 provider, account_name, account_number = parts
-                cc_tag_month_data_amount = cc_month_data[
+                charges = cc_month_data[
                     (cc_month_data["_provider_key"] == provider.lower())
                     & (cc_month_data["_account_key"] == account_name.lower())
                     & (
@@ -956,7 +899,10 @@ class TaggingRulesService:
                         .astype("string")
                         .str.endswith(account_number, na=False)
                     )
-                ][TransactionsTableFields.AMOUNT.value].sum()
+                ][TransactionsTableFields.AMOUNT.value]
+                if charges.empty:
+                    continue
+                cc_tag_month_data_amount = charges.sum()
 
                 # A bank debit of exactly the card's monthly total is its bill.
                 bank_tag_month_data_amount = bank_month_data[
@@ -973,11 +919,16 @@ class TaggingRulesService:
                     unique_id = bank_tag_month_data_amount.iloc[0][
                         TransactionsTableFields.UNIQUE_ID.value
                     ]
-                    self.transactions_repo.update_tagging(
-                        TxRef.parse(Tables.BANK.value, unique_id),
-                        "Credit Cards",
-                        cc_tag,
-                    )
-                    count += 1
+                    tags_by_debit.setdefault(unique_id, []).append(cc_tag)
+
+            for unique_id, matching_tags in tags_by_debit.items():
+                if len(matching_tags) > 1:
+                    continue
+                self.transactions_repo.update_tagging(
+                    TxRef.parse(Tables.BANK.value, unique_id),
+                    "Credit Cards",
+                    matching_tags[0],
+                )
+                count += 1
 
         return count

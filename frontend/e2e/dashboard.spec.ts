@@ -2,19 +2,10 @@ import { test, expect } from "@playwright/test";
 import { enableDemoMode, expectPageTitle, resetDemoData } from "./helpers";
 
 test.describe("Dashboard", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -32,8 +23,8 @@ test.describe("Dashboard", () => {
     await expect(page.getByText(/Net Worth/i).first()).toBeVisible();
     await expect(page.getByText(/Bank Balance/i).first()).toBeVisible();
 
-    // --- Needs you: the waiting decisions sit right under the KPIs, each a
-    // link to where it is made ---
+    // --- Needs you: the waiting decisions sit right under the KPIs, each
+    // handled without leaving the dashboard ---
     const needsYou = page.getByTestId("needs-you");
     await expect(needsYou).toBeVisible({ timeout: 45_000 });
     await expect(
@@ -61,6 +52,16 @@ test.describe("Dashboard", () => {
     await expect(page.getByText(/Recent Transactions/i)).toBeVisible({
       timeout: 45_000,
     });
+
+    // --- Every card names itself in one size, whichever card it is ---
+    const titles = page.locator("[data-card-id] .type-card-title");
+    await expect(titles.filter({ hasText: /^Net worth$/ })).toBeVisible();
+    await expect(titles.filter({ hasText: /^Budget$/ })).toBeVisible();
+    await expect(titles.filter({ hasText: /^Recent transactions$/ })).toBeVisible();
+    const titleStyles = await titles.evaluateAll((els) =>
+      els.map((el) => `${getComputedStyle(el).fontSize}/${getComputedStyle(el).fontWeight}`),
+    );
+    expect([...new Set(titleStyles)]).toEqual(["16px/700"]);
 
     // --- Budget card: four tabs, each rendering its own view ---
     // The section's "Budget" header is too generic to locate uniquely (the
@@ -189,10 +190,13 @@ test.describe("Dashboard", () => {
     const mobileCategory = mobilePanel.getByRole("button").nth(0);
     const mobileTag = mobilePanel.getByRole("button").nth(1);
 
-    const categoryBox = (await mobileCategory.boundingBox())!;
-    const tagBox = (await mobileTag.boundingBox())!;
-    // Stacked, not side by side.
-    expect(tagBox.y).toBeGreaterThanOrEqual(categoryBox.y + categoryBox.height);
+    // Stacked, not side by side. Retried: the panel is still opening, so two
+    // boxes read in turn may come from different frames.
+    await expect(async () => {
+      const categoryBox = (await mobileCategory.boundingBox())!;
+      const tagBox = (await mobileTag.boundingBox())!;
+      expect(tagBox.y).toBeGreaterThanOrEqual(categoryBox.y + categoryBox.height);
+    }).toPass({ timeout: 10_000 });
 
     for (const trigger of [mobileCategory, mobileTag]) {
       // Geometry alone can't prove the fix when the current value happens to
@@ -213,5 +217,105 @@ test.describe("Dashboard", () => {
     }
 
     await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  // Every "Needs you" row is handled over the dashboard: none may navigate
+  // to another page. Account sync state is stubbed — demo accounts never go
+  // stale on their own.
+  test("each Needs you row opens its dialog on the dashboard", async ({ page }) => {
+    await page.route("**/api/scraping/last-scrapes", async (route) => {
+      const response = await route.fetch();
+      const scrapes = (await response.json()) as { last_scrape_date: string | null }[];
+      await route.fulfill({
+        response,
+        json: scrapes.map((s, i) => ({
+          ...s,
+          last_scrape_date: i < 2 ? "2020-01-01T00:00:00" : new Date().toISOString(),
+        })),
+      });
+    });
+    // Held, so the account's row stays "syncing" while it is asserted.
+    const started: unknown[] = [];
+    await page.route("**/api/scraping/start", async (route) => {
+      started.push(route.request().postDataJSON());
+      await route.fulfill({ json: 987654 });
+    });
+    await page.route("**/api/budget/alerts**", async (route) => {
+      await route.fulfill({
+        json: {
+          year: 2026,
+          month: 1,
+          alerts: [
+            {
+              rule_id: 1,
+              name: "Eating out",
+              category: "Food",
+              tags: [],
+              amount: 100,
+              spent: 120,
+              percentage: 1.2,
+              severity: "critical",
+            },
+          ],
+        },
+      });
+    });
+    await page.goto("/");
+    const needsYou = page.getByTestId("needs-you");
+    const row = (id: string) => needsYou.getByTestId(`needs-you-${id}`).getByRole("button");
+
+    // --- To categorize: the queue tags a row in place, and Back closes it ---
+    await row("uncategorized").click({ timeout: 45_000 });
+    const queue = page.getByTestId("tag-review-queue");
+    await expect(queue.getByTestId("tag-review-current")).toBeVisible({ timeout: 45_000 });
+    await expect(page).toHaveURL(/\/$/);
+    const tagged = page.waitForResponse(
+      (res) => res.request().method() === "PUT" && /\/transactions\/.+\/tag/.test(res.url()),
+    );
+    await queue.getByTestId("tag-review-suggestion").first().click();
+    expect((await tagged).ok()).toBeTruthy();
+    await expect(queue.getByText("1 categorized")).toBeVisible();
+    await page.goBack();
+    await expect(queue).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+
+    // --- Refunds: the view, with its own link dialog on top ---
+    await row("refunds").click();
+    const refunds = page.getByTestId("refunds-dialog");
+    await expect(refunds.getByTestId("refunds-summary")).toBeVisible();
+    await refunds.getByRole("button", { name: "More actions" }).first().click();
+    const closeItem = page.getByRole("menuitem", { name: /Close refund/ });
+    await expect(closeItem).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(closeItem).toHaveCount(0);
+    await expect(refunds).toBeVisible();
+    await refunds.getByRole("button", { name: "More actions" }).first().click();
+    await closeItem.click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    await refunds.getByRole("button", { name: "Link a refund" }).first().click();
+    await expect(page.getByRole("dialog")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(refunds).toHaveCount(0);
+
+    // --- Budgets: the alerts, whose share is a fraction on the wire ---
+    await expect(needsYou.getByTestId("needs-you-budgets")).toContainText("120%");
+    await row("budgets").click();
+    await expect(page.getByRole("button", { name: "Open budget" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Open budget" })).toHaveCount(0);
+
+    // --- Accounts out of date: one is synced from its row ---
+    await row("sources").click();
+    const sources = page.getByTestId("stale-source");
+    await expect(sources).toHaveCount(2);
+    await sources.first().getByRole("button", { name: "Sync now" }).click();
+    await expect(sources.first().getByRole("button")).toBeDisabled();
+    await expect(sources.last().getByRole("button", { name: "Sync now" })).toBeEnabled();
+    expect(started).toHaveLength(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("stale-sources-dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
   });
 });

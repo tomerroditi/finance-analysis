@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, timedelta
 
 from scraper.base import BrowserScraper, LoginOptions
@@ -11,7 +12,6 @@ from scraper.utils import (
     filter_old_transactions,
     page_eval,
     parse_provider_date,
-    page_eval_all,
     wait_until_element_found,
 )
 
@@ -26,7 +26,11 @@ EURO_CURRENCY_SYMBOL = "\u20ac"
 
 DATE_FORMAT = "%d/%m/%y"
 LOGIN_URL = "https://www.hist.org.il/login"
-SUCCESS_URL = "https://www.hist.org.il/"
+# The site root alone: every page of the site, the login page included, starts
+# with the same address.
+HOME_PAGE_PATTERN = re.compile(
+    r"^https://www\.hist\.org\.il/?(?:[?#].*)?$", re.IGNORECASE
+)
 CARD_URL = "https://www.hist.org.il/card/balanceAndUses"
 
 
@@ -142,7 +146,7 @@ def _get_possible_login_results() -> dict[LoginResult, list]:
         Mapping of login results to URL patterns.
     """
     return {
-        LoginResult.SUCCESS: [SUCCESS_URL],
+        LoginResult.SUCCESS: [HOME_PAGE_PATTERN],
     }
 
 
@@ -245,15 +249,13 @@ class BeyahadBishvilhaScraper(BrowserScraper):
 
         # Extract raw transactions from the DOM
         logger.debug("Fetching raw transactions from page")
-        raw_transactions = await page_eval_all(
-            self.page,
+        raw_transactions = await self.page.eval_on_selector_all(
             ".transaction-container, .transaction-component-container",
             _TRANSACTIONS_JS,
-            [],
         )
 
         # Filter out null entries
-        valid_txns = [t for t in (raw_transactions or []) if t is not None]
+        valid_txns = [t for t in raw_transactions if t is not None]
         logger.debug("Fetched %d raw transactions from page", len(valid_txns))
 
         account_transactions = _convert_transactions(valid_txns)

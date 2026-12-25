@@ -268,16 +268,79 @@ class RefundTagAlignmentService:
             return 0
         table = canonical_table(source)
         ids = {int(uid) for uid in unique_ids}
-        mask = (
-            (pending_df["source_type"] == "transaction")
-            & (pending_df["source_table"].map(canonical_table) == table)
-            & pending_df["source_id"].astype(int).isin(ids)
+        return self._align_refunds_of(
+            pending_df[
+                (pending_df["source_type"] == "transaction")
+                & (pending_df["source_table"].map(canonical_table) == table)
+                & pending_df["source_id"].astype(int).isin(ids)
+            ]
         )
-        pending_ids = [int(v) for v in pending_df.loc[mask, "id"]]
-        if not pending_ids:
+
+    def cascade_from_splits(self, split_ids: list[int]) -> int:
+        """
+        Realign the refunds linked to split parts whose tag just changed.
+
+        Parameters
+        ----------
+        split_ids : list[int]
+            The retagged parts of split purchases.
+
+        Returns
+        -------
+        int
+            How many links had their refund money moved.
+        """
+        pending_df = self.repo.get_all_pending_refunds()
+        if pending_df.empty:
             return 0
-        links = self.repo.get_links_for_pendings(pending_ids)
+        return self._align_refunds_of(
+            pending_df[
+                (pending_df["source_type"] == "split")
+                & pending_df["source_id"].astype(int).isin(split_ids)
+            ]
+        )
+
+    def _align_refunds_of(self, pending: pd.DataFrame) -> int:
+        """Align every link of the given pending refunds; return how many moved."""
+        if pending.empty:
+            return 0
+        links = self.repo.get_links_for_pendings([int(v) for v in pending["id"]])
         return sum(self.align_link(int(link_id)) for link_id in links["id"])
+
+    def pin_links_to_parts(self, source: str, transaction_id: int) -> None:
+        """
+        Point the links on a refund that was just split at the parts they cover.
+
+        The largest link chooses first. One no part has room for goes on
+        covering the transaction as a whole.
+
+        Parameters
+        ----------
+        source : str
+            Table of the refund transaction.
+        transaction_id : int
+            unique_id of the refund transaction.
+        """
+        links = self.repo.get_all_links()
+        if links.empty:
+            return
+        whole = links[
+            (links["refund_transaction_id"] == transaction_id)
+            & (links["refund_source"].map(canonical_table) == canonical_table(source))
+            & links["refund_split_id"].isna()
+        ]
+        for _, link in whole.sort_values("amount", ascending=False).iterrows():
+            pending = self.repo.get_by_id(int(link["pending_refund_id"]))
+            target = self.purchase_tagging(pending) if pending is not None else None
+            picked = self.pick_split_part(
+                source,
+                transaction_id,
+                float(link["amount"]),
+                target or Tagging(None, None),
+                exclude_link_id=int(link["id"]),
+            )
+            if picked is not None:
+                self.repo.set_link_split(int(link["id"]), picked[0])
 
     def linked_refund_ids(self, source: str) -> set[int]:
         """

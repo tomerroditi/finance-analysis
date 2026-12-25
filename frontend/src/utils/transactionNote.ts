@@ -1,4 +1,5 @@
 import type { Transaction } from "../types/transaction";
+import { isPart } from "./rowAddress";
 
 /** Longest note a transaction can carry; the backend refuses a longer one. */
 export const NOTE_MAX_LENGTH = 100;
@@ -24,8 +25,7 @@ export interface NoteTarget {
  */
 export function noteTarget(tx: Transaction): NoteTarget | null {
   if (!tx.source) return null;
-  const isPart = tx.split_id != null || tx.type === "split_child";
-  const id = isPart ? tx.parent_unique_id : (tx.unique_id ?? tx.id);
+  const id = isPart(tx) ? tx.parent_unique_id : (tx.unique_id ?? tx.id);
   if (id == null || id === "") return null;
   return { source: tx.source, unique_id: String(id) };
 }

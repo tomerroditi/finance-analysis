@@ -11,7 +11,11 @@ import backend.services.tagging_service as ts
 from backend.errors import BadRequestException, EntityNotFoundException
 from backend.models.category import Category
 from backend.models.tagging_rules import TaggingRule
-from backend.models.transaction import BankTransaction, CreditCardTransaction
+from backend.models.transaction import (
+    BankTransaction,
+    CreditCardTransaction,
+    SplitTransaction,
+)
 from backend.repositories.tagging_rule_match_repository import build_single_filter
 from backend.services.tagging_rules_service import TaggingRulesService
 
@@ -36,6 +40,18 @@ RULE_CATEGORIES = {
     "Credit Cards": ["Visa - Gold - 1234"],
     "Investments": ["Stock Fund"],
 }
+
+
+#: Stored values that name no condition to match on.
+BROKEN_CONDITIONS = [
+    12345,
+    {},
+    {"type": "OR", "subconditions": [{
+        "type": "CONDITION", "field": "description",
+        "operator": "contains", "value": "Uber",
+    }, {}]},
+    [{"field": "description"}],
+]
 
 
 @pytest.fixture(autouse=True)
@@ -70,6 +86,15 @@ def _cc(db_session, id_: str, description: str, amount: float = -10.0, **kwargs)
     db_session.add(row)
     db_session.commit()
     return row
+
+
+def _bank(db_session, id_: str, description: str) -> None:
+    """Insert one bank transaction."""
+    db_session.add(BankTransaction(
+        id=id_, date="2024-01-01", description=description, amount=-10.0,
+        account_name="Main", provider="hapoalim", source="bank_transactions",
+    ))
+    db_session.commit()
 
 
 def _cc_row(db_session, id_: str) -> CreditCardTransaction:
@@ -347,11 +372,6 @@ class TestOperatorSemantics:
         matched = service.preview_rule(_condition("description", operator, value))
         assert {m["description"] for m in matched} == expected
 
-    def test_service_field_returns_true(self, service):
-        """Verify the 'service' field defers to table selection (matches all)."""
-        condition = {"field": "service", "operator": "equals", "value": "bank"}
-        assert build_single_filter(condition, CreditCardTransaction) is True
-
     def test_unrecognized_operator_matches_nothing(self, service):
         """An unrecognised operator fails closed instead of matching everything."""
         condition = {"field": "description", "operator": "regex_match", "value": ".*"}
@@ -610,6 +630,23 @@ class TestApplyRulesPrecedence:
         assert "Skipping tagging rule" in caplog.text
         assert _cc_row(db_session, "b1").category is None
 
+    @pytest.mark.parametrize("conditions", BROKEN_CONDITIONS)
+    def test_rule_with_no_condition_is_not_a_catch_all(
+        self, service, db_session, conditions
+    ):
+        """It tags nothing, and does not contest the rows other rules match."""
+        _cc(db_session, "c1", "Uber Ride")
+        _cc(db_session, "c2", "Something else")
+        self._insert_rule(db_session, "Broken", conditions, "Shopping", "General")
+        self._insert_rule(
+            db_session, "Uber", _contains("Uber"), "Transport", "Rides"
+        )
+
+        assert service.apply_rules() == 1
+
+        assert _cc_row(db_session, "c1").category == "Transport"
+        assert _cc_row(db_session, "c2").category is None
+
     def test_broken_rule_name_never_reaches_the_log(
         self, service, db_session, caplog
     ):
@@ -692,22 +729,19 @@ class TestNormalizeConditions:
         assert result["value"] == "Visa"
 
     def test_single_condition_dict_missing_fields_uses_defaults(self, service):
-        """Verify a dict without 'type' uses defaults for missing field/operator/value."""
-        result = service._normalize_conditions({})
+        """A legacy leaf holding only a value searches the description for it."""
+        result = service._normalize_conditions({"value": "coffee"})
 
         assert result["type"] == "CONDITION"
         assert result["field"] == "description"
         assert result["operator"] == "contains"
-        assert result["value"] == ""
+        assert result["value"] == "coffee"
 
-    def test_non_dict_non_list_non_string_fallback(self, service):
-        """Verify an unexpected type (e.g. int) returns the last-resort fallback."""
-        result = service._normalize_conditions(12345)
-
-        assert result["type"] == "CONDITION"
-        assert result["field"] == "description"
-        assert result["operator"] == "contains"
-        assert result["value"] == ""
+    @pytest.mark.parametrize("conditions", BROKEN_CONDITIONS)
+    def test_a_node_that_is_no_condition_raises(self, service, conditions):
+        """A number, ``{}`` or a leaf with no value is a broken rule."""
+        with pytest.raises(ValueError, match="hold no condition"):
+            service._normalize_conditions(conditions)
 
 
 class TestUpdateRule:
@@ -849,6 +883,14 @@ class TestValidateRuleIntegrityEdgeCases:
         with pytest.raises(BadRequestException, match=message):
             service.validate_rule_integrity(conditions)
 
+    @pytest.mark.parametrize("node_type", ["XOR", "and", None])
+    def test_unknown_node_type_raises(self, service, node_type):
+        """A group nothing knows how to evaluate is refused, not stored inert."""
+        with pytest.raises(BadRequestException, match="Unknown condition type"):
+            service.validate_rule_integrity(
+                {"type": node_type, "subconditions": [_contains("Coffee")]}
+            )
+
     def test_between_operator_valid(self, service):
         """Verify 'between' operator with valid numeric list passes validation."""
         service.validate_rule_integrity(_condition("amount", "between", [-100, -10]))
@@ -947,93 +989,64 @@ class TestCheckConflictsEdgeCases:
             service.check_conflicts(_contains("Test Store"), "Electronics", "Gadgets")
 
 
-class TestGetTablesNamesForConditions:
-    """Tests for _get_tables_names_for_conditions with service filtering."""
+class TestServiceConditions:
+    """A ``service`` condition holds for the rows of one table and no others."""
 
     @pytest.fixture
     def service(self, db_session):
-        """Create TaggingRulesService instance."""
+        """Create the service over one matching row in each table."""
+        _cc(db_session, "card", "Coffee")
+        _bank(db_session, "bank", "Coffee")
+        _bank(db_session, "bank-other", "Rent")
         return TaggingRulesService(db_session)
 
     @pytest.mark.parametrize(
         "conditions, expected",
         [
-            (_contains("test"), {"credit_card_transactions", "bank_transactions"}),
+            (_contains("Coffee"), {"card", "bank"}),
             (
                 {"type": "AND", "subconditions": [
-                    _condition("service", "equals", "credit_card"), _contains("test"),
+                    _condition("service", "equals", "credit_card"), _contains("Coffee"),
                 ]},
-                {"credit_card_transactions"},
+                {"card"},
+            ),
+            (_condition("service", "equals", "Credit Card"), {"card"}),
+            (
+                {"type": "OR", "subconditions": [
+                    _condition("service", "equals", "bank"),
+                    _condition("service", "equals", "credit_card"),
+                ]},
+                {"card", "bank", "bank-other"},
             ),
             (
-                {"type": "AND", "subconditions": [
-                    _condition("service", "equals", "bank"), _contains("test"),
+                {"type": "OR", "subconditions": [
+                    {"type": "AND", "subconditions": [
+                        _condition("service", "equals", "bank"), _contains("Rent"),
+                    ]},
+                    {"type": "AND", "subconditions": [
+                        _condition("service", "equals", "credit_card"), _contains("Coffee"),
+                    ]},
                 ]},
-                {"bank_transactions"},
+                {"card", "bank-other"},
             ),
-            (_condition("service", "equals", "Credit Card"), {"credit_card_transactions"}),
+            (
+                {"type": "OR", "subconditions": [
+                    {"type": "AND", "subconditions": [
+                        _condition("service", "equals", "bank"), _contains("Rent"),
+                    ]},
+                    _contains("Coffee"),
+                ]},
+                {"card", "bank", "bank-other"},
+            ),
         ],
-        ids=["no-service", "credit-card", "bank", "spaced-value-normalized"],
+        ids=[
+            "no-service", "one-service", "spaced-value", "either-service",
+            "each-branch-its-own-service", "only-one-branch-names-a-service",
+        ],
     )
-    def test_service_condition_selects_tables(self, service, conditions, expected):
-        """A ``service`` condition narrows the tables; without one both are searched.
-
-        The value is normalized, so ``"Credit Card"`` means ``credit_card``.
-        """
-        tables = service._get_tables_names_for_conditions(conditions)
-
-        assert set(tables) == expected
-        assert len(tables) == len(expected)
-
-
-class TestCollectServices:
-    """Tests for _collect_services recursively finding service fields."""
-
-    @pytest.fixture
-    def service(self, db_session):
-        """Create TaggingRulesService instance."""
-        return TaggingRulesService(db_session)
-
-    def test_collects_service_from_nested_or(self, service):
-        """Verify _collect_services finds service fields in nested OR groups."""
-        conditions = {
-            "type": "OR",
-            "subconditions": [
-                _condition("service", "equals", "bank"),
-                _condition("service", "equals", "credit_card"),
-            ],
-        }
-        services = set()
-        service._collect_services(conditions, services)
-
-        assert services == {"bank", "credit_card"}
-
-    def test_ignores_non_equals_operator_on_service(self, service):
-        """Verify _collect_services only collects service fields with equals operator."""
-        services = set()
-        service._collect_services(_condition("service", "contains", "bank"), services)
-
-        assert services == set()
-
-    def test_collects_from_deeply_nested_tree(self, service):
-        """Verify _collect_services traverses deeply nested AND/OR trees."""
-        conditions = {
-            "type": "AND",
-            "subconditions": [
-                {
-                    "type": "OR",
-                    "subconditions": [
-                        _condition("service", "equals", "bank"),
-                        _contains("test"),
-                    ],
-                },
-                _condition("amount", "lt", 0),
-            ],
-        }
-        services = set()
-        service._collect_services(conditions, services)
-
-        assert services == {"bank"}
+    def test_narrows_only_the_branch_it_is_in(self, service, conditions, expected):
+        """Naming a service in one branch says nothing about the others."""
+        assert {row["id"] for row in service.preview_rule(conditions)} == expected
 
 
 class TestAutoTagCreditCardsBills:
@@ -1045,11 +1058,13 @@ class TestAutoTagCreditCardsBills:
         return TaggingRulesService(db_session)
 
     @staticmethod
-    def _bank_bill(db_session, id_: str, amount: float, category=None, tag=None):
-        """Insert one bank debit dated January 2024."""
+    def _bank_bill(
+        db_session, id_: str, amount: float, category=None, tag=None, date="2024-01-10"
+    ):
+        """Insert one bank debit, dated January 2024 unless told otherwise."""
         db_session.add(BankTransaction(
             id=id_,
-            date="2024-01-10",
+            date=date,
             amount=amount,
             description="Credit Card Bill",
             account_name="MyBank",
@@ -1061,11 +1076,14 @@ class TestAutoTagCreditCardsBills:
         db_session.commit()
 
     @staticmethod
-    def _cc_charge(db_session, id_: str, amount: float, provider="Visa", account_name="Gold"):
-        """Insert one CC charge dated December 2023 (billed in January 2024)."""
+    def _cc_charge(
+        db_session, id_: str, amount: float, provider="Visa", account_name="Gold",
+        date="2023-12-01",
+    ):
+        """Insert one CC charge, by default from December 2023 (billed in January)."""
         db_session.add(CreditCardTransaction(
             id=id_,
-            date="2023-12-01",
+            date=date,
             amount=amount,
             description="Store",
             account_name=account_name,
@@ -1087,6 +1105,29 @@ class TestAutoTagCreditCardsBills:
             select(BankTransaction).where(BankTransaction.category == "Credit Cards")
         ).scalar_one()
         assert tagged.tag == "Visa - Gold - 1234"
+
+    @pytest.mark.parametrize(
+        "purchase, bill, next_bill",
+        [
+            ("2025-01-28", "2025-02-10", "2025-03-10"),
+            ("2025-01-31", "2025-02-10", "2025-03-10"),
+            ("2025-03-30", "2025-04-10", "2025-05-11"),
+            ("2025-04-30", "2025-05-11", "2025-06-10"),
+            ("2025-07-31", "2025-08-10", "2025-09-10"),
+            ("2025-12-31", "2026-01-11", "2026-02-10"),
+        ],
+    )
+    def test_a_month_end_purchase_is_on_next_months_bill(
+        self, service, db_session, purchase, bill, next_bill
+    ):
+        """It counts on the bill right after it, and not on the one after that."""
+        self._cc_charge(db_session, "early", -100.0, date=f"{purchase[:7]}-05")
+        self._cc_charge(db_session, "month-end", -40.0, date=purchase)
+        self._cc_charge(db_session, "later", -70.0, date=f"{bill[:7]}-05")
+        self._bank_bill(db_session, "bill", -140.0, date=bill)
+        self._bank_bill(db_session, "next", -70.0, date=next_bill)
+
+        assert service.auto_tag_credit_cards_bills() == 2
 
     def test_auto_tag_no_untagged_bank_transactions(self, service, db_session):
         """Verify returns 0 when all bank transactions are already tagged."""
@@ -1112,6 +1153,45 @@ class TestAutoTagCreditCardsBills:
         self._cc_charge(db_session, "cc-1", -100.0)
         self._bank_bill(db_session, "bank-1", -100.0)
         self._bank_bill(db_session, "bank-2", -100.0)
+
+        assert service.auto_tag_credit_cards_bills() == 0
+
+    def test_a_debit_two_cards_could_have_made_is_left_alone(
+        self, service, db_session, monkeypatch
+    ):
+        """Two cards with the same total cannot both be paid by one debit."""
+        monkeypatch.setitem(
+            RULE_CATEGORIES, "Credit Cards", ["Visa - Gold - 1234", "Visa - Silver - 1234"]
+        )
+        self._cc_charge(db_session, "cc-1", -100.0)
+        self._cc_charge(db_session, "cc-2", -100.0, account_name="Silver")
+        self._bank_bill(db_session, "bank-1", -100.0)
+
+        assert service.auto_tag_credit_cards_bills() == 0
+
+    def test_an_untagged_part_of_a_split_debit_is_not_a_bill(self, service, db_session):
+        """The part's own amount matches the card, but it is no debit of its own."""
+        self._cc_charge(db_session, "cc-1", -60.0)
+        self._bank_bill(db_session, "parent", -100.0)
+        parent = db_session.execute(
+            select(BankTransaction).where(BankTransaction.id == "parent")
+        ).scalar_one()
+        parent.type = "split_parent"
+        db_session.add_all([
+            SplitTransaction(
+                transaction_id=parent.unique_id, source="bank_transactions",
+                amount=amount, category=None, tag=None,
+            )
+            for amount in (-60.0, -40.0)
+        ])
+        db_session.commit()
+
+        assert service.auto_tag_credit_cards_bills() == 0
+
+    def test_a_card_without_charges_claims_no_zero_debit(self, service, db_session):
+        """No charges is no bill, not a bill of zero."""
+        self._cc_charge(db_session, "cc-1", -100.0, account_name="Unlisted")
+        self._bank_bill(db_session, "zero", 0.0)
 
         assert service.auto_tag_credit_cards_bills() == 0
 

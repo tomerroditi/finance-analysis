@@ -41,10 +41,10 @@ async function sidebarWidths(page: Page) {
  */
 async function settledKnobOffset(page: Page, labelText: string) {
   return page.evaluate(async (label) => {
-    const el = Array.from(document.querySelectorAll("label")).find(
-      (l) => l.textContent?.trim() === label,
+    const row = Array.from(document.querySelectorAll('[role="switch"]')).find(
+      (el) => el.textContent?.trim() === label,
     );
-    const track = el?.parentElement?.querySelector("div.w-9");
+    const track = row?.querySelector(".w-9");
     const knob = track?.firstElementChild;
     if (!track || !knob) return null;
     await Promise.all(knob.getAnimations().map((a) => a.finished));
@@ -57,10 +57,10 @@ async function settledKnobOffset(page: Page, labelText: string) {
 /** Whether a settings toggle currently reads as on (knob at the inline-end). */
 async function knobIsOn(page: Page, labelText: string) {
   return page.evaluate((label) => {
-    const el = Array.from(document.querySelectorAll("label")).find(
-      (l) => l.textContent?.trim() === label,
+    const row = Array.from(document.querySelectorAll('[role="switch"]')).find(
+      (el) => el.textContent?.trim() === label,
     );
-    const knob = el?.parentElement?.querySelector("div.w-9")?.firstElementChild;
+    const knob = row?.querySelector(".w-9")?.firstElementChild;
     return knob ? knob.className.includes("calc(") : null;
   }, labelText);
 }
@@ -85,12 +85,6 @@ async function viewAllArrowScaleX(page: Page): Promise<number | null> {
 }
 
 test.describe("logical inset utilities", () => {
-  // Self-heal demo mode, matching the other read-only specs, so the spec is
-  // order-independent. Demo Mode lives in the browser context's
-  // localStorage, so it must be seeded per-test (each test gets a fresh
-  // context) rather than once in beforeAll via a throwaway page — that page
-  // is a different browser context from the one the test navigates in, so
-  // anything set there never reaches the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -120,17 +114,15 @@ test.describe("logical inset utilities", () => {
     // --- Toggle knob travels between states (LTR) ---
     // Budget Alerts defaults to on and persists to localStorage only, so
     // toggling it performs no backend write (this spec is read-only).
-    const alertsRow = page
-      .locator("label")
-      .filter({ hasText: /^Budget Alerts$/ })
-      .locator("..");
+    const alertsRow = page.getByRole("switch", { name: "Budget alerts" });
 
-    const ltrOn = await settledKnobOffset(page, "Budget Alerts");
+    await expect(alertsRow).toBeChecked();
+    const ltrOn = await settledKnobOffset(page, "Budget alerts");
     await alertsRow.click();
     // Confirm React actually re-rendered the off state before measuring, so a
     // knob that never moves fails on the offset assertion rather than here.
-    await expect.poll(() => knobIsOn(page, "Budget Alerts")).toBe(false);
-    const ltrOff = await settledKnobOffset(page, "Budget Alerts");
+    await expect.poll(() => knobIsOn(page, "Budget alerts")).toBe(false);
+    const ltrOff = await settledKnobOffset(page, "Budget alerts");
 
     expect(ltrOn).not.toBeNull();
     expect(ltrOff).not.toBeNull();
@@ -140,15 +132,11 @@ test.describe("logical inset utilities", () => {
     expect(ltrOn!).toBeGreaterThan(ltrOff!);
 
     // --- Flip to Hebrew and re-check, mirrored ---
-    await page.getByText("עברית", { exact: true }).click();
+    await page.getByRole("button", { name: "עברית", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
     const rtlOff = await settledKnobOffset(page, "התראות תקציב");
-    await page
-      .locator("label")
-      .filter({ hasText: /^התראות תקציב$/ })
-      .locator("..")
-      .click();
+    await page.getByRole("switch", { name: "התראות תקציב" }).click();
     await expect.poll(() => knobIsOn(page, "התראות תקציב")).toBe(true);
     const rtlOn = await settledKnobOffset(page, "התראות תקציב");
 
@@ -167,6 +155,25 @@ test.describe("logical inset utilities", () => {
     const rtlWidths = await sidebarWidths(page);
     expect(rtlWidths).not.toBeNull();
     expect(rtlWidths!.footer).toBeGreaterThan(rtlWidths!.aside - 4);
+
+    // --- A chart's scale stays beside its bars ---
+    // In RTL the numbers used to grow the wrong way, over the first bar.
+    await page.locator('aside a[href="/liabilities"]').click();
+    const payments = page.getByTestId("debt-payments");
+    await payments.scrollIntoViewIfNeeded();
+    const firstBar = payments.locator(".recharts-bar-rectangle").first();
+    await expect(firstBar).toBeVisible({ timeout: 30_000 });
+    await expect(payments.locator(".recharts-yAxis-tick-labels text").first()).toBeVisible();
+    const overlap = () =>
+      payments.evaluate((card) => {
+        const right = (el: Element) => el.getBoundingClientRect().right;
+        const scale = [...card.querySelectorAll(".recharts-yAxis-tick-labels text")].map(right);
+        const bars = [...card.querySelectorAll(".recharts-bar-rectangle")].map(
+          (el) => el.getBoundingClientRect().left,
+        );
+        return Math.max(...scale) - Math.min(...bars);
+      });
+    await expect.poll(overlap).toBeLessThanOrEqual(0);
 
     // --- Short viewport: the footer never overlaps the nav ---
     // The footer used to be absolutely pinned to the bottom of an h-screen

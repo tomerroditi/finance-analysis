@@ -1,5 +1,5 @@
-import { test, expect, request as playwrightRequest } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Regression coverage for SplitTransactionModal.tsx.
@@ -12,19 +12,10 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * assert the surviving rows still carry their own values.
  */
 test.describe("Split transaction modal stable keys", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -99,6 +90,31 @@ test.describe("Split transaction modal stable keys", () => {
     );
     expect(remaining).not.toContain("22");
     expect(remaining).toEqual(["11", "33", "44"]);
+
+    // A category created in one part is saved while the others are filled in:
+    // its answer must not put back the amounts as they were when it was asked.
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/tagging/categories", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    const dialog = page.getByRole("dialog", { name: /split transaction/i });
+    await dialog.getByRole("button", { name: /select category/i }).first().click();
+    const listbox = page.getByRole("listbox");
+    await listbox.getByRole("button", { name: "Create new" }).click();
+    await listbox.getByPlaceholder("Enter name...").fill("Split Hobby");
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/api/tagging/categories"),
+    );
+    await listbox.getByRole("button", { name: "Save" }).click();
+    await amountInputs.nth(2).fill("55");
+    answer();
+    expect((await stored).ok()).toBeTruthy();
+    await expect(dialog.getByRole("button", { name: "Category Split Hobby" })).toBeVisible();
+    await expect(amountInputs.nth(2)).toHaveValue("55");
   });
 
   // Formerly flows/transaction-split.spec.ts: splits an expense into two
@@ -108,9 +124,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("splits an expense into two parts typed without a minus sign and saves", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     const txns: { source: string; amount: number; category?: string | null; description?: string; desc?: string }[] =
       await (await request.get(`${API_BASE}/transactions/`)).json();
     await request.dispose();
@@ -239,9 +253,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("a split part keeps its parent's tag in view, in the table and on the dashboard", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     type ApiTxn = {
       unique_id: number | string;
       source: string;
@@ -298,7 +310,7 @@ test.describe("Split transaction modal stable keys", () => {
     const card = page.locator('[data-card-id="income_expenses"]');
     await expect(card).toBeVisible({ timeout: 45_000 });
     await card.scrollIntoViewIfNeeded();
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
     const month = card.locator(`[data-testid="composition-row"][data-month="${latest}"]`);
     await expect(month).toBeVisible({ timeout: 45_000 });
     await month.getByRole("button", { name: /^Food:/ }).hover();
@@ -331,5 +343,111 @@ test.describe("Split transaction modal stable keys", () => {
     await expect(details).toBeVisible();
     await expect(details).toContainText(parentCategory);
     await expect(details.getByTestId("split-part-row")).toHaveCount(2);
+  });
+
+  // A part is not a stored transaction: every write its row offers has to name
+  // the split, or the transaction behind it, or the backend refuses it.
+  test("a part's row changes its split, clears its own tag and undoes the split", async ({
+    page,
+  }) => {
+    const request = await demoApi();
+    type ApiTxn = {
+      unique_id: number | string;
+      source: string;
+      amount: number;
+      date: string;
+      category?: string | null;
+      tag?: string | null;
+      type?: string;
+      split_id?: number | null;
+      parent_unique_id?: number | null;
+    };
+    const list = async (): Promise<ApiTxn[]> =>
+      (await request.get(`${API_BASE}/transactions/`)).json();
+    // The newest one, so its rows are on the first page.
+    const whole = (await list())
+      .filter(
+        (t) =>
+          t.source === "credit_card_transactions" &&
+          t.type !== "split_child" &&
+          t.amount <= -100 &&
+          !!t.category &&
+          !!t.tag,
+      )
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    expect(whole, "a card purchase to split").toBeTruthy();
+    const total = Math.abs(whole.amount);
+    const partsOnFile = async () =>
+      (await list())
+        .filter((t) => t.source === whole.source && t.parent_unique_id === Number(whole.unique_id))
+        .sort((a, b) => a.amount - b.amount);
+    const rowOf = (part: ApiTxn) =>
+      page.getByTestId(`transaction-row-${whole.source}_split_${part.split_id}`);
+    const menuItem = async (part: ApiTxn, name: string) => {
+      await rowOf(part).getByRole("button", { name: "More actions" }).click();
+      return page.getByRole("menuitem", { name });
+    };
+    const answered = (method: string, path: RegExp) =>
+      page.waitForResponse((r) => r.request().method() === method && path.test(r.url()));
+
+    const half = Math.round((whole.amount / 2) * 100) / 100;
+    const split = await request.post(`${API_BASE}/transactions/${whole.unique_id}/split`, {
+      data: {
+        source: whole.source,
+        splits: [half, Math.round((whole.amount - half) * 100) / 100].map((amount) => ({
+          amount,
+          category: whole.category,
+          tag: whole.tag,
+        })),
+      },
+    });
+    expect(split.status()).toBe(200);
+
+    await navigateTo(page, "/transactions");
+    const [first] = await partsOnFile();
+    await expect(rowOf(first)).toBeVisible({ timeout: 30_000 });
+
+    // --- Edit split opens on both parts, and replaces them ---
+    await (await menuItem(first, "Edit split")).click();
+    const dialog = page.getByRole("dialog", { name: "Edit split" });
+    const amounts = dialog.getByRole("spinbutton");
+    await expect(amounts).toHaveCount(2);
+    await amounts.nth(0).fill("10");
+    await dialog.getByTestId("split-fill-leftover").nth(1).click();
+    const resplit = answered("POST", new RegExp(`/transactions/${whole.unique_id}/split$`));
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    expect((await resplit).ok()).toBeTruthy();
+    await expect(dialog).toBeHidden();
+    const [large, small] = await partsOnFile();
+    expect(Math.abs(small.amount)).toBe(10);
+    expect(Math.abs(large.amount)).toBeCloseTo(total - 10, 2);
+    await expect(rowOf(large)).toBeVisible();
+
+    // --- Clearing a part leaves the other one's tag alone ---
+    const cleared = answered("PUT", new RegExp(`/transactions/splits/${large.split_id}$`));
+    await (await menuItem(large, "Clear category and tag")).click();
+    expect((await cleared).ok()).toBeTruthy();
+    await expect(rowOf(large).locator('td span[title="-"]')).toBeVisible();
+    await expect(
+      rowOf(small).locator(`td span[title=${JSON.stringify(`${whole.category} / ${whole.tag}`)}]`),
+    ).toBeVisible();
+
+    // --- Undoing the split asks first, then brings the whole purchase back,
+    // tagged as it was ---
+    await (await menuItem(large, "Undo split")).click();
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm).toContainText("The transaction becomes whole again");
+    const undone = answered("DELETE", new RegExp(`/transactions/${whole.unique_id}/split\\?`));
+    await confirm.getByRole("button", { name: "Undo split" }).click();
+    expect((await undone).ok()).toBeTruthy();
+    await expect(rowOf(large)).toHaveCount(0);
+    await expect(rowOf(small)).toHaveCount(0);
+    await expect(
+      page
+        .getByTestId(`transaction-row-${whole.source}_${whole.unique_id}`)
+        .locator(`td span[title=${JSON.stringify(`${whole.category} / ${whole.tag}`)}]`),
+    ).toBeVisible();
+    expect(await partsOnFile()).toEqual([]);
+    await request.dispose();
   });
 });

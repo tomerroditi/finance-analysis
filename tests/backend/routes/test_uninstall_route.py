@@ -9,7 +9,6 @@ called with the right arguments.
 
 from __future__ import annotations
 
-import sys
 from unittest.mock import patch
 
 from backend.uninstall.cleanup import CleanupReport

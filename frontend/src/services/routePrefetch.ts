@@ -163,6 +163,9 @@ const ROUTE_PREFETCH: Record<string, RoutePrefetch> = {
     warm(qc, k.liabilities.debtOverTime(), () =>
       liabilitiesApi.getDebtOverTime().then((r) => r.data),
     );
+    warm(qc, k.analytics.debtPayments(), () =>
+      analyticsApi.getDebtPaymentsOverTime().then((r) => r.data),
+    );
   },
   "/insurances": (qc, { isDemoMode }) => {
     const k = makeQueryKeys(isDemoMode);

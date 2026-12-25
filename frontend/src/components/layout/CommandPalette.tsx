@@ -18,7 +18,9 @@ import { transactionsApi } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import { useAppStore } from "../../stores/appStore";
+import type { TransactionsLinkState } from "../../hooks/useTransactionsService";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { isTouchDevice } from "../../utils/chartStyle";
 import type { Transaction } from "../../types/transaction";
@@ -64,13 +66,15 @@ export function CommandPalette() {
   const qk = useQueryKeys();
   const isOpen = useAppStore((s) => s.paletteOpen);
   const setOpen = useAppStore((s) => s.setPaletteOpen);
-  const setSelectedService = useAppStore((s) => s.setSelectedService);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   useScrollLock(isOpen);
   useBackToClose(isOpen, () => setOpen(false));
+  // Heard wherever the focus is: a touch screen's search box starts unfocused.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(dialogRef, () => setOpen(false));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -152,10 +156,10 @@ export function CommandPalette() {
         group: "actions",
         label: t("commandPalette.openRefunds"),
         icon: Undo2,
-        run: () => {
-          setSelectedService("refunds");
-          navigate("/transactions");
-        },
+        run: () =>
+          navigate("/transactions", {
+            state: { service: "refunds" } satisfies TransactionsLinkState,
+          }),
       },
     ];
     const all = [...pages, ...budgetTabs, ...actions];
@@ -170,14 +174,14 @@ export function CommandPalette() {
             label: description,
             hint: t("commandPalette.transactionCount", { count }),
             icon: Receipt,
-            run: () => {
-              setSelectedService("all");
-              navigate(`/transactions?q=${encodeURIComponent(description)}`);
-            },
+            run: () =>
+              navigate(`/transactions?q=${encodeURIComponent(description)}`, {
+                state: { service: "all" } satisfies TransactionsLinkState,
+              }),
           }))
         : [];
     return [...matched, ...merchants];
-  }, [needle, transactions, t, navigate, setSelectedService]);
+  }, [needle, transactions, t, navigate]);
 
   const activeIndex = Math.min(active, Math.max(0, commands.length - 1));
 
@@ -210,15 +214,14 @@ export function CommandPalette() {
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("commandPalette.title")}
         data-testid="command-palette"
         className="flex max-h-[70dvh] w-full max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl sm:max-w-xl"
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            close();
-          } else if (e.key === "ArrowDown") {
+          if (e.key === "ArrowDown") {
             e.preventDefault();
             setActive((activeIndex + 1) % Math.max(1, commands.length));
           } else if (e.key === "ArrowUp") {
@@ -247,7 +250,7 @@ export function CommandPalette() {
             aria-label={t("commandPalette.searchPlaceholder")}
             className="min-w-0 flex-1 bg-transparent py-3.5 text-base outline-none placeholder:text-[var(--text-muted)]"
           />
-          <kbd className="hidden shrink-0 rounded border border-[var(--surface-light)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] md:inline">
+          <kbd className="hidden shrink-0 rounded border border-[var(--surface-light)] px-1.5 py-0.5 text-2xs text-[var(--text-muted)] md:inline">
             Esc
           </kbd>
         </div>
@@ -263,7 +266,7 @@ export function CommandPalette() {
             return (
               <div key={command.id}>
                 {startsGroup && (
-                  <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <p className="type-label px-3 pb-1 pt-2 text-[var(--text-muted)]">
                     {groupLabel[command.group]}
                   </p>
                 )}

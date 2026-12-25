@@ -17,11 +17,14 @@ class FakeViewport extends EventTarget {
     super();
     this.height = height;
   }
-  /** Simulate the keyboard: shrink (and optionally scroll) the visible area. */
-  keyboard(height: number, offsetTop = 0) {
+  /** Simulate the keyboard: shrink the visible area. */
+  keyboard(height: number) {
     this.height = height;
-    this.offsetTop = offsetTop;
     this.dispatchEvent(new Event("resize"));
+  }
+  /** Simulate iOS moving the visible area down to show a field. */
+  scrollTo(offsetTop: number) {
+    this.offsetTop = offsetTop;
     this.dispatchEvent(new Event("scroll"));
   }
 }
@@ -96,15 +99,16 @@ describe("useAnchoredPanel", () => {
   it("follows the visible area when it scrolls under the keyboard", () => {
     const anchor = anchorAt(600, 640);
     const { result } = renderHook(() => useAnchoredPanel(anchor, true, { maxHeight: 208 }));
-    expect(result.current.bottom).toBe(204);
+    expect(result.current).toMatchObject({ bottom: 204, maxHeight: 208 });
 
-    // iOS scrolls the visual viewport down by 250px to show the field: there
-    // is now more room above the trigger within what is visible.
-    act(() => viewport.keyboard(450, 250));
+    // iOS scrolls the visual viewport down by 450px to show the field: there
+    // is now less room above the trigger within what is visible.
+    act(() => viewport.keyboard(350));
+    act(() => viewport.scrollTo(450));
 
     expect(result.current.bottom).toBe(204);
-    // 600 trigger top - 250 visible top - 4 gap - 8 margin, capped at 208.
-    expect(result.current.maxHeight).toBe(208);
+    // 600 trigger top - 450 visible top - 4 gap - 8 margin.
+    expect(result.current.maxHeight).toBe(138);
   });
 
   it("chooses its direction afresh each time it opens", () => {

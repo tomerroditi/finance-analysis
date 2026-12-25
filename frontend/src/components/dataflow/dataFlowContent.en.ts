@@ -29,7 +29,7 @@ const content: DataFlowContent = {
     "cash-bal": { title: "Cash Balances", desc: "Per-envelope balance + prior_wealth. Multiple envelopes." },
     "inv-snapshots": { title: "Investment Snapshots", desc: "Timestamped market values. manual | calculated | scraped." },
     "meta-tables": { title: "Metadata", desc: "categories, tagging_rules, budget_rules, investments, liabilities, insurance_accounts, interest_rates, refunds." },
-    "goal-tables": { title: "Savings Goal Tables", desc: "savings_goals + per-month allocations, transaction links." },
+    "goal-tables": { title: "Savings Goal Tables", desc: "savings_goals + the dated amounts you put in or took out, transaction links." },
     "decision-tables": { title: "Decisions & Overrides", desc: "recurring_decisions, insight_dismissals, budget_month_overrides \u2014 what you ruled on, kept across re-detection." },
     "credentials-vault": { title: "Credential Vault", desc: "Passwords in the OS Keyring; usernames, ID numbers and card digits Fernet-encrypted in the DB." },
     "demo-mode": { title: "Demo Mode", desc: "Isolated demo DB with date-shifted sample data. Dummy scrapers for testing." },
@@ -47,7 +47,7 @@ const content: DataFlowContent = {
     "balance-mgmt": { title: "Balance Management", desc: "Bank balance entry (post-scrape), cash envelope CRUD. Triggers prior wealth recalculation." },
     "cat-mgmt": { title: "Category & Rules", desc: "Create/rename/delete categories and tags. Manage tagging rules. Changes cascade to all transactions." },
     "analysis-svc": { title: "Analysis", desc: "Overview, income/expenses, net balance, net worth, income by source, heatmap." },
-    "forecast-svc": { title: "Cash-Flow Forecast", desc: "Projects month end from trend + month-to-date. Safe-to-spend nets out committed charges." },
+    "forecast-svc": { title: "Cash-Flow Forecast", desc: "Projects month end from what has happened, what is still due and a typical month. Safe-to-spend nets out committed charges." },
     "recurring-svc": { title: "Recurring Detection", desc: "Finds commitments on cadence, regularity and amount stability. Scores each with a confidence." },
     "insights-svc": { title: "Insights", desc: "Only what the budget does not already explain \u2014 spikes, pace, big charges, repriced subscriptions." },
     "budget-svc": { title: "Budget", desc: "Budget vs actual across monthly, yearly and project rules. Fixed/variable split, alerts." },
@@ -57,7 +57,7 @@ const content: DataFlowContent = {
     "rates-svc": { title: "Rates", desc: "Bank of Israel key-rate history \u2192 prime. Re-prices prime-linked loans and savings at each step." },
     "retire-svc": { title: "Retirement", desc: "The user's early-retirement plan, filled from tracked data and run month by month through a clone of the reference calculator." },
     "onboarding-page": { title: "Onboarding", desc: "First-run gate \u2014 connect an account or add data before the app opens." },
-    dashboard: { title: "Dashboard", desc: "Reorderable, hideable cards: forecast, insights, budget, recurring, goals, net worth, heatmap\u2026" },
+    dashboard: { title: "Dashboard", desc: "Reorderable, hideable cards: forecast, insights, budget, recurring, goals, net worth, spending calendar\u2026" },
     "txn-page": { title: "Transactions", desc: "Filterable table, inline tagging, splits, bulk ops, refunds, budget-month override." },
     "budget-page": { title: "Budget", desc: "Overview, monthly, yearly and project tabs. Savings goals section, alerts, freshness badge." },
     "categories-page": { title: "Categories", desc: "Category/tag management, drag-and-drop reorder, tagging rules." },
@@ -109,7 +109,7 @@ const content: DataFlowContent = {
       sections: [
         { heading: "What It Provides", text: "The Bank of Israel key-rate series. The Israeli prime rate is that key rate + 1.5%, and it is what variable Israeli credit is quoted against." },
         { heading: "Who Consumes It", items: ["Prime-linked loans \u2014 rate = prime + per-loan spread (the spread may be negative)", "Variable-unlinked loans \u2014 re-priced every rate_reset_months at the prime of the reset date", "Prime-linked savings and deposits \u2014 same arithmetic on the investment side"] },
-        { heading: "Sync", text: "Seeded from a bundled history on first run and refreshed on demand via POST /rates/refresh. Stored in interest_rates, so amortization and compounding stay reproducible offline." },
+        { heading: "Sync", text: "Seeded from a bundled history on first run and checked against the Bank of Israel once a day. Stored in interest_rates, so amortization and compounding stay reproducible offline." },
       ],
     },
     scraper: {
@@ -133,7 +133,7 @@ const content: DataFlowContent = {
       sections: [
         { heading: "Transaction Routes", items: ["POST /transactions/ \u2014 create (cash, manual_investments)", "PUT /transactions/{id} \u2014 update fields", "DELETE /transactions/{id} \u2014 delete (manual only)", "POST /transactions/{id}/split \u2014 split into sub-transactions", "POST /transactions/bulk-tag \u2014 bulk category/tag update"] },
         { heading: "Balance Routes", items: ["POST /bank_balances/ \u2014 triggers prior wealth calculation", "POST /cash_balances/ \u2014 triggers prior wealth + balance recalc"] },
-        { heading: "Access Control", items: ["Every request needs an allowlisted Host header (DNS-rebinding guard)", "Non-loopback clients need Authorization: Bearer <token>", "Writes require a same-site Origin, or none at all \u2014 a cross-origin POST cannot reach the API from a browser", "A tailscale-relayed request is admitted by its verified tailnet login"] },
+        { heading: "Access Control", items: ["Every request needs an allowlisted Host header (DNS-rebinding guard)", "Non-loopback clients need Authorization: Bearer <token>, or the HttpOnly cookie a browser gets by opening the share link once", "Writes require a same-site Origin, or none at all \u2014 a cross-origin POST cannot reach the API from a browser", "A tailscale-relayed request is admitted by its verified tailnet login"] },
         { heading: "Errors", text: "Domain errors are raised in services and repositories \u2014 EntityNotFound (404), EntityAlreadyExists (409), Validation / BadRequest (400). Routes carry no try/except, and a 5xx body never echoes exception text." },
       ],
     },
@@ -202,7 +202,7 @@ const content: DataFlowContent = {
     "invest-mgmt": {
       title: "Investment Management", tag: "Lifecycle",
       sections: [
-        { heading: "Operations", items: ["Create investment (category, tag, type, rates, commissions)", "Add manual balance snapshots at any date", "Generate compounded snapshots for fixed and prime-linked rates", "Close investment \u2192 creates a 0-balance snapshot on the last transaction date", "Reopen closed investments, edit close date"] },
+        { heading: "Operations", items: ["Create investment (category, tag, type, rates, commissions)", "Add manual balance snapshots at any date", "Generate compounded snapshots for fixed and prime-linked rates", "Close investment \u2192 worth zero from its last transaction date, worked out on every read and never stored", "Reopen closed investments, edit close date"] },
         { heading: "Keren Hishtalmut", text: "A scraped hishtalmut policy arrives as a managed investment with its own scraped snapshots. The early-retirement plan holds it as a Keren Hishtalmut row, never as a portfolio, so it is counted once." },
         { heading: "Balance Resolution", items: ["1. Latest snapshot on/before today \u2192 use snapshot", "2. No snapshots \u2192 fallback to \u2212sum(all transactions)", "Snapshot sources: manual > calculated > scraped"] },
       ],
@@ -210,7 +210,7 @@ const content: DataFlowContent = {
     "liab-mgmt": {
       title: "Liability Management", tag: "Loan Tracking",
       sections: [
-        { heading: "Operations", items: ["Create liability (principal, rate, term, start date, loan type)", "Generated payment rows land in liability_transactions", "Track payment records against the amortization schedule", "Mark as paid off with a specific date, reopen if needed"] },
+        { heading: "Operations", items: ["Create liability (principal, rate, term, start date, loan type)", "Payments added by hand or filled in from the plan land in liability_transactions, and give way when the real transaction arrives", "Track payment records against the amortization schedule", "Mark as paid off with a specific date, reopen if needed"] },
         { heading: "Rate Behavior", items: ["Fixed unlinked \u2014 one rate for the term", "Prime-linked \u2014 prime + spread, re-priced at every Bank of Israel step", "Variable unlinked \u2014 resets to the prime of the reset date, flat between resets"] },
         { heading: "Category Override", text: "Negative Liabilities (debt payments) override into expenses despite Liabilities being a non-expense category." },
       ],
@@ -288,8 +288,8 @@ const content: DataFlowContent = {
       sections: [
         { heading: "Resolution Order", items: ["1. Latest snapshot on/before today \u2192 use it", "2. No snapshots \u2192 fallback to \u2212sum(transactions)"] },
         { heading: "Sources", items: ["manual \u2014 user-entered, wins over the others", "calculated \u2014 daily compounding for fixed and prime-linked rates", "scraped \u2014 live Keren Hishtalmut policy values"] },
-        { heading: "Closing", text: "Closing auto-creates a 0-balance snapshot on the last transaction date \u2014 not the closure date." },
-        { heading: "The Closing Zero Follows", text: "A withdrawal that lands after the close would otherwise be carried past that zero and value the fund below zero in net worth. Every write path that can add, re-date or retag a transaction re-aligns closed investments." },
+        { heading: "Closing", text: "A closed investment is worth zero from its last transaction date, or its newest snapshot if that is later \u2014 not from the day it was closed." },
+        { heading: "The Closing Zero Follows", text: "The zero is worked out on every read and never stored, so a withdrawal that lands after the close simply moves it. Reopening the investment takes it away." },
       ],
     },
     "meta-tables": {
@@ -316,7 +316,7 @@ const content: DataFlowContent = {
     "credentials-vault": {
       title: "Credential Vault", tag: "Keyring + Fernet",
       sections: [
-        { heading: "Where Secrets Live", items: ["Passwords: the OS Keyring, never in code, YAML or the database", "Usernames, ID numbers and card digits: Fernet-encrypted in the DB, key also in the Keyring", "All keyring access goes through one module \u2014 nothing else imports keyring directly"] },
+        { heading: "Where Secrets Live", items: ["Passwords: the OS Keyring, never in code, YAML or the database", "Usernames, ID numbers and card digits: Fernet-encrypted in the DB, key also in the Keyring", "Per account you choose what is saved: everything, everything but the password, or nothing. What isn't saved is typed at each sync, held in memory for that scrape only, and the account never syncs automatically", "All keyring access goes through one module \u2014 nothing else imports keyring directly"] },
         { heading: "Refusals", text: "An insecure keyring backend (null or plaintext) is rejected on credential writes. CI and sandboxes opt in explicitly." },
         { heading: "2FA", text: "Providers that need an OTP prompt the browser through an async callback during the scrape \u2014 the code is never stored." },
       ],
@@ -332,7 +332,7 @@ const content: DataFlowContent = {
     "forecast-svc": {
       title: "Cash-Flow Forecast", tag: "Safe To Spend",
       sections: [
-        { heading: "How It Projects", items: ["Month-to-date actuals + a trend estimate for the days that are left", "Expense trend: rolling 3-month average, falling back to 6 or 12 when sparse", "Income trend: the average of the last 3 complete months", "The projection never dips below money already spent"] },
+        { heading: "How It Projects", items: ["Month-to-date actuals, plus what is still due, plus an estimate for the days no sync has covered", "Expenses: confirmed recurring charges on their own due dates, everything else at the median of the last 6 complete months", "Income: what the detected income streams still owe this month \u2014 the 6-month median only when there are none", "The projection never dips below money already spent"] },
         { heading: "Safe To Spend", text: "expected income \u2212 actual expenses \u2212 committed remaining, floored at zero, and also given per remaining day. Committed remaining is the confirmed recurring charges still due before month end \u2014 the rent that has not left yet is not spending money." },
         { heading: "Outputs", items: ["Projected month-end bank balance and net", "A per-day trajectory: actual up to today, projected after", "The trend baselines themselves, so the number can be argued with"] },
       ],
@@ -370,7 +370,7 @@ const content: DataFlowContent = {
         { heading: "Funding", text: "A goal can carry a monthly amount; the card suggests the month\u2019s remainder and \u201cFund all\u201d puts it in, top of the list first, never past free cash." },
         { heading: "Spending Ahead of Income", text: "A goal fed by its own income may pay bills before that income lands \u2014 a loan from free cash the income repays. Any other goal pays only with what it holds." },
         { heading: "Closed Goals", text: "Closing hands what the goal still holds back to free cash; reopening restores it." },
-        { heading: "This Year\u2019s Savings", text: "Above the goals, the card measures what each year saved \u2014 income minus spending, with money moved into investments counted as saved \u2014 against a target you set for the year, with the pace an even year would be at today and what each remaining month needs. A goal\u2019s own income and the bills it pays are left out of it; a withdrawal that is spent can make a month, or a year, negative." },
+        { heading: "Net Worth Growth", text: "Above the goals, the card measures how much net worth — bank, cash and investments — grew each year, split into what you put aside and what the investments earned, against a target you set for the year. The part of this year’s growth goals still hold is marked on the bar, and what is left after them is named beside it. What a goal’s tagged purchases already paid for has left net worth, so it is not taken off twice." },
       ],
     },
     "invest-svc": {
@@ -412,9 +412,9 @@ const content: DataFlowContent = {
       ],
     },
     dashboard: {
-      title: "Dashboard", tag: "14 Cards",
+      title: "Dashboard", tag: "11 Cards",
       sections: [
-        { heading: "Cards", items: ["This-month forecast and safe-to-spend", "Insights strip \u2014 dismissible, deduplicated against the other cards", "Budget, recurring charges, savings goals, pending refunds", "Net worth, income vs expenses, income by source, category breakdown, spending heatmap, cash flow, early retirement"] },
+        { heading: "Cards", items: ["This-month forecast and safe-to-spend", "Insights strip \u2014 dismissible, deduplicated against the other cards", "Budget, recent transactions, recurring charges, savings goals, pending refunds", "Spending calendar, income & expenses (by source and by category too), net worth, early retirement"] },
         { heading: "Your Layout, Your Browser", text: "Card order and which cards are hidden is a per-browser preference. The pinned KPI header stays put; everything below it can be reordered or hidden from Settings \u2192 Dashboard." },
         { heading: "No Card Repeats Another", text: "The insights strip drops its pace cards while the forecast card is on screen, and its recurring cards while the recurring card is \u2014 which cards are visible is a browser-local preference the backend cannot see, so the strip does that filtering itself." },
       ],
@@ -443,7 +443,7 @@ const content: DataFlowContent = {
     "liab-page": {
       title: "Liabilities Page", tag: "Debt Tracking",
       sections: [
-        { heading: "Views", items: ["Liability cards with metrics", "Debt over time chart", "Amortization schedule", "Payment history"] },
+        { heading: "Views", items: ["Liability cards with metrics", "Debt over time chart", "Amortization schedule by year", "Payments by month, missing ones flagged", "Loan payments with no loan added"] },
       ],
     },
     "retire-page": {
@@ -609,7 +609,7 @@ const content: DataFlowContent = {
   ],
 
   callouts: [
-    { title: "Auto-sync from Israeli banks and credit cards.", text: "Connect your accounts once and let the app handle the rest \u2014 17 bank providers and 6 credit card providers supported, with 2FA out of the box. Credentials live in your OS keyring, never in plain text." },
+    { title: "Auto-sync from Israeli banks and credit cards.", text: "Connect your accounts once and let the app handle the rest \u2014 12 bank providers, 6 credit card providers and a pension provider supported, with 2FA out of the box. Credentials live in your OS keyring, never in plain text." },
     { title: "Categories that travel with your data.", text: "Rename a category and every transaction, split, rule, and budget updates automatically. Drag-and-drop to reorder. Custom tags inside each category give you finer control without cluttering the top level." },
     { title: "Net worth, cash flow, and FIRE projections.", text: "See where every shekel goes by category and income source, watch your net worth trend over time, and run early-retirement scenarios with the built-in FIRE calculator \u2014 all from the same data." },
     { title: "Try everything without risk via Demo Mode.", text: "Open Settings from the sidebar and toggle demo mode to switch to an isolated database with realistic sample data. Explore every feature, click every button, then switch back when you're done. Your real finances stay untouched." },

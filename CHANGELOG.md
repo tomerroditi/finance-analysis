@@ -1,3 +1,299 @@
+## v2.34.5 (2026-12-25)
+
+### Fix
+
+- **demo**: never show a half-built demo database during a reset (#588)
+
+## v2.34.4 (2026-12-25)
+
+### Fix
+
+- **retirement**: credit advice that makes a chosen retirement age work (#586)
+
+## v2.34.3 (2026-12-25)
+
+### Fix
+
+- **uninstall**: remove the demo mode passwords too (#585)
+- **insurance**: show unreported pension amounts as unknown instead of zero (#584)
+- **frontend**: refresh a screen opened while a write's first reads are out (#587)
+
+## v2.34.2 (2026-12-25)
+
+### Fix
+
+- **deps**: bump lucide-react from 0.562.0 to 1.94.0 in /frontend (#487)
+
+## v2.34.1 (2026-12-25)
+
+### Fix
+
+- **deps**: bump vite-plugin-pwa from 1.3.0 to 2.0.0 in /frontend (#488)
+- **deps**: bump cryptography from 50.0.0 to 51.0.1 (#490)
+
+## v2.34.0 (2026-12-25)
+
+### Feat
+
+- **data-sources**: choose what login details an account saves (#559)
+
+## v2.33.7 (2026-12-25)
+
+### Refactor
+
+- **frontend**: keep one copy of repeated sums, merges and listeners (#579)
+
+## v2.33.6 (2026-12-25)
+
+### Refactor
+
+- **frontend**: share the empty-page, card grid and loan dialog blocks (#578)
+- **frontend**: use one copy of the error, icon and month helpers (#576)
+- **frontend**: remove props, exports and store fields nothing uses (#574)
+- **budget**: drop the unused bars sparkline and per-rule trend maps (#571)
+
+## v2.33.5 (2026-12-25)
+
+### Fix
+
+- **ui**: readable colours, aligned transactions table, one days-left count (#504)
+
+## v2.33.4 (2026-12-25)
+
+### Refactor
+
+- **services**: remove unused methods and pass-through wrappers (#566)
+- **scraper**: remove options, helpers and aliases nothing uses (#569)
+- **services**: drop repeated blocks and unused parameters behind the figures (#570)
+- **repositories**: share the database code investments, loans and rules repeat (#565)
+
+## v2.33.3 (2026-12-25)
+
+### Fix
+
+- **dashboard**: keep quick legend clicks, long periods and old dates honest (#556)
+- **frontend**: say when a page's read failed instead of "nothing here" (#551)
+- **budget**: say when a budget read failed instead of showing no budget (#536)
+
+### Refactor
+
+- **backend**: remove constants and re-exports nothing uses (#564)
+
+## v2.33.2 (2026-12-25)
+
+### Fix
+
+- **budget**: make the overview, project and goal-link figures add up (#553)
+- **dashboard**: say when a card's read failed instead of showing nothing (#548)
+
+## v2.33.1 (2026-12-25)
+
+### Fix
+
+- **frontend**: correct provider names, rounded amounts, light-theme colours and a stale toast (#552)
+- **frontend**: say when a sync could not start or stop, and send a new category once (#550)
+- **frontend**: make the rule editor preview, new category and rule buttons behave (#549)
+- **frontend**: keep what was typed or ticked when a dialog answers late (#544)
+
+## v2.33.0 (2026-12-25)
+
+### Feat
+
+- **ui**: name the actions on investment, loan and account cards (#555)
+
+## v2.32.8 (2026-12-25)
+
+### Fix
+
+- **tagging**: put a month-end card purchase on the right monthly bill (#547)
+- **demo**: bring an old demo database fully up to date, and reset it while it is in use (#538)
+- **tagging-rules**: skip a stored rule that names no condition instead of matching everything (#542)
+- **transactions**: count split parts stored under the old service name (#540)
+- **liabilities**: close a pension loan repaid early on the day it was seen repaid (#543)
+- **savings-goals**: refuse closing a closed goal, and keep a future start out of free cash (#537)
+- **investments**: let a liquidity date or fee be cleared, and scope balance edits to their investment (#530)
+- **savings-goals**: keep goals' money when an upgrade skips several versions (#535)
+- **dev**: make the developer scripts and scraper CLI do what they document (#539)
+- **launcher**: wait out a slow first start, and probe prod where it listens (#541)
+- **insurance**: fail a HaPhoenix sync when a policy page does not load (#534)
+
+## v2.32.7 (2026-12-25)
+
+### Fix
+
+- **scraper**: report a Hapoalim login the bank blocked as a block (#533)
+- **insurance**: keep an unknown pension or loan balance from reading as zero (#531)
+- **scraper**: fail a Beinleumi-group sync whose page never loaded (#529)
+- **scraper**: fail a Leumi sync that could not read the account (#528)
+
+## v2.32.6 (2026-12-25)
+
+### Fix
+
+- **deps**: update axios and es-toolkit to clear security warnings (#527)
+
+## v2.32.5 (2026-12-25)
+
+### Fix
+
+- **frontend**: place dropdown panels before they are first drawn (#526)
+
+## v2.32.4 (2026-12-25)
+
+### Fix
+
+- **frontend**: line up table numbers, set Delete apart, give empty states a button (#525)
+
+## v2.32.3 (2026-12-25)
+
+### Fix
+
+- **security**: close the open code-scanning and dependency warnings (#492)
+
+## v2.32.2 (2026-12-25)
+
+### Fix
+
+- **frontend**: make dialogs animate, colours resolve and labels work (#522)
+
+### Perf
+
+- **api**: answer unchanged reads with an empty 304 (#520)
+
+## v2.32.1 (2026-12-25)
+
+### Perf
+
+- **demo**: stop deploying versions of the demo nobody opens (#524)
+
+## v2.32.0 (2026-12-25)
+
+### Feat
+
+- **liabilities**: add a loan's missing payments by hand or from its plan (#523)
+- **insurance**: close an emptied study fund's investment (#521)
+
+### Perf
+
+- **recurring**: rule merchants out without a pandas object each (#519)
+- **budget**: claim transactions once per category, tag and month (#515)
+
+## v2.31.3 (2026-12-25)
+
+### Fix
+
+- **liabilities**: show the balance the fund reports for a pension loan (#518)
+- **insurance**: drop an emptied pension or study fund to zero (#516)
+- **budget**: list partly returned refunds with the pending ones (#517)
+
+## v2.31.2 (2026-12-25)
+
+### Refactor
+
+- **frontend**: import date-fns functions directly (#513)
+
+## v2.31.1 (2026-12-24)
+
+### Fix
+
+- **budget**: lead the overview with what is left today, without a pace projection (#506)
+
+## v2.31.0 (2026-12-24)
+
+### Feat
+
+- **transactions**: add a back-to-top button to long transaction lists (#505)
+
+## v2.30.0 (2026-12-23)
+
+### Feat
+
+- **pension**: make the pension savings page easy to read (#502)
+
+## v2.29.0 (2026-12-23)
+
+### Feat
+
+- **dashboard**: handle every Needs you row without leaving the dashboard (#500)
+
+## v2.28.0 (2026-12-23)
+
+### Feat
+
+- **wealth**: show the summary figures two by two on phones (#496)
+
+## v2.27.0 (2026-12-23)
+
+### Feat
+
+- **rates**: let existing loans and bank deposits follow prime (#499)
+
+## v2.26.0 (2026-12-23)
+
+### Feat
+
+- **navigation**: show what the Setup count is asking for (#497)
+
+## v2.25.0 (2026-12-23)
+
+### Feat
+
+- **liabilities**: fuller page, automatic pay-off and current prime rate (#498)
+
+## v2.24.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: scroll the page from the sides of the transactions list on phones (#495)
+
+## v2.23.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: clearer budget card overview that fits phone screens (#494)
+
+## v2.22.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: search the recent transactions card (#493)
+
+## v2.21.1 (2026-12-22)
+
+### Fix
+
+- correct figures, missed charges and misleading screens found in a full review (#482)
+
+## v2.21.0 (2026-12-22)
+
+### Feat
+
+- **fire**: settle tax once a year, as the reference calculator now does (#483)
+
+## v2.20.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: net worth growth with goals marked, and a simpler goals card (#480)
+
+## v2.19.0 (2026-12-21)
+
+### Feat
+
+- **nav**: land where you were after Back, Forward and a refresh (#479)
+
+## v2.18.2 (2026-12-21)
+
+### Fix
+
+- **dashboard**: drop the trend badge from the Income & Expenses KPI cards (#478)
+
+## v2.18.1 (2026-12-19)
+
+### Fix
+
+- **nav**: move phone tab-bar count badges off the icons (#476)
+
 ## v2.18.0 (2026-12-19)
 
 ### Feat

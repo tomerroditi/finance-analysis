@@ -1,11 +1,12 @@
-import { Fragment, useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { Fragment, useState, useMemo, useRef, useCallback, useEffect, useId } from "react";
 import type { ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import {
   Split,
   RefreshCw,
   Tag,
+  Undo2,
   Link2,
   MoreHorizontal,
   Pencil,
@@ -20,35 +21,37 @@ import {
   TrendingUp,
   Shield,
   Layers,
-  CheckCircle2,
   CalendarMinus,
   CalendarPlus,
   CalendarClock,
   StickyNote,
 } from "lucide-react";
-import {
-  transactionsApi,
-  pendingRefundsApi,
-  budgetMonthOverridesApi,
-  type PendingRefund,
-  type RefundLink,
-  type BudgetMonthOverride,
-} from "../../services/api";
+import { budgetMonthOverridesApi, tagRow, transactionsApi } from "../../services/api";
 import { SplitTransactionModal } from "../modals/SplitTransactionModal";
 import { LinkRefundModal } from "../modals/LinkRefundModal";
 import { TransactionEditorModal } from "../modals/TransactionEditorModal";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { RuleQuickAction } from "../transactions/RuleQuickAction";
 import { compareFeedRows } from "./feedOrder";
+import { FeedSearchBox } from "./FeedSearchBox";
 import { GoalLinkAction } from "../transactions/GoalLinkAction";
 import { RecentTransactionDetails } from "./RecentTransactionDetails";
 import { NoteLine, TransactionNote } from "../transactions/TransactionNote";
+import {
+  RefundLinkButton,
+  RefundStateButton,
+  RefundStateMark,
+} from "../transactions/refunds/RefundState";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { isWithoutRule as matchesNoRule } from "../../utils/taggingRuleEval";
+import { matchesSearch } from "../../utils/transactionSearch";
 import { matchesSource, sourceOptions } from "../../utils/transactionSources";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { useRowRefunds } from "../../hooks/useRowRefunds";
+import { useUndoSplit } from "../../hooks/useUndoSplit";
 import {
   budgetRefresh,
   patchBudgetForDelete,
@@ -56,11 +59,7 @@ import {
   widenForCascade,
 } from "../budget/budgetOptimistic";
 import {
-  REFUND_WRITE_PLAN,
   UNCHANGED_BY_ROW_WRITE,
-  cancelPendingRefund,
-  markPendingRefund,
-  patchRefundLink,
   patchTransactionLists,
   planMonthMove,
   removeFromTransactionLists,
@@ -68,35 +67,41 @@ import {
 } from "../../writePlans";
 import type { Transaction } from "../../types/transaction";
 import { noteTarget } from "../../utils/transactionNote";
+import {
+  isManualEntry,
+  isOfSplit,
+  rowKey,
+  sourceAddress,
+  sourceRowKey,
+  wholeRowKey,
+  writableAddress,
+} from "../../utils/rowAddress";
+import { isUncategorized } from "../../utils/uncategorized";
 import { Skeleton } from "../common/Skeleton";
 import { useTranslation } from "react-i18next";
-import { formatShortDate } from "../../utils/dateFormatting";
+import { formatMonthYear, formatRecentDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
-import { isToday, isYesterday } from "date-fns";
+import { isToday } from "date-fns/isToday";
+import { isYesterday } from "date-fns/isYesterday";
 import i18n from "../../i18n";
 import { usePendingRows } from "../../hooks/usePendingRows";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { useScrollCap } from "../../hooks/useScrollCap";
+import { PageScrollEdges } from "../common/PageScrollEdges";
+import { ScrollToTopButton } from "../common/ScrollToTopButton";
 import { ForwardArrow } from "../common/ForwardArrow";
+import { ActionDivider } from "../common/ActionDivider";
 
 function formatTransactionDate(dateStr: string): string {
   const d = new Date(dateStr);
   if (isToday(d)) return i18n.t("common.today");
   if (isYesterday(d)) return i18n.t("common.yesterday");
-  return formatShortDate(d);
+  return formatRecentDate(d);
 }
 
 const TRANSACTIONS_PAGE_SIZE = 20;
 /** The source picker opens across the card, but no wider than this (px). */
 const SOURCE_PANEL_MAX_WIDTH = 448;
-
-/** Same predicate the transactions page's "Only Untagged" filter uses. */
-const isUntagged = (tx: Transaction) => !tx.tag || tx.tag === "-";
-
-/** Manual entries are the only rows the backend lets us edit or delete. */
-const isManualSource = (tx: Transaction) =>
-  !!tx.source &&
-  (tx.source.includes("cash") || tx.source.includes("manual_investment"));
 
 const SOURCE_ICONS: Record<string, typeof CreditCard> = {
   credit_card_transactions: CreditCard,
@@ -106,14 +111,8 @@ const SOURCE_ICONS: Record<string, typeof CreditCard> = {
   insurance_transactions: Shield,
 };
 
-/** Key the refund and month-override maps are built with. */
-const mapKeyOf = (tx: Transaction) => `${tx.source || "unknown"}_${tx.unique_id || tx.id || ""}`;
-
 const monthIndexLabel = (idx: number) =>
-  new Date(Math.floor(idx / 12), idx % 12).toLocaleString(
-    i18n.language === "he" ? "he-IL" : "en-US",
-    { month: "long", year: "numeric" },
-  );
+  formatMonthYear(new Date(Math.floor(idx / 12), idx % 12));
 
 const ACTION_BUTTON_CLASS =
   "flex items-center gap-1 px-1.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap";
@@ -127,12 +126,8 @@ interface RecentTransactionsFeedProps {
    * them — for lists that live inside another card (the budget rules).
    */
   embedded?: boolean;
-  onTransactionUpdated?: () => void;
-  /** Refund state per row; without it a row only knows `pending_refund_id`. */
-  pendingRefundsMap?: Map<string, PendingRefund>;
-  refundLinksMap?: Map<string, RefundLink[]>;
-  /** Set on the monthly budget — enables the per-row month move. */
-  budgetMonth?: { overrides?: Map<string, BudgetMonthOverride> };
+  /** Offer moving a row to the budget month before or after its own (the monthly budget). */
+  monthMoves?: boolean;
   /** Extra controls for the filters row. */
   filterExtras?: ReactNode;
   /**
@@ -141,8 +136,10 @@ interface RecentTransactionsFeedProps {
    * with their rows.
    */
   fullPage?: boolean;
-  /** Open with the "only untagged" filter already on. */
+  /** Whether the host wants only the untagged rows, at first and whenever it changes. */
   initialOnlyUntagged?: boolean;
+  /** Told when the user turns that filter on or off here. */
+  onOnlyUntaggedChange?: (value: boolean) => void;
 }
 
 export function RecentTransactionsFeed({
@@ -150,25 +147,38 @@ export function RecentTransactionsFeed({
   categoryIcons,
   isLoading,
   embedded = false,
-  onTransactionUpdated,
-  pendingRefundsMap,
-  refundLinksMap,
-  budgetMonth,
+  monthMoves = false,
   filterExtras,
   fullPage = false,
   initialOnlyUntagged = false,
+  onOnlyUntaggedChange,
 }: RecentTransactionsFeedProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   const confirm = useConfirm();
   const notify = useNotify();
   const { createCategory, createTag } = useCategoryTagCreate();
-  const [visibleCount, setVisibleCount] = useState(TRANSACTIONS_PAGE_SIZE);
+  // Only the full-page feed is the page; the embedded ones can be on screen
+  // several at a time. Each preset is its own feed (the host remounts it).
+  const entryName = (field: string) =>
+    fullPage ? `feed.${initialOnlyUntagged ? "untagged" : "all"}.${field}` : null;
+  const [visibleCount, setVisibleCount] = useEntryState(
+    entryName("visible"),
+    TRANSACTIONS_PAGE_SIZE,
+  );
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const [onlyUntagged, setOnlyUntagged] = useState(initialOnlyUntagged);
-  const [onlyWithoutRule, setOnlyWithoutRule] = useState(false);
-  const [sourceFilter, setSourceFilter] = useState("");
+  const [onlyUntagged, setOnlyUntagged] = useEntryState(
+    entryName("onlyUntagged"),
+    initialOnlyUntagged,
+  );
+  const [onlyWithoutRule, setOnlyWithoutRule] = useEntryState(
+    entryName("onlyWithoutRule"),
+    false,
+  );
+  const [sourceFilter, setSourceFilter] = useEntryState(entryName("source"), "");
+  const [searchText, setSearchText] = useEntryState(entryName("search"), "");
   const headerRef = useRef<HTMLDivElement>(null);
   const [editingTxKey, setEditingTxKey] = useState<string | null>(null);
   const [stagedCategory, setStagedCategory] = useState<string>("");
@@ -180,13 +190,31 @@ export function RecentTransactionsFeed({
   const [linkingTransaction, setLinkingTransaction] = useState<Transaction | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
 
-  const txKeyOf = (tx: Transaction) =>
-    `${tx.source}_${tx.unique_id ?? tx.id ?? `${tx.date}-${tx.amount}`}`;
+  // The host can ask for the untagged rows again after they were turned off here.
+  const [seededUntagged, setSeededUntagged] = useState(initialOnlyUntagged);
+  if (seededUntagged !== initialOnlyUntagged) {
+    setSeededUntagged(initialOnlyUntagged);
+    setOnlyUntagged(initialOnlyUntagged);
+    setVisibleCount(TRANSACTIONS_PAGE_SIZE);
+  }
+
+  const refunds = useRowRefunds();
+  const undoSplit = useUndoSplit();
+
+  const { data: monthOverrides } = useQuery({
+    queryKey: qk.budget.monthOverrides(),
+    queryFn: () => budgetMonthOverridesApi.getAll().then((res) => res.data),
+    enabled: monthMoves,
+  });
+  const overrideByRow = useMemo(
+    () => new Map((monthOverrides ?? []).map((override) => [sourceRowKey(override), override])),
+    [monthOverrides],
+  );
 
   const openEditor = (tx: Transaction) => {
     setStagedCategory(tx.category || "");
     setStagedTag(tx.tag || "");
-    setEditingTxKey(txKeyOf(tx));
+    setEditingTxKey(rowKey(tx));
   };
 
   const closeEditor = () => {
@@ -206,7 +234,7 @@ export function RecentTransactionsFeed({
   };
 
   const toggleActions = (tx: Transaction) => {
-    const txKey = txKeyOf(tx);
+    const txKey = rowKey(tx);
     if (actionsTxKey === txKey) {
       collapseRow(txKey);
       return;
@@ -233,8 +261,7 @@ export function RecentTransactionsFeed({
 
   // Every write below goes through the app's mutation cache, which refreshes
   // after it following the plan its `onMutate` returns — none of them
-  // invalidates anything itself, and the host's `onTransactionUpdated` is a
-  // notification, not a refetch.
+  // invalidates anything itself.
 
   /**
    * Show a category/tag write on the row and in every cached budget month
@@ -244,7 +271,7 @@ export function RecentTransactionsFeed({
    */
   const patchRetag = useCallback(
     (tx: Transaction, category: string, tag: string) => {
-      const edit = { source: tx.source || "", unique_id: tx.unique_id ?? tx.id ?? "", category, tag };
+      const edit = { ...tx, category, tag };
       const budget = patchBudgetForRetag(queryClient, [edit]);
       const restoreLists = patchTransactionLists(queryClient, [edit]);
       return {
@@ -260,42 +287,27 @@ export function RecentTransactionsFeed({
 
   const tagMutation = useMutation({
     mutationFn: ({ tx, category, tag }: { tx: Transaction; category: string; tag: string }) =>
-      transactionsApi.updateTag(
-        String(tx.unique_id ?? tx.id),
-        category,
-        tag,
-        tx.source || "",
-      ),
+      tagRow(tx, category, tag),
     onMutate: ({ tx, category, tag }) => patchRetag(tx, category, tag),
     onError: (_error, _vars, context) => context?.restore(),
-    onSuccess: (res, _vars, context) => {
-      widenForCascade(context?.refresh, res.data.refunds_retagged);
-      onTransactionUpdated?.();
-    },
+    onSuccess: (res, _vars, context) =>
+      widenForCascade(context?.refresh, res.data.refunds_retagged),
   });
 
-  // Per row: marking one transaction must not disable the refund button on
-  // every other row while the write is out. See `usePendingRows`.
-  const markingRefund = usePendingRows();
+  // Per row: clearing one transaction must not disable the button on every
+  // other row while the write is out. See `usePendingRows`.
   const clearingTagging = usePendingRows();
 
   const clearTaggingMutation = useMutation({
-    mutationFn: (tx: Transaction) =>
-      transactionsApi.update(String(tx.unique_id ?? tx.id), {
-        source: tx.source || "",
-        category: "",
-        tag: "",
-      }),
+    mutationFn: (tx: Transaction) => tagRow(tx, "", ""),
     onMutate: (tx) => {
-      clearingTagging.begin(txKeyOf(tx));
+      clearingTagging.begin(rowKey(tx));
       return patchRetag(tx, "", "");
     },
-    onSettled: (_data, _error, tx) => clearingTagging.end(txKeyOf(tx)),
+    onSettled: (_data, _error, tx) => clearingTagging.end(rowKey(tx)),
     onError: (_error, _tx, context) => context?.restore(),
-    onSuccess: (res, _tx, context) => {
-      widenForCascade(context?.refresh, res.data.refunds_retagged);
-      onTransactionUpdated?.();
-    },
+    onSuccess: (res, _tx, context) =>
+      widenForCascade(context?.refresh, res.data.refunds_retagged),
   });
 
   const deleteMutation = useMutation({
@@ -317,7 +329,6 @@ export function RecentTransactionsFeed({
       context?.restore();
       notify.error(t("transactions.failedDelete"));
     },
-    onSuccess: () => onTransactionUpdated?.(),
   });
 
   const requestDelete = async (tx: Transaction) => {
@@ -330,98 +341,19 @@ export function RecentTransactionsFeed({
     if (ok) deleteMutation.mutate(tx);
   };
 
-  // Mark as pending refund
-  const markPendingMutation = useMutation({
-    mutationFn: (tx: Transaction) =>
-      pendingRefundsApi.create({
-        source_type: "transaction",
-        source_id: tx.unique_id || "",
-        source_table: tx.source || "",
-        expected_amount: Math.abs(tx.amount),
-      }),
-    onMutate: (tx) => {
-      markingRefund.begin(txKeyOf(tx));
-      return {
-        refresh: REFUND_WRITE_PLAN,
-        restore: markPendingRefund(queryClient, qk.pendingRefunds.all(), tx, Math.abs(tx.amount)),
-      };
-    },
-    onSettled: (_data, _error, tx) => markingRefund.end(txKeyOf(tx)),
-    onError: (_error, _tx, context) => context?.restore(),
-    onSuccess: () => onTransactionUpdated?.(),
-  });
-
-  const cancellingRefund = usePendingRows<number>();
-  const unlinkingRefund = usePendingRows<number>();
-
-  const cancelPendingMutation = useMutation({
-    mutationFn: (pendingId: number) => pendingRefundsApi.cancel(pendingId),
-    onMutate: (pendingId) => {
-      cancellingRefund.begin(pendingId);
-      return {
-        refresh: REFUND_WRITE_PLAN,
-        restore: cancelPendingRefund(queryClient, qk.pendingRefunds.all(), pendingId),
-      };
-    },
-    onSettled: (_data, _error, pendingId) => cancellingRefund.end(pendingId),
-    onError: (_error, _pendingId, context) => context?.restore(),
-    onSuccess: () => onTransactionUpdated?.(),
-  });
-
-  const unlinkRefundMutation = useMutation({
-    mutationFn: (linkId: number) => pendingRefundsApi.unlinkRefund(linkId),
-    onMutate: (linkId) => {
-      unlinkingRefund.begin(linkId);
-      return {
-        refresh: REFUND_WRITE_PLAN,
-        restore: patchRefundLink(queryClient, qk.pendingRefunds.all(), { unlink: linkId }),
-      };
-    },
-    onSettled: (_data, _error, linkId) => unlinkingRefund.end(linkId),
-    onError: (_error, _linkId, context) => context?.restore(),
-    onSuccess: () => onTransactionUpdated?.(),
-  });
-
   // Moves a row one month prior/next for monthly-budget bucketing only (the
   // backend caps the move at ±1 and drops the override at the real month).
   // The badge moves at once; see `planMonthMove` for what is refreshed.
   const monthOverrideMutation = useMutation({
-    mutationFn: ({ tx, year, month }: MonthMove) =>
+    mutationFn: async ({ tx, year, month }: MonthMove) =>
       budgetMonthOverridesApi.set({
-        source_type: "transaction",
-        source_id: tx.unique_id || "",
-        source_table: tx.source || "unknown",
+        ...sourceAddress(writableAddress(tx)),
         override_year: year,
         override_month: month,
       }),
     onMutate: (move) => planMonthMove(queryClient, qk.budget.monthOverrides(), move),
     onError: (_error, _move, context) => context?.restore(),
-    onSuccess: () => onTransactionUpdated?.(),
   });
-
-  const requestCancelRefund = async (pending: PendingRefund) => {
-    const prompt =
-      pending.status === "resolved"
-        ? { title: t("tooltips.refundResolved"), message: t("transactions.confirmRemoveResolvedRefund") }
-        : pending.status === "partial"
-          ? { title: t("transactions.refunds.partiallyRefunded"), message: t("transactions.confirmRemovePartialRefund") }
-          : { title: t("tooltips.cancelPendingRefund"), message: t("transactions.confirmRemoveRefundRequest") };
-    const ok = await confirm({ ...prompt, confirmLabel: t("common.remove"), isDestructive: true });
-    if (ok) cancelPendingMutation.mutate(pending.id);
-  };
-
-  const requestUnlink = async (links: RefundLink[]) => {
-    const ok = await confirm({
-      title: t("transactions.refunds.unlink"),
-      message:
-        links.length > 1
-          ? t("transactions.confirmUnlinkRefundMulti", { count: links.length })
-          : t("transactions.confirmUnlinkRefund"),
-      confirmLabel: t("transactions.refunds.unlink"),
-      isDestructive: true,
-    });
-    if (ok) links.forEach((link) => unlinkRefundMutation.mutate(link.id));
-  };
 
   const sorted = useMemo(() => {
     if (!transactions) return [];
@@ -451,24 +383,29 @@ export function RecentTransactionsFeed({
   const activeSource = sources.some((option) => option.value === sourceFilter)
     ? sourceFilter
     : "";
-  const fromSource = useMemo(
-    () => (activeSource ? sorted.filter((tx) => matchesSource(tx, activeSource)) : sorted),
-    [sorted, activeSource],
+  // What the two chips filter, and count.
+  const inScope = useMemo(
+    () =>
+      sorted.filter(
+        (tx) =>
+          (!activeSource || matchesSource(tx, activeSource)) && matchesSearch(tx, searchText),
+      ),
+    [sorted, activeSource, searchText],
   );
 
   const filtered = useMemo(
     () =>
-      fromSource.filter(
+      inScope.filter(
         (tx) =>
-          (!onlyUntagged || isUntagged(tx)) &&
+          (!onlyUntagged || isUncategorized(tx)) &&
           (!onlyWithoutRule || !isWithoutRule || isWithoutRule(tx)),
       ),
-    [fromSource, onlyUntagged, onlyWithoutRule, isWithoutRule],
+    [inScope, onlyUntagged, onlyWithoutRule, isWithoutRule],
   );
-  const untaggedCount = useMemo(() => fromSource.filter(isUntagged).length, [fromSource]);
+  const untaggedCount = useMemo(() => inScope.filter(isUncategorized).length, [inScope]);
   const withoutRuleCount = useMemo(
-    () => (isWithoutRule ? fromSource.filter(isWithoutRule).length : undefined),
-    [fromSource, isWithoutRule],
+    () => (isWithoutRule ? inScope.filter(isWithoutRule).length : undefined),
+    [inScope, isWithoutRule],
   );
 
   const visible = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount]);
@@ -487,7 +424,7 @@ export function RecentTransactionsFeed({
         setVisibleCount((prev) => Math.min(prev + TRANSACTIONS_PAGE_SIZE, filtered.length));
       }
     },
-    [hasMore, filtered.length],
+    [hasMore, filtered.length, setVisibleCount],
   );
 
   useEffect(() => {
@@ -509,7 +446,7 @@ export function RecentTransactionsFeed({
   const datasetKey =
     sorted.length === 0
       ? "empty"
-      : `${sorted.length}|${txKeyOf(sorted[0])}|${txKeyOf(sorted[sorted.length - 1])}`;
+      : `${sorted.length}|${rowKey(sorted[0])}|${rowKey(sorted[sorted.length - 1])}`;
   const [lastDatasetKey, setLastDatasetKey] = useState(datasetKey);
   if (lastDatasetKey !== datasetKey) {
     // Adjusting state during render is React's documented way to reset derived
@@ -524,7 +461,8 @@ export function RecentTransactionsFeed({
   };
 
   const toggleOnlyUntagged = () => {
-    setOnlyUntagged((prev) => !prev);
+    setOnlyUntagged(!onlyUntagged);
+    onOnlyUntaggedChange?.(!onlyUntagged);
     resetFeedPosition();
   };
 
@@ -538,29 +476,48 @@ export function RecentTransactionsFeed({
     resetFeedPosition();
   };
 
+  const changeSearch = (next: string) => {
+    setSearchText(next);
+    resetFeedPosition();
+  };
+
+  const clearFeedFilters = () => {
+    setSourceFilter("");
+    setSearchText("");
+    setOnlyWithoutRule(false);
+    if (onlyUntagged) {
+      setOnlyUntagged(false);
+      onOnlyUntaggedChange?.(false);
+    }
+    resetFeedPosition();
+  };
+
   const emptyFilterMessage =
-    activeSource || (onlyUntagged && onlyWithoutRule)
+    activeSource || searchText.trim() || (onlyUntagged && onlyWithoutRule)
       ? t("dashboard.noFilteredTransactions")
       : onlyWithoutRule
         ? t("dashboard.noTransactionsWithoutRule")
         : t("dashboard.noUntaggedTransactions");
 
+  // The dashboard card's filters stay on one line, search box included, so a
+  // narrow card drops the chips' words; its width is the grid's, not the
+  // viewport's.
+  const filterLabelClass = embedded ? "hidden sm:inline" : "hidden @lg:inline";
+
   const filterButtonClass = (active: boolean) =>
-    `flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+    `flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
       active
-        ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+        ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
         : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
     }`;
 
-  // Group by date label
+  // Group by calendar day: "20 Dec" alone would run two years together.
   const grouped = useMemo(() => {
-    const groups: { label: string; items: Transaction[] }[] = [];
-    let currentLabel = "";
+    const groups: { day: string; label: string; items: Transaction[] }[] = [];
     for (const tx of visible) {
-      const label = formatTransactionDate(tx.date);
-      if (label !== currentLabel) {
-        groups.push({ label, items: [] });
-        currentLabel = label;
+      const day = tx.date.slice(0, 10);
+      if (groups[groups.length - 1]?.day !== day) {
+        groups.push({ day, label: formatTransactionDate(tx.date), items: [] });
       }
       groups[groups.length - 1].items.push(tx);
     }
@@ -592,15 +549,15 @@ export function RecentTransactionsFeed({
           their own beneath, starting from the reading edge. The card's width
           follows the dashboard grid, not the viewport, so a desktop column is
           too narrow for all three controls beside the title. */}
-      <div ref={headerRef} className={embedded ? "mb-3" : "mb-4 space-y-2"}>
+      <div ref={headerRef} className={embedded ? "mb-3" : "@container mb-4 space-y-1"}>
         {!embedded && (
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <p className="type-card-title">
             {t("dashboard.recentTransactions")}
           </p>
           <Link
             to="/transactions"
-            className="text-sm font-medium text-[var(--primary)] hover:underline whitespace-nowrap shrink-0"
+            className="text-sm font-medium text-[var(--primary-text)] hover:underline whitespace-nowrap shrink-0"
           >
             {t("dashboard.viewAll")} <ForwardArrow />
           </Link>
@@ -608,7 +565,10 @@ export function RecentTransactionsFeed({
         )}
         {/* -ms-2 cancels the chips' px-2, so an inactive chip's icon lines up
             with the title above it. */}
-        <div data-testid="recent-tx-filters" className="flex flex-wrap items-center gap-2 -ms-2">
+        <div
+          data-testid="recent-tx-filters"
+          className={`relative flex items-center gap-2 -ms-2 ${embedded ? "flex-wrap" : ""}`}
+        >
           <button
             type="button"
             onClick={toggleOnlyUntagged}
@@ -618,7 +578,7 @@ export function RecentTransactionsFeed({
             className={filterButtonClass(onlyUntagged)}
           >
             <Filter size={13} className="shrink-0" />
-            <span className="hidden sm:inline">{t("transactions.filters.onlyUntagged")}</span>
+            <span className={filterLabelClass}>{t("transactions.filters.onlyUntagged")}</span>
             <span className="tabular-nums" dir="ltr">
               ({untaggedCount})
             </span>
@@ -633,7 +593,7 @@ export function RecentTransactionsFeed({
             className={filterButtonClass(onlyWithoutRule)}
           >
             <Wand2 size={13} className="shrink-0" />
-            <span className="hidden sm:inline">{t("transactions.filters.withoutRule")}</span>
+            <span className={filterLabelClass}>{t("transactions.filters.withoutRule")}</span>
             {withoutRuleCount !== undefined && (
               <span className="tabular-nums" dir="ltr">
                 ({withoutRuleCount})
@@ -650,15 +610,18 @@ export function RecentTransactionsFeed({
                 panelAlignTo={headerRef}
                 panelMaxWidth={SOURCE_PANEL_MAX_WIDTH}
                 triggerClassName={`whitespace-nowrap !text-xs font-medium ${
-                  activeSource ? "!border-[var(--primary)] text-[var(--primary)]" : ""
+                  activeSource ? "!border-[var(--primary)] text-[var(--primary-text)]" : ""
                 }`}
               />
             </div>
           )}
           {filterExtras}
+          {/* Embedded hosts bring their own search or list only a few rows. */}
+          {!embedded && <FeedSearchBox value={searchText} onChange={changeSearch} />}
         </div>
       </div>
 
+      <div className="relative isolate">
       <div
         ref={feedRef}
         {...(fullPage ? {} : { "data-scroll-root": "" })}
@@ -667,9 +630,16 @@ export function RecentTransactionsFeed({
         }`}
       >
         {filtered.length === 0 && (
-          <p className="py-6 text-center text-sm text-[var(--text-muted)]">
-            {emptyFilterMessage}
-          </p>
+          <div className="py-6 text-center">
+            <p className="text-sm text-[var(--text-muted)]">{emptyFilterMessage}</p>
+            <button
+              type="button"
+              onClick={clearFeedFilters}
+              className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+            >
+              {t("transactions.filters.clearAll")}
+            </button>
+          </div>
         )}
         {/* Date headers are direct children of the scroll root, not of a
             per-group wrapper. A sticky element only stays pinned while its
@@ -695,7 +665,7 @@ export function RecentTransactionsFeed({
             covered date showing through. `stickyDateHeader.test.ts` pins all
             three numbers together. */}
         {grouped.map((group, groupIndex) => (
-          <Fragment key={group.label}>
+          <Fragment key={group.day}>
             <p
               data-testid="recent-tx-date"
               className={`text-xs font-semibold text-[var(--text-muted)] pt-1 pb-2 ${
@@ -710,27 +680,30 @@ export function RecentTransactionsFeed({
               {group.items.map((tx) => {
                 const icon = tx.category ? categoryIcons?.[tx.category] ?? "" : "";
                 const isPositive = tx.amount >= 0;
-                const txKey = txKeyOf(tx);
+                const txKey = rowKey(tx);
                 const isEditing = editingTxKey === txKey;
                 const actionsOpen = actionsTxKey === txKey;
                 const detailsOpen = detailsTxKey === txKey;
                 const noteOpen = noteTxKey === txKey;
                 const hasTagging = !!(tx.category || tx.tag);
-                const manual = isManualSource(tx);
-                const mapKey = mapKeyOf(tx);
-                const pending = pendingRefundsMap?.get(mapKey);
-                const isRefundPending = !!pending || !!tx.pending_refund_id;
-                const links = refundLinksMap?.get(mapKey) ?? [];
+                const ofSplit = isOfSplit(tx);
+                const splitLabel = ofSplit ? t("transactions.splitPart.edit") : t("tooltips.splitTransaction");
+                const refund = refunds.refundOf(tx);
+                const links = refunds.linksOf(tx);
+                const undoableLinks = refunds.undoableLinks(links);
+                const onUnlink = undoableLinks.length > 0 ? () => void refunds.unlink(undoableLinks) : null;
                 const unlinkedAmount = tx.amount - links.reduce((sum, link) => sum + link.amount, 0);
-                let monthMove: { origIdx: number; curIdx: number; moved: boolean } | null = null;
-                if (budgetMonth) {
+                let monthMove: { origIdx: number; curIdx: number } | null = null;
+                if (monthMoves) {
                   const d = new Date(tx.date);
                   const origIdx = d.getFullYear() * 12 + d.getMonth();
-                  const override = budgetMonth.overrides?.get(mapKey);
+                  // A part without a move of its own is counted where its
+                  // whole transaction was moved to.
+                  const override = overrideByRow.get(txKey) ?? overrideByRow.get(wholeRowKey(tx));
                   const curIdx = override
                     ? override.override_year * 12 + (override.override_month - 1)
                     : origIdx;
-                  monthMove = { origIdx, curIdx, moved: !!override };
+                  monthMove = { origIdx, curIdx };
                 }
                 const moveTo = (idx: number) =>
                   monthOverrideMutation.mutate({
@@ -742,7 +715,7 @@ export function RecentTransactionsFeed({
                   });
 
                 return (
-                  <div key={txKey} data-tx-key={mapKey}>
+                  <div key={txKey} data-tx-key={txKey}>
                     <div
                       data-testid="recent-tx-row"
                       className={`flex items-center gap-2 py-1 px-2 rounded-lg hover:bg-[var(--surface-light)]/40 transition-colors sm:cursor-default cursor-pointer ${actionsOpen ? "bg-[var(--surface-light)]/30" : ""}`}
@@ -772,7 +745,7 @@ export function RecentTransactionsFeed({
                         {!!tx.category && (
                           <p
                             data-testid="recent-tx-meta"
-                            className="text-[11px] text-[var(--text-muted)] truncate leading-tight"
+                            className="text-2xs text-[var(--text-muted)] truncate leading-tight"
                             title={`${tx.category}${tx.tag ? ` / ${tx.tag}` : ""}`}
                             dir="auto"
                           >
@@ -780,13 +753,13 @@ export function RecentTransactionsFeed({
                           </p>
                         )}
                         {/* One line at rest; the open row shows it in full. */}
-                        {!!tx.note && !actionsOpen && <NoteLine note={tx.note} className="mt-0.5 text-[11px]" />}
+                        {!!tx.note && !actionsOpen && <NoteLine note={tx.note} className="mt-0.5 text-2xs" />}
                       </div>
                       {/* Quick actions — hidden on small mobile, visible on sm+.
                           Everything else lives behind the "more" toggle. */}
                       <div className="hidden sm:grid grid-cols-4 flex-shrink-0 w-[128px]">
                         <button
-                          className={`w-[32px] h-[32px] flex items-center justify-center rounded-md transition-colors ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)]/40 hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`w-[32px] h-[32px] flex items-center justify-center rounded-md transition-colors ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)]/40 hover:text-white hover:bg-[var(--surface-light)]"}`}
                           title={t("tooltips.editCategoryTag")}
                           onClick={(e) => { e.stopPropagation(); if (isEditing) closeEditor(); else openEditor(tx); }}
                         >
@@ -794,35 +767,35 @@ export function RecentTransactionsFeed({
                         </button>
                         <button
                           className="w-[32px] h-[32px] flex items-center justify-center rounded-md text-[var(--text-muted)]/40 hover:text-white hover:bg-[var(--surface-light)] transition-colors"
-                          title={t("tooltips.splitTransaction")}
+                          title={splitLabel}
                           onClick={(e) => { e.stopPropagation(); setSplittingTransaction(tx); }}
                         >
                           <Split size={13} />
                         </button>
                         {tx.amount < 0 ? (
-                          isRefundPending ? (
-                            <span className="w-[32px] h-[32px] flex items-center justify-center text-amber-400" title={t("tooltips.pendingRefund")}>
-                              <RefreshCw size={13} className="animate-pulse" />
-                            </span>
+                          refund ? (
+                            <RefundStateMark
+                              refund={refund}
+                              className="w-[32px] h-[32px] flex items-center justify-center"
+                            />
                           ) : (
                             <button
                               className="w-[32px] h-[32px] flex items-center justify-center rounded-md text-amber-400/40 hover:text-amber-400 hover:bg-amber-500/20 transition-colors"
                               title={t("tooltips.markPendingRefund")}
-                              onClick={(e) => { e.stopPropagation(); markPendingMutation.mutate(tx); }}
-                              disabled={markingRefund.isPending(txKeyOf(tx))}
+                              onClick={(e) => { e.stopPropagation(); refunds.mark(tx); }}
+                              disabled={refunds.isMarking(tx)}
                             >
                               <RefreshCw size={13} />
                             </button>
                           )
                         ) : links.length > 0 ? (
-                          <button
-                            className="w-[32px] h-[32px] flex items-center justify-center rounded-md text-purple-400 hover:bg-purple-500/20 transition-colors"
-                            title={`${t("tooltips.linkedToPending")} (${formatCurrency(tx.amount - unlinkedAmount)})`}
-                            disabled={links.some((link) => unlinkingRefund.isPending(link.id))}
-                            onClick={(e) => { e.stopPropagation(); void requestUnlink(links); }}
-                          >
-                            <Link2 size={13} />
-                          </button>
+                          <RefundLinkButton
+                            links={links}
+                            className="w-[32px] h-[32px] flex items-center justify-center rounded-md"
+                            iconSize={13}
+                            onUnlink={onUnlink}
+                            disabled={refunds.isUnlinking(links)}
+                          />
                         ) : (
                           <button
                             className="w-[32px] h-[32px] flex items-center justify-center rounded-md text-emerald-400/40 hover:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
@@ -850,7 +823,7 @@ export function RecentTransactionsFeed({
                           data-testid="recent-tx-month-slot"
                           className="flex-shrink-0 w-[14px] text-amber-400"
                         >
-                          {monthMove.moved && (
+                          {monthMove.curIdx !== monthMove.origIdx && (
                             <span
                               data-testid="recent-tx-month-moved"
                               title={t("budget.monthMove.movedBadge", {
@@ -878,7 +851,7 @@ export function RecentTransactionsFeed({
                         {tx.net_amount != null && (
                           <span
                             data-testid="tx-net-amount"
-                            className="block text-[10px] leading-tight text-[var(--text-muted)]"
+                            className="block text-2xs leading-tight text-[var(--text-muted)]"
                             dir="auto"
                           >
                             {tx.amount > 0
@@ -916,7 +889,7 @@ export function RecentTransactionsFeed({
                           </div>
                         )}
                         <button
-                          className={`${ACTION_BUTTON_CLASS} ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`${ACTION_BUTTON_CLASS} ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
                           onClick={(e) => { e.stopPropagation(); if (isEditing) closeEditor(); else openEditor(tx); }}
                         >
                           <Tag size={13} className="shrink-0" />
@@ -943,46 +916,33 @@ export function RecentTransactionsFeed({
                           onClick={(e) => { e.stopPropagation(); setSplittingTransaction(tx); }}
                         >
                           <Split size={13} className="shrink-0" />
-                          {t("common.split")}
+                          {ofSplit ? t("transactions.splitPart.edit") : t("common.split")}
                         </button>
+                        {ofSplit && (
+                          <button
+                            className={`${ACTION_BUTTON_CLASS} text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]`}
+                            onClick={(e) => { e.stopPropagation(); void undoSplit(tx); }}
+                          >
+                            <Undo2 size={13} className="shrink-0" />
+                            {t("transactions.splitPart.undo")}
+                          </button>
+                        )}
                         <GoalLinkAction transaction={tx} variant="compact" />
                         {tx.amount < 0 ? (
-                          pending ? (
-                            <button
-                              className={`${ACTION_BUTTON_CLASS} ${
-                                pending.status === "resolved"
-                                  ? "bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30"
-                                  : pending.status === "partial"
-                                    ? "bg-blue-500/20 text-blue-400 hover:bg-blue-500/30"
-                                    : "bg-amber-500/20 text-amber-400 hover:bg-amber-500/30"
-                              }`}
-                              title={
-                                pending.status === "resolved"
-                                  ? t("tooltips.refundResolved")
-                                  : pending.status === "partial"
-                                    ? `${t("transactions.refunds.partiallyRefunded")} (${formatCurrency(pending.total_refunded || 0)} / ${formatCurrency(pending.expected_amount)}) - ${t("transactions.refunds.clickToCancel")}`
-                                    : t("tooltips.cancelPendingRefund")
-                              }
-                              disabled={cancellingRefund.isPending(pending.id)}
-                              onClick={(e) => { e.stopPropagation(); void requestCancelRefund(pending); }}
-                            >
-                              {pending.status === "resolved" ? (
-                                <CheckCircle2 size={13} className="shrink-0" />
-                              ) : (
-                                <RefreshCw size={13} className={`shrink-0 ${pending.status === "partial" ? "" : "animate-pulse"}`} />
-                              )}
-                              {t(`transactions.refunds.status.${pending.status === "resolved" || pending.status === "partial" ? pending.status : "pending"}`)}
-                            </button>
-                          ) : tx.pending_refund_id ? (
-                            <span className={`${ACTION_BUTTON_CLASS} text-amber-400`}>
-                              <RefreshCw size={13} className="shrink-0 animate-pulse" />
-                              {t("common.pending")}
-                            </span>
+                          refund ? (
+                            <RefundStateButton
+                              refund={refund}
+                              className={ACTION_BUTTON_CLASS}
+                              iconSize={13}
+                              labelled
+                              onRemove={() => void refunds.remove(refund)}
+                              disabled={refunds.isRemoving(refund)}
+                            />
                           ) : (
                             <button
                               className={`${ACTION_BUTTON_CLASS} text-amber-400/70 hover:text-amber-400 hover:bg-amber-500/20`}
-                              onClick={(e) => { e.stopPropagation(); markPendingMutation.mutate(tx); }}
-                              disabled={markingRefund.isPending(txKeyOf(tx))}
+                              onClick={(e) => { e.stopPropagation(); refunds.mark(tx); }}
+                              disabled={refunds.isMarking(tx)}
                             >
                               <RefreshCw size={13} className="shrink-0" />
                               {t("common.refund")}
@@ -991,15 +951,14 @@ export function RecentTransactionsFeed({
                         ) : (
                           <>
                             {links.length > 0 && (
-                              <button
-                                className={`${ACTION_BUTTON_CLASS} bg-purple-500/20 text-purple-400 hover:bg-purple-500/30`}
-                                title={`${t("tooltips.linkedToPending")} (${formatCurrency(tx.amount - unlinkedAmount)})`}
-                                disabled={links.some((link) => unlinkingRefund.isPending(link.id))}
-                                onClick={(e) => { e.stopPropagation(); void requestUnlink(links); }}
-                              >
-                                <Link2 size={13} className="shrink-0" />
-                                {t("transactions.refunds.unlink")}
-                              </button>
+                              <RefundLinkButton
+                                links={links}
+                                className={ACTION_BUTTON_CLASS}
+                                iconSize={13}
+                                labelled
+                                onUnlink={onUnlink}
+                                disabled={refunds.isUnlinking(links)}
+                              />
                             )}
                             {(links.length === 0 || unlinkedAmount > 0.005) && (
                               <button
@@ -1040,7 +999,7 @@ export function RecentTransactionsFeed({
                           </>
                         )}
                         <button
-                          className={`${ACTION_BUTTON_CLASS} ${detailsOpen ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`${ACTION_BUTTON_CLASS} ${detailsOpen ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
                           aria-expanded={detailsOpen}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1064,7 +1023,7 @@ export function RecentTransactionsFeed({
                             {t("transactions.note.label")}
                           </button>
                         )}
-                        {manual && (
+                        {isManualEntry(tx) && (
                           <>
                             <button
                               className={`${ACTION_BUTTON_CLASS} text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]`}
@@ -1074,6 +1033,7 @@ export function RecentTransactionsFeed({
                               <Pencil size={13} className="shrink-0" />
                               {t("common.edit")}
                             </button>
+                            <ActionDivider />
                             <button
                               className={`${ACTION_BUTTON_CLASS} text-rose-400/70 hover:text-rose-400 hover:bg-rose-500/20`}
                               title={t("tooltips.delete")}
@@ -1105,8 +1065,9 @@ export function RecentTransactionsFeed({
                       >
                         <div className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-end sm:gap-3">
                           <div className="min-w-0 sm:flex-1">
-                            <label className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
+                            <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
                             <SelectDropdown
+                              id={`${fieldId}-category`}
                               options={Object.keys(categories).map((c) => ({ label: c, value: c }))}
                               value={stagedCategory}
                               onChange={(cat) => {
@@ -1125,8 +1086,9 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <div className="min-w-0 sm:flex-1">
-                            <label className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
+                            <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
                             <SelectDropdown
+                              id={`${fieldId}-tag`}
                               options={
                                 stagedCategory && categories[stagedCategory]
                                   ? categories[stagedCategory].map((tagName: string) => ({ label: tagName, value: tagName }))
@@ -1147,7 +1109,7 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <button
-                            className="self-end shrink-0 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 transition-colors sm:mb-0.5"
+                            className="self-end shrink-0 px-2.5 py-1 text-2xs font-medium rounded-md bg-[var(--primary-solid)] text-white hover:bg-[var(--primary-solid-hover)] transition-colors sm:mb-0.5"
                             onClick={() => commitEdit(tx)}
                           >
                             {t("dashboard.done")}
@@ -1173,6 +1135,9 @@ export function RecentTransactionsFeed({
             </div>
           </div>
         )}
+        {feedCapped && <ScrollToTopButton scrollerRef={feedRef} />}
+      </div>
+      {feedCapped && <PageScrollEdges />}
       </div>
 
       {/* Split Transaction Modal */}
@@ -1180,25 +1145,15 @@ export function RecentTransactionsFeed({
         <SplitTransactionModal
           transaction={splittingTransaction}
           onClose={() => setSplittingTransaction(null)}
-          onSuccess={() => {
-            setSplittingTransaction(null);
-            onTransactionUpdated?.();
-          }}
         />
       )}
 
       {/* Manual transaction editor */}
       {editingTransaction && (
         <TransactionEditorModal
-          transaction={{
-            ...editingTransaction,
-            unique_id: String(editingTransaction.unique_id ?? editingTransaction.id ?? ""),
-          }}
+          transaction={editingTransaction}
           onClose={() => setEditingTransaction(null)}
-          onSuccess={() => {
-            setEditingTransaction(null);
-            onTransactionUpdated?.();
-          }}
+          onSuccess={() => setEditingTransaction(null)}
         />
       )}
 
@@ -1207,15 +1162,7 @@ export function RecentTransactionsFeed({
         <LinkRefundModal
           isOpen={!!linkingTransaction}
           onClose={() => setLinkingTransaction(null)}
-          refundTransaction={{
-            id: linkingTransaction.unique_id || linkingTransaction.id || 0,
-            source: linkingTransaction.source || "unknown",
-            amount: linkingTransaction.amount,
-            description: linkingTransaction.description || "",
-            category: linkingTransaction.category ?? null,
-            tag: linkingTransaction.tag ?? null,
-            splitId: linkingTransaction.split_id ?? null,
-          }}
+          refundTransaction={linkingTransaction}
         />
       )}
     </div>

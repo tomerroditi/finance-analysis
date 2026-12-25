@@ -40,6 +40,12 @@ RECORDED_IN = date(2026, 9, 1)
 
 A fixture recorded later carries its own month in `meta.recorded_in`."""
 
+YEARLY_SETTLEMENT_SINCE = date(2026, 12, 1)
+"""From this month's answers on, the reference settles tax once a year (notes/19).
+
+An answer recorded earlier taxed every sale for good in its own month, so it is
+compared only up to the month the two rules part (`comparable_months`)."""
+
 TYPE_LABELS = {
     PortfolioType.BROKER_IL: "תיק בברוקר בארץ",
     PortfolioType.IBKR: 'תיק בברוקר בחו"ל',
@@ -172,6 +178,8 @@ def income_keys(label: str, plan) -> list[str] | None:
         return ["entitling" + _whose(plan, label)]
     if label.startswith("החתיכה החסרה"):
         return ["shortfall"]
+    if label.startswith("החזר מס שנתי"):
+        return ["tax_refund"]
     return None
 
 
@@ -193,6 +201,8 @@ def expense_keys(label: str, plan) -> list[str] | None:
     if label.startswith("מס על רווחי"):
         index = _portfolio_index(plan, label[len("מס על רווחי"):])
         return None if index is None else [f"capital_gains_tax{index}"]
+    if label.startswith("מס - התחשבנות שנתית"):
+        return ["tax_settlement"]
     if label.startswith("מס הכנסה"):
         return ["income_tax" + _whose(plan, label)]
     if label.startswith("ביטוח לאומי"):
@@ -241,6 +251,9 @@ class Report:
     """Our `SimulationResult`, for callers that check more than the charts."""
     months: tuple[int, int] = (0, 0)
     """`(ours, reference)` horizon lengths — they must agree."""
+    compared: int = 0
+    """Months held to parity: all of them, or fewer for an answer recorded under
+    the tax rule the reference has since replaced (`comparable_months`)."""
 
     @property
     def worst(self) -> float:
@@ -256,15 +269,41 @@ class Report:
         return min(months) if months else None
 
 
+def comparable_months(fixture: dict, result) -> int:
+    """How many months of `fixture` the engine's present tax rule can be held to.
+
+    All of them for an answer the reference gave under the same rule. An older
+    one agrees until the first January that settles anything, or the first sale
+    taxed past 60, which the old rule priced on the brackets there and then.
+    """
+    if recorded_in(fixture) >= YEARLY_SETTLEMENT_SINCE:
+        return len(result.months)
+    plan = plan_from_reference(fixture["overrides"])
+    today = recorded_in(fixture)
+    births = [plan.person.date_of_birth]
+    if plan.partner is not None and plan.partner.date_of_birth:
+        births.append(plan.partner.date_of_birth)
+    oldest = max((today.year - b.year) * 12 + (today.month - b.month) for b in births)
+    for record in result.months:
+        settled = ("tax_refund" in record.incomes
+                   or "tax_settlement" in record.expenses)
+        sold_past_60 = oldest + record.index > 60 * 12 and any(
+            key.startswith("capital_gains_tax") for key in record.expenses)
+        if settled or sold_past_60:
+            return record.index
+    return len(result.months)
+
+
 def worst_asset_gap(fixture: dict, plan, result) -> float:
     """Largest gap between our asset series and the reference's, any month."""
     worst = 0.0
+    until = comparable_months(fixture, result)
     for dataset in fixture["charts"]["asset_plot"]["datasets"]:
         keys = asset_keys(dataset["label"], plan)
         if keys is None:
             continue
         reference = dataset["data"][1:-1]
-        for month in range(min(len(reference), len(result.months))):
+        for month in range(min(len(reference), until)):
             ours = sum(result.months[month].assets.get(k, 0.0) for k in keys)
             worst = max(worst, abs(ours - reference[month]))
     return worst
@@ -297,8 +336,9 @@ def diff_fixture(name: str, fixture: dict, plan_hook=None) -> Report:
     net_reference = net[0]["data"][1:-1] if net else []
     scale = max((abs(v) for v in net_reference if isinstance(v, (int, float))), default=0.0)
     reference_months = len(charts["asset_plot"]["labels"]) - 2
+    until = comparable_months(fixture, result)
     report = Report(name, index, scale, result=result,
-                    months=(len(result.months), reference_months))
+                    months=(len(result.months), reference_months), compared=until)
 
     rows = []
     for chart, mapper, attribute in (("asset_plot", asset_keys, "assets"),
@@ -315,7 +355,7 @@ def diff_fixture(name: str, fixture: dict, plan_hook=None) -> Report:
 
     for chart, label, attribute, keys, reference in rows:
         worst, worst_month, first = 0.0, 0, None
-        for month in range(min(len(reference), len(result.months))):
+        for month in range(min(len(reference), until)):
             ours = _values(result.months[month], attribute, keys)
             gap = abs(ours - reference[month])
             if gap > worst:
@@ -368,8 +408,13 @@ INDEX_PATH = HERE / ".index_cache.json"
 decompressing ~2,000 fixtures at every collection cost half a minute."""
 
 
+INDEX_VERSION = 2
+"""Bumped when `_describe` changes, so a cached index is rebuilt."""
+
+
 def _describe(fixture: dict) -> dict:
     return {
+        "settled_yearly": recorded_in(fixture) >= YEARLY_SETTLEMENT_SINCE,
         "charted": bool((fixture.get("charts") or {}).get("asset_plot")),
         "annuity_list": "קצבה מגיל" in fixture.get("summary", ""),
         "base_problem": fixture.get("overrides", {}).get("base_problem", "retire_asap"),
@@ -389,7 +434,7 @@ def index() -> dict[str, dict]:
             continue
         name = path.name.split(".json")[0]
         stat = path.stat()
-        stamp = [stat.st_size, stat.st_mtime_ns]
+        stamp = [INDEX_VERSION, stat.st_size, stat.st_mtime_ns]
         entry = cached.get(name)
         if entry is None or entry.get("stamp") != stamp:
             entry = {**_describe(load(name)), "stamp": stamp}

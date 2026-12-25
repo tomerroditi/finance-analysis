@@ -6,8 +6,6 @@ monthly/project views, split handling, and pending refund exclusions.
 Uses a real in-memory SQLite database with seed fixtures.
 """
 
-from unittest.mock import patch
-
 import pytest
 from sqlalchemy.orm import Session
 
@@ -19,17 +17,7 @@ from backend.services.budget import (
 )
 from backend.services.pending_refunds_service import PendingRefundsService
 
-
-@pytest.fixture(autouse=True)
-def _mock_categories_cache(sample_categories_yaml):
-    """Mock the categories cache for all tests in this module."""
-    from backend.services.tagging_service import cache_key
-
-    with patch(
-        "backend.services.tagging_service._categories_cache",
-        {cache_key(): sample_categories_yaml},
-    ):
-        yield
+pytestmark = pytest.mark.usefixtures("sample_categories_cache")
 
 
 class TestBudgetPipeline:
@@ -128,39 +116,26 @@ class TestBudgetPipeline:
     def test_budget_excludes_non_expenses(
         self, db_session: Session, seed_base_transactions
     ):
-        """Verify Salary, Ignore, Other Income, Investments, Liabilities excluded from budget.
+        """Verify Salary, Ignore and Other Income rows never reach the monthly pool.
 
-        Non-expense categories should not appear in the budget view
-        spending calculations.
+        January has a salary and an Ignore transfer, February a salary and
+        Other Income.
         """
         svc = MonthlyBudgetService(db_session)
-        svc.rules.insert("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024, kind="monthly")
+        for month in (1, 2):
+            svc.rules.insert("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=month, year=2024, kind="monthly")
 
-        view = svc.get_monthly_budget_view(2024, 1)
+        jan_total = svc.get_monthly_budget_view(2024, 1)[0]
+        feb_total = svc.get_monthly_budget_view(2024, 2)[0]
 
-        assert view is not None
-        total_entry = view[0]
-        total_data = total_entry["data"]
-
-        # Verify no non-expense categories in the data
-        categories_in_view = {
-            tx["category"] for tx in total_data if tx.get("category")
+        assert {tx["category"] for tx in jan_total["data"]} == {
+            "Food", "Transport", "Entertainment", "Home", "Other",
         }
-        non_expense = {"Salary", "Other Income", "Investments", "Liabilities"}
-        assert categories_in_view.isdisjoint(non_expense), (
-            f"Non-expense categories found in budget: {categories_in_view & non_expense}"
-        )
-
-        # Feb has Salary(+8500) and Other Income(+3500) which must be excluded
-        svc.rules.insert("Total Budget Feb", 15000, TOTAL_BUDGET, [ALL_TAGS], month=2, year=2024, kind="monthly")
-        view_feb = svc.get_monthly_budget_view(2024, 2)
-        assert view_feb is not None
-        feb_total = view_feb[0]
-        feb_categories = {
-            tx["category"] for tx in feb_total["data"] if tx.get("category")
+        assert {tx["category"] for tx in feb_total["data"]} == {
+            "Food", "Transport", "Entertainment", "Home",
         }
-        assert "Salary" not in feb_categories
-        assert "Other Income" not in feb_categories
+        # 180 + 120 + 55 + 45 + 3000 + 18 + 12
+        assert feb_total["current_amount"] == pytest.approx(3430.0)
 
     def test_budget_excludes_project_transactions(
         self,

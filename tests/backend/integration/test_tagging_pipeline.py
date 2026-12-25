@@ -13,6 +13,8 @@ from backend.errors import BadRequestException
 from backend.models.transaction import CreditCardTransaction
 from backend.services.tagging_rules_service import TaggingRulesService
 
+pytestmark = pytest.mark.usefixtures("sample_categories_cache")
+
 
 def _make_conditions(field: str, operator: str, value):
     """Build a standard AND-wrapped condition dict."""
@@ -35,17 +37,6 @@ def _get_transaction_by_id(db_session, table: str, tx_id: str) -> dict:
         text(f"SELECT * FROM {table} WHERE id = :id"), {"id": tx_id}
     ).mappings().first()
     return dict(row) if row else {}
-
-
-@pytest.fixture(autouse=True)
-def _patch_categories_cache(sample_categories_yaml, monkeypatch):
-    """Inject the sample categories dict into the module-level cache."""
-    from backend.services.tagging_service import cache_key
-
-    monkeypatch.setattr(
-        "backend.services.tagging_service._categories_cache",
-        {cache_key(): sample_categories_yaml},
-    )
 
 
 class TestTaggingPipeline:

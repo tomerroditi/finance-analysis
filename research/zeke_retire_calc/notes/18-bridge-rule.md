@@ -163,7 +163,8 @@ month. `surface_fine` uses it to measure the surface at monthly resolution.
   above 721,560 a year — 135.9 and 15.5 a month, exactly 3% of the excess.
 * **National-insurance ceiling** (`fx_m60_20m`): contributions stop at 51,910 a
   month (89,119.7 drawn, 5,588.0 paid).
-* **After 60, capital gains stack on the taxed person's entitling annuity** in
+* *(Until December 2026; see notes/19.)*
+  **After 60, capital gains stack on the taxed person's entitling annuity** in
   the income-tax brackets (the author's gemel post: a taxable pension makes the
   same gain cost more). It was the whole of `cx1_022`/`cx1_028`'s residual, not
   the lot history (0.22% and 0.43% → 0.005% and 0.003%).
@@ -186,7 +187,8 @@ mean of the two need levels. A couple is the same thing over more phases.
 * A phase's need is the spending less the income running in its **last**
   month, floored at zero: the pension claimed at 60 (net of income tax, and of
   national insurance only until its owner's statutory age — `cp11_*_e12` read
-  it 45.5 higher from 67), and from the statutory age the rest of the pension
+  it 45.5 higher from 67; the income tax net of the 6,110 exemption from that
+  age, notes/19), and from the statutory age the rest of the pension
   (gross) and the allowance (2,757; 2,911.5 past 80) — plus the 1,386 spouse
   increment while the *other* spouse is under 60 (`cp6_g108_e3k`; the
   simulation pays it until the other's statutory age).
@@ -208,7 +210,8 @@ mean of the two need levels. A couple is the same thing over more phases.
 * A severance redemption shrinks the entitling side before the claims are
   valued (`cp11`, `cx1_005`); claims are valued on the balance at retirement.
 
-**Capital-gains tax for couples**, found on the way (`cp6_*_e20k`, `cx1_026`):
+**Capital-gains tax for couples** *(until December 2026; notes/19 replaces it)*,
+found on the way (`cp6_*_e20k`, `cx1_026`):
 the gains are taxed on the older spouse only while the main person is under 60;
 from then on on the main person (age and statutory exemption). After 60 they
 stack on the taxed spouse's entitling annuity plus the other spouse's, the

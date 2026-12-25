@@ -19,7 +19,7 @@ export function RuleSortControl({ value, onChange }: RuleSortControlProps) {
       aria-label={t("budget.sort.label")}
       data-testid="rule-sort"
     >
-      <span className="shrink-0 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+      <span className="type-label shrink-0 text-[var(--text-muted)]">
         {t("budget.sort.label")}
       </span>
       <div className="flex flex-1 min-w-0 gap-1">

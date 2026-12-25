@@ -20,13 +20,5 @@ describe("Dashboard", () => {
         expect(screen.getByText(/Recent Transactions/i)).toBeInTheDocument();
       });
     });
-
-    it("renders the dashboard insights panel", async () => {
-      renderWithProviders(<Dashboard />);
-      // The insights panel loads asynchronously — verify the chart KPIs land.
-      await waitFor(() => {
-        expect(screen.getAllByText(/Net Worth/i).length).toBeGreaterThan(0);
-      });
-    });
   });
 });

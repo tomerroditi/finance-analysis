@@ -5,6 +5,8 @@ import { Calculator, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { fireApi, type FirePlan, type FireProjection } from "../services/api";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { ScenarioSection, type TrackedLinks } from "../components/fire/ScenarioFields";
+import { LoadError } from "../components/common/LoadError";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { ProjectionResults } from "../components/fire/ProjectionResults";
 import { SECTIONS, normalizeScenario, swapRows, type SectionSpec } from "../components/fire/schema";
 import {
@@ -14,11 +16,11 @@ import {
   syncWithTracked,
   type Draft,
 } from "../components/fire/tracked";
-import { ConfirmationModal } from "../components/modals/ConfirmationModal";
 import { PendingButton } from "../components/common/PendingButton";
+import { useConfirm } from "../context/DialogContext";
 
 const secondaryButton =
-  "flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] " +
+  "flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--text-muted)] hover:text-[var(--text)] " +
   "border border-[var(--surface-light)] rounded-lg transition-colors disabled:opacity-50";
 
 /**
@@ -51,7 +53,7 @@ export function EarlyRetirement() {
   const [draft, setDraft] = useState<Draft | null>(null);
   // An unsaved calculation, shown in place of the saved plan's projection.
   const [preview, setPreview] = useState<FireProjection | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const confirm = useConfirm();
 
   // Default staleness: a write to anything the plan follows refreshes the
   // `fire` family, and a restored snapshot is revalidated on boot (App.tsx),
@@ -70,27 +72,17 @@ export function EarlyRetirement() {
     queryFn: () => fireApi.getPlanProjection().then((r) => r.data),
   });
 
-  const current: Draft = useMemo(
-    () =>
-      draft ?? {
-        fields: normalizeScenario(plan?.fields ?? {}),
-        linked: plan?.linked ?? [],
-      },
-    [draft, plan],
+  const savedDraft: Draft = useMemo(
+    () => ({ fields: normalizeScenario(plan?.fields ?? {}), linked: plan?.linked ?? [] }),
+    [plan],
   );
+  const current = draft ?? savedDraft;
 
   const update = useCallback(
     (change: (previous: Draft) => Draft) => {
-      setDraft((previous) =>
-        change(
-          previous ?? {
-            fields: normalizeScenario(plan?.fields ?? {}),
-            linked: plan?.linked ?? [],
-          },
-        ),
-      );
+      setDraft((previous) => change(previous ?? savedDraft));
     },
-    [plan],
+    [savedDraft],
   );
 
   const adopt = useCallback(
@@ -135,6 +127,15 @@ export function EarlyRetirement() {
     onMutate: () => FIRE_WRITE,
     onSuccess: adopt,
   });
+  const confirmReset = async () => {
+    const agreed = await confirm({
+      title: t("fire.plan.resetTitle"),
+      message: t("fire.plan.resetMessage"),
+      confirmLabel: t("common.reset"),
+      isDestructive: true,
+    });
+    if (agreed) reset.mutate();
+  };
 
   const links: TrackedLinks | undefined = useMemo(() => {
     if (!plan) return undefined;
@@ -227,7 +228,7 @@ export function EarlyRetirement() {
     <div className="space-y-4 md:space-y-6">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-[var(--text-primary)]">{t("fire.title")}</h1>
+          <h1 className="type-page-title text-[var(--text)]">{t("fire.title")}</h1>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">{t("fire.plan.subtitle")}</p>
           {(draft || (plan && !plan.saved)) && (
             <p className="text-xs text-amber-400 mt-1" data-testid="fire-plan-unsaved">
@@ -250,7 +251,7 @@ export function EarlyRetirement() {
             pending={reset.isPending}
             className={secondaryButton}
             disabled={!plan || busy}
-            onClick={() => setConfirmReset(true)}
+            onClick={() => void confirmReset()}
             icon={<RotateCcw className="w-4 h-4" />}
             spinnerSize={16}
           >
@@ -269,7 +270,7 @@ export function EarlyRetirement() {
           </PendingButton>
           <PendingButton
             pending={save.isPending}
-            className="flex items-center gap-2 px-6 py-2.5 bg-[var(--primary)] hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-6 py-2.5 bg-[var(--primary-solid)] hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
             disabled={!plan || busy}
             onClick={() => save.mutate()}
             data-testid="fire-plan-save"
@@ -281,7 +282,7 @@ export function EarlyRetirement() {
         </div>
       </div>
 
-      {(calculateFailed || save.isError || planQuery.isError) && (
+      {(calculateFailed || save.isError) && (
         <div className="p-4 rounded-xl bg-[var(--surface)] border border-red-500/40">
           <p className="text-sm text-red-400">{t("fire.result.error")}</p>
         </div>
@@ -297,13 +298,25 @@ export function EarlyRetirement() {
           className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]"
           data-testid="fire-needs-setup"
         >
-          <p className="text-sm text-[var(--text-secondary)]">{t("fire.plan.needsSetup")}</p>
+          <p className="text-sm text-[var(--text-muted)]">{t("fire.plan.needsSetup")}</p>
         </div>
+      ) : shown ? (
+        <ProjectionResults projection={shown} />
       ) : (
-        shown && <ProjectionResults projection={shown} />
+        <div className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]">
+          {savedProjection.isLoadingError ? (
+            <LoadError onRetry={savedProjection.refetch} />
+          ) : (
+            <LoadingSpinner />
+          )}
+        </div>
       )}
 
-      {planQuery.isLoading ? (
+      {planQuery.isLoadingError ? (
+        <div className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]">
+          <LoadError onRetry={planQuery.refetch} />
+        </div>
+      ) : planQuery.isPending ? (
         <div className="space-y-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-28 rounded-xl bg-[var(--surface)] animate-pulse" />
@@ -313,7 +326,7 @@ export function EarlyRetirement() {
         <div className="space-y-4">
           <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] px-4 py-2.5">
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold">{t("fire.plan.assumptions")}</h2>
+              <h2 className="type-card-title">{t("fire.plan.assumptions")}</h2>
               <p className="text-xs text-[var(--text-muted)]">{t("fire.plan.assumptionsHint")}</p>
             </div>
             <button
@@ -343,19 +356,6 @@ export function EarlyRetirement() {
           ))}
         </div>
       )}
-
-      <ConfirmationModal
-        isOpen={confirmReset}
-        onClose={() => setConfirmReset(false)}
-        onConfirm={() => {
-          setConfirmReset(false);
-          reset.mutate();
-        }}
-        title={t("fire.plan.resetTitle")}
-        message={t("fire.plan.resetMessage")}
-        confirmLabel={t("common.reset")}
-        isDestructive
-      />
     </div>
   );
 }

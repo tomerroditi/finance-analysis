@@ -3,19 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useTransactionFilters } from "./useTransactionFilters";
 import type { Transaction } from "../types/transaction";
 import type { TaggingRule } from "../services/api";
-
-const makeTx = (overrides: Partial<Transaction> = {}): Transaction => ({
-  id: 1,
-  amount: -100,
-  date: "2026-01-15",
-  description: "Test transaction",
-  category: "Food",
-  tag: "Groceries",
-  provider: "Leumi",
-  account_name: "Main",
-  source: "bank_transactions",
-  ...overrides,
-});
+import { makeTransaction as makeTx } from "../mocks/fixtures";
 
 const sampleTransactions: Transaction[] = [
   makeTx({ id: 1, description: "Supermarket", category: "Food", tag: "Groceries", amount: -200, date: "2026-01-10" }),
@@ -90,11 +78,16 @@ describe("useTransactionFilters", () => {
   });
 
   describe("onlyUntagged filter", () => {
-    it("filters to transactions with no tag or dash tag", () => {
-      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+    it("keeps the rows the sidebar counts: those with no category, tag or not", () => {
+      const rows = [
+        ...sampleTransactions,
+        makeTx({ id: 6, category: undefined, tag: undefined }),
+        makeTx({ id: 7, category: "Food", tag: undefined }),
+        makeTx({ id: 8, category: undefined, tag: undefined, type: "split_parent" }),
+      ];
+      const { result } = renderHook(() => useTransactionFilters(rows));
       act(() => result.current.updateFilters({ onlyUntagged: true }));
-      expect(result.current.filteredTransactions).toHaveLength(1);
-      expect(result.current.filteredTransactions[0].tag).toBe("-");
+      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([6]);
     });
 
     it("increments active filter count", () => {
@@ -116,6 +109,7 @@ describe("useTransactionFilters", () => {
       ...sampleTransactions,
       makeTx({ id: 6, description: "Allowance", source: "cash_transactions" }),
     ];
+    const uncategorized = makeTx({ id: 7, description: "Kiosk", category: undefined, tag: undefined });
 
     it("keeps bank/credit-card rows no rule matches, dropping cash rows", () => {
       const { result } = renderHook(() => useTransactionFilters(withCash, [fuelRule]));
@@ -131,9 +125,11 @@ describe("useTransactionFilters", () => {
     });
 
     it("combines with onlyUntagged", () => {
-      const { result } = renderHook(() => useTransactionFilters(withCash, [fuelRule]));
+      const { result } = renderHook(() =>
+        useTransactionFilters([...withCash, uncategorized], [fuelRule]),
+      );
       act(() => result.current.updateFilters({ onlyWithoutRule: true, onlyUntagged: true }));
-      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([3]);
+      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([7]);
     });
   });
 

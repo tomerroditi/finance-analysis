@@ -13,10 +13,17 @@ import pytest
 
 import parity
 
-from backend.services.fire.models import BaseProblem, Plan, Person, Gender, CashFlow, EndType
+from backend.services.fire.models import (
+    BaseProblem,
+    CashFlow,
+    EndType,
+    Gender,
+    Person,
+    Plan,
+    Portfolio,
+)
 from backend.services.fire.reference_form import plan_from_reference
 from backend.services.fire.solver import (
-    evaluate_goals,
     search_limit,
     solve,
     solve_improve_cash,
@@ -29,11 +36,16 @@ RECORDED_IN = date(2026, 9, 1)
 
 
 def _asap_cases() -> list[str]:
-    """Every recorded `retire_asap` run with a date."""
+    """Every `retire_asap` run with a date, answered under the present tax rule.
+
+    A search weighs every later month's tax, so an answer from before the
+    reference settled tax yearly (notes/19) can name another month.
+    """
     described = parity.index()
     return [name for name in parity.corpus(charted=True)
             if described[name]["base_problem"] == "retire_asap"
-            and described[name]["printed"]]
+            and described[name]["printed"]
+            and described[name]["settled_yearly"]]
 
 
 class TestRetireAsapParity:
@@ -51,8 +63,8 @@ class TestRetireAsapParity:
         """The reference quotes its own search space; ours must equal it."""
         fixture = parity.load("desig_goal")
         plan = plan_from_reference(fixture["overrides"])
-        assert search_limit(plan, RECORDED_IN) == 280
-        assert "280" in fixture["summary"]
+        assert search_limit(plan, parity.recorded_in(fixture)) == 277
+        assert "277" in fixture["summary"]
 
     def test_a_person_past_the_search_window_gets_no_result(self):
         """`old_66`: a 66-year-old searching up to 60 has no month to try.
@@ -84,7 +96,7 @@ class TestRetireAsapParity:
         assert solve_retire_asap(plan, parity.recorded_in(fixture)).retire_index == 135
 
     def test_a_pinned_age_already_behind_today_still_gets_a_plan(self):
-        """`cx2_016`: 63 asking to retire at 60 retired in month -36.
+        """`cx2_016`: 63 asking to retire at 60 retired in month -38.
 
         Not "no results" — a pinned age is not a search — and the run never
         switches to the decumulation return, since that switch happens in a
@@ -93,7 +105,7 @@ class TestRetireAsapParity:
         fixture = parity.load("cx2_016")
         plan = plan_from_reference(fixture["overrides"])
         outcome = solve(plan, parity.recorded_in(fixture))
-        assert outcome.retire_index == -36
+        assert outcome.retire_index == -38
         assert outcome.simulation is not None
 
     def test_cannot_retire_before_working_a_month(self):
@@ -142,6 +154,9 @@ class TestInferredSolverModes:
         assert result.cash_improvement is not None
         assert 0 < result.cash_improvement <= 20_000
 
+        plan.max_cash_improvement = result.cash_improvement - 1
+        assert solve_improve_cash(plan, RECORDED_IN).cash_improvement is None
+
     def test_improve_cash_reports_when_the_bound_is_not_enough(self):
         """A cap too small to reach the target age yields no answer."""
         plan = _simple_plan(base_problem=BaseProblem.IMPROVE_CASH,
@@ -151,10 +166,14 @@ class TestInferredSolverModes:
     def test_increase_risk_finds_the_smallest_workable_return(self):
         """The solver returns the least extra return that reaches the age."""
         plan = _simple_plan(base_problem=BaseProblem.INCREASE_RISK,
-                            wanted_retire_age=52, max_risk_increase_pct=10)
+                            wanted_retire_age=52, max_risk_increase_pct=10,
+                            portfolios=[Portfolio(balance=200_000, annual_return_pct=2.0)])
         result = solve_increase_risk(plan, RECORDED_IN)
         assert result.inferred
-        assert result.return_increase_pct is None or result.return_increase_pct <= 10
+        assert 0 < result.return_increase_pct <= 10
+
+        plan.max_risk_increase_pct = result.return_increase_pct - 0.01
+        assert solve_increase_risk(plan, RECORDED_IN).return_increase_pct is None
 
 
 class TestGoals:

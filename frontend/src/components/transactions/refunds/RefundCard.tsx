@@ -93,7 +93,7 @@ export function RefundCard({
       {statusIcon}
       <span className="block min-w-0 flex-1 text-start">
         <span
-          className="block truncate text-sm font-semibold text-[var(--text-default)] md:text-base rtl:text-right"
+          className="type-card-title block truncate text-[var(--text-default)] rtl:text-right"
           dir="auto"
         >
           {name}
@@ -117,33 +117,33 @@ export function RefundCard({
       <span className="block shrink-0 text-end" data-testid="remaining-cell">
         {open ? (
           <>
-            <span className="block text-lg font-bold leading-tight text-amber-400 md:text-xl">
+            <span className="type-stat block text-amber-400">
               {formatCurrency(remaining)}
             </span>
-            <span className="block text-[11px] text-[var(--text-muted)]">
+            <span className="block text-2xs text-[var(--text-muted)]">
               {t("transactions.refunds.stillOwed")}
             </span>
           </>
         ) : refund.status === "resolved" ? (
           <>
-            <span className="block text-base font-bold leading-tight text-emerald-400 md:text-lg">
+            <span className="type-stat block text-emerald-400">
               {formatCurrency(refunded)}
             </span>
-            <span className="block text-[11px] text-[var(--text-muted)]">
+            <span className="block text-2xs text-[var(--text-muted)]">
               {t("transactions.refunds.refundedInFull")}
             </span>
           </>
         ) : (
           <>
-            <span className="block text-base font-bold leading-tight text-[var(--text-default)] md:text-lg">
+            <span className="type-stat block text-[var(--text-default)]">
               {formatCurrency(refunded)}
             </span>
-            <span className="block text-[11px] text-[var(--text-muted)]">
+            <span className="block text-2xs text-[var(--text-muted)]">
               {refunded > 0
                 ? t("transactions.refunds.partlyRefunded")
                 : t("transactions.refunds.notRefunded")}
             </span>
-            <span className="block text-[11px] text-[var(--text-muted)]">
+            <span className="block text-2xs text-[var(--text-muted)]">
               {t("transactions.refunds.neverCame", { amount: formatCurrency(remaining) })}
             </span>
           </>
@@ -223,7 +223,7 @@ export function RefundCard({
 
           {links.length > 0 && (
             <div>
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <p className="type-label mb-1.5 text-[var(--text-muted)]">
                 {t("transactions.refunds.receivedSoFar")}
               </p>
               <ul className="space-y-2">

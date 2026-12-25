@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { NoteLine } from "../transactions/TransactionNote";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -9,10 +9,15 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { formatRecentDate } from "../../utils/dateFormatting";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import type { Transaction } from "../../types/transaction";
+import { rowKey } from "../../utils/rowAddress";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { linkErrorDetail, useLinkRefund } from "../../hooks/useLinkRefund";
+import { useLinkRefund } from "../../hooks/useLinkRefund";
+import { serverMessage } from "../../utils/serverMessage";
 import { PendingButton } from "../common/PendingButton";
+import { LoadError } from "../common/LoadError";
 import { NumberInput } from "../common/NumberInput";
 import {
   EPS,
@@ -22,25 +27,15 @@ import {
   isRarelyARefund,
   matchRefund,
   remainingOf,
-  transactionKey,
   type RefundMatch,
 } from "../transactions/refunds/refundMatching";
-
-interface RefundTransactionInfo {
-  id: string | number;
-  source: string;
-  amount: number;
-  description: string;
-  category?: string | null;
-  tag?: string | null;
-  splitId?: number | null;
-}
 
 interface LinkRefundModalProps {
   isOpen: boolean;
   onClose: () => void;
-  // Mode 1: Linking a refund transaction TO a pending refund (from TransactionsTable)
-  refundTransaction?: RefundTransactionInfo;
+  // Mode 1: Linking incoming money (a transaction, or a part of a split one)
+  // TO a pending refund, from any transaction list
+  refundTransaction?: Transaction;
   // Mode 2: Linking a pending refund TO a refund transaction (from the Refunds view)
   pendingRefund?: PendingRefund;
 }
@@ -49,9 +44,6 @@ const incomingNewestFirst = (data: Transaction[]) =>
   data
     .filter((txn) => txn.amount > 0)
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
-
-const sameRow = (a: Transaction | null, b: Transaction) =>
-  !!a && transactionKey(a) === transactionKey(b) && (a.split_id ?? null) === (b.split_id ?? null);
 
 const CANDIDATE =
   "relative w-full rounded-xl border p-3 text-start transition-colors";
@@ -71,6 +63,9 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   const { t } = useTranslation();
   useScrollLock(isOpen);
   useBackToClose(isOpen, onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(dialogRef, onClose);
+  useDialogFocus(dialogRef, isOpen);
   const qk = useQueryKeys();
   const [selectedPendingId, setSelectedPendingId] = useState<number | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
@@ -83,42 +78,34 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   // Every tracked refund, read off the list each host of this dialog already
   // holds: the pick list in mode 1, and in both modes how much of every
   // incoming transaction is linked already.
-  const { data: allRefunds, isLoading: isLoadingPending } = useQuery({
+  const refundsQuery = useQuery({
     queryKey: qk.pendingRefunds.all(),
     queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
     enabled: isOpen,
   });
+  const allRefunds = refundsQuery.data;
 
   // Mode 2: the incoming transactions a refund can be linked to.
-  const { data: allTransactions, isLoading: isLoadingTransactions } = useQuery({
+  const transactionsQuery = useQuery({
     queryKey: qk.transactions.list(undefined, false),
     queryFn: () => transactionsApi.getAll().then((res) => res.data),
     enabled: isOpen && isReverseMode,
     select: incomingNewestFirst,
   });
+  const allTransactions = transactionsQuery.data;
 
   const allocations = useMemo(() => allocationsOf(allRefunds), [allRefunds]);
 
-  // Mode 1's transaction, shaped like a row so it is measured the same way.
-  const givenTxn = useMemo<Transaction | null>(
-    () =>
-      refundTransaction
-        ? {
-            unique_id: String(refundTransaction.id),
-            source: refundTransaction.source,
-            amount: refundTransaction.amount,
-            description: refundTransaction.description,
-            category: refundTransaction.category ?? undefined,
-            tag: refundTransaction.tag ?? undefined,
-            split_id: refundTransaction.splitId ?? null,
-            date: "",
-          }
-        : null,
-    [refundTransaction],
-  );
+  // Mode 1's money is the user's own pick, so its date rules no purchase out
+  // of the ranking the way it does when the app is the one suggesting.
+  const givenTxn = refundTransaction ? { ...refundTransaction, date: "" } : null;
   const givenTxnAvailable = givenTxn ? availableOf(givenTxn, allocations) : 0;
 
-  const isLoading = isReverseMode ? isLoadingTransactions : isLoadingPending;
+  // Mode 2 needs both: without the refunds, money already linked to another
+  // purchase would be offered as if none of it were.
+  const reads = isReverseMode ? [transactionsQuery, refundsQuery] : [refundsQuery];
+  const failedReads = reads.filter((read) => read.isLoadingError);
+  const isLoading = reads.some((read) => read.isPending);
 
   const { link, mutation: linkMutation } = useLinkRefund({
     reportsOwnError: true,
@@ -179,14 +166,14 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   const suggestedPendingCount = pendingChoices.filter((choice) => choice.match).length;
 
   const groupHeader = (text: string, starred: boolean) => (
-    <div className="mb-1.5 mt-3 px-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)] first:mt-0">
+    <div className="type-label mb-1.5 mt-3 px-0.5 text-[var(--text-muted)] first:mt-0">
       {starred && <span className="text-emerald-400">★ </span>}
       {text}
     </div>
   );
 
   const suggestedBadge = (match: RefundMatch) => (
-    <span className="ms-2 inline-block rounded-full border border-emerald-500/55 bg-emerald-500/10 px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide text-emerald-400">
+    <span className="type-label ms-2 inline-block rounded-full border border-emerald-500/55 bg-emerald-500/10 px-1.5 py-px align-middle text-emerald-400">
       {t("modals.linkRefund.suggestedWhy", {
         reason: t(`transactions.refunds.suggestion.reason.${match.reason}`),
       })}
@@ -206,36 +193,12 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
 
   const handleLink = () => {
     if (linkAmount <= 0) return;
-    if (isReverseMode) {
-      if (!selectedTransaction || !pendingRefund) return;
-      void link(
-        {
-          pendingId: pendingRefund.id,
-          refundId: selectedTransaction.unique_id || selectedTransaction.id || 0,
-          refundSource: selectedTransaction.source || "unknown",
-          amount: linkAmount,
-          refundSplitId: selectedTransaction.split_id ?? null,
-        },
-        pendingRefund,
-        { category: selectedTransaction.category ?? null, tag: selectedTransaction.tag ?? null },
-      );
-    } else {
-      if (!selectedPending || !refundTransaction) return;
-      void link(
-        {
-          pendingId: selectedPending.id,
-          refundId: refundTransaction.id,
-          refundSource: refundTransaction.source,
-          amount: linkAmount,
-          refundSplitId: refundTransaction.splitId ?? null,
-        },
-        selectedPending,
-        { category: refundTransaction.category, tag: refundTransaction.tag },
-      );
-    }
+    const purchase = isReverseMode ? pendingRefund : selectedPending;
+    const refund = isReverseMode ? selectedTransaction : refundTransaction;
+    if (!purchase || !refund) return;
+    void link({ pendingId: purchase.id, refund, amount: linkAmount }, purchase);
   };
 
-  const linkError = linkMutation.error ? linkErrorDetail(linkMutation.error) : null;
   const searchLabel = isReverseMode
     ? t("modals.linkRefund.searchTransactions")
     : t("modals.linkRefund.searchPending");
@@ -245,10 +208,12 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="link-refund-title"
-        className="relative z-10 flex max-h-[90dvh] w-full max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl sm:max-w-lg"
+        tabIndex={-1}
+        className="relative z-10 flex outline-none max-h-[90dvh] w-full max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl sm:max-w-lg"
       >
         {/* Header: what is being matched */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-light)] px-4 py-4 md:px-6">
@@ -259,7 +224,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
             <div className="min-w-0">
               <h2
                 id="link-refund-title"
-                className="text-base font-semibold text-[var(--text-default)] md:text-lg"
+                className="type-section-title text-[var(--text-default)]"
               >
                 {t("modals.linkRefund.title")}
               </h2>
@@ -320,7 +285,9 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
             />
           </div>
 
-          {isLoading ? (
+          {failedReads.length > 0 ? (
+            <LoadError onRetry={() => failedReads.forEach((read) => void read.refetch())} />
+          ) : isLoading ? (
             <div className="py-8 text-center text-[var(--text-muted)]">
               {t("modals.linkRefund.loading")}
             </div>
@@ -332,9 +299,10 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
             ) : (
               <div className="space-y-2">
                 {shownTransactionChoices.map(({ txn, available, match }, idx) => {
-                  const isSelected = sameRow(selectedTransaction, txn);
+                  const isSelected =
+                    !!selectedTransaction && rowKey(selectedTransaction) === rowKey(txn);
                   return (
-                    <React.Fragment key={`${transactionKey(txn)}_${txn.split_id ?? ""}`}>
+                    <React.Fragment key={rowKey(txn)}>
                       {idx === 0 && match && groupHeader(t("modals.linkRefund.suggestedHeader"), true)}
                       {suggestedTxnCount > 0 &&
                         idx === suggestedTxnCount &&
@@ -504,7 +472,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
                   min={0}
                   max={maxLinkAmount}
                   step={0.01}
-                  className="w-32 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-base)] px-3 py-2 text-end font-mono text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                  className="w-32 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-base)] px-3 py-2 text-end tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                 />
               </div>
               {linkAmount > maxLinkAmount + EPS && (
@@ -516,7 +484,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
           )}
           {linkMutation.isError && (
             <p role="alert" className="text-xs text-red-400" dir="auto">
-              {typeof linkError === "string" ? linkError : t("modals.linkRefund.linkFailed")}
+              {serverMessage(linkMutation.error) ?? t("modals.linkRefund.linkFailed")}
             </p>
           )}
           <div className="flex justify-end gap-3">

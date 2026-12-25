@@ -91,7 +91,7 @@ class TestModelColumn:
     def test_field_maps_to_its_model_column(self, field, model, expected):
         """Each real field maps to the same-named column; ``service`` maps to None.
 
-        ``service`` is a pseudo-field handled by table selection, so it has no
+        ``service`` is a pseudo-field naming the row's table, so it has no
         column of its own.
         """
         col = model_column(field, model)

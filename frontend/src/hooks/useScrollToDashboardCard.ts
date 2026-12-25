@@ -1,6 +1,8 @@
 import { useEffect } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigationType, useSearchParams } from "react-router";
 import { DASHBOARD_CARDS, type DashboardCardId } from "./useDashboardLayout";
+import { hasSavedScroll } from "./useScrollRestoration";
+import { entryIdOf } from "../utils/entryState";
 
 /** How long the scroll keeps following the card while the header above it loads. */
 const FOLLOW_MS = 6000;
@@ -26,15 +28,19 @@ export function dashboardCardLink(id: DashboardCardId): string {
  * touching the stored layout). Only the pinned KPI header sits above it, and
  * the short follow below brings the card up under the top bar once that
  * header has its height. The param stays in the URL, so a reload or the back
- * button shows the same thing.
+ * button shows the same thing — at the position the reader left it, which
+ * `useScrollRestoration` brings back, so the follow stands aside then.
  */
 export function useScrollToDashboardCard(): DashboardCardId | undefined {
   const [searchParams] = useSearchParams();
+  const entryId = entryIdOf(useLocation());
+  const navigationType = useNavigationType();
   const requested = searchParams.get("card");
   const target = DASHBOARD_CARDS.find((card) => card.id === requested)?.id;
 
   useEffect(() => {
     if (!target) return;
+    if (navigationType === "POP" && hasSavedScroll(entryId)) return;
     const element = document.querySelector<HTMLElement>(`[data-card-id="${target}"]`);
     if (!element) return;
 
@@ -72,7 +78,7 @@ export function useScrollToDashboardCard(): DashboardCardId | undefined {
       window.addEventListener(type, stop, { passive: true, once: true });
     }
     return stop;
-  }, [target]);
+  }, [target, entryId, navigationType]);
 
   return target;
 }

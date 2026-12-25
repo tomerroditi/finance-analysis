@@ -21,6 +21,7 @@ from scraper.models.transaction import (
 from scraper.utils import (
     click_button,
     element_present_on_page,
+    fetch_get_with_retry,
     fetch_get_within_page,
     fill_input,
     filter_old_transactions,
@@ -409,11 +410,11 @@ async def _fetch_transactions_for_month(
         Transactions grouped by card number.
     """
     url = _get_transactions_url(month_date)
-    data = await fetch_get_within_page(page, url, ignore_errors=True)
+    data = await fetch_get_with_retry(page, url)
 
     transactions_by_account: dict[str, list[Transaction]] = {}
 
-    if not data or not data.get("result"):
+    if not data.get("result"):
         return transactions_by_account
 
     raw_transactions = data["result"].get("transactions", [])
@@ -430,39 +431,6 @@ async def _fetch_transactions_for_month(
         transactions_by_account[card_number].append(mapped)
 
     return transactions_by_account
-
-
-def _prepare_transactions(
-    txns: list[Transaction],
-    start_date: date,
-    combine_installments: bool,
-    enable_filter_by_date: bool,
-) -> list[Transaction]:
-    """Apply installment fixes, sorting, and date filtering.
-
-    Parameters
-    ----------
-    txns : list[Transaction]
-        Raw transaction list.
-    start_date : date
-        Earliest date to keep.
-    combine_installments : bool
-        Whether to combine installment transactions.
-    enable_filter_by_date : bool
-        Whether to filter out old transactions.
-
-    Returns
-    -------
-    list[Transaction]
-        Processed transaction list.
-    """
-    result = list(txns)
-    if not combine_installments:
-        result = fix_installments(result)
-    result = sort_transactions_by_date(result)
-    if enable_filter_by_date:
-        result = filter_old_transactions(result, start_date, combine_installments)
-    return result
 
 
 class MaxScraper(BrowserScraper):
@@ -556,7 +524,11 @@ class MaxScraper(BrowserScraper):
         await _load_categories(self.page)
         home_page_cards = await _load_home_page_data(self.page)
 
-        all_results: dict[str, list[Transaction]] = {}
+        # Seeded with every card the login holds, so one without charges in
+        # the window is still a scraped card rather than a missing one.
+        all_results: dict[str, list[Transaction]] = {
+            card_number: [] for card_number in home_page_cards
+        }
         for month_date in all_months:
             result = await _fetch_transactions_for_month(self.page, month_date)
             for account_number, txns in result.items():
@@ -564,14 +536,14 @@ class MaxScraper(BrowserScraper):
                     all_results[account_number] = []
                 all_results[account_number].extend(txns)
 
-        # Prepare transactions for each account
+        # Prepare transactions for each account. Months are fetched whole, so
+        # charges are kept from the first one's first day: a charge can post
+        # after a scrape that already covered its purchase date.
         accounts = []
         for account_number, txns in all_results.items():
-            prepared = _prepare_transactions(
-                txns,
-                effective_start,
-                self.options.combine_installments,
-                True,
+            prepared = filter_old_transactions(
+                sort_transactions_by_date(fix_installments(txns)),
+                effective_start.replace(day=1),
             )
             card = home_page_cards.get(account_number)
             accounts.append(

@@ -102,7 +102,7 @@ export function TransactionNoteModal({ transaction, onClose }: TransactionNoteMo
           <button
             type="submit"
             disabled={tooLong || cleaned === stored}
-            className="rounded-xl bg-[var(--primary)] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-xl bg-[var(--primary-solid)] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("common.save")}
           </button>

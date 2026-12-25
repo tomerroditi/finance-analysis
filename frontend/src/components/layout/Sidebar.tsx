@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../stores/appStore";
 import { transactionsApi } from "../../services/api";
-import { useStaleSourceCount } from "../../hooks/useStaleSources";
+import { useStaleSources } from "../../hooks/useStaleSources";
 import { useDemoMode } from "../../context/DemoModeContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { prefetchRoute } from "../../services/routePrefetch";
@@ -20,10 +20,25 @@ const SECTION_LABEL_KEY: Record<NavSectionId, string> = {
   setup: "sidebar.sectionSetup",
 };
 
-function Badge({ count }: { count: number | null }) {
+function Badge({
+  count,
+  variant = "sidebar",
+}: {
+  count: number | null;
+  variant?: "sidebar" | "tab" | "inline";
+}) {
   if (count == null) return null;
+  const shape = {
+    tab: "absolute top-0 start-full -translate-y-1/2 -ms-1 min-w-[16px] h-4 text-2xs leading-none px-[3px] ring-2 ring-[var(--surface)]",
+    sidebar: "absolute -top-1 -end-1 min-w-[18px] h-[18px] text-2xs px-1",
+    // The page tabs scroll sideways, which clips anything hung off a corner.
+    inline: "min-w-[16px] h-4 text-2xs leading-none px-[3px]",
+  }[variant];
   return (
-    <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-rose-500 text-white text-[10px] font-bold px-1">
+    <span
+      data-testid={variant === "sidebar" ? undefined : variant === "tab" ? "tab-badge" : "page-tab-badge"}
+      className={`${shape} flex items-center justify-center rounded-full bg-rose-600 text-white font-bold tabular-nums pointer-events-none`}
+    >
       {count > 99 ? "99+" : count}
     </span>
   );
@@ -79,7 +94,7 @@ export function Sidebar() {
   });
   const uncategorizedCount = uncategorizedData?.count ?? 0;
 
-  const staleSourceCount = useStaleSourceCount();
+  const staleSourceCount = useStaleSources().waiting.length;
 
   const getBadge = (path: string): number | null => {
     if (path === "/transactions" && uncategorizedCount > 0)
@@ -102,7 +117,7 @@ export function Sidebar() {
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `relative flex items-center gap-3 px-4 py-2.5 [@media(max-height:800px)]:py-1.5 rounded-lg transition-all ${
       isActive
-        ? "bg-[var(--primary)] text-white"
+        ? "bg-[var(--primary-solid)] text-white"
         : "text-[var(--text-muted)] hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
     }`;
 
@@ -121,7 +136,11 @@ export function Sidebar() {
             </span>
           )}
           <button
+            type="button"
             onClick={toggleSidebar}
+            aria-label={sidebarOpen ? t("sidebar.collapse") : t("sidebar.expand")}
+            aria-expanded={sidebarOpen}
+            title={sidebarOpen ? t("sidebar.collapse") : t("sidebar.expand")}
             className="p-2 rounded-lg hover:bg-[var(--surface-light)] transition-colors"
           >
             {sidebarOpen
@@ -142,7 +161,7 @@ export function Sidebar() {
             {sidebarOpen && (
               <>
                 <span className="flex-1 text-start">{t("commandPalette.open")}</span>
-                <kbd className="rounded border border-[var(--surface-light)] px-1.5 text-[10px]">Ctrl K</kbd>
+                <kbd className="rounded border border-[var(--surface-light)] px-1.5 text-2xs">Ctrl K</kbd>
               </>
             )}
           </button>
@@ -160,7 +179,7 @@ export function Sidebar() {
               }
             >
               {sidebarOpen && (
-                <p className="px-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]/70">
+                <p className="type-label px-4 pb-1 text-[var(--text-muted)]">
                   {t(SECTION_LABEL_KEY[section.id])}
                 </p>
               )}
@@ -209,14 +228,15 @@ export function Sidebar() {
                 to={item.path}
                 onPointerDown={() => handlePrefetch(item.path)}
                 className={({ isActive }) =>
-                  `relative shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
+                  `flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                     isActive
-                      ? "bg-[var(--primary)]/15 text-[var(--primary)]"
+                      ? "bg-[var(--primary)]/15 text-[var(--primary-text)]"
                       : "text-[var(--text-muted)]"
                   }`
                 }
               >
                 {t(`sidebar.${item.key}`)}
+                <Badge count={getBadge(item.path)} variant="inline" />
               </NavLink>
             ))}
           </nav>
@@ -251,13 +271,13 @@ export function Sidebar() {
               to={target}
               onPointerDown={() => handlePrefetch(target)}
               aria-current={isActive ? "page" : undefined}
-              className={`flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                isActive ? "text-[var(--primary)]" : "text-[var(--text-muted)]"
+              className={`flex h-14 flex-col items-center justify-center gap-0.5 text-2xs font-semibold transition-colors ${
+                isActive ? "text-[var(--primary-text)]" : "text-[var(--text-muted)]"
               }`}
             >
               <span className="relative">
                 <section.icon size={20} />
-                <Badge count={sectionBadge(section.id)} />
+                <Badge count={sectionBadge(section.id)} variant="tab" />
               </span>
               {t(SECTION_LABEL_KEY[section.id])}
             </Link>

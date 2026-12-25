@@ -23,6 +23,7 @@ describe("investmentPlan", () => {
       qk.analytics.netWorthOverTime(),
       qk.analytics.overview(),
       qk.fire.planProjection(),
+      qk.savingsGoals.yearly(),
     ]) {
       expect(refreshes(refresh, key), JSON.stringify(key)).toBe(true);
     }
@@ -36,6 +37,8 @@ describe("investmentPlan", () => {
       qk.budget.analysis(2026, 10, false),
       qk.balances.cash(),
       qk.savingsGoals.all(),
+      qk.savingsGoals.freeCash(),
+      qk.savingsGoals.timeline(12),
       qk.insurance.accounts(),
       ["onboardingStatus"],
       qk.tagging.categories(),

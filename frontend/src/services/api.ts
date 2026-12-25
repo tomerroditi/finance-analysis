@@ -1,6 +1,7 @@
 import axios from "axios";
 import { readOrCreateDemoSessionId, readStoredDemoMode } from "./demoMode";
 import type { Transaction } from "../types/transaction";
+import { writableAddress, type RowIdentity } from "../utils/rowAddress";
 
 const api = axios.create({
   baseURL: "/api",
@@ -9,31 +10,34 @@ const api = axios.create({
   },
 });
 
-// Remote-access API token. When the backend is exposed beyond localhost
-// (./start.sh prod's tailnet share, or BIND_HOST set), non-local clients must send
-// `Authorization: Bearer <token>` on /api requests. The token is handed
-// over once via a `?apiToken=` URL parameter, persisted to localStorage,
-// and stripped from the URL so it doesn't linger in the address bar or
-// browser history. Local (loopback) clients never need it — the backend
-// trusts same-machine connections.
-const API_TOKEN_STORAGE_KEY = "fad_api_token";
+// Where builds before the session cookie kept the remote-access token. The
+// server now swaps the token in a `/?apiToken=` link for an HttpOnly cookie
+// (backend/middleware/security.py), which no script on this page can read.
+const LEGACY_API_TOKEN_KEY = "fad_api_token";
 
-export function captureApiTokenFromUrl(): void {
+/**
+ * Trade a token an earlier build left in localStorage for the cookie, then
+ * forget it. Until that has worked the token is still sent as a header, so a
+ * browser that is offline at its first start after the update keeps access.
+ */
+export async function exchangeStoredApiToken(): Promise<void> {
   if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  const token = url.searchParams.get("apiToken");
+  const token = localStorage.getItem(LEGACY_API_TOKEN_KEY);
   if (!token) return;
-  localStorage.setItem(API_TOKEN_STORAGE_KEY, token);
-  url.searchParams.delete("apiToken");
-  window.history.replaceState(null, "", url.toString());
+  try {
+    const response = await fetch(`/?${new URLSearchParams({ apiToken: token })}`);
+    if (response.ok) localStorage.removeItem(LEGACY_API_TOKEN_KEY);
+  } catch {
+    // Offline: the next start tries again.
+  }
 }
 
-captureApiTokenFromUrl();
+void exchangeStoredApiToken();
 
 api.interceptors.request.use((config) => {
   const token =
     typeof window !== "undefined"
-      ? localStorage.getItem(API_TOKEN_STORAGE_KEY)
+      ? localStorage.getItem(LEGACY_API_TOKEN_KEY)
       : null;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -115,8 +119,13 @@ export const transactionsApi = {
     api.put<TagWriteResult>(`/transactions/${encodeURIComponent(id)}/tag`, null, {
       params: { category, tag, service },
     }),
+  /** Retag one part of a split transaction; `""` clears a field. */
+  updateSplit: (splitId: number, data: { category?: string; tag?: string }) =>
+    api.put<TagWriteResult>(`/transactions/splits/${splitId}`, data),
+  /** `split_ids` names parts of split transactions in the same `source`. */
   bulkTag: (data: {
     transaction_ids: (string | number)[];
+    split_ids?: number[];
     source: string;
     category?: string;
     tag?: string;
@@ -136,15 +145,27 @@ export const transactionsApi = {
     api.delete(`/transactions/${encodeURIComponent(String(uniqueId))}/split`, { params: { source } }),
 };
 
+/**
+ * Write a category and tag on one listed row, a split part included: a part
+ * is tagged through its own route, a whole transaction through its table's.
+ *
+ * @param row - The row as it is listed.
+ * @param category - The new category; `""` clears it.
+ * @param tag - The new tag; `""` clears it.
+ */
+export async function tagRow(row: RowIdentity, category: string, tag: string) {
+  const address = writableAddress(row);
+  return address.split_id != null
+    ? transactionsApi.updateSplit(address.split_id, { category, tag })
+    : transactionsApi.updateTag(String(address.unique_id), category, tag, address.source);
+}
+
 // Budget API
 export const budgetApi = {
-  getRules: () => api.get("/budget/rules"),
   createRule: (rule: object) => api.post("/budget/rules", rule),
   updateRule: (id: number, rule: object) =>
     api.put(`/budget/rules/${id}`, rule),
   deleteRule: (id: number) => api.delete(`/budget/rules/${id}`),
-  copyRules: (year: number, month: number) =>
-    api.post(`/budget/rules/${year}/${month}/copy`),
   getAnalysis: (year: number, month: number, includeSplitParents = false) =>
     api.get(`/budget/analysis/${year}/${month}`, {
       params: { include_split_parents: includeSplitParents },
@@ -158,7 +179,6 @@ export const budgetApi = {
     api.get<BudgetTrendPointResponse[]>(`/budget/trend/${year}/${month}`, {
       params: { months, include_split_parents: includeSplitParents },
     }),
-  getProjects: () => api.get("/budget/projects"),
   getProjectsStatus: () =>
     api.get<ProjectStatus[]>("/budget/projects/status"),
   getAvailableProjects: () => api.get("/budget/projects/available"),
@@ -194,7 +214,6 @@ export const budgetApi = {
   deleteYearlyRule: (id: number) => api.delete(`/budget/yearly/rules/${id}`),
   setYearlyRuleClosed: (id: number, closed: boolean) =>
     api.put(`/budget/yearly/rules/${id}/closed`, { closed }),
-  copyYearlyRules: (year: number) => api.post(`/budget/yearly/${year}/copy`),
   getCategoryConflicts: () => api.get("/budget/category-conflicts"),
   getOverview: (year: number, month: number, includeSplitParents = false) =>
     api.get<BudgetOverview>(`/budget/overview/${year}/${month}`, {
@@ -215,7 +234,6 @@ export type RefundMode = "none" | "linked" | "pending";
  */
 export type SplitFrom = Record<string, Record<string, number>>;
 
-/** One recurring charge the month still owes. */
 /** One month of `GET /budget/trend/{year}/{month}`. */
 export interface BudgetTrendPointResponse {
   year: number;
@@ -280,8 +298,6 @@ export interface BudgetOverview {
   committed_remaining: number;
   free_to_spend: number;
   variable_per_day: number;
-  /** ``null`` once the month is settled — then there is a final figure, not a projection. */
-  projected: number | null;
   charges_due: BudgetChargeDue[];
   projects_month_spent: number;
   yearly_month_spent: number;
@@ -395,13 +411,11 @@ export const taggingApi = {
   createTag: (category: string, name: string) =>
     api.post("/tagging/tags", { category, name }),
   deleteTag: (category: string, name: string) =>
-    api.delete(
-      `/tagging/tags/${encodeURIComponent(category)}/${encodeURIComponent(name)}`,
-    ),
+    api.delete("/tagging/tags", { params: { category, name } }),
   renameCategory: (name: string, newName: string) =>
     api.put(`/tagging/categories/${encodeURIComponent(name)}`, { new_name: newName }),
   renameTag: (category: string, name: string, newName: string) =>
-    api.put(`/tagging/tags/${encodeURIComponent(category)}/${encodeURIComponent(name)}`, { new_name: newName }),
+    api.put("/tagging/tags", { category, name, new_name: newName }),
   relocateTag: (oldCategory: string, newCategory: string, tag: string) =>
     api.post("/tagging/tags/relocate", {
       old_category: oldCategory,
@@ -436,6 +450,15 @@ export const taggingApi = {
 };
 
 // Credentials API
+/** Which of an account's login details are saved between syncs. */
+export type CredentialStorageMode = "all" | "no_password" | "nothing";
+
+/** A login detail an account does not save, typed at every sync. */
+export interface AskedField {
+  name: string;
+  required: boolean;
+}
+
 export interface CredentialAccount {
   service: string;
   provider: string;
@@ -443,6 +466,9 @@ export interface CredentialAccount {
   /** Stored details are unreadable on this machine or the keyring has no
    * password — the account cannot scrape until they are re-entered. */
   needs_reentry?: boolean;
+  storage_mode?: CredentialStorageMode;
+  /** Empty when everything is saved; otherwise the account never syncs by itself. */
+  ask_at_sync?: AskedField[];
 }
 
 export interface CredentialDeleteResult {
@@ -452,16 +478,17 @@ export interface CredentialDeleteResult {
 }
 
 export const credentialsApi = {
-  getAll: () => api.get("/credentials/"),
   getAccounts: () => api.get<CredentialAccount[]>("/credentials/accounts"),
   getProviders: () => api.get<Record<string, string[]>>("/credentials/providers"),
   getFields: (provider: string) =>
-    api.get<{ fields: string[] }>(`/credentials/fields/${encodeURIComponent(provider)}`),
+    api.get<{ fields: string[]; optional?: string[] }>(`/credentials/fields/${encodeURIComponent(provider)}`),
   create: (data: {
     service: string;
     provider: string;
     account_name: string;
     credentials: Record<string, string>;
+    /** Left out, an existing account keeps its mode. */
+    storage_mode?: CredentialStorageMode;
   }) => api.post("/credentials/", data),
   getAccountDetails: (service: string, provider: string, accountName: string) =>
     api.get(
@@ -499,6 +526,8 @@ export const scrapingApi = {
     account: string;
     scraping_period_days?: number;
     force_2fa?: boolean;
+    /** Details the account does not save, for this scrape alone. */
+    credentials?: Record<string, string>;
   }) => {
     return api.post("/scraping/start", payload);
   },
@@ -539,6 +568,7 @@ export const scrapingApi = {
         provider: string;
         account_name: string;
         last_scrape_date: string | null;
+        last_failed_date?: string | null;
       }[]
     >("/scraping/last-scrapes"),
 };
@@ -621,10 +651,29 @@ export interface Investment {
   created_date?: string;
 }
 
+export interface InvestmentMetrics {
+  total_deposits: number;
+  total_withdrawals: number;
+  opening_balance: number;
+  net_invested: number;
+  current_balance: number;
+  absolute_profit_loss: number;
+  roi_percentage: number;
+  total_years: number;
+  /** `null` for a holding younger than a year, or with no return to annualise. */
+  cagr_percentage: number | null;
+  first_transaction_date: string | null;
+}
+
+export interface InvestmentAnalysis {
+  metrics: InvestmentMetrics;
+  history: { date: string; balance: number }[];
+  flows: { date: string; deposits: number; withdrawals: number }[];
+}
+
 export const investmentsApi = {
   getAll: (includeClosed = false) =>
     api.get<Investment[]>("/investments/", { params: { include_closed: includeClosed } }),
-  getById: (id: number) => api.get(`/investments/${id}`),
   create: (investment: object) => api.post("/investments/", investment),
   update: (id: number, investment: object) =>
     api.put(`/investments/${id}`, investment),
@@ -640,7 +689,7 @@ export const investmentsApi = {
       params: { include_closed: includeClosed },
     }),
   getInvestmentAnalysis: (id: number, startDate?: string, endDate?: string) =>
-    api.get(`/investments/${id}/analysis`, {
+    api.get<InvestmentAnalysis>(`/investments/${id}/analysis`, {
       params: { start_date: startDate, end_date: endDate },
     }),
   // Balance snapshots
@@ -686,15 +735,27 @@ export interface Liability {
   total_paid: number;
   percent_paid: number;
   payments_made: number;
+  /** The date of the latest payment on file, if any. */
+  last_payment_date: string | null;
+  /** Its payments cleared the balance, so it is paid off whether or not marked. */
+  fully_repaid: boolean;
   current_rate: number;
   /** Set when the liability mirrors a loan against a pension/KH policy. */
   insurance_loan_key?: string | null;
 }
 
+/** A payment to record on a loan. */
+export interface NewLoanPayment {
+  date: string;
+  /** Positive, in shekels. */
+  amount: number;
+  /** The scheduled payment it fills in, when it comes from the plan. */
+  payment_number?: number;
+}
+
 export const liabilitiesApi = {
   getAll: (includePaidOff = false) =>
     api.get<Liability[]>("/liabilities/", { params: { include_paid_off: includePaidOff } }),
-  getById: (id: number) => api.get(`/liabilities/${id}`),
   getDebtOverTime: () => api.get("/liabilities/debt-over-time"),
   create: (liability: object) => api.post("/liabilities/", liability),
   update: (id: number, liability: object) =>
@@ -706,11 +767,14 @@ export const liabilitiesApi = {
   reopen: (id: number) => api.post(`/liabilities/${id}/reopen`),
   delete: (id: number) => api.delete(`/liabilities/${id}`),
   getAnalysis: (id: number) => api.get(`/liabilities/${id}/analysis`),
-  getTransactions: (id: number) => api.get(`/liabilities/${id}/transactions`),
   detectTransactions: (tag: string) =>
     api.get("/liabilities/detect-transactions", { params: { tag } }),
-  generateTransactions: (id: number) =>
-    api.post(`/liabilities/${id}/generate-transactions`),
+  addPayments: (id: number, payments: NewLoanPayment[]) =>
+    api.post(`/liabilities/${id}/payments`, { payments }),
+  updatePayment: (id: number, paymentId: number, payment: { date: string; amount: number }) =>
+    api.put(`/liabilities/${id}/payments/${paymentId}`, payment),
+  deletePayment: (id: number, paymentId: number) =>
+    api.delete(`/liabilities/${id}/payments/${paymentId}`),
 };
 
 // Interest rates API
@@ -722,27 +786,10 @@ export interface CurrentRates {
 
 export const ratesApi = {
   getCurrent: () => api.get<CurrentRates>("/rates/current"),
-  getHistory: (series: "boi_rate" | "prime" = "boi_rate") =>
-    api.get<{ date: string; value: number }[]>("/rates/history", {
-      params: { series },
-    }),
-  refresh: () => api.post("/rates/refresh"),
 };
 
 // Analytics API
 export const analyticsApi = {
-  getOverview: () =>
-    api.get<{
-      latest_data_date: string | null;
-      total_income: number;
-      total_expenses: number;
-      total_investments: number;
-      net_balance_change: number;
-    }>("/analytics/overview"),
-  getNetBalanceOverTime: () =>
-    api.get<{ month: string; net_change: number; cumulative_balance: number }[]>(
-      "/analytics/net-balance-over-time"
-    ),
   getDebtPaymentsOverTime: () =>
     api.get<{ month: string; amount: number; tags: Record<string, number> }[]>(
       "/analytics/debt-payments-over-time"
@@ -1026,7 +1073,6 @@ export const pendingRefundsApi = {
   }) => api.post<PendingRefund>("/pending-refunds/", data),
   getAll: (status?: string) =>
     api.get<PendingRefund[]>("/pending-refunds/", { params: { status } }),
-  getById: (id: number) => api.get<PendingRefund>(`/pending-refunds/${id}`),
   cancel: (id: number) => api.delete(`/pending-refunds/${id}`),
   linkRefund: (
     pendingId: number,
@@ -1082,7 +1128,6 @@ export const budgetMonthOverridesApi = {
     override_year: number;
     override_month: number;
   }) => api.post("/budget-month-overrides/", data),
-  remove: (id: number) => api.delete(`/budget-month-overrides/${id}`),
 };
 
 /** Where an entry came from: by hand, a "cover it" plan, the move to manual goals, or closing the goal. */
@@ -1203,19 +1248,22 @@ export interface SavingsGoalTimelineMonth {
   goals: SavingsGoalTimelineGoal[];
 }
 
-/** One calendar year's savings: income minus spending, against its target. */
-export interface YearlySavingsYear {
+/** How much net worth grew in one calendar year, against its target. */
+export interface YearlyGrowthYear {
   year: number;
-  saved: number;
+  /** `put_aside` + `investment_growth`; negative when net worth fell. */
+  growth: number;
+  /** The part that came from earning more than was spent. */
+  put_aside: number;
+  /** The part that came from investments gaining or losing value. */
+  investment_growth: number;
   /** `null` until a target is set for the year. */
   target: number | null;
   is_current: boolean;
-  /** Every month on record that year, oldest first. */
-  months: { month: string; saved: number }[];
 }
 
 /** Where an even pace toward this year's target stands today. */
-export interface YearlySavingsPace {
+export interface YearlyGrowthPace {
   expected_by_today: number;
   /** Negative when behind. */
   ahead_by: number;
@@ -1223,12 +1271,16 @@ export interface YearlySavingsPace {
   months_left: number;
 }
 
-export interface YearlySavings {
+export interface YearlyGrowth {
   current_year: number;
   /** Oldest first; always includes the current year. */
-  years: YearlySavingsYear[];
+  years: YearlyGrowthYear[];
+  /** The part of this year's growth the goals still hold, waiting to be spent. */
+  in_goals: number;
+  /** This year's growth less `in_goals`; may be negative. */
+  left_after_goals: number;
   /** `null` while the current year has no target. */
-  pace: YearlySavingsPace | null;
+  pace: YearlyGrowthPace | null;
 }
 
 export interface SavingsGoalTimeline {
@@ -1273,7 +1325,7 @@ export type SavingsGoalLinkType = "contribution" | "utilization";
 export interface SavingsGoalLink {
   id: number;
   goal_id: number;
-  source_type: string;
+  source_type: "transaction" | "split";
   source_id: number;
   source_table: string;
   link_type: SavingsGoalLinkType;
@@ -1303,12 +1355,10 @@ export const savingsGoalsApi = {
   getFreeCash: () => api.get<SavingsGoalFreeCash>("/savings-goals/free-cash"),
   /** Applies the current `cover_plan`. */
   cover: () => api.post<SavingsGoal[]>("/savings-goals/free-cash/cover"),
-  getMonth: (year: number, month: number) =>
-    api.get<SavingsGoalMonth>(`/savings-goals/month/${year}/${month}`),
-  getYearly: () => api.get<YearlySavings>("/savings-goals/yearly"),
+  getYearly: () => api.get<YearlyGrowth>("/savings-goals/yearly"),
   /** `null` clears the year's target. */
   setYearlyTarget: (year: number, targetAmount: number | null) =>
-    api.put<YearlySavings>(`/savings-goals/yearly/${year}/target`, {
+    api.put<YearlyGrowth>(`/savings-goals/yearly/${year}/target`, {
       target_amount: targetAmount,
     }),
   /** Month-end balances and changes. `months: 0` asks for the whole timeline. */
@@ -1323,7 +1373,7 @@ export const savingsGoalsApi = {
   link: (
     goalId: number,
     payload: {
-      source_type: string;
+      source_type: "transaction" | "split";
       source_id: number;
       source_table: string;
       link_type: SavingsGoalLinkType;

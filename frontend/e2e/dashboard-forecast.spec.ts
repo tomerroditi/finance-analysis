@@ -1,5 +1,5 @@
-import { test, expect, request } from "@playwright/test";
-import { API_BASE, enableDemoMode, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers";
 
 /**
  * E2E coverage for the Israeli-finance-app feature additions:
@@ -13,19 +13,10 @@ import { API_BASE, enableDemoMode, resetDemoData } from "./helpers";
  * dashboard, so they share a single (expensive) dashboard load.
  */
 test.describe("Dashboard — forecast, recurring, goals", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -62,7 +53,7 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await page.waitForLoadState("domcontentloaded");
 
     // The "This Month" cash-flow forecast hero.
-    await expect(page.getByText("This Month").first()).toBeVisible({
+    await expect(page.getByText("This month").first()).toBeVisible({
       timeout: 45_000,
     });
     await expect(page.getByText(/Safe to spend/i).first()).toBeVisible();
@@ -74,10 +65,8 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     // The demo household is paid two monthly salaries, so the forecast must
     // reach them by detection; an averaged baseline would carry the annual
     // bonus into every month it sat in the window.
-    const forecast = await (
-      await request.newContext()
-    ).get(`${API_BASE}/analytics/cash-flow-forecast`, {
-      headers: { "X-FAD-Demo": "1" },
+    const forecast = await page.request.get(`${API_BASE}/analytics/cash-flow-forecast`, {
+      headers: DEMO_HEADERS,
     });
     expect(forecast.ok()).toBeTruthy();
     const data = await forecast.json();
@@ -107,8 +96,8 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
       timeout: 45_000,
     });
 
-    // The savings goals panel and spending calendar.
-    await expect(page.getByText(/Savings Goals/i).first()).toBeVisible({
+    // The net worth growth & goals panel and spending calendar.
+    await expect(page.getByText(/Cash goals/i).first()).toBeVisible({
       timeout: 45_000,
     });
     await page.locator('[data-card-id="heatmap"]').scrollIntoViewIfNeeded();
@@ -142,7 +131,7 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    await expect(page.getByText("This Month").first()).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText("This month").first()).toBeVisible({ timeout: 45_000 });
     await page.locator('[data-card-id="recurring"]').scrollIntoViewIfNeeded();
     await expect(
       page.getByText(/Subscriptions & Recurring/i).first(),

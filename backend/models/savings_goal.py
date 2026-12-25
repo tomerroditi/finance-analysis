@@ -190,7 +190,7 @@ class SavingsGoalLink(Base, TimestampMixin):
 
 
 class YearlySavingsTarget(Base, TimestampMixin):
-    """How much the user aims to save in one calendar year.
+    """How much the user wants net worth to grow in one calendar year.
 
     One row per year, so a past year keeps the target it was measured
     against.
@@ -200,7 +200,7 @@ class YearlySavingsTarget(Base, TimestampMixin):
     year : int
         Calendar year.
     target_amount : float
-        The amount to save that year.
+        The growth to reach that year.
     """
 
     __tablename__ = Tables.YEARLY_SAVINGS_TARGETS.value

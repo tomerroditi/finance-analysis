@@ -32,11 +32,6 @@ describe("ScrapeErrorTooltip", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("always renders the message text in the DOM for hover fallback", () => {
-    renderWithProviders(<ScrapeErrorTooltip message={MESSAGE} />);
-    expect(screen.getByText(MESSAGE)).toBeInTheDocument();
-  });
-
   describe("friendly copy vs technical detail", () => {
     it("leads with an explanation chosen by errorType, keeping the raw text", () => {
       // The two used to be one string, so it had to be either debuggable or
@@ -81,6 +76,13 @@ describe("ScrapeErrorTooltip", () => {
 
       expect(screen.getByText(/bot-protection check before sign-in/i)).toBeInTheDocument();
       expect(screen.getByText(/login details are fine/i)).toBeInTheDocument();
+      expect(screen.queryByText(/unexpected reason/i)).not.toBeInTheDocument();
+    });
+
+    it("explains a mistyped verification code", () => {
+      renderWithProviders(<ScrapeErrorTooltip message={MESSAGE} errorType="INVALID_OTP" />);
+
+      expect(screen.getByText(/verification code was not accepted/i)).toBeInTheDocument();
       expect(screen.queryByText(/unexpected reason/i)).not.toBeInTheDocument();
     });
 

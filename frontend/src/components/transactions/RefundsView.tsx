@@ -14,6 +14,7 @@ import type { Transaction } from "../../types/transaction";
 import { LinkRefundModal } from "../modals/LinkRefundModal";
 import { RefundTagMismatchNotice } from "./RefundTagMismatchNotice";
 import { useConfirm, useNotify } from "../../context/DialogContext";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useLinkRefund } from "../../hooks/useLinkRefund";
 import { useTransactionNote } from "../../hooks/useTransactionNote";
@@ -54,6 +55,11 @@ const matchesQuery = (refund: PendingRefund, query: string) =>
     ...(refund.links?.map((link) => link.description) ?? []),
   ].some((field) => field?.toLowerCase().includes(query));
 
+interface RefundsViewProps {
+  /** Where "Go to transactions" leads outside the Transactions page, which switches its own tab. */
+  onBrowseTransactions?: () => void;
+}
+
 /**
  * The Refunds view: a to-do list of the money still owed back.
  *
@@ -63,7 +69,7 @@ const matchesQuery = (refund: PendingRefund, query: string) =>
  * shows what is owed, what came back and how long it has been, so nothing
  * needs expanding or hovering to be read.
  */
-const RefundsView: React.FC = () => {
+const RefundsView: React.FC<RefundsViewProps> = ({ onBrowseTransactions }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
@@ -73,7 +79,7 @@ const RefundsView: React.FC = () => {
   const [linkingRefund, setLinkingRefund] = useState<PendingRefund | null>(null);
   const [linkingSource, setLinkingSource] = useState<RefundSource | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [tab, setTab] = useState<Tab>("waiting");
+  const [tab, setTab] = useEntryState<Tab>("refunds.tab", "waiting");
   const dismissed = useDismissedSuggestions();
 
   const { data: refunds, isPending } = useQuery({
@@ -263,24 +269,9 @@ const RefundsView: React.FC = () => {
   };
 
   const handleLinkMatch = (refund: PendingRefund, match: RefundMatch) => {
-    const txn = match.transaction;
     void linkRefund(
-      {
-        pendingId: refund.id,
-        refundId: txn.unique_id ?? txn.id ?? 0,
-        refundSource: txn.source ?? "unknown",
-        amount: match.amount,
-        refundSplitId: txn.split_id ?? null,
-        preview: {
-          description: txn.description ?? txn.desc,
-          date: txn.date,
-          provider: txn.provider,
-          account_name: txn.account_name,
-          transaction_amount: txn.amount,
-        },
-      },
+      { pendingId: refund.id, refund: match.transaction, amount: match.amount },
       refund,
-      { category: txn.category ?? null, tag: txn.tag ?? null },
     );
   };
 
@@ -297,7 +288,7 @@ const RefundsView: React.FC = () => {
       {!hasAny ? (
         <div className="w-full rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] px-4 py-12 text-center">
           <ArrowLeftRight size={40} className="mx-auto mb-3 text-[var(--text-muted)] opacity-40" />
-          <p className="text-base font-semibold text-[var(--text-default)]">
+          <p className="type-card-title text-[var(--text-default)]">
             {t("transactions.refunds.noExpectations")}
           </p>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--text-muted)]">
@@ -305,8 +296,8 @@ const RefundsView: React.FC = () => {
           </p>
           <button
             type="button"
-            onClick={() => setSelectedService("all")}
-            className="mt-4 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+            onClick={onBrowseTransactions ?? (() => setSelectedService("all"))}
+            className="mt-4 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             {t("transactions.refunds.goToTransactions")}
           </button>
@@ -319,10 +310,10 @@ const RefundsView: React.FC = () => {
             className="grid w-full grid-cols-2 gap-x-4 gap-y-3 rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 md:p-5 lg:grid-cols-[auto_auto_minmax(0,1fr)] lg:items-center lg:gap-x-10"
           >
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <p className="type-label text-[var(--text-muted)]">
                 {t("transactions.refunds.outstanding")}
               </p>
-              <p className="mt-0.5 text-2xl font-bold text-amber-400 md:text-3xl">
+              <p className="type-figure mt-0.5 text-amber-400">
                 {formatCurrency(summary.outstanding)}
               </p>
               <p className="text-xs text-[var(--text-muted)]">
@@ -330,10 +321,10 @@ const RefundsView: React.FC = () => {
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              <p className="type-label text-[var(--text-muted)]">
                 {t("transactions.refunds.received")}
               </p>
-              <p className="mt-0.5 text-2xl font-bold text-emerald-400 md:text-3xl">
+              <p className="type-figure mt-0.5 text-emerald-400">
                 {formatCurrency(summary.received)}
               </p>
               <p className="text-xs text-[var(--text-muted)]">
@@ -446,6 +437,13 @@ const RefundsView: React.FC = () => {
                 <>
                   <Search size={32} className="mx-auto mb-3 opacity-40" />
                   <p className="text-sm">{t("transactions.refunds.noMatches")}</p>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+                  >
+                    {t("common.clearSearch")}
+                  </button>
                   {elsewhere > 0 && (
                     <button
                       type="button"
@@ -486,10 +484,11 @@ const RefundsView: React.FC = () => {
           isOpen={!!linkingSource}
           onClose={() => setLinkingSource(null)}
           refundTransaction={{
-            id: linkingSource.refund_transaction_id,
+            unique_id: String(linkingSource.refund_transaction_id),
             source: linkingSource.refund_source,
             amount: linkingSource.transaction_amount ?? linkingSource.total_allocated,
-            description: linkingSource.description ?? "",
+            description: linkingSource.description,
+            date: linkingSource.date ?? "",
           }}
         />
       )}

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers";
 
 /**
  * The tagging review queue: untagged transactions one at a time, with the
@@ -15,7 +15,7 @@ test.describe("tag review queue", () => {
     await enableDemoMode(page);
   });
 
-  const demo = { headers: { "X-FAD-Demo": "1" } };
+  const demo = { headers: DEMO_HEADERS };
 
   test("a suggestion key tags the row and moves on; 'always' saves a rule; skip leaves the row", async ({
     page,
@@ -57,6 +57,8 @@ test.describe("tag review queue", () => {
     await page.keyboard.press("1");
     expect((await tagged).ok()).toBeTruthy();
     await expect(queue.getByText("1 categorized")).toBeVisible();
+    // The only row behind this one is done, so there is nothing to go back to.
+    await expect(back).toBeHidden();
     await expect
       .poll(async () =>
         (await (await request.get(`${API_BASE}/transactions/uncategorized-count`, demo)).json())
@@ -72,9 +74,9 @@ test.describe("tag review queue", () => {
       await page.keyboard.press("s");
     }
     await expect(always).toBeVisible();
-    await queue.getByRole("button", { name: "Select Category" }).click();
+    await queue.getByRole("button", { name: "Select category" }).click();
     await page.getByRole("option", { name: /Transportation/ }).click();
-    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await queue.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     await queue.getByRole("checkbox").check();
 
@@ -132,9 +134,9 @@ test.describe("tag review queue", () => {
     await expect(always).not.toBeChecked();
     await always.check();
     await matchOn.fill("RAANANA");
-    await queue.getByRole("button", { name: "Select Category" }).click();
+    await queue.getByRole("button", { name: "Select category" }).click();
     await page.getByRole("option", { name: /Shopping/ }).click();
-    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await queue.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     await expect(conflict).toContainText("Food / Groceries");
     await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
@@ -184,9 +186,9 @@ test.describe("tag review queue", () => {
     // all larger than this one — so the amount tells the two rules apart.
     await queue.getByRole("checkbox").check();
     await queue.getByTestId("tag-review-match").fill("SHI");
-    await queue.getByRole("button", { name: "Select Category" }).click();
+    await queue.getByRole("button", { name: "Select category" }).click();
     await page.getByRole("option", { name: /Shopping/ }).click();
-    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await queue.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     const conflict = queue.getByTestId("tag-review-conflict");
     await expect(conflict).toContainText("Health / Gym");

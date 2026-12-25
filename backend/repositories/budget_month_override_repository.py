@@ -148,6 +148,8 @@ class BudgetMonthOverrideRepository:
         source_type: str,
         source_ids: list[int],
         source_tables: list[str],
+        *,
+        commit: bool = True,
     ) -> None:
         """Delete overrides for many sources at once.
 
@@ -159,6 +161,8 @@ class BudgetMonthOverrideRepository:
             Ids of the sources.
         source_tables : list[str]
             Every accepted spelling of the source table.
+        commit : bool, optional
+            ``False`` leaves the deletes to the caller's own commit.
         """
         if not source_ids:
             return
@@ -170,7 +174,8 @@ class BudgetMonthOverrideRepository:
                     BudgetMonthOverride.source_table.in_(source_tables),
                 )
             )
-        self.db.commit()
+        if commit:
+            self.db.commit()
 
     def delete_for_source(
         self,

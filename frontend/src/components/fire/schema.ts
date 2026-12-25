@@ -341,32 +341,17 @@ export const SECTIONS: SectionSpec[] = [
     key: "realestate",
     titleKey: "fire.section.realEstate",
     repeatable: { countKey: "realestate", addLabelKey: "fire.action.addProperty", max: 20 },
+    sourceField: "realestateSource",
     fields: [
       { name: "realestateValue", kind: "number", labelKey: "fire.field.currentValue", default: "0", min: 0 },
       { name: "realestateRise", kind: "number", labelKey: "fire.field.annualAppreciation", default: "0.0", step: "any" },
+      sourceField("realestateSource"),
     ],
   },
 ];
 
-/** Initial flat payload: every non-repeatable default, plus one row each where the reference starts with one. */
-export function initialScenario(): Record<string, string> {
-  const fields: Record<string, string> = {};
-  const counts: Record<string, number> = {
-    expense: 1, income: 1, portfolio: 1, keren: 0, loan: 0, realestate: 0,
-  };
-  for (const section of SECTIONS) {
-    if (section.repeatable) {
-      const count = counts[section.repeatable.countKey] ?? 0;
-      fields[`num_${section.repeatable.countKey}_fields`] = String(count);
-      for (let row = 1; row <= count; row += 1) {
-        for (const field of section.fields) fields[`${field.name}${row}`] = field.default;
-      }
-    } else {
-      for (const field of section.fields) fields[field.name] = field.default;
-    }
-  }
-  return fields;
-}
+/** How many rows a repeatable section starts with, as the reference does. */
+const DEFAULT_ROWS: Record<string, number> = { expense: 1, income: 1, portfolio: 1 };
 
 /**
  * A payload completed with the schema's defaults: every non-repeatable field,
@@ -374,17 +359,16 @@ export function initialScenario(): Record<string, string> {
  * server carries only what tracked data and the user set.
  */
 export function normalizeScenario(partial: Record<string, string>): Record<string, string> {
-  const base = initialScenario();
   const fields: Record<string, string> = {};
   for (const section of SECTIONS) {
     if (section.repeatable) {
       const countKey = `num_${section.repeatable.countKey}_fields`;
-      const count = Number(partial[countKey] ?? base[countKey] ?? 0);
+      const count = Number(partial[countKey] ?? DEFAULT_ROWS[section.repeatable.countKey] ?? 0);
       fields[countKey] = String(count);
       for (let row = 1; row <= count; row += 1) {
         for (const field of section.fields) {
           const name = `${field.name}${row}`;
-          fields[name] = partial[name] ?? base[name] ?? field.default;
+          fields[name] = partial[name] ?? field.default;
         }
       }
     } else {

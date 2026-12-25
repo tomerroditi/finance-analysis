@@ -3,7 +3,7 @@
 Provides endpoints for account credential management.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -25,12 +25,14 @@ class CredentialCreate(BaseModel):
     provider: str
     account_name: str
     credentials: dict[str, Any]
+    storage_mode: Literal["all", "no_password", "nothing"] | None = None
 
 
 class ProviderFieldsResponse(BaseModel):
-    """Login fields a provider requires."""
+    """Login fields a provider takes, and which of them it can do without."""
 
     fields: list[str]
+    optional: list[str]
 
 
 class DeleteAccountResponse(BaseModel):
@@ -65,7 +67,7 @@ def get_accounts(
     return service.get_accounts_list()
 
 
-@router.get("/{service}/{provider}/{account_name}")
+@router.get("/{service}/{provider}/{account_name:path}")
 def get_credential_details(
     service: str,
     provider: str,
@@ -96,27 +98,36 @@ def create_credential(
     credential: CredentialCreate,
     db: Session = Depends(get_database),
 ) -> dict[str, str]:
-    """Create or update a credential."""
+    """Create or update a credential.
+
+    ``storage_mode`` says which details may be saved: ``all``,
+    ``no_password`` or ``nothing``. A detail the mode excludes is dropped here,
+    along with any value saved for it before, and asked for at every sync.
+    Omit it to keep the account's current mode.
+    """
     creds_service = CredentialsService(db)
     creds_service.save_credentials(
         {
             credential.service: {
                 credential.provider: {credential.account_name: credential.credentials}
             }
-        }
+        },
+        storage_mode=credential.storage_mode,
     )
     return {"status": "success"}
 
 
 @router.get("/fields/{provider}", response_model=ProviderFieldsResponse)
 def get_provider_fields(provider: str) -> dict[str, list[str]]:
-    """Get the required fields for a provider login."""
-    fields = LoginFields.get_fields(provider)
-    return {"fields": fields}
+    """Get the fields for a provider login."""
+    return {
+        "fields": LoginFields.get_fields(provider),
+        "optional": LoginFields.get_optional_fields(provider),
+    }
 
 
 @router.delete(
-    "/{service}/{provider}/{account_name}",
+    "/{service}/{provider}/{account_name:path}",
     response_model=DeleteAccountResponse,
 )
 def delete_credential(

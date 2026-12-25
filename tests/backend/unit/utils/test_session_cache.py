@@ -1,8 +1,11 @@
 """Tests for the session-scoped DataFrame cache."""
 
 import pandas as pd
-from sqlalchemy import text
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
 
+from backend.utils import data_cache
 from backend.utils.session_cache import session_cache_get, session_cache_set
 
 
@@ -56,3 +59,64 @@ class TestSessionCache:
         session_cache_set(db_session, ("b",), pd.DataFrame({"x": [2]}))
         assert session_cache_get(db_session, ("a",))["x"].iloc[0] == 1
         assert session_cache_get(db_session, ("b",))["x"].iloc[0] == 2
+
+
+class TestWritesFromOtherSessions:
+    """A frame read before another session's commit is not served after it."""
+
+    @pytest.fixture
+    def sessions(self, tmp_path):
+        """Two sessions on one database file, as two overlapping requests have."""
+        engine = create_engine(f"sqlite:///{tmp_path / 'frames.db'}")
+        with engine.begin() as connection:
+            connection.execute(text("CREATE TABLE rows (amount INTEGER)"))
+            connection.execute(text("INSERT INTO rows VALUES (1)"))
+        factory = sessionmaker(bind=engine)
+        reader, writer = factory(), factory()
+        data_cache.clear()
+        try:
+            yield reader, writer
+        finally:
+            reader.close()
+            writer.close()
+            engine.dispose()
+            data_cache.clear()
+
+    @staticmethod
+    def _add_row(session):
+        """Insert a row and commit, as another request's write would."""
+        session.execute(text("INSERT INTO rows VALUES (10)"))
+        session.commit()
+
+    @staticmethod
+    def _total(session):
+        """Sum the table through the per-session frame cache."""
+        frame = session_cache_get(session, ("rows",))
+        if frame is None:
+            result = session.execute(text("SELECT amount FROM rows"))
+            frame = pd.DataFrame(result.fetchall(), columns=["amount"])
+            session_cache_set(session, ("rows",), frame)
+        return int(frame["amount"].sum())
+
+    def test_frame_is_a_miss_after_another_session_commits(self, sessions):
+        """The reader re-reads instead of answering from before the write."""
+        reader, writer = sessions
+        assert self._total(reader) == 1
+        self._add_row(writer)
+        assert self._total(reader) == 11
+
+    def test_frame_read_during_a_write_is_stored_outdated(self, sessions):
+        """A write landing between the miss and the store voids the frame."""
+        reader, writer = sessions
+        assert session_cache_get(reader, ("rows",)) is None
+        self._add_row(writer)
+        session_cache_set(reader, ("rows",), pd.DataFrame({"amount": [1]}))
+        assert session_cache_get(reader, ("rows",)) is None
+
+    def test_old_frame_is_never_published_to_the_shared_cache(self, sessions):
+        """A request older than a write cannot hand its figures to later ones."""
+        reader, writer = sessions
+        self._total(reader)
+        self._add_row(writer)
+        data_cache.cached(reader, ("total",), lambda: self._total(reader))
+        assert data_cache.cached(writer, ("total",), lambda: self._total(writer)) == 11
