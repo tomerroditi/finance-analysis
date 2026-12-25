@@ -88,7 +88,6 @@
     "noResults": "Nothing matches",
     "reviewUntagged": "Categorize untagged transactions",
     "reviewRecurring": "Review recurring charges",
-    "openRefunds": "Open refunds",
     "transactionCount_one": "{{count}} transaction",
     "transactionCount_other": "{{count}} transactions"
   },
@@ -116,6 +115,7 @@
     "logo": "Finance",
     "dashboard": "Dashboard",
     "transactions": "Transactions",
+    "refunds": "Refunds",
     "budget": "Budget",
     "categories": "Categories",
     "investments": "Investments",
@@ -1076,7 +1076,13 @@
       "amount": "Amount",
       "name": "A–Z"
     },
-    "alsoThisMonth": "Also this month"
+    "alsoThisMonth": "Also this month",
+    "otherBreakdown": {
+      "show": "Show by category",
+      "hide": "Hide category breakdown",
+      "count_one": "{{count}} txn",
+      "count_other": "{{count}} txns"
+    }
   },
   "budgetAlerts": {
     "title": "Budget alerts",

@@ -171,8 +171,12 @@ test.describe("Refunds view", () => {
   test("a waiting refund links its suggested money in one click; History keeps what is done", async ({
     page,
   }) => {
+    // --- a page of its own in the navigation, no longer a Transactions filter ---
     await navigateTo(page, "/transactions");
-    await page.getByRole("button", { name: /Refunds/ }).click();
+    await expect(page.getByRole("button", { name: "All", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Refunds/ })).toHaveCount(0);
+    await page.getByRole("link", { name: "Refunds" }).first().click();
+    await expect(page).toHaveURL(/\/refunds$/);
 
     // --- what is owed, and how much of it is back ---
     const summary = page.getByTestId("refunds-summary");
@@ -274,7 +278,6 @@ test.describe("Refunds view", () => {
     );
     expect(retag.ok()).toBeTruthy();
     await page.reload();
-    await page.getByRole("button", { name: /Refunds/ }).click();
     const notice = page.getByTestId("refund-tag-mismatch-chip");
     await expect(notice).toContainText("tagged differently");
     await notice.getByRole("button", { name: "Review" }).click();
@@ -299,8 +302,7 @@ test.describe("Refunds view", () => {
   test("leftover refund money, the link dialog, and closing from the card's menu", async ({
     page,
   }) => {
-    await navigateTo(page, "/transactions");
-    await page.getByRole("button", { name: /Refunds/ }).click();
+    await navigateTo(page, "/refunds");
 
     // --- income1 was linked for 7 of its amount: the rest is offered ---
     const leftover = page
@@ -327,6 +329,14 @@ test.describe("Refunds view", () => {
     });
     await expect(dismissedToggle).toBeVisible();
     await expect(page.getByTestId("refund-leftover-item")).toHaveCount(0);
+
+    // --- the dashboard card stops counting it as unallocated refund money ---
+    await navigateTo(page, "/");
+    const refundsCard = page.locator('[data-card-id="refunds"]');
+    await refundsCard.scrollIntoViewIfNeeded();
+    await expect(refundsCard.getByTestId("refunds-card-unallocated")).toHaveText(/^\D*0\D*$/);
+    await navigateTo(page, "/refunds");
+
     await dismissedToggle.click();
     const [restoreResp] = await Promise.all([
       dismissal(false),
@@ -397,7 +407,7 @@ test.describe("Refunds view", () => {
       await page.request.get(`${API_BASE}/pending-refunds/`, { headers: { "X-FAD-Demo": "1" } })
     ).json();
     const closed = refunds.find((refund) => refund.id === closedId)!;
-    await page.getByRole("button", { name: "All", exact: true }).click();
+    await navigateTo(page, "/transactions");
     await page.getByPlaceholder(/search descriptions/i).fill(name);
     const purchase = page.getByTestId(
       `transaction-row-${closed.source_table}_${closed.source_id}`,

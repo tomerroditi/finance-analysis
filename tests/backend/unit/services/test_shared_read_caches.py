@@ -399,7 +399,8 @@ class TestMonthTotals:
                 assert totals is None
                 continue
             assert totals == [
-                {k: v for k, v in entry.items() if k != "data"} for entry in view
+                {k: v for k, v in entry.items() if k not in ("data", "breakdown")}
+                for entry in view
             ]
             compared += len(view)
             names.update(entry["rule"]["name"] for entry in view)

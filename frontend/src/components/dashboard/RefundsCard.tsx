@@ -8,7 +8,6 @@ import {
   type PendingRefund,
 } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { useAppStore } from "../../stores/appStore";
 import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { formatCurrency } from "../../utils/numberFormatting";
@@ -22,7 +21,6 @@ export function RefundsCard() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const qk = useQueryKeys();
-  const setSelectedService = useAppStore((s) => s.setSelectedService);
   const isRtl = i18n.language === "he";
 
   const {
@@ -50,7 +48,11 @@ export function RefundsCard() {
       0,
     );
     const received = all.reduce((sum, r) => sum + (r.total_refunded ?? 0), 0);
-    const available = refundSources?.reduce((sum, s) => sum + (s.available ?? 0), 0);
+    // A remainder dismissed as "not a refund" is no refund money to allocate.
+    const available = refundSources?.reduce(
+      (sum, s) => sum + (s.leftover_dismissed ? 0 : (s.available ?? 0)),
+      0,
+    );
     const total = outstanding + received;
     return {
       open,
@@ -61,10 +63,7 @@ export function RefundsCard() {
     };
   }, [refunds, refundSources]);
 
-  const goToRefunds = () => {
-    setSelectedService("refunds");
-    navigate("/transactions");
-  };
+  const goToRefunds = () => navigate("/refunds");
 
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
@@ -115,7 +114,10 @@ export function RefundsCard() {
               </p>
             </div>
             <div className="min-w-0">
-              <p className="type-stat text-blue-400 truncate">
+              <p
+                data-testid="refunds-card-unallocated"
+                className="type-stat text-blue-400 truncate"
+              >
                 {stats.available === undefined ? "—" : formatCurrency(stats.available)}
               </p>
               <p className="type-label text-[var(--text-muted)] truncate">

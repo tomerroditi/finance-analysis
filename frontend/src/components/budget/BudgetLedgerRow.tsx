@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, ArchiveRestore, PenSquare, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, PenSquare, PieChart, Trash2 } from "lucide-react";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { PendingButton } from "../common/PendingButton";
 import { ActionDivider } from "../common/ActionDivider";
@@ -10,6 +10,7 @@ const ACTION_ICON = {
   delete: Trash2,
   close: Archive,
   reopen: ArchiveRestore,
+  breakdown: PieChart,
 } as const;
 
 /**
@@ -23,7 +24,7 @@ const ACTION_ICON = {
  * control is unavailable, instead of leaving a mystery gap.
  */
 export const LedgerRowAction: React.FC<{
-  kind: "edit" | "delete" | "close" | "reopen";
+  kind: keyof typeof ACTION_ICON;
   label: string;
   /** Omit to render the slot disabled. */
   onClick?: () => void;
@@ -31,7 +32,9 @@ export const LedgerRowAction: React.FC<{
   testId?: string;
   /** The write this action fired waits for the server: the icon spins until it settles. */
   pending?: boolean;
-}> = ({ kind, label, onClick, testId, pending = false }) => {
+  /** Set for a toggle: highlights the slot while it is on. */
+  pressed?: boolean;
+}> = ({ kind, label, onClick, testId, pending = false, pressed }) => {
   const Icon = ACTION_ICON[kind];
   // Destructive red is reserved for delete; retiring a rule is a
   // reversible bookkeeping act, so it gets the neutral hover the edit
@@ -46,6 +49,7 @@ export const LedgerRowAction: React.FC<{
       <PendingButton
         pending={pending}
         data-testid={testId}
+        aria-pressed={pressed}
         disabled={!onClick}
         onClick={
           onClick
@@ -57,7 +61,9 @@ export const LedgerRowAction: React.FC<{
         }
         className={`p-1.5 rounded-lg transition-all ${
           onClick
-            ? `text-[var(--text-muted)] ${enabled}`
+            ? pressed
+              ? "text-[var(--primary-text)] bg-[var(--primary)]/10"
+              : `text-[var(--text-muted)] ${enabled}`
             : "text-[var(--text-muted)]/25 cursor-not-allowed"
         }`}
         title={label}
@@ -87,6 +93,8 @@ export interface BudgetLedgerRowProps {
    * history reads as background against the rules still being spent from.
    */
   dimmed?: boolean;
+  /** Shown under the row whether or not it is expanded. */
+  details?: React.ReactNode;
   children?: React.ReactNode;
 }
 
@@ -115,6 +123,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
   trend,
   badge,
   dimmed = false,
+  details,
   children,
 }) => {
   const { t } = useTranslation();
@@ -309,6 +318,8 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
           <div className="flex items-center gap-1 shrink-0">{actions}</div>
         </div>
       )}
+
+      {details}
 
       {isExpanded && children}
     </div>
