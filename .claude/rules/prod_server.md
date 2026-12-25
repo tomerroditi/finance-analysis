@@ -60,6 +60,11 @@ through the task; a second `./start.sh prod` dies on the port.
   Tailscale's unattended mode (`tailscale set --unattended`; without it the tailnet URL
   is dead until someone signs in) and no idle sleep on AC power
   (`powercfg /change standby-timeout-ac 0`).
+- **Priority.** `install` registers the task at priority 4 (normal). Task Scheduler's
+  default, 7, is below normal for CPU, disk and memory: on an 8 GB laptop the server
+  and its build were paged out almost entirely, `/health` timed out and a one-minute
+  build ran for over an hour. `status` flags a task registered before this; running
+  `install` again fixes it.
 - **Find its processes by port.** Session-0 processes hide their command line from a
   non-elevated shell, so `Get-CimInstance Win32_Process` filtered on `prod_server`
   returns nothing. `Get-NetTCPConnection -State Listen -LocalPort 8080` gives the pid.
@@ -77,3 +82,9 @@ at most once a minute. And `npm ci` runs before a build whenever
 `frontend/node_modules/.prod-lock-hash` does not match `package-lock.json` (the app's
 own version aside): an install cut short, or a lockfile pulled while prod was down,
 used to fail the first build and end the process.
+
+A build step that hangs is ended, with everything it started, after 15 minutes
+(`STEP_TIMEOUT_SECONDS`), and that commit is tried again 10 minutes later. The server
+and the share are looked after during a build too (`keep_serving`). Every wait in the
+supervisor's loop needs a limit: a build that stalled on 2026-12-25 stopped updates *and*
+health restarts until someone noticed.

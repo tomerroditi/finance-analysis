@@ -110,7 +110,8 @@ Open <http://localhost:5173>. Press **Ctrl+C** to stop.
 - **Auto-update.** Every 60 seconds it fast-forwards the checkout from its upstream
   branch, and whenever the commit changes it rebuilds the frontend in the background,
   re-syncs dependencies if the lock files changed, and restarts the server (a couple of
-  seconds of downtime). A failed build keeps the current version running. It skips the
+  seconds of downtime). A failed build keeps the current version running, and one that
+  hangs is ended after 15 minutes and tried again 10 minutes later. It skips the
   pull while you have uncommitted changes or the branch has diverged, and still
   redeploys after a pull you do yourself. Whatever lands on that branch (including
   `npm ci` install scripts) runs unreviewed on the machine that holds your bank

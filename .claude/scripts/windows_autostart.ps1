@@ -54,6 +54,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+$TaskPriority = 4
+
 # Resolved here, not as the parameter's default: Windows PowerShell 5.1 leaves
 # $PSScriptRoot empty while it binds the parameters of a script run with -File.
 if (-not $RepoRoot) { $RepoRoot = Join-Path $PSScriptRoot '..\..' }
@@ -187,7 +189,9 @@ function Invoke-Install {
 
     $action = New-ScheduledTaskAction -Execute $bash -Argument (Get-BashArguments) -WorkingDirectory $RepoRoot
     $trigger = New-ScheduledTaskTrigger -AtStartup
-    $settings = New-ScheduledTaskSettingsSet `
+    # Task Scheduler's default priority (7) is below normal for CPU, disk and
+    # memory alike: on a PC short of RAM the server is paged out and stops answering.
+    $settings = New-ScheduledTaskSettingsSet -Priority $TaskPriority `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
         -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 2)
@@ -237,6 +241,10 @@ function Invoke-Status {
         if ($task.Principal.LogonType -ne 'Password') {
             Write-Host '            The password is not stored, so this task cannot read the saved bank' -ForegroundColor Yellow
             Write-Host "            passwords. Run 'install' again." -ForegroundColor Yellow
+        }
+        if ($task.Settings.Priority -gt $TaskPriority) {
+            Write-Host "            Runs at low priority ($($task.Settings.Priority)), so a busy PC can stall it." -ForegroundColor Yellow
+            Write-Host "            Run 'install' again." -ForegroundColor Yellow
         }
     }
     $owner = Get-PortOwner
