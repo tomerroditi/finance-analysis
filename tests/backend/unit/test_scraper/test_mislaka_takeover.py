@@ -355,6 +355,174 @@ class TestEmptiedPolicy:
         assert db_session.execute(select(InsuranceAccount)).scalars().all() == []
 
 
+class TestEmptiedFundInvestment:
+    """An emptied study fund's investment closes, and reopens when money is back."""
+
+    def _report(
+        self, db_session, day: str, balance: float, is_emptied: bool = False
+    ) -> None:
+        """A clearing-house scrape whose newest report gives ``balance``."""
+        flag = {"is_emptied": True} if is_emptied else {}
+        _scrape(
+            db_session,
+            "mislaka",
+            "Clearing house",
+            ScrapingResult(
+                success=True,
+                accounts=[
+                    AccountResult(
+                        account_number=MISLAKA_ID,
+                        metadata=_meta(
+                            "mislaka",
+                            MISLAKA_ID,
+                            balance=balance,
+                            balance_date=day,
+                            balance_history=[{"date": day, "balance": balance}],
+                            **flag,
+                        ),
+                    )
+                ],
+            ),
+        )
+
+    def _investment(self, db_session) -> Investment:
+        """The fund's only investment, freshly read."""
+        db_session.expire_all()
+        [investment] = db_session.execute(select(Investment)).scalars().all()
+        return investment
+
+    def _state(self, db_session) -> tuple[bool, str | None]:
+        """Whether the investment is closed, and since when."""
+        investment = self._investment(db_session)
+        return bool(investment.is_closed), investment.closed_date
+
+    def test_an_empty_report_closes_it_on_the_report_date(self, db_session):
+        """Verify the close keeps every earlier value and stores no closing row."""
+        _seed_haphoenix(db_session)
+        _mislaka_scrape(db_session)
+        days = ["2026-01-31", "2026-07-31", "2026-08-31", "2026-09-29"]
+
+        def values() -> list[float]:
+            """What the net-worth history reads for each day, then the report's."""
+            totals = InvestmentsService(db_session).get_total_values_at_dates(
+                [*days, "2026-09-30"]
+            )
+            return list(totals.values())
+
+        before = values()
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+
+        assert self._state(db_session) == (True, "2026-09-30")
+        assert before[-1] > 0
+        assert values() == [*before[:-1], 0.0]
+        sources = db_session.execute(select(InvestmentBalanceSnapshot.source)).scalars()
+        assert set(sources) == {"scraped"}
+
+    def test_a_repeated_empty_report_keeps_the_first_date(self, db_session):
+        """Verify later empty reports leave the closing date where it was."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+        self._report(db_session, "2026-10-31", 0.0, is_emptied=True)
+
+        assert self._state(db_session) == (True, "2026-09-30")
+
+    def test_a_fund_emptied_before_this_rule_closes_on_the_next_sync(self, db_session):
+        """Verify an already-zero, still-open fund closes on its first empty date."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        self._report(db_session, "2026-09-30", 0.0)
+        assert self._state(db_session) == (False, None)
+
+        self._report(db_session, "2026-10-31", 0.0, is_emptied=True)
+
+        assert self._state(db_session) == (True, "2026-09-30")
+
+    def test_a_zero_that_is_not_an_explicit_empty_report_closes_nothing(
+        self, db_session
+    ):
+        """Verify an active policy with a zero balance stays open."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        self._report(db_session, "2026-09-30", 0.0)
+
+        assert self._state(db_session) == (False, None)
+
+    def test_an_empty_report_older_than_the_stored_balance_closes_nothing(
+        self, db_session
+    ):
+        """Verify a newer balance from the other provider wins."""
+        _seed_haphoenix(db_session)
+
+        self._report(db_session, "2026-08-31", 0.0, is_emptied=True)
+
+        assert self._state(db_session) == (False, None)
+
+    def test_money_in_a_later_report_reopens_it(self, db_session):
+        """Verify one bad report does not hide a live fund, and it can close again."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+
+        self._report(db_session, "2026-10-31", 12500.0)
+        assert self._state(db_session) == (False, None)
+        inv_id = self._investment(db_session).id
+        service = InvestmentsService(db_session)
+        assert service.calculate_current_balance(inv_id) == 12500.0
+
+        self._report(db_session, "2026-11-30", 0.0, is_emptied=True)
+        assert self._state(db_session) == (True, "2026-11-30")
+
+    def test_a_fund_the_user_reopened_stays_open_until_it_holds_money(self, db_session):
+        """Verify repeats of the empty report respect the reopen; a new one does not."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+        InvestmentsService(db_session).reopen_investment(
+            self._investment(db_session).id
+        )
+
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+        self._report(db_session, "2026-10-31", 0.0, is_emptied=True)
+        assert self._state(db_session) == (False, None)
+
+        self._report(db_session, "2026-11-30", 900.0)
+        self._report(db_session, "2026-12-31", 0.0, is_emptied=True)
+        assert self._state(db_session) == (True, "2026-12-31")
+
+    def test_a_fund_the_user_closed_is_never_reopened_or_redated(self, db_session):
+        """Verify neither an empty report nor new money touches a manual close."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        InvestmentsService(db_session).close_investment(
+            self._investment(db_session).id, "2026-09-10"
+        )
+
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+        assert self._state(db_session) == (True, "2026-09-10")
+        self._report(db_session, "2026-10-31", 12500.0)
+        assert self._state(db_session) == (True, "2026-09-10")
+
+    def test_closing_by_hand_after_a_reopen_takes_the_closure_over(self, db_session):
+        """Verify an auto-closed fund the user reopened and closed is theirs."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+        service = InvestmentsService(db_session)
+        inv_id = self._investment(db_session).id
+        service.reopen_investment(inv_id)
+        service.close_investment(inv_id, "2026-10-05")
+
+        self._report(db_session, "2026-10-31", 12500.0)
+
+        assert self._state(db_session) == (True, "2026-10-05")
+
+    def test_a_balance_the_user_recorded_keeps_it_open(self, db_session):
+        """Verify a manual value on the report's date outranks the empty report."""
+        self._report(db_session, "2026-08-31", 12311.0)
+        service = InvestmentsService(db_session)
+        service.snapshots_repo.upsert_snapshot(
+            self._investment(db_session).id, "2026-09-30", 12400.0, source="manual"
+        )
+
+        self._report(db_session, "2026-09-30", 0.0, is_emptied=True)
+
+        assert self._state(db_session) == (False, None)
+
+
 class TestClearingHouseReports:
     """The household summaries a clearing-house scrape hands back."""
 
