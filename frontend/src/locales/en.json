@@ -30,7 +30,6 @@
     "tag": "Tag",
     "select": "Select...",
     "account": "Account",
-    "serviceAccount": "{{service}} account",
     "actions": "Actions",
     "uncategorized": "Uncategorized",
     "noMatchesFound": "No matches found",

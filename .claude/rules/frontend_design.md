@@ -58,6 +58,8 @@ screen is not proof that a pattern is allowed.
   `CARD_ACTION` buttons with an icon and a word; the rest go in a
   `<RowActionsMenu size="card">` as `<RowMenuItem>`s, Delete last with
   `destructive`. Never a row of bare icons. Pass `busy` while a write waits.
+- **Say a thing once.** What a group's heading names ("Credit cards") is not
+  repeated on each card under it.
 - **Prefill what the app already knows.**
 - **Keep the focus ring.** `outline-none` needs a visible replacement on the
   same element or its wrapper (`focus-visible:ring-2`, `focus-within:border-…`).
