@@ -155,47 +155,6 @@ _describe_exception = _import_scraper_module(
 ).describe_exception
 
 
-def create_adapter(
-    service_name: str,
-    provider_name: str,
-    account_name: str,
-    credentials: dict[str, Any],
-    start_date: date,
-    process_id: int,
-    force_2fa: bool = False,
-    on_otp_requested: Callable[["ScraperAdapter"], None] | None = None,
-) -> "ScraperAdapter":
-    """Create the adapter for one scrape.
-
-    Parameters
-    ----------
-    service_name : str
-        Service type (``"banks"``, ``"credit_cards"``, ``"insurances"``).
-    provider_name, account_name, credentials, start_date, process_id
-        Forwarded to the adapter constructor.
-    force_2fa : bool, optional
-        When ``True``, the adapter persists a refreshed long-term token after
-        a successful run (see ``ScraperAdapter._persist_refreshed_otp_token``).
-    on_otp_requested : Callable[[ScraperAdapter], None], optional
-        Called once the scraper actually parks on its OTP prompt.
-
-    Returns
-    -------
-    ScraperAdapter
-        The adapter, its ingestion pipeline chosen by ``service_name``.
-    """
-    return ScraperAdapter(
-        service_name,
-        provider_name,
-        account_name,
-        credentials,
-        start_date,
-        process_id,
-        force_2fa=force_2fa,
-        on_otp_requested=on_otp_requested,
-    )
-
-
 class ScraperAdapter:
     """Bridges the scraper framework to the backend services pipeline.
 

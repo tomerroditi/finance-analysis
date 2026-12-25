@@ -86,7 +86,10 @@ def history_repo():
 @pytest.fixture
 def create_adapter():
     """Stub adapter construction so no scraper is ever built."""
-    with patch("backend.services.scraping_service.create_adapter") as mock:
+    with patch(
+        "backend.services.scraping_service.ScraperAdapter",
+        CANCEL=ScraperAdapter.CANCEL,
+    ) as mock:
         yield mock
 
 
@@ -146,35 +149,6 @@ class TestScrapingServiceStatus:
 
         assert result["status"] == "unknown"
         assert result["process_id"] == 99
-
-    def test_get_last_scrape_dates_delegates_to_the_history_service(self, service):
-        """Scrape history is answered by ``ScrapingHistoryService``.
-
-        The implementation lives there — and is tested there — because this
-        module imports the scraper adapter, and therefore Playwright, which
-        serverless deployments do not install. Keeping a second copy here
-        would let the two answers drift, and only one of them is reachable
-        on the hosted demo.
-        """
-        rows = [
-            {
-                "service": "credit_cards",
-                "provider": "isracard",
-                "account_name": "Main",
-                "last_scrape_date": "2026-02-18",
-            }
-        ]
-        history_service = MagicMock()
-        history_service.get_last_scrape_dates.return_value = rows
-
-        with patch(
-            "backend.services.scraping_service.ScrapingHistoryService",
-            lambda db: history_service,
-        ):
-            result = service.get_last_scrape_dates()
-
-        assert result == rows
-        history_service.get_last_scrape_dates.assert_called_once_with()
 
 
 class TestScrapingServiceStart:

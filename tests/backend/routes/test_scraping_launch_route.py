@@ -69,7 +69,7 @@ class TestScrapeLaunchRouteThroughThreadpool:
             "backend.services.scraping_service.ScrapingHistoryRepository",
             return_value=mock_history_repo,
         ), patch(
-            "backend.services.scraping_service.create_adapter",
+            "backend.services.scraping_service.ScraperAdapter",
             return_value=mock_adapter,
         ), patch(
             "backend.services.scraping_service.is_2fa_required",

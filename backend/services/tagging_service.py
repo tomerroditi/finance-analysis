@@ -549,7 +549,7 @@ class CategoriesTagsService:
                 "Delete that record first, or rename the tag instead."
             )
 
-    def add_new_credit_card_tags(self) -> bool:
+    def add_new_credit_card_tags(self) -> None:
         """Add new credit card account tags to the ``Credit Cards`` category.
 
         Queries unique ``provider - account_name - account_number`` combinations
@@ -559,11 +559,6 @@ class CategoriesTagsService:
         ``"Isracard - Main - 1234"``) so a second discovery never adds a
         case-variant duplicate; ``auto_tag_credit_cards_bills`` matches them
         back to the raw rows case-insensitively.
-
-        Returns
-        -------
-        bool
-            Always ``True``.
         """
         cc_accounts = [
             to_title_case(account)
@@ -571,7 +566,6 @@ class CategoriesTagsService:
         ]
         if "Credit Cards" not in self.categories_and_tags:
             self.add_category("Credit Cards", cc_accounts)
-            return True
+            return
         for account in cc_accounts:
             self._add_tag_if_new("Credit Cards", account)
-        return True

@@ -161,7 +161,7 @@ class TestSingleFlightCheckIsModeScoped:
     """The single-flight guard must not see the other mode's run."""
 
     @patch("backend.services.scraping_service._launch_adapter")
-    @patch("backend.services.scraping_service.create_adapter")
+    @patch("backend.services.scraping_service.ScraperAdapter")
     @patch("backend.services.scraping_service.get_db_context")
     @patch("backend.services.scraping_service.is_2fa_required")
     def test_demo_start_ignores_a_real_run_for_the_same_account(
