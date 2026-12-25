@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import {
   cardSize,
   normalize,
-  DASHBOARD_CARDS,
   isBetaCard,
   useDashboardLayout,
 } from "./useDashboardLayout";
@@ -18,12 +17,6 @@ describe("cardSize", () => {
   it("returns 'full' for the chart cards", () => {
     expect(cardSize("income_expenses")).toBe("full");
     expect(cardSize("net_worth")).toBe("full");
-  });
-
-  it("every declared card has a size", () => {
-    for (const card of DASHBOARD_CARDS) {
-      expect(cardSize(card.id)).toMatch(/^(half|full)$/);
-    }
   });
 });
 

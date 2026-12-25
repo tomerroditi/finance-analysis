@@ -23,6 +23,20 @@ export const API_BASE = process.env.E2E_API_BASE ?? "http://localhost:8000/api";
 const DEMO_MODE_STORAGE_KEY = "fad_demo_mode";
 
 /**
+ * Header that makes a direct backend call read and write the demo database.
+ *
+ * `page.request` and the `request` fixture do not run the app's axios
+ * interceptor, so a call without this header reaches the real database
+ * instead of the one the page is showing.
+ */
+export const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+
+/** A request context whose every call carries `DEMO_HEADERS`. Dispose of it after use. */
+export function demoApi(): Promise<APIRequestContext> {
+  return request.newContext({ extraHTTPHeaders: DEMO_HEADERS });
+}
+
+/**
  * Ensure the demo database exists, once per worker process.
  *
  * `demo/prepare` is idempotent, but inside the suite it still cost ~0.8 s a
@@ -64,8 +78,10 @@ function ensureDemoDatabase(): Promise<void> {
  *
  * Demo Mode is per-client and lives in localStorage, so it must be seeded
  * before the document loads — a Node-side API call cannot switch a browser.
- * Also ensures the demo database exists, which is idempotent and will not
- * disturb another context already browsing demo data.
+ * Call it from `beforeEach` with that test's own `page`: every test gets a
+ * fresh browser context, so a flag set on a throwaway page in `beforeAll`
+ * never reaches the test. Also ensures the demo database exists, which is
+ * idempotent and will not disturb another context already browsing demo data.
  */
 export async function enableDemoMode(page: Page) {
   await ensureDemoDatabase();
@@ -87,8 +103,12 @@ export async function disableDemoMode(page: Page) {
 
 /**
  * Rebuild the demo database from the frozen snapshot, discarding every
- * change made in Demo Mode. Use where a spec needs guaranteed-pristine
- * demo data; it affects every client currently in Demo Mode.
+ * change made in Demo Mode, for every client currently in it.
+ *
+ * Every spec that writes calls this in its own `beforeAll`. The demo database
+ * is one file shared by the whole run and nothing else rebuilds it between
+ * spec files, so without the call a spec asserts against whatever the file
+ * before it wrote.
  */
 export async function resetDemoData() {
   await postDemoData("reset");
@@ -105,9 +125,7 @@ export async function resetDemoData() {
  * verdict with it.
  */
 export async function confirmAllRecurring() {
-  const ctx: APIRequestContext = await request.newContext({
-    extraHTTPHeaders: { "X-FAD-Demo": "1" },
-  });
+  const ctx = await demoApi();
   try {
     const listed = await ctx.get(`${API_BASE}/analytics/recurring`);
     expect(listed.ok()).toBeTruthy();
@@ -124,6 +142,59 @@ export async function confirmAllRecurring() {
   } finally {
     await ctx.dispose();
   }
+}
+
+/** Seed a throwaway OneZero account into the demo database, so it gets a card. */
+export async function addBankAccount(accountName: string) {
+  const ctx = await demoApi();
+  try {
+    const res = await ctx.post(`${API_BASE}/credentials/`, {
+      data: {
+        service: "banks",
+        provider: "onezero",
+        account_name: accountName,
+        credentials: {
+          email: `${accountName.replace(/\s+/g, "-").toLowerCase()}@example.com`,
+          password: "e2e-password",
+          phoneNumber: "+972501234567",
+        },
+      },
+    });
+    expect(res.ok(), `seeding ${accountName}`).toBeTruthy();
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+/** Remove an `addBankAccount` account; one a test already disconnected is fine. */
+export async function removeBankAccount(accountName: string) {
+  const ctx = await demoApi();
+  try {
+    await ctx.delete(`${API_BASE}/credentials/banks/onezero/${encodeURIComponent(accountName)}`);
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+/**
+ * An account's whole card on the Data Sources page, found by walking up from
+ * its name to the card's "group" wrapper.
+ */
+export function sourceCard(page: Page, accountName: string): Locator {
+  return page
+    .getByRole("heading", { name: accountName, exact: true })
+    .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+}
+
+/** Escape a string for safe use inside a RegExp constructor. */
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The running month as the budget routes spell it, `year/month`. */
+export function currentMonthPath(): string {
+  const now = new Date();
+  return `${now.getFullYear()}/${now.getMonth() + 1}`;
 }
 
 /**

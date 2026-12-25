@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, type MutationOptions } from "@tanstack/react-query";
 import { WRITE_FAILED_EVENT, createMutationCache } from "./queryInvalidation";
 
 /**
@@ -40,6 +40,10 @@ function makeClient() {
   return client;
 }
 
+/** Run one write through the client's mutation cache. */
+const write = (client: QueryClient, options: MutationOptions<unknown, Error, void>) =>
+  client.getMutationCache().build(client, options).execute(undefined);
+
 describe("the app-wide mutation cache", () => {
   it("does not let a read that started before a write land on top of it", async () => {
     const client = makeClient();
@@ -63,16 +67,13 @@ describe("the app-wide mutation cache", () => {
 
     // The write lands while that read is still out, and patches the cache the
     // way every optimistic call site in the app does.
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => {
-          served = "new";
-          return "new";
-        },
-        onSuccess: () => client.setQueryData(key, "new"),
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => {
+        served = "new";
+        return "new";
+      },
+      onSuccess: () => client.setQueryData(key, "new"),
+    });
 
     expect(client.getQueryData(key)).toBe("new");
 
@@ -98,15 +99,12 @@ describe("the app-wide mutation cache", () => {
     const observer = new QueryObserver(client, { queryKey: key, queryFn });
     const unsubscribe = observer.subscribe(() => {});
 
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => {
-          served = "fresh-from-server";
-          return null;
-        },
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => {
+        served = "fresh-from-server";
+        return null;
+      },
+    });
 
     // The sweep runs, refetches, and picks up what the write changed.
     await vi.waitFor(
@@ -132,17 +130,14 @@ describe("the app-wide mutation cache", () => {
     await client.fetchQuery({ queryKey: key, queryFn });
     const inFlight = client.fetchQuery({ queryKey: key, queryFn, staleTime: 0 });
 
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => null,
-        // Patches up front, the way the recurring card and the insights
-        // strip do, rather than on success.
-        onMutate: () => {
-          client.setQueryData(key, "optimistic");
-        },
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => null,
+      // Patches up front, the way the recurring card and the insights
+      // strip do, rather than on success.
+      onMutate: () => {
+        client.setQueryData(key, "optimistic");
+      },
+    });
 
     expect(client.getQueryData(key)).toBe("optimistic");
     await inFlight.catch(() => undefined);
@@ -164,19 +159,16 @@ describe("the app-wide mutation cache", () => {
     await client.fetchQuery({ queryKey: key, queryFn });
 
     let midWrite: Promise<unknown> | undefined;
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => {
-          midWrite = client
-            .fetchQuery({ queryKey: key, queryFn, staleTime: 0 })
-            .catch(() => undefined);
-          await flush(SWEEP_MS);
-          served = "new";
-          return null;
-        },
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => {
+        midWrite = client
+          .fetchQuery({ queryKey: key, queryFn, staleTime: 0 })
+          .catch(() => undefined);
+        await flush(SWEEP_MS);
+        served = "new";
+        return null;
+      },
+    });
 
     const observer = new QueryObserver(client, { queryKey: key, queryFn });
     const unsubscribe = observer.subscribe(() => {});
@@ -201,15 +193,12 @@ describe("the app-wide mutation cache", () => {
     const unsubscribe = observer.subscribe(() => {});
     queryFn.mockClear();
 
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => null,
-        onSuccess: () => {
-          void client.invalidateQueries({ queryKey: key });
-        },
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => null,
+      onSuccess: () => {
+        void client.invalidateQueries({ queryKey: key });
+      },
+    });
 
     await flush(SWEEP_MS * 8);
     expect(queryFn).toHaveBeenCalledTimes(1);
@@ -236,13 +225,10 @@ describe("the app-wide mutation cache", () => {
     await vi.waitFor(() => expect(order).toHaveLength(3));
     order.length = 0;
 
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => null,
-        onMutate: () => ({ refresh: { first: [["month"]], skip: [["icons"]] } }),
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => null,
+      onMutate: () => ({ refresh: { first: [["month"]], skip: [["icons"]] } }),
+    });
 
     await vi.waitFor(() => expect(order).toEqual(["month", "trend"]), { timeout: 2000 });
     await flush(SWEEP_MS * 4);
@@ -268,13 +254,10 @@ describe("the app-wide mutation cache", () => {
     await vi.waitFor(() => expect(fetched).toHaveLength(3));
     fetched.length = 0;
 
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => null,
-        onMutate: () => ({ refresh: { only: [["insights"]] } }),
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => null,
+      onMutate: () => ({ refresh: { only: [["insights"]] } }),
+    });
 
     await vi.waitFor(() => expect(fetched).toEqual(["insights"]), { timeout: 2000 });
     await flush(SWEEP_MS * 4);
@@ -283,12 +266,9 @@ describe("the app-wide mutation cache", () => {
 
     // A write with no limit in the same burst widens it back to everything.
     fetched.length = 0;
-    const mutations = client.getMutationCache();
     await Promise.all([
-      mutations
-        .build(client, { mutationFn: async () => null, onMutate: () => ({ refresh: { only: [] } }) })
-        .execute(undefined),
-      mutations.build(client, { mutationFn: async () => null }).execute(undefined),
+      write(client, { mutationFn: async () => null, onMutate: () => ({ refresh: { only: [] } }) }),
+      write(client, { mutationFn: async () => null }),
     ]);
     await vi.waitFor(() => expect(new Set(fetched)).toEqual(new Set(["insights", "trend", "budget"])), {
       timeout: 2000,
@@ -311,13 +291,10 @@ describe("the app-wide mutation cache", () => {
     // A refetch is under way when a write that names only another read lands.
     void observer.refetch();
     served = "new";
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => null,
-        onMutate: () => ({ refresh: { only: [["insights"]] } }),
-      })
-      .execute(undefined);
+    await write(client, {
+      mutationFn: async () => null,
+      onMutate: () => ({ refresh: { only: [["insights"]] } }),
+    });
 
     // The cancelled refetch is issued again rather than left on the old data.
     await vi.waitFor(() => expect(client.getQueryData(["trend"])).toBe("new"), { timeout: 2000 });
@@ -331,10 +308,7 @@ describe("the app-wide mutation cache", () => {
     const unsubscribe = observer.subscribe(() => {});
     await vi.waitFor(() => expect(fetches).toBe(1));
 
-    await client
-      .getMutationCache()
-      .build(client, { mutationFn: async () => null, onMutate: () => ({ refresh: { only: [] } }) })
-      .execute(undefined);
+    await write(client, { mutationFn: async () => null, onMutate: () => ({ refresh: { only: [] } }) });
 
     await flush(SWEEP_MS * 6);
     expect(fetches).toBe(1);
@@ -352,16 +326,12 @@ describe("the app-wide mutation cache", () => {
     const unsubscribe = observer.subscribe(() => {});
     await vi.waitFor(() => expect(fetches).toBe(1));
 
-    await client
-      .getMutationCache()
-      .build(client, {
-        mutationFn: async () => {
-          throw new Error("half-landed");
-        },
-        onMutate: () => ({ refresh: { skip: [["icons"]] } }),
-      })
-      .execute(undefined)
-      .catch(() => undefined);
+    await write(client, {
+      mutationFn: async () => {
+        throw new Error("half-landed");
+      },
+      onMutate: () => ({ refresh: { skip: [["icons"]] } }),
+    }).catch(() => undefined);
 
     await vi.waitFor(() => expect(fetches).toBe(2), { timeout: 2000 });
     unsubscribe();
@@ -380,10 +350,7 @@ describe("the app-wide mutation cache", () => {
       },
     });
 
-    await client
-      .getMutationCache()
-      .build(client, { mutationFn: async () => null })
-      .execute(undefined);
+    await write(client, { mutationFn: async () => null });
 
     // Cancelling a load that has no data yet would just restart the page's
     // boot for no reason, so it must be allowed to finish.
@@ -409,18 +376,14 @@ describe("a failed write", () => {
       heard.push((event as CustomEvent<{ reverted: boolean }>).detail.reverted);
     window.addEventListener(WRITE_FAILED_EVENT, listener);
     try {
-      await client
-        .getMutationCache()
-        .build(client, {
-          mutationFn: async () => {
-            throw new Error("refused");
-          },
-          onMutate: () => options.onMutateResult,
-          onError: options.onError,
-          meta: options.meta,
-        })
-        .execute(undefined)
-        .catch(() => undefined);
+      await write(client, {
+        mutationFn: async () => {
+          throw new Error("refused");
+        },
+        onMutate: () => options.onMutateResult,
+        onError: options.onError,
+        meta: options.meta,
+      }).catch(() => undefined);
     } finally {
       window.removeEventListener(WRITE_FAILED_EVENT, listener);
     }

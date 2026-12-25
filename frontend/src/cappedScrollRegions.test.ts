@@ -60,19 +60,12 @@ const SCROLL_LOCKED = [
 ];
 
 function classCandidates(source: string): { line: number; value: string }[] {
-  const found = new Map<string, { line: number; value: string }>();
-  const lineOf = (index: number) => source.slice(0, index).split("\n").length;
-  const add = (index: number, value: string) => {
-    const line = lineOf(index);
-    found.set(`${line}:${value}`, { line, value });
-  };
-
   // Only static class lists: a `{`-delimited value is an expression, which is
   // where a conditional cap lives.
-  for (const match of source.matchAll(/className="([^"\n]*)"/g)) {
-    add(match.index, match[1]);
-  }
-  return [...found.values()];
+  return [...source.matchAll(/className="([^"\n]*)"/g)].map((match) => ({
+    line: source.slice(0, match.index).split("\n").length,
+    value: match[1],
+  }));
 }
 
 describe("capped scroll regions", () => {

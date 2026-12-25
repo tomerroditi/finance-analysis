@@ -91,6 +91,7 @@ describe("InsightsStrip", () => {
     it("drops the recurring cards while the subscriptions panel is visible", async () => {
       hiddenCards = [];
       await renderStrip([
+        makeInsight(),
         makeInsight({
           code: "recurringToReview",
           key: "recurringToReview:2026-09",
@@ -99,9 +100,8 @@ describe("InsightsStrip", () => {
         }),
       ]);
 
-      await waitFor(() => {
-        expect(screen.queryByTestId("insight-card")).toBeNull();
-      });
+      await screen.findByText(/Food/);
+      expect(screen.getAllByTestId("insight-card")).toHaveLength(1);
     });
   });
 
@@ -237,18 +237,6 @@ describe("InsightsStrip", () => {
 
     it("undoes each of several dismissals, most recent first", async () => {
       hiddenCards = ["forecast", "recurring"];
-      vi.spyOn(analyticsApi, "dismissInsight").mockImplementation(
-        async (key: string) =>
-          ({ data: { key, dismissed: true } }) as Awaited<
-            ReturnType<typeof analyticsApi.dismissInsight>
-          >,
-      );
-      const restore = vi.spyOn(analyticsApi, "restoreInsight").mockImplementation(
-        async (key: string) =>
-          ({ data: { key, dismissed: false } }) as Awaited<
-            ReturnType<typeof analyticsApi.restoreInsight>
-          >,
-      );
       const food = makeInsight();
       const transport = makeInsight({
         key: "categorySpike:Transport:2026-09",
@@ -258,13 +246,13 @@ describe("InsightsStrip", () => {
 
       // Every refetch reflects only what is still dismissed on the "server".
       const dismissed = new Set<string>();
-      vi.mocked(analyticsApi.dismissInsight).mockImplementation(async (key: string) => {
+      vi.spyOn(analyticsApi, "dismissInsight").mockImplementation(async (key: string) => {
         dismissed.add(key);
         return { data: { key, dismissed: true } } as Awaited<
           ReturnType<typeof analyticsApi.dismissInsight>
         >;
       });
-      restore.mockImplementation(async (key: string) => {
+      const restore = vi.spyOn(analyticsApi, "restoreInsight").mockImplementation(async (key: string) => {
         dismissed.delete(key);
         return { data: { key, dismissed: false } } as Awaited<
           ReturnType<typeof analyticsApi.restoreInsight>

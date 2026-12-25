@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * The rule quick action must GROW the rule that already owns a transaction's
@@ -35,7 +35,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     page,
   }) => {
     const before = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
-      headers: { "X-FAD-Demo": "1" },
+      headers: DEMO_HEADERS,
     })).json();
     const owner = before.find(
       (rule: { category: string; tag: string }) =>
@@ -95,7 +95,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
 
     // No new rule: the owning one grew a branch.
     const after = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
-      headers: { "X-FAD-Demo": "1" },
+      headers: DEMO_HEADERS,
     })).json();
     expect(after).toHaveLength(before.length);
     const grown = after.find((rule: { id: number }) => rule.id === owner.id);
@@ -182,8 +182,9 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
   test("explains a description the rule only tests behind an amount range", async ({
     page,
   }) => {
-    const headers = { "X-FAD-Demo": "1" };
-    const rules = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, { headers })).json();
+    const rules = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
+      headers: DEMO_HEADERS,
+    })).json();
     const owner = rules.find(
       (rule: { category: string; tag: string }) =>
         rule.category === "Transportation" && rule.tag === "Taxi",
@@ -196,7 +197,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
       ],
     };
     const updated = await page.request.put(`${API_BASE}/tagging-rules/rules/${owner.id}`, {
-      headers,
+      headers: DEMO_HEADERS,
       data: {
         conditions: {
           type: "OR",
@@ -238,7 +239,9 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     await modal.getByRole("button", { name: "Save rule" }).click();
     await expect(modal).toHaveCount(0, { timeout: 20_000 });
 
-    const after = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, { headers })).json();
+    const after = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
+      headers: DEMO_HEADERS,
+    })).json();
     const grown = after.find((rule: { id: number }) => rule.id === owner.id);
     expect(grown.conditions.subconditions[0]).toMatchObject({
       field: "description",

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers";
 
 /**
  * Sidebar.tsx no longer fetches the full transaction list to compute the
@@ -9,19 +9,10 @@ import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
  * that endpoint's count.
  */
 test.describe("sidebar uncategorized badge", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -30,14 +21,10 @@ test.describe("sidebar uncategorized badge", () => {
     page,
     request,
   }) => {
-    // The `request` fixture is Playwright's own HTTP client — it does not
-    // run the app's JS, so the axios interceptor that attaches `X-FAD-Demo`
-    // from localStorage never runs for it. Declare the header explicitly so
-    // this reads the same (demo) count the page itself is about to render.
     const res = await request.get(
       `${API_BASE}/transactions/uncategorized-count`,
       {
-        headers: { "X-FAD-Demo": "1" },
+        headers: DEMO_HEADERS,
       },
     );
     expect(res.ok()).toBeTruthy();

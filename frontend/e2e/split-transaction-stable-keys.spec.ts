@@ -1,5 +1,5 @@
-import { test, expect, request as playwrightRequest } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Regression coverage for SplitTransactionModal.tsx.
@@ -12,19 +12,10 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * assert the surviving rows still carry their own values.
  */
 test.describe("Split transaction modal stable keys", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -133,9 +124,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("splits an expense into two parts typed without a minus sign and saves", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     const txns: { source: string; amount: number; category?: string | null; description?: string; desc?: string }[] =
       await (await request.get(`${API_BASE}/transactions/`)).json();
     await request.dispose();
@@ -264,9 +253,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("a split part keeps its parent's tag in view, in the table and on the dashboard", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     type ApiTxn = {
       unique_id: number | string;
       source: string;
@@ -363,9 +350,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("a part's row changes its split, clears its own tag and undoes the split", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     type ApiTxn = {
       unique_id: number | string;
       source: string;

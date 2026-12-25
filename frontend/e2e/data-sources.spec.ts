@@ -1,26 +1,22 @@
-import { test, expect, request } from "@playwright/test";
-import { API_BASE, chooseCardAction, enableDemoMode, expectPageTitle, navigateTo, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import {
+  addBankAccount,
+  API_BASE,
+  chooseCardAction,
+  demoApi,
+  enableDemoMode,
+  expectPageTitle,
+  navigateTo,
+  removeBankAccount,
+  resetDemoData,
+  sourceCard,
+} from "./helpers";
 
-// Every `request.newContext()` below declares the demo header itself: the
-// `request` fixture/module is Playwright's own HTTP client, which does not
-// run the app's JS, so the axios interceptor that attaches `X-FAD-Demo` from
-// localStorage never runs for it. Without it, these direct backend calls
-// would read/write the real database instead of the demo one each test's
-// own page (seeded via `enableDemoMode(page)`) is showing.
 test.describe("DataSources", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -280,22 +276,7 @@ test.describe("DataSources", () => {
     const today = new Date().toISOString();
 
     // Seed a throwaway bank credential so a bank row (with the $ button) renders.
-    const ctx = await request.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
-    await ctx.post(`${API_BASE}/credentials/`, {
-      data: {
-        service: "banks",
-        provider,
-        account_name: accountName,
-        credentials: {
-          email: "e2e-balance@example.com",
-          password: "e2e-password",
-          phoneNumber: "+972501234567",
-        },
-      },
-    });
-    await ctx.dispose();
+    await addBankAccount(accountName);
 
     try {
       // Deterministic scrape status + balance for the seeded account.
@@ -384,13 +365,7 @@ test.describe("DataSources", () => {
       });
       await expect(dialog).toBeHidden();
     } finally {
-      const cleanup = await request.newContext({
-        extraHTTPHeaders: { "X-FAD-Demo": "1" },
-      });
-      await cleanup.delete(
-        `${API_BASE}/credentials/banks/${provider}/${encodeURIComponent(accountName)}`,
-      );
-      await cleanup.dispose();
+      await removeBankAccount(accountName);
     }
   });
 
@@ -399,43 +374,17 @@ test.describe("DataSources", () => {
   }) => {
     // Two throwaway accounts so each branch gets a fresh card — confirming
     // consumes the account it was opened for.
-    const provider = "onezero";
     const keepAccount = "E2E Disconnect Keep";
     const wipeAccount = "E2E Disconnect Wipe";
 
-    const seed = async (accountName: string) => {
-      const ctx = await request.newContext({
-        extraHTTPHeaders: { "X-FAD-Demo": "1" },
-      });
-      await ctx.post(`${API_BASE}/credentials/`, {
-        data: {
-          service: "banks",
-          provider,
-          account_name: accountName,
-          credentials: {
-            email: `${accountName.replace(/\s+/g, "-")}@example.com`,
-            password: "e2e-password",
-            phoneNumber: "+972501234567",
-          },
-        },
-      });
-      await ctx.dispose();
-    };
-    await seed(keepAccount);
-    await seed(wipeAccount);
-
-    // Each card's outermost wrapper carries the "group" class; walk up from the
-    // account-name heading so locators can't match a sibling card's controls.
-    const cardFor = (accountName: string) =>
-      page
-        .getByRole("heading", { name: accountName, exact: true })
-        .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+    await addBankAccount(keepAccount);
+    await addBankAccount(wipeAccount);
 
     try {
       await navigateTo(page, "/data-sources");
 
       // ---- Branch 1: the default must be non-destructive ----
-      await chooseCardAction(page, cardFor(keepAccount), "Disconnect account");
+      await chooseCardAction(page, sourceCard(page, keepAccount), "Disconnect account");
 
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
@@ -466,7 +415,7 @@ test.describe("DataSources", () => {
       // scroll container's fold there, and used to stay clipped in half with
       // nothing prompting the user to scroll.
       await page.setViewportSize({ width: 375, height: 700 });
-      await chooseCardAction(page, cardFor(wipeAccount), "Disconnect account");
+      await chooseCardAction(page, sourceCard(page, wipeAccount), "Disconnect account");
       await expect(dialog).toBeVisible();
       // A fresh open must not remember the previous session's choice.
       await expect(
@@ -504,15 +453,8 @@ test.describe("DataSources", () => {
         page.getByRole("heading", { name: wipeAccount }),
       ).toHaveCount(0);
     } finally {
-      const cleanup = await request.newContext({
-        extraHTTPHeaders: { "X-FAD-Demo": "1" },
-      });
-      for (const accountName of [keepAccount, wipeAccount]) {
-        await cleanup.delete(
-          `${API_BASE}/credentials/banks/${provider}/${encodeURIComponent(accountName)}`,
-        );
-      }
-      await cleanup.dispose();
+      await removeBankAccount(keepAccount);
+      await removeBankAccount(wipeAccount);
     }
   });
 
@@ -522,9 +464,7 @@ test.describe("DataSources", () => {
     // Regression guard: GET /api/credentials/{service}/{provider}/{account}
     // used to return the keyring password as plaintext JSON. It must now be
     // masked with the __unchanged__ sentinel (or empty when nothing stored).
-    const ctx = await request.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const ctx = await demoApi();
     const res = await ctx.get(
       `${API_BASE}/credentials/banks/hapoalim/${encodeURIComponent("Main Account")}`,
     );
@@ -554,10 +494,7 @@ test.describe("DataSources", () => {
     await page.setViewportSize({ width: 375, height: 900 });
     await navigateTo(page, "/data-sources");
 
-    const cardFor = (name: string) =>
-      page
-        .getByRole("heading", { name, exact: true })
-        .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+    const cardFor = (name: string) => sourceCard(page, name);
 
     // The bank balance is a bare number without a word for what it counts.
     const bankCard = cardFor("Main Account");

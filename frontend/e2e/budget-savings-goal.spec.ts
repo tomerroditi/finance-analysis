@@ -1,11 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
-
-/**
- * `page.request` does not run the app's axios interceptor, so direct backend
- * reads must declare Demo Mode themselves to see the database the UI shows.
- */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 interface Goal {
   id: number;

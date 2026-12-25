@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers";
 
 /**
  * The tagging review queue: untagged transactions one at a time, with the
@@ -15,7 +15,7 @@ test.describe("tag review queue", () => {
     await enableDemoMode(page);
   });
 
-  const demo = { headers: { "X-FAD-Demo": "1" } };
+  const demo = { headers: DEMO_HEADERS };
 
   test("a suggestion key tags the row and moves on; 'always' saves a rule; skip leaves the row", async ({
     page,

@@ -294,8 +294,6 @@ async function feedScrollTop(page: Page): Promise<number> {
 }
 
 test.describe("Dashboard recent transactions — row actions", () => {
-  // The demo database is process-global and this file tags a transaction;
-  // start from the frozen snapshot so a predecessor's writes can't leak in.
   test.beforeAll(async () => {
     await resetDemoData();
   });
