@@ -565,6 +565,8 @@ test.describe("DataSources", () => {
     for (const name of ["Main Account", "Family Card", "The Cohens"]) {
       const card = cardFor(name);
       await expect(card).toBeVisible();
+      // The heading over the group names the kind of account; a card doesn't.
+      await expect(card.getByText(/(bank|credit card|insurance) account$/i)).toHaveCount(0);
 
       const status = card
         .getByText(/Yesterday|Never synced|אתמול|לא סונכרן/)

@@ -305,7 +305,6 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
                   }
                   trend={
                     <RuleSparkline
-                      variant="burn"
                       series={seriesByRule.get(rule.id) ?? []}
                       labels={monthLabels}
                       budget={rule.amount}
