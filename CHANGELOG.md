@@ -1,3 +1,10 @@
+## v2.34.1 (2026-12-25)
+
+### Fix
+
+- **deps**: bump vite-plugin-pwa from 1.3.0 to 2.0.0 in /frontend (#488)
+- **deps**: bump cryptography from 50.0.0 to 51.0.1 (#490)
+
 ## v2.34.0 (2026-12-25)
 
 ### Feat
