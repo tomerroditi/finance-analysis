@@ -1,3 +1,15 @@
+## v2.32.0 (2026-12-25)
+
+### Feat
+
+- **liabilities**: add a loan's missing payments by hand or from its plan (#523)
+- **insurance**: close an emptied study fund's investment (#521)
+
+### Perf
+
+- **recurring**: rule merchants out without a pandas object each (#519)
+- **budget**: claim transactions once per category, tag and month (#515)
+
 ## v2.31.3 (2026-12-25)
 
 ### Fix
