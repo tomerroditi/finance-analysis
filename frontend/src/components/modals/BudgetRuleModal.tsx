@@ -1,9 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useCategories } from "../../hooks/useCategories";
+import { serverMessage } from "../../utils/serverMessage";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { Modal } from "../common/Modal";
+import { PendingButton } from "../common/PendingButton";
+import { TOTAL_BUDGET } from "../budget/monthTransactions";
 
 interface BudgetRuleModalProps {
   isOpen: boolean;
@@ -23,6 +26,7 @@ export function BudgetRuleModal({
   selectedMonth,
 }: BudgetRuleModalProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const { createCategory } = useCategoryTagCreate();
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -31,7 +35,8 @@ export function BudgetRuleModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { data: categoriesMap } = useCategories();
+  // Mounted closed beside every budget view, so only fetched once opened.
+  const { data: categoriesMap } = useCategories({ enabled: isOpen });
 
   const categories = categoriesMap ? Object.keys(categoriesMap) : [];
   const availableTags =
@@ -90,19 +95,21 @@ export function BudgetRuleModal({
       onClose();
     } catch (err) {
       console.error("Failed to save budget rule", err);
-      setError(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-          t("budget.categoryConflict.saveFailed"),
-      );
+      setError(serverMessage(err) ?? t("budget.categoryConflict.saveFailed"));
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const isProjectRule = selectedYear === 0;
+  // The month's cap has no real category or tags — only its name and amount
+  // are the user's to change.
+  const isTotalBudgetRule = !!initialData && initialData.category === TOTAL_BUDGET;
 
   const modalTitle = initialData
-    ? isProjectRule
+    ? isTotalBudgetRule
+      ? t("budget.editTotalBudget")
+      : isProjectRule
       ? `${t("modals.budgetRule.editRule")}: ${category} - ${Array.isArray(initialData.tags) ? initialData.tags.join(", ") : initialData.tags}`
       : t("modals.budgetRule.editRule")
     : t("modals.budgetRule.addRule");
@@ -116,10 +123,11 @@ export function BudgetRuleModal({
     >
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 overflow-y-auto">
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label htmlFor={`${fieldId}-rule-name`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("modals.budgetRule.ruleName")}
             </label>
             <input
+              id={`${fieldId}-rule-name`}
               type="text"
               required
               value={name}
@@ -131,10 +139,11 @@ export function BudgetRuleModal({
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label htmlFor={`${fieldId}-amount`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("common.amount")} (ILS)
             </label>
             <input
+              id={`${fieldId}-amount`}
               type="number"
               required
               min="0"
@@ -145,11 +154,14 @@ export function BudgetRuleModal({
             />
           </div>
 
+          {!isTotalBudgetRule && (
+          <>
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("common.category")}
             </label>
             <SelectDropdown
+              id={`${fieldId}-category`}
               options={categories.map((c: string) => ({ label: c, value: c }))}
               value={category}
               onChange={(val) => {
@@ -173,9 +185,9 @@ export function BudgetRuleModal({
 
           <div>
             <div className="flex justify-between items-center mb-1.5">
-              <label className="block text-xs font-bold uppercase text-[var(--text-muted)]">
+              <span className="type-label block text-[var(--text-muted)]">
                 {t("modals.budgetRule.tags")}
-              </label>
+              </span>
               {availableTags.length > 0 && !isProjectRule && (
                 <button
                   type="button"
@@ -186,7 +198,7 @@ export function BudgetRuleModal({
                       setSelectedTags([...(availableTags as string[])]);
                     }
                   }}
-                  className="text-xs text-[var(--primary)] hover:underline font-medium"
+                  className="text-xs text-[var(--primary-text)] hover:underline font-medium"
                 >
                   {selectedTags.length === availableTags.length
                     ? t("modals.budgetRule.deselectAll")
@@ -198,6 +210,7 @@ export function BudgetRuleModal({
               <input
                 type="text"
                 value={selectedTags.join(", ")}
+                aria-label={t("modals.budgetRule.tags")}
                 className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none font-medium disabled:opacity-50"
                 disabled
               />
@@ -205,15 +218,16 @@ export function BudgetRuleModal({
               <div className="bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl overflow-hidden">
               <div className="p-3 max-h-48 overflow-y-auto space-y-2">
                 {availableTags.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
+                  <div role="group" aria-label={t("modals.budgetRule.tags")} className="flex flex-wrap gap-2">
                     {(availableTags as string[]).map((tag) => (
                       <button
                         key={tag}
                         type="button"
+                        aria-pressed={selectedTags.includes(tag)}
                         onClick={() => handleTagToggle(tag)}
                         className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                           selectedTags.includes(tag)
-                            ? "bg-[var(--primary)] text-white shadow-sm"
+                            ? "bg-[var(--primary-solid)] text-white shadow-sm"
                             : "bg-[var(--surface-light)] text-[var(--text-muted)] hover:bg-[var(--surface-base)] border border-transparent hover:border-[var(--surface-light)]"
                         }`}
                       >
@@ -232,6 +246,8 @@ export function BudgetRuleModal({
               </div>
             )}
           </div>
+          </>
+          )}
 
           {error && (
             <p className="text-xs text-[var(--danger)] mt-2" dir="auto">
@@ -247,13 +263,13 @@ export function BudgetRuleModal({
             >
               {t("common.cancel")}
             </button>
-            <button
+            <PendingButton
+              pending={isSubmitting}
               type="submit"
-              disabled={isSubmitting}
-              className="flex-1 py-3 bg-[var(--primary)] text-white font-bold rounded-xl hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
+              className="flex-1 py-3 bg-[var(--primary-solid)] text-white font-bold rounded-xl hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
             >
               {isSubmitting ? t("modals.budgetRule.saving") : t("modals.budgetRule.saveRule")}
-            </button>
+            </PendingButton>
           </div>
         </form>
     </Modal>

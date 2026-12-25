@@ -1,4 +1,4 @@
-"""Tagging rules repository (auto-tagging rules applied in creation order)."""
+"""Tagging rules repository (auto-tagging rules, listed in creation order)."""
 
 from typing import Any
 
@@ -7,6 +7,16 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from backend.models.tagging_rules import TaggingRule
+
+RULE_COLUMNS = [
+    "id",
+    "name",
+    "conditions",
+    "category",
+    "tag",
+    "created_at",
+    "updated_at",
+]
 
 
 class TaggingRulesRepository:
@@ -30,41 +40,16 @@ class TaggingRulesRepository:
         -------
         pd.DataFrame
             DataFrame with columns id, name, conditions, category, tag,
-            created_at, updated_at, in creation order (``id`` ascending) —
-            the order rules are applied in, so the first match wins
-            deterministically. Returns an empty DataFrame with those columns
+            created_at, updated_at, in creation order (``id`` ascending).
+            Returns an empty DataFrame with those columns
             if no rules exist.
         """
         query = select(TaggingRule).order_by(TaggingRule.id)
-
         rules = self.db.execute(query).scalars().all()
-        data = [
-            {
-                "id": r.id,
-                "name": r.name,
-                "conditions": r.conditions,
-                "category": r.category,
-                "tag": r.tag,
-                "created_at": r.created_at,
-                "updated_at": r.updated_at,
-            }
-            for r in rules
-        ]
-
-        if not data:
-            return pd.DataFrame(
-                columns=[
-                    "id",
-                    "name",
-                    "conditions",
-                    "category",
-                    "tag",
-                    "created_at",
-                    "updated_at",
-                ]
-            )
-
-        return pd.DataFrame(data)
+        return pd.DataFrame(
+            [{column: getattr(r, column) for column in RULE_COLUMNS} for r in rules],
+            columns=RULE_COLUMNS,
+        )
 
     def get_rule_by_id(self, rule_id: int) -> TaggingRule | None:
         """

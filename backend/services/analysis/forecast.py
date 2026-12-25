@@ -6,12 +6,14 @@ projection ("This Month" hero) and the monthly-expense trend helper it
 builds on. Mixed into ``AnalysisService`` (see ``core.py``).
 """
 
+import copy
 from typing import Any
 
 import pandas as pd
 
-from backend.constants.tables import TransactionsTableFields
+from backend.constants.tables import Tables, TransactionsTableFields
 from backend.services.running_month import TREND_MONTHS, RunningMonth, typical
+from backend.utils import data_cache
 from backend.utils.dataframe_dates import to_month_series
 
 
@@ -97,7 +99,35 @@ class ForecastMixin:
               due date falls in the unobserved remainder of this month.
             - ``daily`` – per-day list of ``{date, actual_balance,
               projected_balance}`` for the trajectory chart (one is null
-              depending on whether the day is past or future).
+              depending on whether the day is past or future). Past days are
+              ``current_bank_balance`` walked back over every bank row, so
+              today's point is that balance; the last future day is
+              ``projected_end_balance``.
+
+        Notes
+        -----
+        The forecast reads the clock only at day granularity (``RunningMonth``
+        normalizes today; the trend keys months), so it is shared across
+        requests through ``data_cache`` keyed by the day, and each caller gets
+        its own copy. The route and the insights strip used to compute it
+        twice per dashboard load. Lock order: forecast → recurring /
+        transactions; nothing below it may call it.
+        """
+        return copy.deepcopy(
+            data_cache.cached(
+                self.db,
+                ("analysis.forecast", _forecast_day()),
+                self._compute_cash_flow_forecast,
+            )
+        )
+
+    def _compute_cash_flow_forecast(self) -> dict[str, Any]:
+        """Compute :meth:`get_cash_flow_forecast`'s payload, uncached.
+
+        Returns
+        -------
+        dict
+            The forecast payload.
         """
         from backend.services.recurring_service import RecurringService
 
@@ -129,22 +159,24 @@ class ForecastMixin:
         # --- Bank-side month-to-date, for the balance trajectory ---
         df = self.repo.get_cashflow_transactions()
         actual_income = 0.0
-        cash_out_to_date = 0.0
         per_day_net: dict[int, float] = {}
         if not df.empty:
             df = df.copy()
             df["date_parsed"] = pd.to_datetime(df["date"])
             mtd = df[(df["date_parsed"] >= month_start) & (df["date_parsed"] <= today)]
             if not mtd.empty:
-                totals = (
+                actual_income = (
                     self.views.bank(exclude_pending_refunds=False)
                     .between(month_start, today)
-                    .totals()
+                    .totals()["income"]
                 )
-                actual_income = totals["income"]
-                cash_out_to_date = totals["expenses"]
+                # Every bank row moves the balance, transfers and investment
+                # deposits included; cash and manual investment rows never do.
+                bank = mtd[
+                    mtd[TransactionsTableFields.SOURCE.value] == Tables.BANK.value
+                ]
                 per_day_net = (
-                    mtd.groupby(mtd["date_parsed"].dt.day)["amount"].sum().to_dict()
+                    bank.groupby(bank["date_parsed"].dt.day)["amount"].sum().to_dict()
                 )
 
         # --- Current bank balance ---
@@ -219,7 +251,7 @@ class ForecastMixin:
         )
 
         # --- Daily trajectory for the chart ---
-        month_start_balance = current_bank_balance - (actual_income - cash_out_to_date)
+        month_start_balance = current_bank_balance - float(sum(per_day_net.values()))
         remaining_daily_net = (
             (projected_remaining_income - projected_remaining_cash_out) / days_remaining
             if days_remaining > 0
@@ -518,3 +550,8 @@ class ForecastMixin:
             "avg_6_months": avg_last_n_months(6),
             "avg_12_months": avg_last_n_months(12),
         }
+
+
+def _forecast_day() -> str:
+    """Return today as ``YYYY-MM-DD`` — the forecast cache's clock key."""
+    return pd.Timestamp.today().strftime("%Y-%m-%d")

@@ -35,8 +35,9 @@ class Tables(Enum):
         Name of the table storing pending refunds.
     REFUND_LINKS : str
         Name of the table storing refund links.
-    REFUND_SOURCE_NOTES : str
-        Name of the table storing user notes on refund source transactions.
+    REFUND_LEFTOVER_DISMISSALS : str
+        Name of the table storing refund source transactions whose unlinked
+        remainder the user said is not refund money.
     BUDGET_MONTH_OVERRIDES : str
         Name of the table storing per-transaction monthly-budget month overrides.
     BANK_BALANCES : str
@@ -66,6 +67,10 @@ class Tables(Enum):
         Name of the table storing the user's saved early-retirement plan.
     APPLIED_DATA_FIXES : str
         Name of the table recording which one-time data repairs have run.
+    SYNC_SCHEDULES : str
+        Name of the table storing each account's automatic-sync schedule.
+    PUSH_SUBSCRIPTIONS : str
+        Name of the table storing the browsers subscribed to push notifications.
     """
 
     CREDIT_CARD = "credit_card_transactions"
@@ -80,7 +85,7 @@ class Tables(Enum):
     MANUAL_INVESTMENT_TRANSACTIONS = "manual_investment_transactions"
     PENDING_REFUNDS = "pending_refunds"
     REFUND_LINKS = "refund_links"
-    REFUND_SOURCE_NOTES = "refund_source_notes"
+    REFUND_LEFTOVER_DISMISSALS = "refund_leftover_dismissals"
     BUDGET_MONTH_OVERRIDES = "budget_month_overrides"
     BANK_BALANCES = "bank_balances"
     CASH_BALANCES = "cash_balances"
@@ -101,6 +106,8 @@ class Tables(Enum):
     CLEARING_HOUSE_REPORTS = "clearing_house_reports"
     FIRE_SCENARIOS = "fire_scenarios"
     APPLIED_DATA_FIXES = "applied_data_fixes"
+    SYNC_SCHEDULES = "sync_schedules"
+    PUSH_SUBSCRIPTIONS = "push_subscriptions"
 
 
 # The five transaction tables, keyed by the service name the frontend and API
@@ -160,126 +167,38 @@ def table_aliases(table: str) -> list[str]:
     return [table, service] if service else [table]
 
 
-def _create_enum(name: str, fields: list[tuple[str, str]]) -> type[Enum]:
-    """Create an Enum class dynamically with the given name and fields.
-
-    Parameters
-    ----------
-    name : str
-        The name to give to the created Enum class.
-    fields : list[tuple[str, str]]
-        List of tuples where each tuple contains (enum_member_name, enum_member_value).
-
-    Returns
-    -------
-    type[Enum]
-        A new Enum class with the specified name and fields.
-    """
-    return Enum(name, fields)
-
-
-_transaction_fields = [
-    ("UNIQUE_ID", "unique_id"),
-    ("ACCOUNT_NUMBER", "account_number"),
-    ("TYPE", "type"),
-    ("ID", "id"),
-    ("DATE", "date"),
-    ("DESCRIPTION", "description"),
-    ("AMOUNT", "amount"),
-    ("STATUS", "status"),
-    ("ACCOUNT_NAME", "account_name"),
-    ("PROVIDER", "provider"),
-    ("CATEGORY", "category"),
-    ("TAG", "tag"),
-    ("SOURCE", "source"),
-    ("SPLIT_ID", "split_id"),
-]
-
-TransactionsTableFields = _create_enum("TransactionsTableFields", _transaction_fields)
-CreditCardTableFields = _create_enum("CreditCardTableFields", _transaction_fields)
-BankTableFields = _create_enum("BankTableFields", _transaction_fields)
-
-_split_fields = [
-    ("ID", "id"),
-    ("TRANSACTION_ID", "transaction_id"),
-    ("AMOUNT", "amount"),
-    ("CATEGORY", "category"),
-    ("TAG", "tag"),
-    ("SOURCE", "source"),
-]
-
-SplitTransactionsTableFields = _create_enum(
-    "SplitTransactionsTableFields", _split_fields
+TransactionsTableFields = Enum(
+    "TransactionsTableFields",
+    [
+        ("UNIQUE_ID", "unique_id"),
+        ("ACCOUNT_NUMBER", "account_number"),
+        ("TYPE", "type"),
+        ("ID", "id"),
+        ("DATE", "date"),
+        ("DESCRIPTION", "description"),
+        ("AMOUNT", "amount"),
+        ("STATUS", "status"),
+        ("ACCOUNT_NAME", "account_name"),
+        ("PROVIDER", "provider"),
+        ("CATEGORY", "category"),
+        ("TAG", "tag"),
+        ("SOURCE", "source"),
+        ("SPLIT_ID", "split_id"),
+        ("NOTE", "note"),
+    ],
 )
 
-
-class InvestmentsTableFields(Enum):
-    """Enum defining field names for the investments tracking table.
-
-    Attributes
-    ----------
-    ID : str
-        Field name for the unique identifier.
-    CATEGORY : str
-        Field name for the investment category.
-    TAG : str
-        Field name for the investment tag.
-    TYPE : str
-        Field name for the investment type (e.g., stocks, bonds).
-    NAME : str
-        Field name for the investment name.
-    IS_CLOSED : str
-        Field name for whether the investment is closed.
-    CREATED_DATE : str
-        Field name for when the investment tracking was created.
-    CLOSED_DATE : str
-        Field name for when the investment was closed.
-    NOTES : str
-        Field name for additional notes.
-    """
-
-    ID = "id"
-    CATEGORY = "category"
-    TAG = "tag"
-    TYPE = "type"
-    NAME = "name"
-    IS_CLOSED = "is_closed"
-    CREATED_DATE = "created_date"
-    CLOSED_DATE = "closed_date"
-    NOTES = "notes"
-    INSURANCE_POLICY_ID = "insurance_policy_id"
-
-
-class InvestmentBalanceSnapshotsTableFields(Enum):
-    """Field names for the investment_balance_snapshots table."""
-
-    ID = "id"
-    INVESTMENT_ID = "investment_id"
-    DATE = "date"
-    BALANCE = "balance"
-    SOURCE = "source"
-
-
-class LiabilitiesTableFields(Enum):
-    """Field names for the liabilities table."""
-
-    ID = "id"
-    NAME = "name"
-    LENDER = "lender"
-    CATEGORY = "category"
-    TAG = "tag"
-    PRINCIPAL_AMOUNT = "principal_amount"
-    INTEREST_RATE = "interest_rate"
-    LOAN_TYPE = "loan_type"
-    AMORTIZATION_METHOD = "amortization_method"
-    RATE_SPREAD = "rate_spread"
-    RATE_RESET_MONTHS = "rate_reset_months"
-    TERM_MONTHS = "term_months"
-    START_DATE = "start_date"
-    IS_PAID_OFF = "is_paid_off"
-    PAID_OFF_DATE = "paid_off_date"
-    NOTES = "notes"
-    CREATED_DATE = "created_date"
+SplitTransactionsTableFields = Enum(
+    "SplitTransactionsTableFields",
+    [
+        ("ID", "id"),
+        ("TRANSACTION_ID", "transaction_id"),
+        ("AMOUNT", "amount"),
+        ("CATEGORY", "category"),
+        ("TAG", "tag"),
+        ("SOURCE", "source"),
+    ],
+)
 
 
 class LiabilityTransactionsTableFields(Enum):
@@ -291,13 +210,3 @@ class LiabilityTransactionsTableFields(Enum):
     AMOUNT = "amount"
     PAYMENT_NUMBER = "payment_number"
     DESCRIPTION = "description"
-
-
-class InterestRatesTableFields(Enum):
-    """Field names for the interest_rates table."""
-
-    ID = "id"
-    SERIES = "series"
-    DATE = "date"
-    VALUE = "value"
-    SOURCE = "source"

@@ -80,7 +80,9 @@ class TestInvestmentsRoutes:
             f"/api/investments/{inv_id}/close?closed_date=2024-06-01"
         )
         assert response.status_code == 200
-        assert response.json()["status"] == "success"
+        closed = test_client.get(f"/api/investments/{inv_id}").json()
+        assert closed["is_closed"] == 1
+        assert closed["closed_date"] == "2024-06-01"
 
     def test_reopen_investment(self, test_client, seed_investments):
         """POST /api/investments/{id}/reopen reopens investment."""
@@ -92,7 +94,9 @@ class TestInvestmentsRoutes:
 
         response = test_client.post(f"/api/investments/{inv_id}/reopen")
         assert response.status_code == 200
-        assert response.json()["status"] == "success"
+        reopened = test_client.get(f"/api/investments/{inv_id}").json()
+        assert reopened["is_closed"] == 0
+        assert reopened["closed_date"] is None
 
     def test_delete_investment(self, test_client, seed_investments):
         """DELETE /api/investments/{id} removes investment."""
@@ -101,7 +105,7 @@ class TestInvestmentsRoutes:
 
         response = test_client.delete(f"/api/investments/{inv_id}")
         assert response.status_code == 200
-        assert response.json()["status"] == "success"
+        assert test_client.get(f"/api/investments/{inv_id}").status_code == 404
 
     def test_get_portfolio_analysis(self, test_client, seed_investments):
         """GET /api/investments/analysis/portfolio returns portfolio metrics."""
@@ -161,6 +165,56 @@ class TestInvestmentsRoutes:
         updated = test_client.get(f"/api/investments/{inv_id}").json()
         assert updated["commission_deposit"] == 0
         assert updated["commission_management"] == 0.4
+
+    def test_update_investment_null_clears_kh_fields(
+        self, test_client, seed_investments
+    ):
+        """Verify null removes the date and fees, and omitted fields are kept."""
+        inv_id = test_client.get("/api/investments/").json()[0]["id"]
+        url = f"/api/investments/{inv_id}"
+        test_client.put(
+            url,
+            json={
+                "commission_deposit": 1.5,
+                "commission_management": 0.4,
+                "liquidity_date": "2030-01-01",
+            },
+        )
+        name = test_client.get(url).json()["name"]
+
+        response = test_client.put(
+            url,
+            json={"name": None, "liquidity_date": None, "commission_deposit": None},
+        )
+
+        assert response.status_code == 200
+        updated = test_client.get(url).json()
+        assert updated["liquidity_date"] is None
+        assert updated["commission_deposit"] is None
+        assert updated["commission_management"] == 0.4
+        assert updated["name"] == name
+
+    def test_balance_routes_reject_another_investments_snapshot(
+        self, test_client, seed_investments
+    ):
+        """Verify a snapshot is 404 through any investment but its own."""
+        investments = test_client.get(
+            "/api/investments/", params={"include_closed": True}
+        ).json()
+        first = next(inv["id"] for inv in investments if inv["is_closed"])
+        second = next(inv["id"] for inv in investments if not inv["is_closed"])
+        test_client.post(
+            f"/api/investments/{second}/balances",
+            json={"date": "2024-06-01", "balance": 500.0},
+        )
+        before = test_client.get(f"/api/investments/{second}/balances").json()
+        url = f"/api/investments/{first}/balances/{before[0]['id']}"
+
+        assert test_client.put(url, json={"balance": 1.0}).status_code == 404
+        assert test_client.delete(url).status_code == 404
+        missing = f"/api/investments/{first}/balances/99999"
+        assert test_client.put(missing, json={}).status_code == 404
+        assert test_client.get(f"/api/investments/{second}/balances").json() == before
 
     def test_update_investment_rejects_malformed_liquidity_date(
         self, test_client, seed_investments

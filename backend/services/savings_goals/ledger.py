@@ -123,8 +123,14 @@ class LedgerMixin:
         self._context_cache = None
         self._ledger_cache = None
 
-    def _compute_ledger(self) -> Ledger:
-        """Replay entries and goal-linked transactions in date order."""
+    def _compute_ledger(self, without_entry: int | None = None) -> Ledger:
+        """Replay entries and goal-linked transactions in date order.
+
+        Parameters
+        ----------
+        without_entry : int or None, optional
+            Entry to leave out, to see what undoing it would come to.
+        """
         context = self._build_context()
         goals = self._goals_in_order()
         today = date.today()
@@ -139,6 +145,7 @@ class LedgerMixin:
                 float(row.amount),
             )
             for row in self.repo.get_entries().itertuples()
+            if int(row.id) != without_entry
         ]
         has_income = self._goals_owning_income()
         for event_date, goal_id, link_type, amount in context["events"]:
@@ -150,7 +157,7 @@ class LedgerMixin:
         states = {g.id: GoalState() for g in goals}
         months_seen = [month_key(e[0]) for e in events]
         months_seen += [month_key(g.start_month) for g in goals]
-        first = min((m for m in months_seen if m), default=current)
+        first = min([current, *(m for m in months_seen if m)])
 
         ledger = Ledger(states=states)
         liquid = self._opening_liquid()
@@ -160,7 +167,7 @@ class LedgerMixin:
                 liquid += amount
 
         position = 0
-        for key in iter_months(first, max(first, current)):
+        for key in iter_months(first, current):
             moves = {gid: GoalState() for gid in known}
             while position < len(events) and month_key(events[position][0]) <= key:
                 _, _, goal_id, kind, amount = events[position]

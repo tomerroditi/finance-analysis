@@ -9,6 +9,8 @@ balance in net worth. These tests pin the reformat-insensitive matching that
 prevents a repeat.
 """
 
+import pytest
+
 from backend.constants.categories import INVESTMENTS_CATEGORY
 from backend.repositories.insurance_account_repository import (
     InsuranceAccountRepository,
@@ -110,16 +112,19 @@ class TestInsuranceAccountLookupAcrossReformat:
 class TestInvestmentLookupAcrossReformat:
     """Tests for ``InvestmentsRepository.get_by_insurance_policy_id``."""
 
-    def test_restyled_policy_id_finds_the_linked_investment(self, db_session):
-        """Verify the fallback match locates an investment stored under the old ID."""
+    @pytest.mark.parametrize("stored_id", [CANONICAL, OLD_ID])
+    def test_restyled_policy_id_finds_the_linked_investment(
+        self, db_session, stored_id
+    ):
+        """Verify the fallback match locates an investment stored under an older ID."""
         repo = InvestmentsRepository(db_session)
         inv_id = repo.create_investment(
             category=INVESTMENTS_CATEGORY,
-            tag=f"Keren Hishtalmut - hafenix ({CANONICAL})",
+            tag=f"Keren Hishtalmut - hafenix ({stored_id})",
             type_="hishtalmut",
             name="קרן השתלמות",
             interest_rate_type="variable",
-            insurance_policy_id=CANONICAL,
+            insurance_policy_id=stored_id,
         )
 
         found = repo.get_by_insurance_policy_id(RESTYLED_ID)
@@ -148,34 +153,10 @@ class TestInsuranceSyncAcrossReformat:
     def test_rescrape_with_a_restyled_id_does_not_fork_an_investment(
         self, db_session
     ):
-        """Verify the KH balance is not double-counted after a provider restyle."""
-        service = InvestmentsService(db_session)
-        service.sync_from_insurance(_kh_meta(CANONICAL))
+        """Both scrapes land on one investment, which keeps its stored ID.
 
-        service.sync_from_insurance(
-            _kh_meta(RESTYLED_ID, balance=56957.0, balance_date="2026-08-30")
-        )
-
-        investments = service.investments_repo.get_all_investments()
-        hishtalmut = investments[investments["type"] == "hishtalmut"]
-        assert len(hishtalmut) == 1
-        assert hishtalmut.iloc[0]["insurance_policy_id"] == CANONICAL
-
-    def test_matched_investment_keeps_its_stored_policy_id_in_the_tag(
-        self, db_session
-    ):
-        """Verify the tag tracks the stored ID, which other tables join on."""
-        service = InvestmentsService(db_session)
-        service.sync_from_insurance(_kh_meta(CANONICAL))
-
-        service.sync_from_insurance(_kh_meta(RESTYLED_ID))
-
-        investments = service.investments_repo.get_all_investments()
-        hishtalmut = investments[investments["type"] == "hishtalmut"]
-        assert hishtalmut.iloc[0]["tag"] == f"Keren Hishtalmut - hafenix ({CANONICAL})"
-
-    def test_both_scrapes_snapshot_onto_the_same_investment(self, db_session):
-        """Verify each scrape's balance lands on one investment, not two."""
+        The tag keeps it too, since other tables join on that exact string.
+        """
         service = InvestmentsService(db_session)
         service.sync_from_insurance(_kh_meta(CANONICAL))
         service.sync_from_insurance(
@@ -183,9 +164,13 @@ class TestInsuranceSyncAcrossReformat:
         )
 
         investments = service.investments_repo.get_all_investments()
-        inv_id = int(
-            investments[investments["type"] == "hishtalmut"].iloc[0]["id"]
-        )
-        snapshots = service.snapshots_repo.get_snapshots_for_investment(inv_id)
+        [(_, investment)] = investments[
+            investments["type"] == "hishtalmut"
+        ].iterrows()
+        assert investment["insurance_policy_id"] == CANONICAL
+        assert investment["tag"] == f"Keren Hishtalmut - hafenix ({CANONICAL})"
 
+        snapshots = service.snapshots_repo.get_snapshots_for_investment(
+            int(investment["id"])
+        )
         assert sorted(snapshots["date"].tolist()) == ["2026-08-18", "2026-08-30"]

@@ -38,10 +38,10 @@ export function CategoryCard({
           <Wallet className="text-blue-400 w-[18px] h-[18px] sm:w-[22px] sm:h-[22px]" />
         )}
       </div>
-      <h3 className="font-bold text-xs sm:text-sm truncate w-full" dir="auto">
+      <h3 className="text-xs font-semibold sm:type-item-title truncate w-full" dir="auto">
         {category}
       </h3>
-      <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+      <span className="text-xs text-[var(--text-muted)]">
         {subtitle}
       </span>
     </button>

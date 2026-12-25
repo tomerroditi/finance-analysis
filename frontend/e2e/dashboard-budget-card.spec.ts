@@ -1,13 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * The dashboard's budget card, driven the way a phone user drives it.
  *
- * Six behaviours that only show up in a real browser: the tab strip has to
- * scroll on its own (the card sits in an `overflow-y-auto` grid cell, which
- * makes any horizontal overflow drag the whole card — figures and all —
- * sideways), the one-line rule rows have to survive a phone-width card
+ * Six behaviours that only show up in a real browser: nothing in
+ * the card may be wider than a phone (the card sits in an `overflow-y-auto`
+ * grid cell, which makes any horizontal overflow drag the whole card —
+ * figures and all — sideways), the one-line rule rows have to survive a phone-width card
  * without wrapping or overflowing, the total bar's "spent / ceiling" pair has
  * to stay in one left-to-right run under RTL, "open budget" has to land on
  * the tab the card was showing, closing a project from the card has to reach
@@ -32,14 +32,37 @@ test.describe("dashboard budget card", () => {
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 } });
 
-    test("the tabs scroll inside the card, and the card itself does not", async ({
+    test("the tabs and figures fit the card, with nothing to scroll sideways", async ({
       page,
     }) => {
+      // Five-digit figures beside the legend's longest label: the demo's
+      // smaller amounts fit on one line and would hide an overflow.
+      await page.route("**/api/budget/overview/**", async (route) => {
+        const response = await route.fetch();
+        const overview = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            ...overview,
+            fixed_spent: 12345,
+            variable_spent: 12345,
+            committed_remaining: 12345,
+            fixed_charge_count: 9,
+            monthly_spent: 24690,
+            monthly_budget: 40000,
+            free_to_spend: 2965,
+          },
+        });
+      });
       await navigateTo(page, "/");
       const card = budgetCard(page);
       await card.scrollIntoViewIfNeeded();
       const strip = card.getByTestId("dashboard-budget-tabs");
       await expect(strip).toBeVisible({ timeout: 30_000 });
+      await expect(card.getByTestId("budget-commitment-bar")).toContainText(
+        "12,345",
+        { timeout: 30_000 },
+      );
 
       const geometry = await card.evaluate((el) => {
         const tabs = el.querySelector<HTMLElement>(
@@ -53,17 +76,31 @@ test.describe("dashboard budget card", () => {
         };
       });
 
-      // The four tabs don't fit a 390px card — that's the whole point of the
-      // strip. They overflow it, not the card.
-      expect(geometry.stripOverflow).toBeGreaterThan(0);
+      // The card leads with the answer, and lists what the money went on with
+      // the amounts in one column.
+      await expect(card.getByTestId("overview-headline")).toContainText("₪");
+      // Budget minus spent, with no month-end guess beside it.
+      await expect(card.getByTestId("overview-headline")).toContainText("15,310");
+      await expect(card.getByTestId("overview-status-chip")).toHaveCount(0);
+      await expect(card.getByTestId("budget-commitment-bar")).toContainText("2,965");
+      // One ₪ for the whole headline block, on the big figure.
+      await expect(card.getByText(/left of \W*40,000/)).not.toContainText("₪");
+      const amountEdges = await card
+        .getByTestId("budget-commitment-bar")
+        .getByText("12,345")
+        .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
+      expect(amountEdges).toHaveLength(3);
+      expect(new Set(amountEdges).size).toBe(1);
+
+      expect(geometry.stripOverflow).toBe(0);
       expect(geometry.cardOverflow).toBe(0);
       expect(geometry.stripWidth).toBeLessThanOrEqual(geometry.cardWidth);
 
-      // And the strip is genuinely scrollable: the last tab can be reached.
+      // The visible label is one word; the full name is the accessible one.
       const projectsTab = card.getByRole("button", {
         name: /Project Budgets/i,
       });
-      await projectsTab.scrollIntoViewIfNeeded();
+      await expect(projectsTab).toHaveText("Projects");
       await projectsTab.click();
       await expect(projectsTab).toHaveAttribute("aria-pressed", "true");
 
@@ -71,7 +108,6 @@ test.describe("dashboard budget card", () => {
       // bar and two figures onto a single line, so a phone is exactly where it
       // would wrap to two lines or push the card sideways.
       const monthlyTab = card.getByRole("button", { name: /Monthly Budget/i });
-      await monthlyTab.scrollIntoViewIfNeeded();
       await monthlyTab.click();
       const rows = card.getByTestId("budget-rule-row");
       await expect(rows.first()).toBeVisible({ timeout: 30_000 });
@@ -154,27 +190,28 @@ test.describe("dashboard budget card", () => {
     // to the pair's left — never between the two figures.
     expect(pill).toBeLessThan(spent);
 
-    // The Overview tab's headline is the same shape and had the same bug.
+    // A yearly/project row on the Overview tab joins the same pair by hand.
     // Checked on this load rather than in its own test: it is one more tab
     // click, against a card that is already booted in Hebrew.
     await card.getByRole("button", { name: /^סקירה$/ }).click();
-    const headline = card.getByTestId("overview-headline");
-    await expect(headline).toBeVisible({ timeout: 30_000 });
+    const standing = card.getByTestId("card-long-rule-standing").first();
+    await expect(standing).toBeVisible({ timeout: 30_000 });
 
-    const headlineParts = await headline.evaluate((el) =>
-      [...el.querySelectorAll("span")]
-        .filter((s) => s.children.length === 0 && s.textContent!.trim())
+    const standingParts = await standing.evaluate((el) =>
+      [...el.children]
         .sort(
           (a, b) =>
             a.getBoundingClientRect().left - b.getBoundingClientRect().left,
         )
         .map((s) => s.textContent!.trim()),
     );
-    expect(headlineParts).toHaveLength(2);
-    // Spend first, then the slash and the ceiling — mirrored, the slash sat
-    // at the line's left edge, next to the pill instead of between figures.
-    expect(headlineParts[1]).toContain("/");
-    expect(headlineParts[0]).not.toContain("/");
+    expect(standingParts).toHaveLength(2);
+    expect(standingParts[1]).toContain("/");
+    expect(standingParts[0]).not.toContain("/");
+
+    // The row leads to the tab that owns the rule.
+    await card.getByTestId("card-long-rule").first().click();
+    await expect(page).toHaveURL(/\/budget\?tab=(projects|yearly)/);
   });
 
   // Both halves boot the same English desktop dashboard, so they share one
@@ -263,10 +300,10 @@ test.describe("dashboard budget card", () => {
     // and a demo rule would make the assertions depend on the seed data.
     const [rulesRes, categoriesRes] = await Promise.all([
       page.request.get(`${API_BASE}/budget/rules`, {
-        headers: { "X-FAD-Demo": "1" },
+        headers: DEMO_HEADERS,
       }),
       page.request.get(`${API_BASE}/tagging/categories`, {
-        headers: { "X-FAD-Demo": "1" },
+        headers: DEMO_HEADERS,
       }),
     ]);
     const claimed = new Set(
@@ -294,7 +331,7 @@ test.describe("dashboard budget card", () => {
       const created = await page.request.post(
         `${API_BASE}/budget/yearly/rules`,
         {
-          headers: { "X-FAD-Demo": "1" },
+          headers: DEMO_HEADERS,
           data: { name, amount: 12000, category, tags, year },
         },
       );
@@ -304,7 +341,7 @@ test.describe("dashboard budget card", () => {
     const analysisUrl = `${API_BASE}/budget/yearly/${year}/analysis`;
     const readAnalysis = async () =>
       (await (
-        await page.request.get(analysisUrl, { headers: { "X-FAD-Demo": "1" } })
+        await page.request.get(analysisUrl, { headers: DEMO_HEADERS })
       ).json()) as {
         rules: {
           rule: { id: number; name: string; amount: number };
@@ -401,9 +438,10 @@ test.describe("dashboard budget card", () => {
       timeout: 15_000,
     });
     await expect(renamedRow).toContainText("12,000");
-    expect(
-      (await readAnalysis()).rules.find((r) => r.rule.id === ruleId)!.closed,
-    ).toBe(true);
+    // The row flips on click, before the write lands — poll the server.
+    await expect
+      .poll(async () => (await readAnalysis()).rules.find((r) => r.rule.id === ruleId)!.closed)
+      .toBe(true);
 
     // ---- Reopen: a plain undo, with no confirmation step. ----
     // Still the same open panel: closing a rule sinks its row to the
@@ -425,9 +463,10 @@ test.describe("dashboard budget card", () => {
     await expect(renamedRow).toHaveCount(0, { timeout: 15_000 });
     // And the panel goes with it, rather than stranding an id no row can close.
     await expect(panel).toHaveCount(0);
-    expect(
-      (await readAnalysis()).rules.find((r) => r.rule.id === ruleId),
-    ).toBeUndefined();
+    // The row goes on click, before the delete lands — poll the server.
+    await expect
+      .poll(async () => (await readAnalysis()).rules.find((r) => r.rule.id === ruleId))
+      .toBeUndefined();
 
     const siblingId = (await readAnalysis()).rules.find(
       (r) => r.rule.name === siblingName,
@@ -435,7 +474,7 @@ test.describe("dashboard budget card", () => {
     if (siblingId !== undefined) {
       await page.request.delete(
         `${API_BASE}/budget/yearly/rules/${siblingId}`,
-        { headers: { "X-FAD-Demo": "1" } },
+        { headers: DEMO_HEADERS },
       );
     }
   });

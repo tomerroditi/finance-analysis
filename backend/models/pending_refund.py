@@ -50,13 +50,15 @@ class PendingRefund(Base, TimestampMixin):
     )
 
 
-class RefundSourceNote(Base, TimestampMixin):
+class RefundLeftoverDismissal(Base, TimestampMixin):
     """
-    User note attached to a refund source transaction.
+    A refund source transaction whose unlinked remainder is not refund money.
 
-    Refund sources are ordinary incoming transactions; rather than adding a
-    note column to every transaction table, notes are stored here keyed by
-    the (source table, transaction id) pair.
+    A transaction linked to a refund for only part of its amount leaves a
+    remainder that might pay back another purchase — or might be the rest of
+    a salary or a reimbursement that was never a refund at all. A row here
+    records the second answer, so the Refunds view stops offering that
+    remainder for linking. An absent row means it is still offered.
 
     Attributes
     ----------
@@ -64,23 +66,20 @@ class RefundSourceNote(Base, TimestampMixin):
         Canonical table where the transaction lives (e.g. 'bank_transactions').
     refund_transaction_id : int
         unique_id of the refund transaction within that table.
-    note : str
-        The user's note text.
     """
 
-    __tablename__ = Tables.REFUND_SOURCE_NOTES.value
+    __tablename__ = Tables.REFUND_LEFTOVER_DISMISSALS.value
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     refund_source = Column(String, nullable=False)
     refund_transaction_id = Column(Integer, nullable=False)
-    note = Column(String, nullable=False)
 
-    # One note per (source table, transaction) — upsert semantics.
+    # One verdict per (source table, transaction).
     __table_args__ = (
         UniqueConstraint(
             "refund_source",
             "refund_transaction_id",
-            name="uq_refund_source_note",
+            name="uq_refund_leftover_dismissal",
         ),
     )
 

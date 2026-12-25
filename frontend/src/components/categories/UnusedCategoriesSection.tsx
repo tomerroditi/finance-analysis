@@ -2,11 +2,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { CategoryCard } from "./CategoryCard";
 import { formatMonthYear } from "../../utils/dateFormatting";
-
-interface CategoryUsage {
-  last_used: string | null;
-  unused: boolean;
-}
+import type { CategoryUsage } from "../../hooks/useCategories";
 
 interface UnusedCategoriesSectionProps {
   /** Unused categories as [name, tags] pairs, already filtered and sorted. */

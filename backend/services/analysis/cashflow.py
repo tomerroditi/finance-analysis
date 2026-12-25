@@ -225,27 +225,6 @@ class CashflowMixin:
             for month, row in pivot.iterrows()
         ]
 
-    def _add_source_label_column(self, income_df: pd.DataFrame) -> pd.DataFrame:
-        """Add a vectorized ``source_label`` column to an income frame.
-
-        Loan receipts label as ``"Loans[ / tag]"``, everything else as
-        ``"<category>[ / <tag>]"``.
-
-        Parameters
-        ----------
-        income_df : pd.DataFrame
-            Income-only transactions with ``category``, ``tag``, ``amount``.
-
-        Returns
-        -------
-        pd.DataFrame
-            The same frame with ``source_label`` added.
-        """
-        income_df["source_label"] = _source_labels(
-            income_df["category"], income_df["tag"], income_df["amount"]
-        )
-        return income_df
-
     def get_expenses_by_category_over_time(
         self,
         refunds: RefundMode = RefundMode.PENDING,
@@ -299,12 +278,7 @@ class CashflowMixin:
         if expenses.empty:
             return []
 
-        # Use tag as label for liabilities to show loan names
-        liabilities_mask = expenses["category"] == LIABILITIES_CATEGORY
-        expenses.loc[liabilities_mask, "category"] = expenses.loc[
-            liabilities_mask, TransactionsTableFields.TAG.value
-        ].fillna(LIABILITIES_CATEGORY)
-        expenses["category"] = expenses["category"].fillna("Uncategorized")
+        expenses["category"] = _expense_labels(expenses)
         expenses["month"] = to_month_series(expenses["date"])
 
         pivot = (
@@ -365,7 +339,9 @@ class CashflowMixin:
         if income_df.empty:
             return []
 
-        income_df = self._add_source_label_column(income_df)
+        income_df["source_label"] = _source_labels(
+            income_df["category"], income_df["tag"], income_df["amount"]
+        )
 
         income_df["month"] = to_month_series(income_df["date"])
         parent_labels = (
@@ -435,7 +411,9 @@ class CashflowMixin:
         if income_df.empty:
             return empty
 
-        income_df = self._add_source_label_column(income_df)
+        income_df["source_label"] = _source_labels(
+            income_df["category"], income_df["tag"], income_df["amount"]
+        )
         grouped = income_df.groupby("source_label")["amount"].sum()
         grouped = grouped[grouped.round(2) > 0]
         total = float(grouped.sum())

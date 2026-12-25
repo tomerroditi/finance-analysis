@@ -1,5 +1,5 @@
-import { test, expect, request } from "@playwright/test";
-import { enableDemoMode, navigateTo, API_BASE } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { addBankAccount, enableDemoMode, navigateTo, removeBankAccount, resetDemoData, sourceCard } from "./helpers";
 
 // Two throwaway accounts seeded into the demo DB so there is more than one
 // card to act on. RUNNING_ACCOUNT is scraped first and parked in
@@ -11,63 +11,18 @@ const FAILED_ACCOUNT = "E2E ScrapeAll Failed";
 const RUNNING_PROCESS_ID = 5001;
 const FAILED_PROCESS_ID = 5003;
 
-// These credential writes bypass the browser (Node-side `request` fixture),
-// so they must declare the demo header themselves — Demo Mode is per-client
-// now, and a header-less request would land these throwaway accounts in the
-// real database instead of the demo one.
-async function setBankCredential(accountName: string, create: boolean) {
-  const ctx = await request.newContext({
-    extraHTTPHeaders: { "X-FAD-Demo": "1" },
-  });
-  try {
-    if (create) {
-      await ctx.post(`${API_BASE}/credentials/`, {
-        data: {
-          service: "banks",
-          provider: "onezero",
-          account_name: accountName,
-          credentials: {
-            email: `${accountName.replace(/\s+/g, "-").toLowerCase()}@example.com`,
-            password: "e2e-password",
-            phoneNumber: "+972501234567",
-          },
-        },
-      });
-    } else {
-      await ctx.delete(
-        `${API_BASE}/credentials/banks/onezero/${encodeURIComponent(accountName)}`,
-      );
-    }
-  } finally {
-    await ctx.dispose();
-  }
-}
-
 test.describe("Per-account scraping concurrency", () => {
   test.beforeAll(async () => {
-    // Build the demo DB before writing the throwaway credentials into it —
-    // these two calls don't go through a `page`, so they carry the demo
-    // header themselves rather than relying on `enableDemoMode`'s
-    // localStorage seeding (which needs a browser context).
-    const ctx = await request.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
-    try {
-      await ctx.post(`${API_BASE}/testing/demo/reset`);
-    } finally {
-      await ctx.dispose();
-    }
-    await setBankCredential(RUNNING_ACCOUNT, true);
-    await setBankCredential(IDLE_ACCOUNT, true);
+    await resetDemoData();
+    await addBankAccount(RUNNING_ACCOUNT);
+    await addBankAccount(IDLE_ACCOUNT);
   });
 
   test.afterAll(async () => {
-    await setBankCredential(RUNNING_ACCOUNT, false);
-    await setBankCredential(IDLE_ACCOUNT, false);
+    await removeBankAccount(RUNNING_ACCOUNT);
+    await removeBankAccount(IDLE_ACCOUNT);
   });
 
-  // Demo Mode itself is per-page (localStorage), so it's seeded per-test
-  // here rather than alongside the beforeAll credential setup above.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -95,11 +50,7 @@ test.describe("Per-account scraping concurrency", () => {
       startedAccounts.push(body.account);
       const processId =
         body.account === RUNNING_ACCOUNT ? RUNNING_PROCESS_ID : nextProcessId++;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(processId),
-      });
+      await route.fulfill({ json: processId });
     });
 
     await page.route("**/api/scraping/status*", async (route) => {
@@ -113,11 +64,7 @@ test.describe("Per-account scraping concurrency", () => {
         polledId === String(RUNNING_PROCESS_ID)
           ? "waiting_for_2fa"
           : "in_progress";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status }),
-      });
+      await route.fulfill({ json: { status } });
     });
 
     // Hapoalim "Main Account" already synced successfully today: Scrape All
@@ -141,14 +88,11 @@ test.describe("Per-account scraping concurrency", () => {
 
     await navigateTo(page, "/data-sources");
 
-    const cardFor = (name: string) =>
-      page
-        .getByRole("heading", { name, exact: true })
-        .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+    const cardFor = (name: string) => sourceCard(page, name);
     const runningCard = cardFor(RUNNING_ACCOUNT);
     const idleCard = cardFor(IDLE_ACCOUNT);
     const playButton = (card: ReturnType<typeof cardFor>) =>
-      card.getByTitle(/Scrape This Source|שלוף מקור זה/);
+      card.getByTitle(/Sync this source|שלוף מקור זה/);
 
     await expect(runningCard).toBeVisible();
     await expect(idleCard).toBeVisible();
@@ -212,25 +156,15 @@ test.describe("Per-account scraping concurrency", () => {
     };
 
     await page.route("**/api/scraping/active", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify([ACTIVE]),
-      });
+      await route.fulfill({ json: [ACTIVE] });
     });
     await page.route("**/api/scraping/status*", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "waiting_for_2fa" }),
-      });
+      await route.fulfill({ json: { status: "waiting_for_2fa" } });
     });
 
     await navigateTo(page, "/data-sources");
 
-    const runningCard = page
-      .getByRole("heading", { name: RUNNING_ACCOUNT, exact: true })
-      .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+    const runningCard = sourceCard(page, RUNNING_ACCOUNT);
 
     // Never clicked Scrape in this browser — the card is live purely because
     // the backend said the scrape is still in flight.
@@ -246,17 +180,13 @@ test.describe("Per-account scraping concurrency", () => {
       timeout: 10_000,
     });
     // Still mid-scrape, so the card offers Abort rather than Scrape.
-    const abortButton = runningCard.getByTitle(/Abort Scraping|הפסק שליפה/);
+    const abortButton = runningCard.getByTitle(/Stop sync|הפסק שליפה/);
     await expect(abortButton).toBeVisible();
 
     // Aborting is the user's own choice, not a failure: the card must read
     // "Aborted" with its own badge, never "Failed".
     await page.route("**/api/scraping/abort", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "aborted" }),
-      });
+      await route.fulfill({ json: { status: "aborted" } });
     });
     await abortButton.click();
     await expect(runningCard.getByTestId("scrape-aborted-badge")).toBeVisible();
@@ -276,34 +206,26 @@ test.describe("Per-account scraping concurrency", () => {
       "login invalid_password: detected on https://bank.test/login; " +
       "page showing: Wrong password";
 
-    await setBankCredential(FAILED_ACCOUNT, true);
+    await addBankAccount(FAILED_ACCOUNT);
     try {
       await page.route("**/api/scraping/start", async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(FAILED_PROCESS_ID),
-        });
+        await route.fulfill({ json: FAILED_PROCESS_ID });
       });
       await page.route("**/api/scraping/status*", async (route) => {
         await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
+          json: {
             status: "failed",
             error_message: ERROR_MESSAGE,
             error_type: "INVALID_PASSWORD",
-          }),
+          },
         });
       });
 
       await navigateTo(page, "/data-sources");
 
-      const card = page
-        .getByRole("heading", { name: FAILED_ACCOUNT, exact: true })
-        .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+      const card = sourceCard(page, FAILED_ACCOUNT);
 
-      const scrapeButton = card.getByTitle(/Scrape This Source|שלוף מקור זה/);
+      const scrapeButton = card.getByTitle(/Sync this source|שלוף מקור זה/);
       await expect(scrapeButton).toBeVisible();
       await scrapeButton.click();
 
@@ -329,6 +251,16 @@ test.describe("Per-account scraping concurrency", () => {
       // …with the provider's raw text still available underneath.
       await expect(tooltip.getByText(ERROR_MESSAGE)).toBeVisible();
 
+      // Readable in the light theme too: dark text on a light panel.
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+      const headline = tooltip.getByText(/rejected the saved login|דחה את פרטי ההתחברות/);
+      await expect(headline).toHaveCSS("color", "rgb(15, 23, 42)");
+      await expect(headline.locator("xpath=..")).toHaveCSS(
+        "background-color",
+        "rgb(255, 255, 255)",
+      );
+      await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+
       // Anchored inside the 12px icon, the panel used to shrink-wrap to one
       // word per line and poke out past the card and the viewport. It must be
       // a readable width and sit wholly on screen.
@@ -341,7 +273,7 @@ test.describe("Per-account scraping concurrency", () => {
       expect(box!.x + box!.width).toBeLessThanOrEqual(viewport!.width);
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
     } finally {
-      await setBankCredential(FAILED_ACCOUNT, false);
+      await removeBankAccount(FAILED_ACCOUNT);
     }
   });
 
@@ -357,18 +289,10 @@ test.describe("Per-account scraping concurrency", () => {
     await page.route("**/api/scraping/start", async (route) => {
       const body = route.request().postDataJSON() as { account: string };
       startedAccounts.push(body.account);
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(nextProcessId++),
-      });
+      await route.fulfill({ json: nextProcessId++ });
     });
     await page.route("**/api/scraping/status*", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "in_progress" }),
-      });
+      await route.fulfill({ json: { status: "in_progress" } });
     });
 
     await page.setViewportSize({ width: 375, height: 800 });
@@ -376,7 +300,7 @@ test.describe("Per-account scraping concurrency", () => {
 
     const scrapeButton = page.getByTestId("scrape-launch");
     const connectButton = page.getByRole("button", {
-      name: "Connect Account",
+      name: "Connect account",
       exact: true,
     });
     const periodSelect = page.locator("main select").first();
@@ -395,14 +319,11 @@ test.describe("Per-account scraping concurrency", () => {
       expect(box!.x + box!.width).toBeLessThanOrEqual(375);
     }
 
-    const cardFor = (name: string) =>
-      page
-        .getByRole("heading", { name, exact: true })
-        .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+    const cardFor = (name: string) => sourceCard(page, name);
 
     // Tick one source: the button stops offering "everything" and names the
     // count instead.
-    await expect(scrapeButton).toHaveText(/Scrape All|שלוף הכל/);
+    await expect(scrapeButton).toHaveText(/Sync all|שלוף הכל/);
     await cardFor(IDLE_ACCOUNT).getByTestId("select-source").check();
     await expect(page.getByTestId("selection-bar")).toContainText(
       /1 source selected|נבחר מקור אחד/,
@@ -418,7 +339,7 @@ test.describe("Per-account scraping concurrency", () => {
     // Clearing hands the button back its scrape-everything default.
     await page.getByTestId("selection-bar").getByRole("button").last().click();
     await expect(page.getByTestId("selection-bar")).toHaveCount(0);
-    await expect(scrapeButton).toHaveText(/Scrape All|שלוף הכל/);
+    await expect(scrapeButton).toHaveText(/Sync all|שלוף הכל/);
     await scrapeButton.click();
     await expect.poll(() => startedAccounts.length).toBeGreaterThan(2);
   });

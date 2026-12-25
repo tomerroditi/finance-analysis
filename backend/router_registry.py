@@ -20,36 +20,59 @@ class RouterMount(NamedTuple):
     optional : bool
         Skip the router when its module cannot be imported — keyring and
         Playwright are absent on the serverless deployment.
+    revalidates : bool
+        Answer an unchanged read with a 304
+        (:mod:`backend.middleware.revalidation`). Only for a router whose
+        every GET depends on nothing but the database, the date and the
+        caller's mode — not on the keyring, the clock, or a running scrape —
+        and is fit to sit in the browser's cache.
     """
 
     module: str
     prefix: str
     tag: str
     optional: bool = False
+    revalidates: bool = False
 
 
 # Mount order is route-matching order.
 ROUTERS: tuple[RouterMount, ...] = (
-    RouterMount("transactions", "/api/transactions", "Transactions"),
-    RouterMount("budget", "/api/budget", "Budget"),
+    RouterMount("transactions", "/api/transactions", "Transactions", revalidates=True),
+    RouterMount("budget", "/api/budget", "Budget", revalidates=True),
     RouterMount(
         "budget_month_overrides",
         "/api/budget-month-overrides",
         "Budget Month Overrides",
+        revalidates=True,
     ),
-    RouterMount("tagging", "/api/tagging", "Tagging"),
-    RouterMount("investments", "/api/investments", "Investments"),
-    RouterMount("liabilities", "/api/liabilities", "Liabilities"),
-    RouterMount("analytics", "/api/analytics", "Analytics"),
-    RouterMount("fire", "/api/fire", "Early Retirement"),
-    RouterMount("rates", "/api/rates", "Rates"),
+    RouterMount("tagging", "/api/tagging", "Tagging", revalidates=True),
+    RouterMount("investments", "/api/investments", "Investments", revalidates=True),
+    RouterMount("liabilities", "/api/liabilities", "Liabilities", revalidates=True),
+    RouterMount("analytics", "/api/analytics", "Analytics", revalidates=True),
+    RouterMount("fire", "/api/fire", "Early Retirement", revalidates=True),
+    RouterMount("rates", "/api/rates", "Rates", revalidates=True),
     RouterMount("backup", "/api/backups", "Backups"),
-    RouterMount("pending_refunds", "/api/pending-refunds", "Pending Refunds"),
-    RouterMount("tagging_rules", "/api/tagging-rules", "Tagging Rules"),
-    RouterMount("bank_balances", "/api/bank-balances", "Bank Balances"),
-    RouterMount("cash_balances", "/api/cash-balances", "Cash Balances"),
-    RouterMount("insurance_accounts", "/api/insurance-accounts", "Insurance Accounts"),
-    RouterMount("savings_goals", "/api/savings-goals", "Savings Goals"),
+    RouterMount(
+        "pending_refunds", "/api/pending-refunds", "Pending Refunds", revalidates=True
+    ),
+    RouterMount(
+        "tagging_rules", "/api/tagging-rules", "Tagging Rules", revalidates=True
+    ),
+    RouterMount(
+        "bank_balances", "/api/bank-balances", "Bank Balances", revalidates=True
+    ),
+    RouterMount(
+        "cash_balances", "/api/cash-balances", "Cash Balances", revalidates=True
+    ),
+    RouterMount(
+        "insurance_accounts",
+        "/api/insurance-accounts",
+        "Insurance Accounts",
+        revalidates=True,
+    ),
+    RouterMount(
+        "savings_goals", "/api/savings-goals", "Savings Goals", revalidates=True
+    ),
     RouterMount("onboarding", "/api/onboarding", "Onboarding"),
     RouterMount("version", "/api/version", "Version"),
     RouterMount("updates", "/api/updates", "Updates"),
@@ -65,6 +88,15 @@ ROUTERS: tuple[RouterMount, ...] = (
     # it owns.
     RouterMount("scraping_readonly", "/api/scraping", "Scraping"),
     RouterMount("scraping", "/api/scraping", "Scraping", optional=True),
+    RouterMount(
+        "sync_schedules", "/api/sync-schedules", "Sync Schedules", optional=True
+    ),
+    # pywebpush is absent on the serverless demo, which never scrapes.
+    RouterMount("notifications", "/api/notifications", "Notifications", optional=True),
+)
+
+REVALIDATED_PREFIXES = tuple(
+    f"{mount.prefix}/" for mount in ROUTERS if mount.revalidates
 )
 
 # Demo-mode toggling and DB reset helpers — never mounted in production

@@ -14,7 +14,6 @@ import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * finishes far too quickly for the pending state to be observable at all.
  */
 test.describe("Transactions row actions during a slow write", () => {
-  // Mutating spec: the refund mark writes to the shared demo DB.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -41,24 +40,31 @@ test.describe("Transactions row actions during a slow write", () => {
 
     await navigateTo(page, "/transactions");
 
-    const mark = page.getByRole("button", { name: "Mark as Pending Refund" });
+    const mark = page.getByRole("button", { name: "Mark as pending refund" });
     await expect(mark.first()).toBeVisible({ timeout: 45_000 });
-    expect(await mark.count()).toBeGreaterThan(1);
+    const count = await mark.count();
+    expect(count).toBeGreaterThan(1);
 
-    const first = mark.nth(0);
-    const second = mark.nth(1);
-    await first.click();
+    await mark.first().click();
 
-    // The row being written is held; every other row stays usable.
-    await expect(first).toBeDisabled();
-    await expect(second).toBeEnabled();
+    // The row being written shows its pending refund at once, so its button
+    // gives way to the badge; every other row stays usable.
+    await expect(mark).toHaveCount(count - 1);
+    await expect(mark.first()).toBeEnabled();
 
     // And a click on one of them actually reaches the backend rather than
     // landing on a dead button.
-    await second.click();
+    await mark.first().click();
     await expect.poll(() => posted).toBe(2);
+    await expect(mark).toHaveCount(count - 2);
 
+    const saved: boolean[] = [];
+    page.on("response", (res) => {
+      if (res.request().method() === "POST" && res.url().includes("/api/pending-refunds")) {
+        saved.push(res.ok());
+      }
+    });
     release();
-    await expect.poll(() => posted, { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => saved, { timeout: 15_000 }).toEqual([true, true]);
   });
 });

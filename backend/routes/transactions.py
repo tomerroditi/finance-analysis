@@ -7,14 +7,14 @@ Provides endpoints for transaction CRUD operations.
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.constants.providers import Services
 from backend.dependencies import get_database
 from backend.routes.schemas import ApiRequestModel, StatusResponse, TagWriteResponse
 from backend.services.transactions_service import TransactionsService
+from backend.utils.json_response import records_response
 
 router = APIRouter()
 
@@ -30,11 +30,17 @@ class TransactionCreate(ApiRequestModel):
     account_number: str | None = None
     category: str | None = None
     tag: str | None = None
+    note: str | None = None
     service: str  # 'cash' or 'manual_investments'
 
 
 class TransactionUpdate(ApiRequestModel):
-    """Partial update of a transaction; ``source`` selects the table."""
+    """Partial update of a transaction; ``source`` selects the table.
+
+    A field left out (or ``null``) is not touched. ``note`` is the user's own
+    one-line note on the transaction — at most 100 characters, and an empty
+    string clears it.
+    """
 
     date: str | None = None
     account_name: str | None = None
@@ -43,13 +49,29 @@ class TransactionUpdate(ApiRequestModel):
     category: str | None = None
     tag: str | None = None
     provider: str | None = None
+    note: str | None = None
     source: str
 
 
+class SplitTagUpdate(ApiRequestModel):
+    """Partial update of a split part's tagging.
+
+    A field left out (or ``null``) is not touched; an empty string clears it.
+    """
+
+    category: str | None = None
+    tag: str | None = None
+
+
 class BulkTagUpdate(ApiRequestModel):
-    """Request body for tagging/editing several transactions of one source."""
+    """Request body for tagging/editing several transactions of one source.
+
+    ``split_ids`` are parts of split transactions of the same source; only
+    their category and tag are written.
+    """
 
     transaction_ids: list[int]
+    split_ids: list[int] = Field(default_factory=list)
     source: str
     category: str | None = None
     tag: str | None = None
@@ -88,7 +110,7 @@ class UncategorizedCountResponse(BaseModel):
     count: int
 
 
-@router.get("/")
+@router.get("/", response_model=None)
 def get_transactions(
     service: str | None = Query(
         None, description="Filter by service: credit_card, bank, cash"
@@ -97,14 +119,17 @@ def get_transactions(
         False, description="Whether to include split parents"
     ),
     db: Session = Depends(get_database),
-) -> list[dict[str, Any]]:
-    """Get all transactions, optionally filtered by service."""
-    df = TransactionsService(db).get_merged_transactions(
-        service=service,
-        include_split_parents=include_split_parents,
-        exclude_services=[Services.INSURANCE.value],
+) -> Response:
+    """Get all transactions, optionally filtered by service.
+
+    Encoded straight from the frame (:func:`records_response`): the app's
+    largest payload skips the response-model validation pass a
+    ``list[dict]`` annotation would add, and the per-value NaN walk.
+    """
+    df = TransactionsService(db).get_transactions_list(
+        service=service, include_split_parents=include_split_parents
     )
-    return df.to_dict(orient="records")
+    return records_response(df)
 
 
 @router.post("/", response_model=StatusResponse)
@@ -125,7 +150,7 @@ def update_transaction(
     The set of editable fields depends on the transaction source: scraped
     transactions (bank, credit_card) allow only category/tag edits, while
     manual entries (cash, manual_investments) allow description and amount
-    edits as well.
+    edits as well. A note can be written on any of them.
 
     Parameters
     ----------
@@ -162,6 +187,20 @@ def delete_transaction(
     """Delete a transaction (only for manual entries)."""
     TransactionsService(db).delete_transaction(unique_id, source)
     return {"status": "success"}
+
+
+@router.put("/splits/{split_id}", response_model=TagWriteResponse)
+def update_split_part(
+    split_id: int, data: SplitTagUpdate, db: Session = Depends(get_database)
+) -> dict[str, Any]:
+    """Update the category and tag of one part of a split transaction."""
+    result = TransactionsService(db).update_split_tagging(
+        split_id, data.model_dump(exclude_none=True)
+    )
+    return {
+        "status": "success" if result["updated"] else "no_changes",
+        "refunds_retagged": result["refunds_retagged"],
+    }
 
 
 @router.post("/{unique_id}/split", response_model=StatusResponse)
@@ -204,6 +243,7 @@ def bulk_tag_transactions(
         data.account_name,
         data.date,
         data.amount,
+        data.split_ids,
     )
     return {"status": "success", "refunds_retagged": retagged}
 

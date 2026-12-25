@@ -256,6 +256,18 @@ class PensionAccount:
         )
         return recognised, entitling
 
+    def exemption_at(self, age: float) -> float:
+        """Monthly exemption on the entitling annuity, from the statutory age.
+
+        Taking severance tax-free shrinks it for good.
+        """
+        if age <= self.statutory_age:
+            return 0.0
+        exemption = israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION
+        if self.severance is not None:
+            exemption = max(exemption - self.severance.exemption_offset, 0.0)
+        return exemption
+
     def deductions_at(
         self, age: float, month_index: int | None = None, also_drawing: float = 0.0
     ) -> tuple[float, float]:
@@ -269,15 +281,7 @@ class PensionAccount:
         """
         recognised, entitling = self.income_at(age)
         recognised += also_drawing
-        exemption = (
-            israeli_tax.STATUTORY_AGE_MONTHLY_EXEMPTION
-            if age > self.statutory_age
-            else 0.0
-        )
-        if self.severance is not None:
-            # Taking severance exempt permanently shrinks the pension exemption.
-            exemption = max(exemption - self.severance.exemption_offset, 0.0)
-        tax = israeli_tax.monthly_income_tax(entitling, exemption)
+        tax = israeli_tax.monthly_income_tax(entitling, self.exemption_at(age))
         insurance = (
             0.0
             if age > self.statutory_age
@@ -287,11 +291,21 @@ class PensionAccount:
 
     def severance_tax_at(self, month_index: int | None) -> float:
         """Monthly tax on the spread portion of a severance redemption."""
-        if self.severance is None or self.severance_start_month is None:
+        return self.severance.monthly_tax if self._spreading(month_index) else 0.0
+
+    def severance_income_at(self, month_index: int) -> float:
+        """Taxable severance that counts as this month's income over the spread."""
+        if not self._spreading(month_index):
             return 0.0
-        if month_index is None:
-            return 0.0
+        return self.severance.taxable / self.severance.spread_months
+
+    def _spreading(self, month_index: int | None) -> bool:
+        """Whether a severance redemption is still being taxed in this month."""
+        if (
+            self.severance is None
+            or self.severance_start_month is None
+            or month_index is None
+        ):
+            return False
         elapsed = month_index - self.severance_start_month
-        if 0 <= elapsed < self.severance.spread_months:
-            return self.severance.monthly_tax
-        return 0.0
+        return 0 <= elapsed < self.severance.spread_months

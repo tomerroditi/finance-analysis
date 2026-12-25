@@ -26,6 +26,7 @@ function renderCard(bal: BankBalance | undefined) {
       lastScrapeDate="2026-10-10"
       balance={bal}
       scrapedToday
+      needsSync={false}
       selected={false}
       onToggleSelected={vi.fn()}
       tfaIsPending={false}
@@ -38,9 +39,11 @@ function renderCard(bal: BankBalance | undefined) {
       onStartScrape={vi.fn()}
       onAbortScrape={vi.fn()}
       onOpenBalanceModal={vi.fn()}
+      opening={null}
       onView={vi.fn()}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
+      onEditSchedule={vi.fn()}
     />,
   );
 }
@@ -93,6 +96,6 @@ describe("AccountCard bank balance", () => {
   it("keeps the manual entry button for a scraped balance", () => {
     renderCard(balance());
 
-    expect(screen.getByRole("button", { name: "Set Balance" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Set balance" })).toBeEnabled();
   });
 });

@@ -14,28 +14,12 @@ import { enableDemoMode, resetDemoData } from "./helpers";
  * setup CTA).
  */
 test.describe("Dashboard early-retirement card", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-  });
-
-  test.beforeEach(async ({ page }) => {
-    // Start from a clean (default) layout.
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
   });
 
   test("hidden by default, opt-in via Settings shows KPIs and projection chart", async ({
@@ -49,28 +33,25 @@ test.describe("Dashboard early-retirement card", () => {
     });
     await expect(page.locator('[data-card-id="retirement"]')).toHaveCount(0);
 
-    await page
-      .getByRole("button", { name: /^Settings$/ })
-      .first()
-      .click();
-    await page.getByRole("button", { name: /^Dashboard$/ }).click();
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // Early Retirement sits under Hidden cards, with no Beta pill (opt-in,
     // not experimental). Scope the lookup to the Hidden-cards section — the
-    // sidebar behind the popup carries the same "Early Retirement" label.
+    // sidebar carries the same "Early Retirement" label.
     await expect(page.getByText("Hidden cards", { exact: true })).toBeVisible();
     const hiddenSection = page
       .getByText("Hidden cards", { exact: true })
       .locator("xpath=..");
     const retirementRow = hiddenSection
-      .getByText("Early Retirement", { exact: true })
+      .getByText("Early retirement", { exact: true })
       .locator("xpath=..");
     await expect(retirementRow).toBeVisible();
     await expect(retirementRow.getByText(/^Beta$/i)).toHaveCount(0);
 
     // Opting in shows it on the dashboard.
     await retirementRow.getByRole("button", { name: /Show card/i }).click();
-    await page.keyboard.press("Escape");
+    await page.locator('aside a[href="/"]').click();
 
     const card = page.locator('[data-card-id="retirement"]');
     await expect(card).toBeVisible({ timeout: 30_000 });

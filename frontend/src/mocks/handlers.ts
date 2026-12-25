@@ -152,9 +152,11 @@ export const mockLiabilities = [
     id: 1,
     name: "Home Mortgage",
     lender: "Bank Hapoalim",
-    principal: 500000,
+    principal_amount: 500000,
     interest_rate: 3.5,
-    interest_rate_type: "fixed",
+    current_rate: 3.5,
+    loan_type: "fixed_unlinked",
+    amortization_method: "shpitzer",
     term_months: 240,
     start_date: "2024-01-01",
     category: "Liabilities",
@@ -164,8 +166,11 @@ export const mockLiabilities = [
     notes: null,
     remaining_balance: 480000,
     monthly_payment: 2900,
-    total_interest_cost: 196000,
+    total_interest: 196000,
+    total_paid: 78300,
     payments_made: 27,
+    last_payment_date: "2026-03-01",
+    fully_repaid: false,
     percent_paid: 4,
   },
 ];
@@ -321,6 +326,12 @@ export const mockFireProjection = {
   pension_income: [{ owner: "", age: 67, monthly: 6500 }],
 };
 
+const debtPoints = [
+  { date: "2026-01-01", balance: 485000 },
+  { date: "2026-02-01", balance: 482000 },
+  { date: "2026-03-01", balance: 480000 },
+];
+
 // ── Handlers ────────────────────────────────────────────────────────
 
 export const handlers = [
@@ -347,13 +358,13 @@ export const handlers = [
   http.post("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
-  http.delete("/api/tagging/tags/:category/:name", () =>
+  http.delete("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
   http.put("/api/tagging/categories/:name", () =>
     HttpResponse.json({ status: "ok" }),
   ),
-  http.put("/api/tagging/tags/:category/:name", () =>
+  http.put("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
   http.post("/api/tagging/tags/relocate", () =>
@@ -452,7 +463,18 @@ export const handlers = [
     const year = new Date().getFullYear();
     return HttpResponse.json({
       current_year: year,
-      years: [{ year, saved: 0, target: null, is_current: true, months: [] }],
+      years: [
+        {
+          year,
+          growth: 0,
+          put_aside: 0,
+          investment_growth: 0,
+          target: null,
+          is_current: true,
+        },
+      ],
+      in_goals: 0,
+      left_after_goals: 0,
       pace: null,
     });
   }),
@@ -472,7 +494,6 @@ export const handlers = [
       committed_remaining: 0,
       free_to_spend: 0,
       variable_per_day: 0,
-      projected: null,
       charges_due: [],
       projects_month_spent: 0,
       yearly_month_spent: 0,
@@ -648,6 +669,16 @@ export const handlers = [
   http.get("/api/liabilities/", () =>
     HttpResponse.json(mockLiabilities),
   ),
+  // Ahead of `/:id`, which would answer for them.
+  http.get("/api/liabilities/debt-over-time", () =>
+    HttpResponse.json({
+      series: [{ name: "Home Mortgage", points: debtPoints }],
+      total: debtPoints,
+    }),
+  ),
+  http.get("/api/liabilities/detect-transactions", () =>
+    HttpResponse.json({ has_receipt: false, receipt: null, payments: [] }),
+  ),
   http.get("/api/liabilities/:id", () =>
     HttpResponse.json(mockLiabilities[0]),
   ),
@@ -666,30 +697,53 @@ export const handlers = [
   http.post("/api/liabilities/:id/reopen", () =>
     HttpResponse.json({ status: "ok" }),
   ),
+  http.get("/api/rates/current", () =>
+    HttpResponse.json({ boi_rate: 3.25, prime: 4.75, as_of: "2026-09-01" }),
+  ),
   http.get("/api/liabilities/:id/analysis", () =>
     HttpResponse.json({
-      amortization_schedule: [],
-      payment_history: [],
-      actual_vs_expected: [],
-      total_interest_paid: 5000,
-      total_interest_remaining: 191000,
-      monthly_payment: 2900,
-      percent_paid: 4,
-      payments_made: 27,
+      schedule: [
+        {
+          payment_number: 1,
+          date: "2024-02-01",
+          payment: 2900,
+          principal_portion: 1442,
+          interest_portion: 1458,
+          remaining_balance: 498558,
+          annual_rate: 3.5,
+        },
+        {
+          payment_number: 2,
+          date: "2024-03-01",
+          payment: 2900,
+          principal_portion: 1446,
+          interest_portion: 1454,
+          remaining_balance: 497112,
+          annual_rate: 3.5,
+        },
+      ],
+      transactions: [],
+      actual_vs_expected: [
+        { date: "2024-02-01", expected_payment: 2900, actual_payment: 2900, difference: 0 },
+        { date: "2024-03-01", expected_payment: 2900, actual_payment: 0, difference: -2900 },
+      ],
+      recorded_payments: [],
+      missing_payments: [{ payment_number: 2, date: "2024-03-01", amount: 2900 }],
+      summary: {
+        total_receipts: 500000,
+        total_payments: 2900,
+        total_interest_cost: 2912,
+        interest_paid: 1458,
+        interest_remaining: 1454,
+        monthly_payment: 2900,
+        remaining_balance: 498558,
+        percent_paid: 0.6,
+        payments_made: 1,
+      },
     }),
   ),
   http.get("/api/liabilities/:id/transactions", () =>
     HttpResponse.json([]),
-  ),
-  http.get("/api/liabilities/debt-over-time", () =>
-    HttpResponse.json([
-      { month: "2026-01", liabilities: { "Home Mortgage": 485000 } },
-      { month: "2026-02", liabilities: { "Home Mortgage": 482000 } },
-      { month: "2026-03", liabilities: { "Home Mortgage": 480000 } },
-    ]),
-  ),
-  http.get("/api/liabilities/detect-transactions", () =>
-    HttpResponse.json({ receipt: null, payments: [] }),
   ),
 
   // ── Credentials API ──
@@ -707,10 +761,7 @@ export const handlers = [
     }),
   ),
   http.get("/api/credentials/fields/:provider", () =>
-    HttpResponse.json([
-      { name: "username", type: "text", label: "Username" },
-      { name: "password", type: "password", label: "Password" },
-    ]),
+    HttpResponse.json({ fields: ["username", "password"], optional: [] }),
   ),
   http.post("/api/credentials", () =>
     HttpResponse.json({ status: "ok" }),

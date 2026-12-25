@@ -3,17 +3,15 @@ import { render, screen } from "@testing-library/react";
 import { PolicyDetailsSection } from "./PolicyDetailsSection";
 
 describe("PolicyDetailsSection", () => {
-  it("shows a pension's forecasts, this year's figures, its agent and its loans", () => {
+  it("shows a pension's forecasts, its agent and its loans", () => {
     render(
       <PolicyDetailsSection
-        id="d"
         isPension
         details={{
           retirement_age: 67,
           monthly_pension_forecast: 29333,
           monthly_pension_forecast_no_deposits: 5307,
           forecast_yield_pct: 4.38,
-          ytd_profit: 12717,
           last_month_management_fee: 80.33,
           representative: {
             name: "Agency Ltd",
@@ -46,11 +44,37 @@ describe("PolicyDetailsSection", () => {
     expect(screen.getAllByTestId("policy-loan-row")).toHaveLength(1);
   });
 
-  it("says so when a Keren Hishtalmut has no agent and no loans", () => {
-    render(<PolicyDetailsSection id="d" isPension={false} details={{ balance_forecast: 652576 }} />);
+  it("shows a dash, not ₪0, for loan amounts nobody reported", () => {
+    render(
+      <PolicyDetailsSection
+        isPension={false}
+        details={{
+          loans: [
+            {
+              amount: 40000,
+              balance: null,
+              interest_pct: null,
+              monthly_payment: null,
+              payments_months: null,
+              received: "2025-01-26",
+              ends: "2030-01-26",
+            },
+          ],
+        }}
+      />,
+    );
+
+    const row = screen.getByTestId("policy-loan-row");
+    expect(row.textContent).toContain("40,000");
+    expect(row.textContent?.match(/—/g)).toHaveLength(2);
+    expect(row.textContent).not.toMatch(/(^|[^\d,.])0\s*₪|₪\s*0(?!\d)/);
+  });
+
+  it("says so when a Keren Hishtalmut has no agent, and leaves loans out", () => {
+    render(<PolicyDetailsSection isPension={false} details={{ balance_forecast: 652576 }} />);
 
     expect(screen.getByText("Balance, deposits continue")).toBeTruthy();
     expect(screen.getByText("No agent holds power of attorney")).toBeTruthy();
-    expect(screen.getByText("No loans")).toBeTruthy();
+    expect(screen.queryByText("Loans against this policy")).toBeNull();
   });
 });

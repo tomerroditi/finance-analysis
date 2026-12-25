@@ -51,6 +51,10 @@ export function RecentTransactionDetails({ tx }: { tx: Transaction }) {
     });
   }
 
+  if (tx.note) {
+    rows.push({ label: t("transactions.note.label"), value: tx.note });
+  }
+
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 px-3 py-2 text-xs">
       {rows.map((row) => (

@@ -84,10 +84,17 @@ def run_startup_tasks() -> None:
         _migrate_credentials(db, config)
         run_pending_data_fixes(db)
 
+    from backend.services.sync_scheduler import start_sync_scheduler
+
+    start_sync_scheduler()
+
 
 async def run_shutdown_tasks() -> None:
-    """Stop the background scraper event loop."""
+    """Stop the automatic-sync scheduler and the background scraper event loop."""
     logger.info("Shutting down Finance Analysis API...")
     from backend.services.scraping_service import shutdown_scraper_loop
+    from backend.services.sync_scheduler import stop_sync_scheduler
+
+    stop_sync_scheduler()
 
     await shutdown_scraper_loop()

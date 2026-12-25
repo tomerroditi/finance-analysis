@@ -63,7 +63,7 @@ def migrate_cash_balances(
     return service.migrate_from_transactions()
 
 
-@router.delete("/{account_name}")
+@router.delete("/{account_name:path}")
 def delete_cash_balance(
     account_name: str,
     db: Session = Depends(get_database),

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { applyDecisions } from "./recurringOptimistic";
 import type { RecurringItem, RecurringSummary } from "../../services/api";
+import { makeRecurringItem } from "../../mocks/fixtures";
 
 /**
  * The card shows a verdict from this arithmetic before the server confirms
@@ -9,28 +10,8 @@ import type { RecurringItem, RecurringSummary } from "../../services/api";
  * have answered.
  */
 
-function item(overrides: Partial<RecurringItem> = {}): RecurringItem {
-  return {
-    label: "NETFLIX.COM",
-    normalized: "netflix",
-    amount: 45,
-    last_amount: 45,
-    cadence: "monthly",
-    period_days: 30,
-    monthly_equivalent: 45,
-    occurrences: 6,
-    category: "Entertainment",
-    first_date: "2026-03-01",
-    last_date: "2026-09-01",
-    next_expected_date: "2026-10-01",
-    status: "active",
-    price_change: 0,
-    confirmation: "pending",
-    confidence: 0.9,
-    amount_kind: "fixed",
-    ...overrides,
-  };
-}
+const item = (overrides: Partial<RecurringItem> = {}) =>
+  makeRecurringItem({ normalized: "netflix", ...overrides });
 
 function summary(
   items: RecurringItem[],

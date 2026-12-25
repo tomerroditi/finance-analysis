@@ -2,10 +2,6 @@ import { test, expect } from "@playwright/test";
 import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 test.describe("Bar chart hover shows the tooltip without the cursor rectangle", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -32,7 +28,7 @@ test.describe("Bar chart hover shows the tooltip without the cursor rectangle", 
 
     // The default "All" view is a LineChart; the per-series views draw the
     // monthly-change bars this guard is about.
-    await card.getByRole("button", { name: /^Net Worth$/ }).click();
+    await card.getByRole("button", { name: /^Net worth$/ }).click();
 
     const bar = card.locator(".recharts-bar-rectangle, .recharts-rectangle").first();
     await expect(bar).toBeVisible({ timeout: 10_000 });

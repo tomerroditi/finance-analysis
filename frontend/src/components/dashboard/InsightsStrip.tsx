@@ -7,6 +7,7 @@ import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useDashboardLayout, type DashboardCardId } from "../../hooks/useDashboardLayout";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { usePendingRows } from "../../hooks/usePendingRows";
+import type { RefreshPlan } from "../../queryInvalidation";
 
 const SEVERITY_STYLES: Record<Insight["severity"], { box: string; icon: typeof Info }> = {
   warning: { box: "bg-amber-500/10 border-amber-500/25 text-amber-300", icon: AlertTriangle },
@@ -101,16 +102,13 @@ export function InsightsStrip() {
       const res = await analyticsApi.getInsights();
       return res.data;
     },
-    // This is the one card whose contents the user edits, by dismissing. The
-    // persisted IndexedDB snapshot hydrates instantly on reload and would
-    // otherwise count as fresh for the global five minutes — long enough to
-    // show a card the user has already waved away, because the snapshot is
-    // throttled and can predate the dismissal. Revalidate on every mount.
-    staleTime: 0,
   });
 
-  const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: qk.analytics.insights() });
+  // A dismissal (or its undo) changes which cards the strip holds and
+  // nothing else: the mutation cache refreshes the strip alone after it —
+  // the refetch still matters, since a freed slot goes to the runner-up the
+  // backend was holding back.
+  const refresh: RefreshPlan = { only: [qk.analytics.insights()] };
 
   // Per card: dismissing one must not disable the dismiss button on every
   // other card while the write is out. See `usePendingRows`.
@@ -131,23 +129,22 @@ export function InsightsStrip() {
       queryClient.setQueryData<Insight[]>(qk.analytics.insights(), (old) =>
         (old ?? []).filter((insight) => insight.key !== key),
       );
-      return { previous, dismissed: index >= 0 ? { insight: list[index], index } : null };
+      return {
+        refresh,
+        restore: () => {
+          if (previous) queryClient.setQueryData(qk.analytics.insights(), previous);
+        },
+        dismissed: index >= 0 ? { insight: list[index], index } : null,
+      };
     },
-    onError: (_error, _key, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(qk.analytics.insights(), context.previous);
-      }
-    },
+    onError: (_error, _key, context) => context?.restore(),
     // Offered only once the write has landed: an undo sent while the dismissal
     // is still in flight could reach the server first and be overwritten by it.
     onSuccess: (_res, _key, context) => {
       const dismissed = context?.dismissed;
       if (dismissed) setUndoStack((stack) => [...stack, dismissed]);
     },
-    onSettled: (_data, _error, key) => {
-      dismissing.end(key);
-      refresh();
-    },
+    onSettled: (_data, _error, key) => dismissing.end(key),
   });
 
   const restore = useMutation({
@@ -166,14 +163,17 @@ export function InsightsStrip() {
         next.splice(Math.min(entry.index, next.length), 0, entry.insight);
         return next;
       });
+      return {
+        refresh,
+        restore: () => {
+          queryClient.setQueryData<Insight[]>(qk.analytics.insights(), (old) =>
+            (old ?? []).filter((insight) => insight.key !== entry.insight.key),
+          );
+          setUndoStack((stack) => [...stack, entry]);
+        },
+      };
     },
-    onError: (_error, entry) => {
-      queryClient.setQueryData<Insight[]>(qk.analytics.insights(), (old) =>
-        (old ?? []).filter((insight) => insight.key !== entry.insight.key),
-      );
-      setUndoStack((stack) => [...stack, entry]);
-    },
-    onSettled: () => refresh(),
+    onError: (_error, _entry, context) => context?.restore(),
   });
 
   const visible = (data ?? [])
@@ -192,13 +192,16 @@ export function InsightsStrip() {
     <div>
       <div className="flex items-center gap-2 mb-2 text-[var(--text-muted)]">
         <Lightbulb size={14} />
-        <p className="text-xs font-bold uppercase tracking-wider">{t("dashboard.insights.title")}</p>
+        <p className="type-card-title text-[var(--text)]">{t("dashboard.insights.title")}</p>
         {!!lastDismissed && (
           <button
             type="button"
             data-testid="insight-undo"
             onClick={() => restore.mutate(lastDismissed)}
-            className="ms-auto flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+            // A dismissal joins the stack only once it is saved; until then
+            // this would bring back the card dismissed before it.
+            disabled={dismiss.isPending}
+            className="type-label ms-auto flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors disabled:opacity-50"
           >
             <Undo2 size={12} />
             {t("dashboard.insights.undo")}
@@ -217,7 +220,7 @@ export function InsightsStrip() {
               className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 ${style.box}`}
             >
               <Icon size={16} className="shrink-0 mt-0.5" />
-              <p className="text-xs md:text-sm leading-snug text-[var(--text-primary)]" dir="auto">
+              <p className="text-sm leading-snug text-[var(--text)]" dir="auto">
                 {text}
               </p>
               <button
@@ -227,7 +230,7 @@ export function InsightsStrip() {
                 data-testid="insight-dismiss"
                 onClick={() => dismiss.mutate(insight.key)}
                 disabled={dismissing.isPending(insight.key)}
-                className="ms-auto shrink-0 -me-1 -mt-0.5 p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-light)] transition-colors"
+                className="ms-auto shrink-0 -me-1 -mt-0.5 p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-light)] transition-colors"
               >
                 <X size={14} />
               </button>

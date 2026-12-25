@@ -1,13 +1,15 @@
 """Pending refunds repository with SQLAlchemy ORM."""
 
+from collections.abc import Collection
+
 import pandas as pd
 from sqlalchemy import ColumnElement, Select, delete, select, update
 from sqlalchemy.orm import Session
 
 from backend.models.pending_refund import (
     PendingRefund,
+    RefundLeftoverDismissal,
     RefundLink,
-    RefundSourceNote,
 )
 from backend.repositories._sql import chunked
 
@@ -77,14 +79,17 @@ class PendingRefundsRepository:
         self.db.refresh(pending)
         return pending
 
-    def get_all_pending_refunds(self, status: str | None = None) -> pd.DataFrame:
+    def get_all_pending_refunds(
+        self, status: str | Collection[str] | None = None
+    ) -> pd.DataFrame:
         """
         Get all pending refunds, optionally filtered by status.
 
         Parameters
         ----------
-        status : str, optional
-            Filter by status ('pending', 'partial', 'resolved', or 'closed').
+        status : str or collection of str, optional
+            Filter by status ('pending', 'partial', 'resolved', or 'closed'),
+            or by any of several.
 
         Returns
         -------
@@ -93,7 +98,8 @@ class PendingRefundsRepository:
         """
         stmt = select(PendingRefund)
         if status:
-            stmt = stmt.where(PendingRefund.status == status)
+            wanted = [status] if isinstance(status, str) else list(status)
+            stmt = stmt.where(PendingRefund.status.in_(wanted))
         return pd.read_sql(stmt, self.db.bind)
 
     def get_by_id(self, pending_id: int) -> PendingRefund | None:
@@ -252,84 +258,31 @@ class PendingRefundsRepository:
             pending.notes = notes or None
             self.db.commit()
 
-    def get_source_note(
-        self, refund_source: str, refund_transaction_id: int
-    ) -> RefundSourceNote | None:
+    def get_leftover_dismissals(self) -> set[tuple[str, int]]:
         """
-        Get the note record for a refund source transaction.
-
-        Parameters
-        ----------
-        refund_source : str
-            Canonical table where the transaction lives.
-        refund_transaction_id : int
-            unique_id of the transaction.
+        Get every refund source whose unlinked remainder was dismissed.
 
         Returns
         -------
-        RefundSourceNote or None
-            The note record if one exists.
+        set[tuple[str, int]]
+            ``(refund_source, refund_transaction_id)`` of each dismissal.
         """
-        stmt = (
-            select(RefundSourceNote)
-            .where(RefundSourceNote.refund_source == refund_source)
-            .where(RefundSourceNote.refund_transaction_id == refund_transaction_id)
-            .order_by(RefundSourceNote.id.asc())
-        )
-        # Lowest id wins rather than raising — see the note in
-        # BudgetMonthOverrideRepository.get_for_source.
-        return self.db.execute(stmt).scalars().first()
-
-    def get_all_source_notes(self) -> pd.DataFrame:
-        """
-        Get every refund source note.
-
-        Returns
-        -------
-        pd.DataFrame
-            All source note records; empty when none exist.
-        """
-        return pd.read_sql(select(RefundSourceNote), self.db.bind)
-
-    def upsert_source_note(
-        self, refund_source: str, refund_transaction_id: int, note: str
-    ) -> RefundSourceNote:
-        """
-        Create or update the note for a refund source transaction.
-
-        Parameters
-        ----------
-        refund_source : str
-            Canonical table where the transaction lives.
-        refund_transaction_id : int
-            unique_id of the transaction.
-        note : str
-            The note text.
-
-        Returns
-        -------
-        RefundSourceNote
-            The created or updated record.
-        """
-        record = self.get_source_note(refund_source, refund_transaction_id)
-        if record:
-            record.note = note
-        else:
-            record = RefundSourceNote(
-                refund_source=refund_source,
-                refund_transaction_id=refund_transaction_id,
-                note=note,
+        rows = self.db.execute(
+            select(
+                RefundLeftoverDismissal.refund_source,
+                RefundLeftoverDismissal.refund_transaction_id,
             )
-            self.db.add(record)
-        self.db.commit()
-        self.db.refresh(record)
-        return record
+        ).all()
+        return {(source, int(txn_id)) for source, txn_id in rows}
 
-    def delete_source_note(
-        self, refund_source: str, refund_transaction_id: int
+    def set_leftover_dismissed(
+        self, refund_source: str, refund_transaction_id: int, dismissed: bool
     ) -> None:
         """
-        Delete the note for a refund source transaction, if present.
+        Record or withdraw the dismissal of a refund source's remainder.
+
+        Idempotent either way: dismissing twice keeps one row, and restoring
+        a remainder that was never dismissed does nothing.
 
         Parameters
         ----------
@@ -337,11 +290,32 @@ class PendingRefundsRepository:
             Canonical table where the transaction lives.
         refund_transaction_id : int
             unique_id of the transaction.
+        dismissed : bool
+            True to dismiss the remainder, False to offer it again.
         """
-        record = self.get_source_note(refund_source, refund_transaction_id)
-        if record:
-            self.db.delete(record)
-            self.db.commit()
+        existing = (
+            self.db.execute(
+                select(RefundLeftoverDismissal)
+                .where(RefundLeftoverDismissal.refund_source == refund_source)
+                .where(
+                    RefundLeftoverDismissal.refund_transaction_id
+                    == refund_transaction_id
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if dismissed and not existing:
+            self.db.add(
+                RefundLeftoverDismissal(
+                    refund_source=refund_source,
+                    refund_transaction_id=refund_transaction_id,
+                )
+            )
+        elif not dismissed:
+            for record in existing:
+                self.db.delete(record)
+        self.db.commit()
 
     def update_status(self, pending_id: int, status: str) -> None:
         """
@@ -381,13 +355,14 @@ class PendingRefundsRepository:
 
     def delete_for_transactions(
         self, source_tables: list[str], unique_ids: list[int]
-    ) -> None:
+    ) -> set[int]:
         """
         Purge every refund record tied to a deleted transaction.
 
         Removes pending refunds sourced from the transaction (plus their
-        links), links that used it as the refund source, and any note
-        attached to it. Left behind, these rows are silently re-adopted by
+        links), links that used it as the refund source, and any leftover
+        dismissal attached to it. Left behind, these rows are silently
+        re-adopted by
         the next transaction that reuses the rowid — ``unique_id`` is a
         per-table auto-increment and SQLite recycles ids.
 
@@ -399,10 +374,17 @@ class PendingRefundsRepository:
             store the service name rather than the table name.
         unique_ids : list[int]
             unique_ids of the deleted transactions.
+
+        Returns
+        -------
+        set[int]
+            Surviving pending refunds that lost a link, whose status no longer
+            reflects what came back.
         """
         if not unique_ids:
-            return
+            return set()
 
+        unfunded: set[int] = set()
         for chunk in chunked(unique_ids):
             self._purge_pending(
                 PendingRefund.source_type == "transaction",
@@ -411,19 +393,44 @@ class PendingRefundsRepository:
             )
 
             # A transaction may also have funded someone else's refund.
-            self.db.execute(
-                delete(RefundLink).where(
-                    RefundLink.refund_transaction_id.in_(chunk),
-                    RefundLink.refund_source.in_(source_tables),
-                )
+            funded = (
+                RefundLink.refund_transaction_id.in_(chunk),
+                RefundLink.refund_source.in_(source_tables),
             )
-            self.db.execute(
-                delete(RefundSourceNote).where(
-                    RefundSourceNote.refund_transaction_id.in_(chunk),
-                    RefundSourceNote.refund_source.in_(source_tables),
-                )
+            unfunded.update(
+                self.db.execute(
+                    select(RefundLink.pending_refund_id).where(*funded)
+                ).scalars()
             )
+            self.db.execute(delete(RefundLink).where(*funded))
+        self.delete_leftover_dismissals(source_tables, unique_ids, commit=False)
         self.db.commit()
+        return unfunded
+
+    def delete_leftover_dismissals(
+        self, source_tables: list[str], unique_ids: list[int], *, commit: bool = True
+    ) -> None:
+        """
+        Forget that the remainders of these transactions were dismissed.
+
+        Parameters
+        ----------
+        source_tables : list[str]
+            Every accepted spelling of the source table.
+        unique_ids : list[int]
+            unique_ids of the transactions.
+        commit : bool, optional
+            ``False`` leaves the deletes to the caller's own commit.
+        """
+        for chunk in chunked(unique_ids):
+            self.db.execute(
+                delete(RefundLeftoverDismissal).where(
+                    RefundLeftoverDismissal.refund_transaction_id.in_(chunk),
+                    RefundLeftoverDismissal.refund_source.in_(source_tables),
+                )
+            )
+        if commit:
+            self.db.commit()
 
     def delete_for_splits(self, split_ids: list[int]) -> None:
         """

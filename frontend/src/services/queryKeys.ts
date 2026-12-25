@@ -53,6 +53,9 @@ export const qkPrefix = {
   credentialsAccounts: ["credentials-accounts"] as const,
   providers: ["providers"] as const,
   fire: ["fire"] as const,
+  // PWA note: excluded from IndexedDB persistence (queryClient.ts) and from
+  // the SW cache — `next_run` moves with every sync, so a stale copy lies.
+  syncSchedules: ["sync-schedules"] as const,
 } as const;
 
 export function makeQueryKeys(demo: boolean) {
@@ -63,11 +66,9 @@ export function makeQueryKeys(demo: boolean) {
       uncategorizedCount: () => ["transactions", "uncategorized-count", demo] as const,
     },
     pendingRefunds: {
+      // Every status. The link modal's pick list (pending + partial) is a
+      // `select` over this entry, never a second fetch under its own key.
       all: () => ["pending-refunds", demo] as const,
-      // Only pending+partial items (the link modal's pick list) — must NOT
-      // share a cache entry with `all`, or opening the modal would overwrite
-      // the full list and drop resolved/closed items from the refunds view.
-      active: () => ["pending-refunds", "active", demo] as const,
       sources: () => ["pending-refunds", "sources", demo] as const,
       tagMismatches: () => ["pending-refunds", "tag-mismatches", demo] as const,
     },
@@ -88,8 +89,6 @@ export function makeQueryKeys(demo: boolean) {
       availableProjects: () => ["budget", "available-projects", demo] as const,
       alertsCurrent: (threshold: number) =>
         ["budget", "alerts", "current", threshold, demo] as const,
-      alertsMonth: (year: number, month: number, threshold: number) =>
-        ["budget", "alerts", year, month, threshold, demo] as const,
       monthOverrides: () => ["budget", "month-overrides", demo] as const,
       yearly: (year: number) => ["budget", "yearly", year, demo] as const,
       categoryConflicts: () => ["budget", "category-conflicts", demo] as const,
@@ -117,6 +116,7 @@ export function makeQueryKeys(demo: boolean) {
     },
     scraping: {
       lastScrapes: () => ["last-scrapes", demo] as const,
+      syncSchedules: () => ["sync-schedules", demo] as const,
     },
     backups: {
       list: () => ["backups", demo] as const,
@@ -149,8 +149,6 @@ export function makeQueryKeys(demo: boolean) {
     savingsGoals: {
       all: () => ["savings-goals", demo] as const,
       freeCash: () => ["savings-goals", "free-cash", demo] as const,
-      month: (year: number, month: number) =>
-        ["savings-goals", "month", year, month, demo] as const,
       timeline: (months: number) =>
         ["savings-goals", "timeline", months, demo] as const,
       yearly: () => ["savings-goals", "yearly", demo] as const,

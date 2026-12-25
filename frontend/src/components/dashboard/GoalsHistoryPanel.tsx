@@ -21,10 +21,11 @@ import {
   stackEnds,
   roundedStackShape,
 } from "../charts/stackedBarShape";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { ChartLegend } from "../charts/ChartLegend";
-import { formatMonthCompact, formatMonthYear } from "../../utils/dateFormatting";
+import { formatMonthCompact, formatMonthYear, parseMonthKey } from "../../utils/dateFormatting";
 import {
   AXIS_DEFAULTS,
   CHART_COLORS,
@@ -49,12 +50,6 @@ const HISTORY_RANGES = [6, 12, 0] as const;
 const PANEL_ID = "goals-history-panel";
 
 type HistoryRange = (typeof HISTORY_RANGES)[number];
-
-/** Parse a `YYYY-MM` key into a local-time Date (never UTC midnight). */
-function monthDate(month: string): Date {
-  const [year, index] = month.split("-").map(Number);
-  return new Date(year, index - 1, 1);
-}
 
 /**
  * The goals read month by month, under the current standings.
@@ -86,7 +81,7 @@ export function GoalsHistoryPanel() {
   const [isolated, setIsolated] = useState<string | null>(null);
   const [mode, setMode] = useState<HistoryMode>("monthly");
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.savingsGoals.timeline(range),
     queryFn: async () => (await savingsGoalsApi.getTimeline(range)).data,
     // Nothing outside this panel reads the timeline, so a card that is never
@@ -152,7 +147,7 @@ export function GoalsHistoryPanel() {
   const tooltip = (
     <ChartTooltip
       compact
-      labelFormatter={(m) => formatMonthYear(monthDate(String(m)))}
+      labelFormatter={(m) => formatMonthYear(parseMonthKey(String(m)))}
       filter={(entry) => entry.value !== 0}
     />
   );
@@ -160,7 +155,7 @@ export function GoalsHistoryPanel() {
 
   return (
     <div
-      className="mt-4 pt-4 border-t border-[var(--surface-light)]"
+      className="pt-4 border-t border-[var(--surface-light)]"
       data-testid="goals-history"
     >
       <div
@@ -171,7 +166,7 @@ export function GoalsHistoryPanel() {
           onClick={() => setOpen((isOpen) => !isOpen)}
           aria-expanded={open}
           aria-controls={PANEL_ID}
-          className="flex items-center gap-1 whitespace-nowrap text-xs md:text-sm font-bold hover:text-[var(--primary)] transition-colors"
+          className="flex items-center gap-1 whitespace-nowrap text-sm font-bold hover:text-[var(--primary-text)] transition-colors"
         >
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           {t("dashboard.goals.historyTitle")}
@@ -191,10 +186,10 @@ export function GoalsHistoryPanel() {
                   type="button"
                   onClick={() => setMode(option)}
                   aria-pressed={mode === option}
-                  className={`px-2 py-1 rounded-md text-[10px] md:text-xs font-bold transition-colors ${
+                  className={`px-2 py-1 rounded-md text-xs font-bold transition-colors ${
                     mode === option
-                      ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
+                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
                   }`}
                 >
                   {t(
@@ -214,10 +209,10 @@ export function GoalsHistoryPanel() {
                   // "All time" is only honest while there is more history than
                   // the widest fixed window.
                   disabled={option === 0 && !hasMoreHistory}
-                  className={`px-2 py-1 rounded-md text-[10px] md:text-xs font-bold transition-colors disabled:opacity-40 ${
+                  className={`px-2 py-1 rounded-md text-xs font-bold transition-colors disabled:opacity-40 ${
                     range === option
-                      ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
+                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
                   }`}
                 >
                   {option === 0
@@ -234,8 +229,10 @@ export function GoalsHistoryPanel() {
         <div id={PANEL_ID}>
           {isLoading ? (
             <Skeleton variant="chart" className="h-40" />
+          ) : isLoadingError ? (
+            <LoadError onRetry={refetch} size="inline" />
           ) : rows.length === 0 || keys.length === 0 ? (
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)] py-4 text-center">
+            <p className="text-xs text-[var(--text-muted)] py-4 text-center">
               {t("dashboard.goals.historyEmpty")}
             </p>
           ) : (
@@ -306,7 +303,6 @@ export function GoalsHistoryPanel() {
                     <Legend
                       content={
                         <ChartLegend
-                          fontSize={10}
                           hidden={hidden}
                           onToggle={toggleSeries}
                           onIsolate={isolateSeries}
@@ -356,7 +352,7 @@ export function GoalsHistoryPanel() {
             </div>
           )}
 
-          <p className="mt-2 text-[10px] text-[var(--text-muted)]">
+          <p className="mt-2 text-2xs text-[var(--text-muted)]">
             {t(
               mode === "cumulative"
                 ? "dashboard.goals.historyHintCumulative"

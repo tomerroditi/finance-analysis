@@ -21,6 +21,7 @@ from backend.services.budget import (
     MonthlyBudgetService,
     ProjectBudgetService,
     YearlyBudgetService,
+    ledger,
 )
 from backend.services.budget.rules import rule_error
 
@@ -459,6 +460,47 @@ class TestMonthlyBudgetService:
         assert len(analysis["rules"]) == 3  # Total Budget + Food + Other Expenses
         assert analysis["pending_refunds"]["items"] == []
         assert analysis["pending_refunds"]["total_expected"] == 0.0
+
+    def test_partly_returned_refunds_are_listed_beside_the_total(self, db_session):
+        """Verify every open refund is listed and the total is what they still owe."""
+        from backend.models.transaction import BankTransaction
+        from backend.services.pending_refunds_service import PendingRefundsService
+
+        def bank_row(name: str, amount: float) -> int:
+            """Store one bank transaction and return its unique_id."""
+            row = BankTransaction(
+                id=name, date="2024-01-10", amount=amount, description=name,
+                account_name="Main", provider="hapoalim", account_number="1",
+                source="bank_transactions", type="normal", status="completed",
+            )
+            db_session.add(row)
+            db_session.commit()
+            return row.unique_id
+
+        refunds = PendingRefundsService(db_session)
+        for name, returned in [("open", 0), ("partly", 300), ("back", 500), ("shut", 100)]:
+            pending = refunds.mark_as_pending_refund(
+                source_type="transaction", source_id=bank_row(name, -500.0),
+                source_table="banks", expected_amount=500.0,
+            )
+            if returned:
+                refunds.link_refund(
+                    pending_refund_id=pending["id"],
+                    refund_transaction_id=bank_row(f"{name}-money", float(returned)),
+                    refund_source="banks", amount=float(returned),
+                )
+            if name == "shut":
+                refunds.close_pending_refund(pending["id"])
+
+        section = MonthlyBudgetService(db_session).get_monthly_analysis(2024, 1)[
+            "pending_refunds"
+        ]
+
+        assert {r["description"]: r["remaining"] for r in section["items"]} == {
+            "open": 500.0,
+            "partly": 200.0,
+        }
+        assert section["total_expected"] == 700.0
 
     def test_delete_rules_by_month(self, db_session, seed_budget_rules):
         """Verify all rules for a month are deleted."""
@@ -1801,6 +1843,18 @@ class TestValidateMonthlyBudgetHierarchyAndCap:
         assert msg is not None
         assert ALL_TAGS in msg
 
+    def test_amounts_that_add_up_to_the_cap_fit_under_it(self, db_session):
+        """0.1 and 0.2 fill a cap of 0.3, though as floats they come to a hair more."""
+        service = BudgetService(db_session)
+        service.rules.create(
+            "monthly", TOTAL_BUDGET, 0.3, TOTAL_BUDGET, [ALL_TAGS], year=2024, month=8
+        )
+        service.rules.create("monthly", "A", 0.1, "Food", ["Groceries"], year=2024, month=8)
+
+        service.rules.create("monthly", "B", 0.2, "Transport", ["Gas"], year=2024, month=8)
+
+        assert len(service.get_all_rules()) == 3
+
     def test_monthly_all_tags_allowed_when_updating_self(self, db_session):
         """Verify ALL_TAGS rule can update itself without triggering the mixing check."""
         service = BudgetService(db_session)
@@ -1843,6 +1897,81 @@ class TestValidateMonthlyBudgetHierarchyAndCap:
             id_=food_id,
         )
         assert msg is None
+
+
+class TestMonthlyAnalysisTotalBudgetRows:
+    """The analysis response lists each pool row once, under its own rule."""
+
+    @staticmethod
+    def _rules(service: MonthlyBudgetService, *, with_food: bool = True) -> None:
+        """Insert a January 2024 Total Budget, and a Food rule unless told not to."""
+        service.rules.insert(
+            name=TOTAL_BUDGET, amount=10000.0, category=TOTAL_BUDGET,
+            tags=[ALL_TAGS], month=1, year=2024, kind="monthly",
+        )
+        if with_food:
+            service.rules.insert(
+                name="Food", amount=2000.0, category="Food",
+                tags=[ALL_TAGS], month=1, year=2024, kind="monthly",
+            )
+
+    def test_total_budget_data_is_empty_when_other_rules_list_the_pool(
+        self, db_session, seed_base_transactions, seed_untagged_transactions
+    ):
+        """Total Budget sends no rows; the other entries hold every pool row once."""
+        service = MonthlyBudgetService(db_session)
+        self._rules(service)
+        full = service.get_monthly_budget_view(2024, 1)
+        pool = {(r["source"], r["unique_id"]) for r in full[0]["data"]}
+
+        analysis = service.get_monthly_analysis(2024, 1)
+
+        total = next(e for e in analysis["rules"] if e["rule"][NAME] == TOTAL_BUDGET)
+        assert total["data"] == []
+        assert total["current_amount"] == full[0]["current_amount"]
+        listed = [
+            (r["source"], r["unique_id"])
+            for e in analysis["rules"]
+            if e is not total
+            for r in e["data"]
+        ]
+        assert len(listed) == len(set(listed))
+        assert set(listed) == pool
+
+    def test_total_only_month_keeps_its_rows(self, db_session, seed_untagged_transactions):
+        """With nothing else to list them, the Total Budget keeps the pool's rows."""
+        service = MonthlyBudgetService(db_session)
+        self._rules(service, with_food=False)
+
+        analysis = service.get_monthly_analysis(2024, 1)
+
+        assert len(analysis["rules"]) == 1
+        assert len(analysis["rules"][0]["data"]) == 3
+
+    def test_uncategorized_fields_count_the_pool_rows_without_a_category(
+        self, db_session, seed_base_transactions, seed_untagged_transactions
+    ):
+        """Count and gross absolute sum of the month's uncategorized pool rows."""
+        service = MonthlyBudgetService(db_session)
+        self._rules(service)
+        pool = service.get_monthly_budget_view(2024, 1)[0]["data"]
+        expected = [r for r in pool if pd.isna(r.get("category")) or not r.get("category")]
+
+        analysis = service.get_monthly_analysis(2024, 1)
+
+        assert analysis["uncategorized_count"] == len(expected) >= 3
+        assert analysis["uncategorized_amount"] == pytest.approx(
+            sum(abs(r["amount"]) for r in expected)
+        )
+
+    def test_uncategorized_fields_are_zero_without_a_total_budget(
+        self, db_session, seed_untagged_transactions
+    ):
+        """A month with no rules reports nothing uncategorized, as before."""
+        analysis = MonthlyBudgetService(db_session).get_monthly_analysis(2024, 1)
+
+        assert analysis["uncategorized_count"] == 0
+        assert analysis["uncategorized_amount"] == 0.0
 
 
 class TestGetMonthlyAnalysisAutoFill:
@@ -2821,6 +2950,75 @@ class TestMonthlyBudgetTrend:
             "limits": {},
         }
 
+    def test_a_renamed_total_budget_still_heads_the_month(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """The headline pair is the Total Budget rule's, whatever it is called."""
+        service = MonthlyBudgetService(db_session)
+        [before] = service.get_budget_trend(2024, 1, months=1)
+        rules = service.get_month_rules(2024, 1)
+        total_id = int(rules.loc[rules[CATEGORY] == TOTAL_BUDGET, ID].iloc[0])
+
+        service.update_rule(total_id, name="Everything")
+
+        [after] = service.get_budget_trend(2024, 1, months=1)
+        assert after["budget"] == before["budget"] > 0
+        assert after["actual"] == before["actual"]
+
+    def test_a_month_refunded_past_its_spending_spent_nothing(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """More money back than out plots as zero, not as that much spending."""
+        from backend.models.transaction import BankTransaction
+
+        db_session.add(
+            BankTransaction(
+                id="refund-past-spending",
+                date="2024-01-20",
+                provider="hapoalim",
+                account_name="Main Account",
+                description="Returned furniture",
+                amount=5000.0,
+                category="Food",
+                tag="Groceries",
+                source="bank_transactions",
+                type="normal",
+                status="completed",
+            )
+        )
+        db_session.commit()
+        service = MonthlyBudgetService(db_session)
+
+        [point] = service.get_budget_trend(2024, 1, months=1)
+
+        total = next(
+            item
+            for item in service.get_monthly_analysis(2024, 1)["rules"]
+            if item["rule"][CATEGORY] == TOTAL_BUDGET
+        )
+        assert total["current_amount"] < 0
+        assert point["actual"] == 0
+
+    def test_a_month_without_rules_reports_what_it_spent(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """A month with spending but no budget plots that spend against zero.
+
+        The month strip reaches back through the history this way rather than
+        starting at the first month anyone set a budget. The figure is the
+        month's monthly pool, the same rows a Total Budget would have claimed.
+        """
+        service = MonthlyBudgetService(db_session)
+
+        [point] = service.get_budget_trend(2024, 2, months=1)
+
+        pool = ledger.of_kind(service.get_claims(), *ledger.MONTHLY_POOL)
+        expected = ledger.spent(ledger.in_budget_month(pool, 2024, 2))
+        assert point["budget"] == 0
+        assert point["rules"] == {}
+        assert expected > 0
+        assert point["actual"] == pytest.approx(expected)
+
     def test_reports_the_limit_each_rule_carried_that_month(
         self, db_session, seed_budget_rules, seed_base_transactions
     ):
@@ -3153,3 +3351,75 @@ class TestBudgetRuleStoreKinds:
         with pytest.raises(ValidationException, match="positive"):
             service.create_project("Wedding", 0)
         assert service.rules.of_kind(PERIOD_PROJECT).empty
+
+
+class TestClaimsCache:
+    """The claim ledger is built once per write, not once per budget read.
+
+    A Budget page opens the month, its neighbours, the trend, the alerts and
+    the overview together, and each used to rebuild the ledger over the whole
+    history. A file-backed database is required: in-memory ones are never
+    cached (they have no file identity to version against).
+    """
+
+    @pytest.fixture
+    def file_session(self, tmp_path):
+        """A session on an empty, fully migrated database file."""
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from backend.models import Base
+        from backend.utils import data_cache
+
+        engine = create_engine(f"sqlite:///{tmp_path / 'claims.db'}")
+        Base.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        data_cache.clear()
+        try:
+            yield session
+        finally:
+            session.close()
+            engine.dispose()
+            data_cache.clear()
+
+    @staticmethod
+    def _counting(session, monkeypatch):
+        """Count ledger builds across every service on ``session``."""
+        calls: list[int] = []
+        original = BudgetService._compute_claims
+
+        def spy(self):
+            calls.append(1)
+            return original(self)
+
+        monkeypatch.setattr(BudgetService, "_compute_claims", spy)
+        return calls
+
+    def test_reads_share_one_build(self, file_session, monkeypatch):
+        """Separate services — separate requests — reuse the first build."""
+        calls = self._counting(file_session, monkeypatch)
+
+        BudgetService(file_session).get_claims()
+        MonthlyBudgetService(file_session).get_claims()
+
+        assert len(calls) == 1
+
+    def test_a_commit_rebuilds_it(self, file_session, monkeypatch):
+        """Any write may move a row between pools, so it discards the ledger."""
+        from sqlalchemy import text
+
+        calls = self._counting(file_session, monkeypatch)
+        BudgetService(file_session).get_claims()
+
+        file_session.execute(text("CREATE TABLE touched (id INTEGER)"))
+        file_session.commit()
+        BudgetService(file_session).get_claims()
+
+        assert len(calls) == 2
+
+    def test_callers_get_their_own_copy(self, file_session):
+        """A caller changing its frame must not change what the next one reads."""
+        first = BudgetService(file_session).get_claims()
+        first["scribble"] = 1
+
+        assert "scribble" not in BudgetService(file_session).get_claims().columns

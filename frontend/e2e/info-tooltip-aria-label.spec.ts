@@ -18,19 +18,8 @@ import { enableDemoMode, navigateTo } from "./helpers";
  * he.json common.moreInfo = "מידע נוסף"
  */
 test.describe("InfoTooltip aria-label i18n", () => {
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll. enableDemoMode's demo/prepare call is idempotent, so this
-  // is still cheap and order-independent when sharded alongside mutating
-  // specs.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-  });
-
-  test.afterEach(async ({ page }) => {
-    if (page.url().startsWith("http")) {
-      await page.evaluate(() => localStorage.setItem("language", "en"));
-    }
   });
 
   test("info button localizes the accessible name to Hebrew", async ({

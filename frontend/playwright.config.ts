@@ -15,46 +15,23 @@ import { defineConfig, devices } from "@playwright/test";
  *
  * ## Projects & parallelism
  *
- * Demo Mode is declared per request via the `X-FAD-Demo` header — the
- * backend branches on it per-client rather than on a shared toggle, and the
- * browser's copy of the flag lives in localStorage under `fad_demo_mode`
- * (see `helpers.ts`). What remains process-global is the demo DATABASE FILE
- * itself: every client that sends the header reads and writes the same
- * on-disk demo DB. That's why the suite still needs `demo-setup` to warm
- * that file once and `demo-teardown` to reset it, and why two concurrent
- * demo clients still share one demo database — isolation is between demo
- * and real traffic, not between one demo client and another. The suite is
- * split into two phases sequenced by a shared setup project:
+ * Demo Mode is per browser, but the demo DATABASE FILE is shared by every
+ * client of a backend, so the suite is split by who writes to it:
  *
- *   demo-setup ─▶ read-only (parallel) ─▶ mutating (serial) ─▶ demo-teardown
+ *   demo-setup ─▶ read-only + mutating ─▶ demo-teardown
  *
- * - `demo-setup` builds the demo database file once, before `read-only` fans
- *   out, so several workers can't race to create it on their first spec.
- * - `read-only` holds specs that perform ZERO backend writes. They share the
- *   one demo snapshot safely, so they fan out across workers (`fullyParallel`).
- * - `mutating` holds everything else, and stays serial (`--workers=1`).
- *   Each mutating spec calls `resetDemoData()` in its own `beforeAll` to get
- *   pristine data for the file. That reset is load-bearing: Demo Mode is
- *   per-client, but the demo DATABASE is still process-global, so without it
- *   one file's writes leak into the next file's assertions. It replaces the
- *   old beforeAll(enable)/afterAll(disable) pair, which rebuilt the DB only
- *   as a side effect of the flag flipping — there is no such flag any more.
- *   A rebuild is ~22 ms, so per-file isolation costs well under a second
- *   across the whole project.
+ * - `demo-setup` builds the demo database file once.
+ * - `read-only` holds specs that perform ZERO backend writes, so they may fan
+ *   out across workers.
+ * - `mutating` holds everything else and must stay serial. Each of its specs
+ *   calls `resetDemoData()` in its own `beforeAll`; nothing else rebuilds the
+ *   database between files.
+ * - `demo-teardown` rebuilds it for the next run.
  *
- * `npm run test:e2e` is a bare `playwright test`: everything runs serially
- * (global `workers: 1`) and is always safe. read-only and mutating are both
- * plain, shardable projects (CI runs `playwright test --shard=X/4`); each spec
- * self-heals demo mode in its own beforeAll, so they can run in any order or
- * interleave within a shard without a spec's teardown pulling demo out from
- * under another.
- *
- * `npm run test:e2e:parallel` fans `read-only` across workers, then runs
- * `mutating` serially. This ONLY helps when the backend can sustain the
- * concurrency; on a single shared uvicorn+SQLite backend (e.g. the web sandbox)
- * even 2 workers saturate the serialized query path and the heavy cold-cache
- * dashboards time out — measured slower than serial. Real parallel speedup
- * needs per-worker isolated backends. See `.claude/rules/testing.md`.
+ * `npm run test:e2e` runs everything serially. `npm run test:e2e:parallel`
+ * fans `read-only` out first, which only helps on a machine with spare cores;
+ * `npm run test:e2e:isolated` gives each shard its own servers and database,
+ * and is the fast option. See `.claude/rules/testing.md`.
  */
 
 /**
@@ -71,12 +48,12 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const READ_ONLY_SPECS = [
   "**/demo-sandbox-notice.spec.ts",
-  "**/budget-net-refund.spec.ts",
   "**/categories.spec.ts",
   "**/dashboard-block-sizes.spec.ts",
   "**/dashboard-insights-strip.spec.ts",
   "**/dashboard-lazy-cards.spec.ts",
   "**/dashboard-mobile-kpis.spec.ts",
+  "**/command-palette.spec.ts",
   "**/data-flow.spec.ts",
   "**/flows/demo-mode-isolation.spec.ts",
   "**/income-expenses-touch.spec.ts",
@@ -89,6 +66,8 @@ const READ_ONLY_SPECS = [
   "**/route-prefetch.spec.ts",
   "**/rtl-chevrons.spec.ts",
   "**/rtl-logical-insets.spec.ts",
+  "**/loading-states.spec.ts",
+  "**/scroll-to-top.spec.ts",
 ];
 
 const chromiumUse = {
@@ -104,14 +83,12 @@ const chromiumUse = {
 
 export default defineConfig({
   testDir: "./e2e",
-  // Always reset demo mode after a run — interrupted runs otherwise leave a
-  // long-lived dev backend stuck serving demo data (see global-teardown.ts).
   globalTeardown: "./e2e/global-teardown.ts",
-  fullyParallel: false, // serial by default — demo mode is shared state
+  fullyParallel: false, // serial by default — the demo database is shared
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   // Serial by default so a bare `playwright test` (or a single-spec dev run)
-  // is always safe against the shared Demo Mode DB. The `test:e2e` npm script
+  // is always safe against the shared demo database. `test:e2e:parallel`
   // overrides `--workers` per phase (parallel read-only, serial mutating).
   workers: 1,
   reporter: "html",
@@ -166,7 +143,7 @@ export default defineConfig({
       // dependency would turn it into a non-shardable setup project that
       // re-runs in full in every CI shard (Playwright never shards
       // dependencies). Instead, read-only and mutating are both plain,
-      // shardable projects; each spec self-heals demo mode in its own
+      // shardable projects; each writing spec resets the demo data in its own
       // beforeAll, so they can interleave within a shard safely.
       dependencies: ["demo-setup"],
       fullyParallel: false,

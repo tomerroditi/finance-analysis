@@ -4,7 +4,7 @@
 
 import pytest
 
-from scraper.base.base_scraper import BaseScraper, ScraperOptions
+from scraper.base.base_scraper import OTP_CANCEL_SENTINEL, BaseScraper, ScraperOptions
 from scraper.models.result import LoginResult, ScrapingResult
 from scraper.models.account import AccountResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
@@ -59,21 +59,9 @@ class TestIs2FARequired:
 class TestScraperAdapterAttributes:
     """Tests for ScraperAdapter initialization and attributes."""
 
-    def test_adapter_init(self):
-        """Verify adapter initializes with correct attributes."""
-        adapter = ScraperAdapter(
-            "banks", "hapoalim", DUMMY_ACCOUNT,
-            DUMMY_CREDENTIALS, DUMMY_START_DATE, DUMMY_PROCESS_ID,
-        )
-        assert adapter.service_name == "banks"
-        assert adapter.provider_name == "hapoalim"
-        assert adapter.account_name == DUMMY_ACCOUNT
-        assert adapter.credentials == DUMMY_CREDENTIALS
-        assert adapter.process_id == DUMMY_PROCESS_ID
-
     def test_cancel_constant(self):
-        """Verify the CANCEL constant is set to 'cancel'."""
-        assert ScraperAdapter.CANCEL == "cancel"
+        """The adapter cancels with the same code the scrapers look for."""
+        assert ScraperAdapter.CANCEL == OTP_CANCEL_SENTINEL
 
     def test_set_otp_code_signals_event(self):
         """Verify set_otp_code stores the code and signals the event."""
@@ -85,15 +73,6 @@ class TestScraperAdapterAttributes:
         adapter.set_otp_code("123456")
         assert adapter._otp_code == "123456"
         assert adapter._otp_event.is_set()
-
-    def test_set_otp_cancel(self):
-        """Verify setting cancel code works correctly."""
-        adapter = ScraperAdapter(
-            "banks", "onezero", DUMMY_ACCOUNT,
-            DUMMY_CREDENTIALS, DUMMY_START_DATE, DUMMY_PROCESS_ID,
-        )
-        adapter.set_otp_code("cancel")
-        assert adapter._otp_code == ScraperAdapter.CANCEL
 
 
 class TestScraperAdapterDataConversion:

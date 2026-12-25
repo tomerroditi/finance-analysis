@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoAndWait } from "./_helpers";
-import { API_BASE, disableDemoMode, enableDemoMode, resetDemoData } from "../helpers";
+import { API_BASE, disableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Verifies Demo Mode actually swaps the database underneath the UI.
@@ -22,10 +21,6 @@ import { API_BASE, disableDemoMode, enableDemoMode, resetDemoData } from "../hel
  * must stay OUT of `READ_ONLY_SPECS` in `playwright.config.ts`.
  */
 test.describe("Demo Mode toggle flow", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -43,16 +38,10 @@ test.describe("Demo Mode toggle flow", () => {
     const before = await request.get(`${API_BASE}/testing/demo_mode_status`);
     expect((await before.json()).demo_mode).toBe(false);
 
-    await gotoAndWait(page, "/data-sources");
+    await navigateTo(page, "/data-sources");
 
-    // Two settings buttons exist (sidebar + mobile top bar); click the one
-    // visible at the current viewport.
-    const openSettings = () =>
-      page
-        .locator("button:has(svg.lucide-settings)")
-        .filter({ visible: true })
-        .first()
-        .click();
+    // Settings is a page of the Setup section.
+    const openSettings = () => page.locator('aside a[href="/settings"]').click();
 
     await openSettings();
 
@@ -64,26 +53,12 @@ test.describe("Demo Mode toggle flow", () => {
       ).toHaveCount(0);
     });
 
-    // Toggle Demo Mode ON via the UI.
-    const toggleRow = page.getByText(/^Demo Mode$/);
-    await toggleRow.waitFor();
-    await toggleRow.click();
-    await page.keyboard.press("Escape");
-
-    // The click set localStorage to "1" at runtime, but the `page` still
-    // carries the init script `beforeEach` registered to force it back to
-    // "0" on every navigation (that's how it seeded the OFF start state
-    // above) — a plain `page.reload()` would silently re-arm it and undo
-    // the toggle. Re-registering via `enableDemoMode` adds a second init
-    // script that runs after the first on the same navigation, so it wins
-    // and the reload actually reloads into Demo Mode.
-    await enableDemoMode(page);
-
-    // The DemoModeContext resets queries on toggle — give it time, then
-    // reload to ensure the data sources list reflects the seeded accounts.
-    await page.waitForTimeout(1500);
-    await page.reload();
-    await page.waitForLoadState("domcontentloaded");
+    // Toggle Demo Mode ON via the UI. No reload afterwards: `beforeEach`'s init
+    // script would switch it back off, and the app must not need one.
+    await page.getByText(/^Demo Mode$/).click();
+    await expect(page.getByRole("switch", { name: "Demo Mode" })).toBeChecked();
+    await page.locator('aside a[href="/data-sources"]').click();
+    await expect(page.getByTestId("select-source").first()).toBeVisible();
 
     // Demo ON: the empty-state is gone (real demo accounts seeded).
     await expect(
@@ -105,8 +80,7 @@ test.describe("Demo Mode toggle flow", () => {
     expect(status.demo_mode).toBe(true);
 
     await test.step("resetting demo data confirms, POSTs /demo/reset, and the UI recovers", async () => {
-      // Reopen Settings — the earlier Escape closed it, and DemoModeContext's
-      // query reset + the reload above would have unmounted it anyway.
+      // Back to Settings, where the reset control now shows.
       await openSettings();
 
       const resetButton = page.getByRole("button", { name: "Reset demo data" });
@@ -149,11 +123,13 @@ test.describe("Demo Mode toggle flow", () => {
         .filter({ hasText: "Demo data reset successfully" });
       await expect(successToast).toBeVisible();
       await expect(confirmDialog).toBeHidden();
+      await expect(resetButton).toBeVisible();
+      await expect(resetButton).toBeEnabled();
+      await page.locator('aside a[href="/data-sources"]').click();
+      await expect(page.getByRole("heading", { level: 3 }).first()).toBeVisible();
       await expect(
         page.getByRole("heading", { name: /no accounts connected/i }),
       ).toBeHidden();
-      await expect(resetButton).toBeVisible();
-      await expect(resetButton).toBeEnabled();
     });
   });
 });

@@ -26,13 +26,15 @@ test.describe("Investment Analysis KPI overflow", () => {
       .getByRole("button", { name: /analysis|ניתוח/i })
       .first()
       .click();
-    const kpis = page.getByTestId("analysis-kpi");
+    // The portfolio row behind the dialog is built from the same card.
+    const dialog = page.getByRole("dialog");
+    const kpis = dialog.getByTestId("investment-kpi");
     await expect(kpis.first()).toBeVisible({ timeout: 30_000 });
     await expect(kpis).toHaveCount(4);
     // The value is rendered from the analysis query, so the row can be
     // visible while still showing nothing to measure.
     await expect(
-      page.getByTestId("analysis-kpi-value").first(),
+      dialog.getByTestId("investment-kpi-value").first(),
     ).not.toBeEmpty();
     return kpis;
   }
@@ -51,7 +53,7 @@ test.describe("Investment Analysis KPI overflow", () => {
     const count = await kpis.count();
     for (let i = 0; i < count; i++) {
       const card = kpis.nth(i);
-      const value = card.getByTestId("analysis-kpi-value");
+      const value = card.getByTestId("investment-kpi-value");
 
       // The amount is laid out beside the icon tile, so its box already stops
       // short of it — what spilled under the icon was the *text*, which
@@ -68,7 +70,7 @@ test.describe("Investment Analysis KPI overflow", () => {
       const cardBox = (await card.boundingBox())!;
       const valueBox = (await value.boundingBox())!;
       const iconBox = (await card
-        .getByTestId("analysis-kpi-icon")
+        .getByTestId("investment-kpi-icon")
         .boundingBox())!;
       const gap = Math.max(
         iconBox.x - (valueBox.x + valueBox.width),

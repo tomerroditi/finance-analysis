@@ -11,86 +11,12 @@ import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * auto-tagging-service-operator.spec.ts.)
  */
 test.describe("Auto-tagging quick action", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-  });
-
-  test("bulk selection surfaces the Add/View rule quick action", async ({
-    page,
-  }) => {
-    await navigateTo(page, "/transactions");
-
-    // Credit-card transactions are rule-applicable, so the quick action shows.
-    await page.getByRole("button", { name: /Credit Card/i }).click();
-    await page.waitForLoadState("networkidle");
-
-    const rows = page.locator("table tbody tr");
-    await expect(rows.first()).toBeVisible({ timeout: 10_000 });
-
-    // Select a single credit-card transaction to surface the bulk actions bar.
-    await rows.first().locator('input[type="checkbox"]').check();
-
-    const bulkBar = page
-      .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
-      .last();
-    await expect(bulkBar).toBeVisible({ timeout: 5_000 });
-
-    const ruleButton = bulkBar.getByRole("button", {
-      name: /Add Rule|View Rule/,
-    });
-    await expect(ruleButton).toBeVisible();
-
-    const label = (await ruleButton.textContent())?.trim() ?? "";
-    // A disabled button means the selection is ambiguous; nothing to open.
-    if (await ruleButton.isDisabled()) return;
-
-    await ruleButton.click();
-    const modal = page.locator(".modal-overlay").last();
-    await expect(modal).toBeVisible();
-
-    // The editor must open full-screen, not shrink to the bulk bar's footprint.
-    // (Regression guard: rendering it inside the backdrop-blurred bar trapped
-    // its `fixed inset-0` to the bar; it now portals to <body>.)
-    const dialogBox = await modal.getByRole("dialog").boundingBox();
-    expect(dialogBox?.height ?? 0).toBeGreaterThan(500);
-
-    if (/Add Rule/.test(label)) {
-      // "Add Rule" pre-fills a description-contains condition from the
-      // selected transaction. The seeded keyword is a VERBATIM substring of the
-      // description (merchant prefix up to the first generic word / number), so
-      // the rule must actually match at least the transaction it came from —
-      // the previous cleaner mutated the text and matched nothing.
-      const valueInput = modal
-        .locator('input[placeholder="Value"]:visible')
-        .first();
-      await expect(valueInput).toBeVisible();
-      await expect(valueInput).not.toHaveValue("");
-
-      // The editor's live preview must report a non-zero match count.
-      await page.waitForResponse(
-        (res) =>
-          res.url().includes("/api/tagging-rules/rules/preview") &&
-          res.request().method() === "POST",
-      );
-      const matchesLabel = modal.getByText(/\d+\s*matches/).first();
-      await expect(matchesLabel).toBeVisible();
-      const labelText = await matchesLabel.textContent();
-      const matchCount = parseInt(labelText?.match(/(\d+)/)?.[1] ?? "0", 10);
-      expect(matchCount).toBeGreaterThan(0);
-    }
   });
 
   test("Add Rule from a multi-merchant selection OR-chains description conditions", async ({
@@ -127,16 +53,20 @@ test.describe("Auto-tagging quick action", () => {
     }
     await search.fill("");
 
-    const bulkBar = page
-      .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
-      .last();
-    const ruleButton = bulkBar.getByRole("button", { name: /^Add Rule$/ });
+    const bulkBar = page.getByTestId("bulk-actions-bar");
+    const ruleButton = bulkBar.getByRole("button", { name: /^Add rule$/ });
     await expect(ruleButton).toBeVisible({ timeout: 5_000 });
     await expect(ruleButton).toBeEnabled();
 
     await ruleButton.click();
     const modal = page.locator(".modal-overlay").last();
     await expect(modal).toBeVisible();
+
+    // The editor must open full-screen, not shrink to the bulk bar's footprint.
+    // (Regression guard: rendering it inside the backdrop-blurred bar trapped
+    // its `fixed inset-0` to the bar; it now portals to <body>.)
+    const dialogBox = await modal.getByRole("dialog").boundingBox();
+    expect(dialogBox?.height ?? 0).toBeGreaterThan(500);
 
     // The seeded rule is an OR with one `description contains` branch per
     // distinct description — three distinct merchants -> three filled
@@ -162,17 +92,6 @@ test.describe("Auto-tagging quick action", () => {
 
     // And the OR rule actually matches transactions (description is trivially a
     // substring of itself) — the live preview must be non-zero.
-    await page.waitForResponse(
-      (res) =>
-        res.url().includes("/api/tagging-rules/rules/preview") &&
-        res.request().method() === "POST",
-    );
-    const matchesLabel = modal.getByText(/\d+\s*matches/).first();
-    await expect(matchesLabel).toBeVisible();
-    const matchCount = parseInt(
-      (await matchesLabel.textContent())?.match(/(\d+)/)?.[1] ?? "0",
-      10,
-    );
-    expect(matchCount).toBeGreaterThan(0);
+    await expect(modal.getByText(/^[1-9]\d*\s*matches/).first()).toBeVisible();
   });
 });

@@ -15,10 +15,11 @@ that takes the shortfall back from the lowest goals first.
 The service is split across mixins: ``inputs`` (goals and everything read off
 transactions), ``ledger`` (each goal's balance and free cash, month by month),
 ``goals`` (CRUD, money in and out, fund, cover, links), ``read_models`` (the
-goal list, free cash, timeline and month view) and ``yearly`` (how much each
-year saved against its target — measured from the same transactions). The
-claim rules they share live in ``claims``; dependencies run one way —
-``goals`` → ``read_models`` → ``ledger`` / ``yearly`` → ``inputs``.
+goal list, free cash, timeline and month view) and ``yearly`` (how much net
+worth grew each year against its target, and how much of this year's growth
+the goals still hold). The claim rules they share live in ``claims``;
+dependencies run one way — ``goals`` → ``read_models`` / ``yearly`` →
+``ledger`` → ``inputs``.
 """
 
 from typing import Any
@@ -30,12 +31,12 @@ from backend.services.savings_goals.goals import GoalCrudMixin
 from backend.services.savings_goals.inputs import InputsMixin
 from backend.services.savings_goals.ledger import Ledger, LedgerMixin
 from backend.services.savings_goals.read_models import ReadModelsMixin
-from backend.services.savings_goals.yearly import YearlySavingsMixin
+from backend.services.savings_goals.yearly import YearlyGrowthMixin
 from backend.services.transactions_service import TransactionsService
 
 
 class SavingsGoalService(
-    YearlySavingsMixin,
+    YearlyGrowthMixin,
     ReadModelsMixin,
     GoalCrudMixin,
     LedgerMixin,
@@ -54,7 +55,8 @@ class SavingsGoalService(
         self.repo = SavingsGoalRepository(db)
         self.transactions_service = TransactionsService(db)
         # Building the context scans every transaction, and a single request
-        # reads it more than once. The service is constructed per request, so
-        # these caches are request-scoped; every write drops them.
+        # reads it more than once. These hold this instance's copies (the
+        # context itself is shared across requests through ``data_cache``);
+        # every write drops them.
         self._context_cache: dict[str, Any] | None = None
         self._ledger_cache: Ledger | None = None

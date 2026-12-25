@@ -8,6 +8,8 @@ import { useNotify } from "../../context/DialogContext";
 import { humanizeProvider } from "../../utils/textFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { qkPrefix } from "../../services/queryKeys";
+import { serverMessage } from "../../utils/serverMessage";
+import { PendingButton } from "../common/PendingButton";
 
 interface UpdateBankBalanceModalProps {
   isOpen: boolean;
@@ -47,10 +49,7 @@ export function UpdateBankBalanceModal({
       queryClient.invalidateQueries({ queryKey: qkPrefix.analytics });
       onClose();
     },
-    onError: (error: unknown) => {
-      const axiosErr = error as { response?: { data?: { detail?: string } } };
-      notify.error(axiosErr.response?.data?.detail || t("bankBalance.failed"));
-    },
+    onError: (error) => notify.error(serverMessage(error) ?? t("bankBalance.failed")),
   });
 
   const canSave = isScrapedToday && value.trim() !== "" && !mutation.isPending;
@@ -103,10 +102,10 @@ export function UpdateBankBalanceModal({
             }}
             placeholder={t("bankBalance.placeholder")}
             autoFocus
-            className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--surface-light)] text-white text-sm focus:outline-none focus:border-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--surface-light)] text-white text-sm focus:outline-none focus:border-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed"
           />
           {currentBalance != null && (
-            <p className="text-[11px] text-[var(--text-muted)]">
+            <p className="text-2xs text-[var(--text-muted)]">
               {t("bankBalance.current")}: {formatCurrency(currentBalance)}
             </p>
           )}
@@ -119,13 +118,14 @@ export function UpdateBankBalanceModal({
           >
             {t("common.cancel")}
           </button>
-          <button
+          <PendingButton
+            pending={mutation.isPending}
             onClick={submit}
             disabled={!canSave}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-amber-500/90 text-black hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {t("common.save")}
-          </button>
+          </PendingButton>
         </div>
       </div>
     </Modal>

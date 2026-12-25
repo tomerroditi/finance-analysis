@@ -11,28 +11,12 @@ import { enableDemoMode, resetDemoData } from "./helpers";
  * rules — the cold dashboard boot is the expensive step.
  */
 test.describe("Dashboard per-chart cards", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-  });
-
-  test.beforeEach(async ({ page }) => {
-    // Start from a clean (default) layout.
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
   });
 
   test("default cards and the Hidden-cards badges on one load", async ({
@@ -53,7 +37,7 @@ test.describe("Dashboard per-chart cards", () => {
     // mortgage and a car loan) and an "Outstanding Debt" line.
     const netWorthCard = page.locator('[data-card-id="net_worth"]');
     await netWorthCard.scrollIntoViewIfNeeded();
-    await netWorthCard.getByRole("button", { name: /^Debt Payments$/ }).click();
+    await netWorthCard.getByRole("button", { name: /^Debt payments$/ }).click();
     const netWorthChart = netWorthCard.getByTestId("net-worth-chart");
     await expect(netWorthChart.locator(".recharts-bar-rectangle").first()).toBeVisible({
       timeout: 15_000,
@@ -63,13 +47,10 @@ test.describe("Dashboard per-chart cards", () => {
     // The debt line reads the liabilities' balances, so it must draw a path.
     await expect(netWorthChart.locator(".recharts-line-curve")).toHaveAttribute("d", /\d/);
     await expect(netWorthChart.locator(".recharts-area")).toHaveCount(0);
-    await expect(netWorthChart.getByText("Outstanding Debt").first()).toBeVisible();
+    await expect(netWorthChart.getByText("Outstanding debt").first()).toBeVisible();
 
-    await page
-      .getByRole("button", { name: /^Settings$/ })
-      .first()
-      .click();
-    await page.getByRole("button", { name: /^Dashboard$/ }).click();
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // A default-hidden card that is not beta (Early Retirement) carries no
     // Beta pill; the forecast card, which is beta, does.
@@ -80,10 +61,10 @@ test.describe("Dashboard per-chart cards", () => {
       has: page.getByRole("button", { name: "Show card" }),
       hasNot: page.locator("div"),
     });
-    const retirementRow = hiddenRows.filter({ hasText: "Early Retirement" });
+    const retirementRow = hiddenRows.filter({ hasText: "Early retirement" });
     await expect(retirementRow).toHaveCount(1);
     await expect(retirementRow.getByText(/^Beta$/i)).toHaveCount(0);
-    const forecastRow = hiddenRows.filter({ hasText: "This Month (forecast)" });
+    const forecastRow = hiddenRows.filter({ hasText: "This month (forecast)" });
     await expect(forecastRow.getByText(/^Beta$/i)).toBeVisible();
 
     // The retired Cash Flow card is not offered any more.

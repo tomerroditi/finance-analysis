@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { formatCurrency } from "../../utils/numberFormatting";
 import type { Transaction } from "../../types/transaction";
+import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 
 /** One category's share of the "Other Expenses" catch-all, as the backend sums it. */
 export interface OtherExpensesCategory {
@@ -16,8 +17,6 @@ export interface OtherExpensesCategory {
 interface Props {
   breakdown: OtherExpensesCategory[];
   transactions: Transaction[];
-  /** Renders the transaction list a category row expands to. */
-  renderTransactions: (transactions: Transaction[]) => React.ReactNode;
 }
 
 const sameCategory = (tx: Transaction, category: string | null) =>
@@ -34,7 +33,6 @@ const sameCategory = (tx: Transaction, category: string | null) =>
 export const OtherExpensesBreakdown: React.FC<Props> = ({
   breakdown,
   transactions,
-  renderTransactions,
 }) => {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -57,7 +55,7 @@ export const OtherExpensesBreakdown: React.FC<Props> = ({
               type="button"
               aria-expanded={isOpen}
               onClick={() => setExpanded(isOpen ? null : key)}
-              className="w-full grid items-center gap-2 md:gap-3 grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_96px_44px_56px_16px] rounded-lg px-1.5 py-1.5 text-start hover:bg-[var(--surface-light)]/40 transition-colors"
+              className="w-full grid items-center gap-2 md:gap-3 grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_96px_44px_72px_16px] rounded-lg px-1.5 py-1.5 text-start hover:bg-[var(--surface-light)]/40 transition-colors"
             >
               <span
                 className="text-xs font-medium text-[var(--text-default)] truncate"
@@ -72,7 +70,7 @@ export const OtherExpensesBreakdown: React.FC<Props> = ({
                 />
               </span>
               <span
-                className="text-end font-mono text-xs font-bold whitespace-nowrap"
+                className="text-end tabular-nums text-xs font-bold whitespace-nowrap"
                 dir="ltr"
               >
                 {formatCurrency(entry.amount)}
@@ -82,12 +80,12 @@ export const OtherExpensesBreakdown: React.FC<Props> = ({
                 </span>
               </span>
               <span
-                className="hidden md:block text-end font-mono text-xs text-[var(--text-muted)]"
+                className="hidden md:block text-end tabular-nums text-xs text-[var(--text-muted)]"
                 dir="ltr"
               >
                 {Math.round(share)}%
               </span>
-              <span className="hidden md:block text-end text-[10px] text-[var(--text-muted)] whitespace-nowrap">
+              <span className="hidden md:block text-end text-2xs text-[var(--text-muted)] whitespace-nowrap">
                 {t("budget.otherBreakdown.count", { count: entry.count })}
               </span>
               <ChevronDown
@@ -95,10 +93,17 @@ export const OtherExpensesBreakdown: React.FC<Props> = ({
                 className={`hidden md:block text-[var(--text-muted)] transition-transform ${isOpen ? "rotate-180" : ""}`}
               />
             </button>
-            {isOpen &&
-              renderTransactions(
-                transactions.filter((tx) => sameCategory(tx, entry.category)),
-              )}
+            {isOpen && (
+              <div className="ps-3 pb-2">
+                <TransactionCollapsibleList
+                  transactions={transactions.filter((tx) =>
+                    sameCategory(tx, entry.category),
+                  )}
+                  isOpen
+                  monthMoves
+                />
+              </div>
+            )}
           </div>
         );
       })}

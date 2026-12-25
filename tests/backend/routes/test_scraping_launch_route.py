@@ -55,6 +55,7 @@ class TestScrapeLaunchRouteThroughThreadpool:
 
         mock_history_repo = MagicMock()
         mock_history_repo.IN_PROGRESS = "in_progress"
+        mock_history_repo.get_last_successful_scrape_date.return_value = None
         mock_history_repo.record_scrape_start.return_value = 42
 
         @contextmanager
@@ -68,7 +69,7 @@ class TestScrapeLaunchRouteThroughThreadpool:
             "backend.services.scraping_service.ScrapingHistoryRepository",
             return_value=mock_history_repo,
         ), patch(
-            "backend.services.scraping_service.create_adapter",
+            "backend.services.scraping_service.ScraperAdapter",
             return_value=mock_adapter,
         ), patch(
             "backend.services.scraping_service.is_2fa_required",
@@ -83,8 +84,6 @@ class TestScrapeLaunchRouteThroughThreadpool:
                     "service": "banks",
                     "provider": "onezero",
                     "account": "Acc",
-                    # Pass a period so the start date is computed directly and
-                    # the (mocked) history lookup isn't needed.
                     "scraping_period_days": 30,
                 },
             )
@@ -93,3 +92,27 @@ class TestScrapeLaunchRouteThroughThreadpool:
         assert response.json() == 42
         assert ran.wait(timeout=5), "adapter.run() never executed via the route"
         assert observed["loop"] is scraper_loop
+
+
+class TestTypedCredentials:
+    """Login details typed for one scrape."""
+
+    def test_start_forwards_typed_credentials(self, test_client):
+        """POST /api/scraping/start hands the typed details to the service."""
+        service = MagicMock()
+        service.start_scraping_single.return_value = 7
+        with patch("backend.routes.scraping.ScrapingService", lambda db: service):
+            response = test_client.post(
+                "/api/scraping/start",
+                json={
+                    "service": "banks",
+                    "provider": "leumi",
+                    "account": "Acc",
+                    "credentials": {"password": "typed"},
+                },
+            )
+
+        assert response.json() == 7
+        assert service.start_scraping_single.call_args.kwargs["credentials"] == {
+            "password": "typed"
+        }

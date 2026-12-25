@@ -25,6 +25,9 @@ import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useScrollCap } from "../../hooks/useScrollCap";
 import { applyDecisions } from "./recurringOptimistic";
 import { qkPrefix } from "../../services/queryKeys";
+import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
+import type { RefreshPlan } from "../../queryInvalidation";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
@@ -83,6 +86,34 @@ function StatusBadge({ item }: { item: RecurringItem }) {
  * block at the top and only move into the list — and into the monthly total,
  * the budget Overview's committed spend and the forecast — once confirmed.
  */
+/**
+ * The refresh after a verdict: the two reads that act on confirmed charges —
+ * the budget Overview's committed spend and the forecast's safe-to-spend —
+ * first, then the rest of analytics; never the rows, refunds, holdings,
+ * balances, goals or the budget's other reads, none of which look at
+ * verdicts.
+ */
+const VERDICT_PLAN: RefreshPlan = {
+  first: [
+    [...qkPrefix.budget, "overview"],
+    [...qkPrefix.analytics, "cash-flow-forecast"],
+  ],
+  skip: [
+    ...UNCHANGED_BY_RETAG,
+    qkPrefix.transactions,
+    qkPrefix.pendingRefunds,
+    qkPrefix.investments,
+    qkPrefix.liabilities,
+    qkPrefix.cashBalances,
+    qkPrefix.savingsGoals,
+    qkPrefix.budgetAnalysis,
+    [...qkPrefix.budget, "trend"],
+    [...qkPrefix.budget, "alerts"],
+    [...qkPrefix.budget, "yearly"],
+    [...qkPrefix.budget, "project-details"],
+  ],
+};
+
 export function RecurringSection() {
   const { t } = useTranslation();
   const qk = useQueryKeys();
@@ -90,7 +121,7 @@ export function RecurringSection() {
   const [showDismissed, setShowDismissed] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.analytics.recurring(showDismissed),
     queryFn: async () => {
       const res = await analyticsApi.getRecurring(showDismissed);
@@ -120,13 +151,13 @@ export function RecurringSection() {
           applyDecisions(summary, decisions, key[2] === true),
         );
       });
-      return { snapshot };
+      return {
+        refresh: VERDICT_PLAN,
+        restore: () =>
+          snapshot.forEach(([key, summary]) => queryClient.setQueryData(key, summary)),
+      };
     },
-    onError: (_error, _decisions, context) => {
-      context?.snapshot.forEach(([key, summary]) =>
-        queryClient.setQueryData(key, summary),
-      );
-    },
+    onError: (_error, _decisions, context) => context?.restore(),
     // No invalidation here on purpose. A verdict moves money between
     // "committed" and "free to spend", so the budget Overview and every
     // analytics figure built on recurring charges do have to be refetched —
@@ -144,21 +175,30 @@ export function RecurringSection() {
   // date — so it is history, not a commitment, and listing it alongside the
   // live ones only pads the card. It stays one click away rather than gone:
   // a cancellation that turns out to be a billing gap comes straight back.
-  const ended = items.filter((item) => item.status === "ended");
-  const live = showEnded ? items : items.filter((item) => item.status !== "ended");
+  // Only *confirmed* charges are hidden that way: one still awaiting a verdict
+  // is a question the card is asking, and the review header (and the
+  // dashboard's "Needs you" row) count it whether or not it has ended — so
+  // hiding it left a "needs review" with nothing to review.
+  const ended = items.filter(
+    (item) => item.status === "ended" && item.confirmation === "confirmed",
+  );
   // Detection is a heuristic, so the review list leads with the candidates it
   // is most sure about — the reviewer works down from the obvious ones rather
   // than meeting a marginal guess first.
-  const pending = live
+  const pending = items
     .filter((item) => item.confirmation === "pending")
     .sort((a, b) => b.confidence - a.confidence);
-  const confirmed = live.filter((item) => item.confirmation === "confirmed");
-  // Both lists cap themselves, and only once a cap would hide a row — see
+  const confirmed = items.filter(
+    (item) =>
+      item.confirmation === "confirmed" && (showEnded || item.status !== "ended"),
+  );
+  // Both lists cap themselves below lg (on lg+ the dashboard caps and scrolls
+  // the card as a whole), and only once a cap would hide a row — see
   // `useScrollCap`: a list that scrolls by a hair swallows the drag meant for
   // the page.
   const [pendingListRef, pendingCapped] = useScrollCap(220, pending.length);
   const [confirmedListRef, confirmedCapped] = useScrollCap(360, confirmed.length);
-  // Deliberately off `items`, not `live`: "show dismissed" is an explicit
+  // Deliberately off `items` whatever `showEnded` says: "show dismissed" is an explicit
   // request to see everything that was ruled out, and its count comes from
   // the backend over every candidate. Filtering it by `showEnded` too would
   // let the toggle promise two and reveal one.
@@ -166,7 +206,7 @@ export function RecurringSection() {
   // "Nothing detected", not "nothing on screen". Dismissed candidates are
   // absent from `items` in this view but still real, and the empty state
   // carries no toggles — so counting this as empty would strand them with no
-  // way back. Ended ones are in `items` already, just filtered out of `live`.
+  // way back. Ended ones are in `items` already, just filtered out of `confirmed`.
   const isEmpty = items.length === 0 && (data?.dismissed_count ?? 0) === 0;
 
   // Deliberately not gated on `decide.isPending`. Disabling every verdict
@@ -203,21 +243,23 @@ export function RecurringSection() {
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
+          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)]">
             <Repeat size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold">{t("dashboard.recurring.title")}</p>
+          <p className="type-card-title">{t("dashboard.recurring.title")}</p>
         </div>
         {!!data && confirmed.length > 0 && (
           <div className="text-end">
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)]">{t("dashboard.recurring.totalMonthly")}</p>
-            <p dir="ltr" data-testid="recurring-total" className="text-sm md:text-base font-bold text-start">{formatCurrency(data.total_monthly)}</p>
+            <p className="text-xs text-[var(--text-muted)]">{t("dashboard.recurring.totalMonthly")}</p>
+            <p dir="ltr" data-testid="recurring-total" className="type-stat text-start">{formatCurrency(data.total_monthly)}</p>
           </div>
         )}
       </div>
 
       {isLoading ? (
         <Skeleton variant="card" className="h-40" />
+      ) : isLoadingError ? (
+        <LoadError onRetry={refetch} />
       ) : isEmpty ? (
         <p className="text-[var(--text-muted)] text-sm py-6 text-center">{t("dashboard.recurring.empty")}</p>
       ) : (
@@ -229,10 +271,10 @@ export function RecurringSection() {
             >
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">
-                  <p className="text-xs md:text-sm font-bold text-amber-300">
+                  <p className="text-sm font-bold text-amber-300">
                     {t("dashboard.recurring.review.title")}
                   </p>
-                  <p className="text-[10px] md:text-xs text-[var(--text-muted)]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     {t("dashboard.recurring.review.subtitle", {
                       count: pending.length,
                       amount: formatCurrency(data?.pending_monthly ?? 0),
@@ -243,19 +285,21 @@ export function RecurringSection() {
                   type="button"
                   disabled={pending.length === 0}
                   onClick={() => decideAll(pending, "confirmed")}
-                  className="shrink-0 text-[10px] md:text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
+                  className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
                 >
                   {t("dashboard.recurring.review.confirmAll")}
                 </button>
               </div>
 
-              {/* Capped so a long backlog of candidates cannot push the
-                  confirmed charges out of the card's own scroll view — but
-                  only once the cap hides a row, so a short list still lets a
-                  drag across it scroll the page. */}
+              {/* Capped below lg so a long backlog of candidates cannot push
+                  the confirmed charges far down the page — but only once the
+                  cap hides a row, so a short list still lets a drag across it
+                  scroll the page. On lg+ the dashboard already caps the whole
+                  card at the row height and scrolls it, so an inner cap there
+                  only shrank the list to a sliver of an otherwise empty card. */}
               <div
                 ref={pendingListRef}
-                className={`space-y-1.5 ${pendingCapped ? "max-h-[220px] overflow-y-auto pe-1" : ""}`}
+                className={`space-y-1.5 ${pendingCapped ? "max-lg:max-h-[220px] max-lg:overflow-y-auto max-lg:pe-1" : ""}`}
               >
                 {pending.map((item) => (
                   <div
@@ -264,11 +308,11 @@ export function RecurringSection() {
                     className="flex items-center gap-2 py-2 px-2.5 rounded-lg bg-[var(--surface)]"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs md:text-sm font-medium truncate" dir="auto" title={item.label}>
+                      <p className="text-sm font-medium truncate" dir="auto" title={item.label}>
                         {item.label}
                       </p>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="text-[9px] md:text-[10px] text-[var(--text-muted)]">
+                        <span className="text-2xs text-[var(--text-muted)]">
                           {t(
                             item.amount_kind === "metered"
                               ? "dashboard.recurring.review.evidenceMetered"
@@ -282,8 +326,9 @@ export function RecurringSection() {
                             },
                           )}
                         </span>
+                        {item.status === "ended" && <StatusBadge item={item} />}
                         <span
-                          className={`text-[9px] md:text-[10px] px-1.5 py-0.5 rounded ${
+                          className={`text-2xs px-1.5 py-0.5 rounded ${
                             item.confidence >= 0.85
                               ? "bg-emerald-500/15 text-emerald-300"
                               : "bg-[var(--surface-light)] text-[var(--text-muted)]"
@@ -332,7 +377,7 @@ export function RecurringSection() {
           ) : (
             <div
               ref={confirmedListRef}
-              className={`space-y-1.5 ${confirmedCapped ? "max-h-[360px] overflow-y-auto pe-1" : ""}`}
+              className={`space-y-1.5 ${confirmedCapped ? "max-lg:max-h-[360px] max-lg:overflow-y-auto max-lg:pe-1" : ""}`}
             >
               {confirmed.map((item) => (
                 <div
@@ -343,12 +388,12 @@ export function RecurringSection() {
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs md:text-sm font-medium truncate" dir="auto" title={item.label}>{item.label}</p>
+                    <p className="text-sm font-medium truncate" dir="auto" title={item.label}>{item.label}</p>
                     {/* One line, never wrapping: the label above it and
                         this make the row's two lines, whatever the status. */}
                     <div className="flex items-center gap-1.5 mt-0.5 min-w-0" data-testid="recurring-item-meta">
                       <span
-                        className="shrink-0 text-[9px] md:text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]"
+                        className="shrink-0 text-2xs px-1.5 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]"
                         title={t(`dashboard.recurring.cadence.${item.cadence}`)}
                       >
                         {t(`dashboard.recurring.cadenceShort.${item.cadence}`)}
@@ -356,7 +401,7 @@ export function RecurringSection() {
                       <StatusBadge item={item} />
                       {item.status !== "ended" && (
                         <span
-                          className="flex items-center gap-1 min-w-0 text-[9px] md:text-[10px] text-[var(--text-muted)]"
+                          className="flex items-center gap-1 min-w-0 text-2xs text-[var(--text-muted)]"
                           title={t("dashboard.recurring.next", { date: formatDate(item.next_expected_date) })}
                         >
                           <CalendarClock size={10} className="shrink-0" aria-hidden />
@@ -367,8 +412,8 @@ export function RecurringSection() {
                     </div>
                   </div>
                   <div className="text-end shrink-0">
-                    <p dir="ltr" className="text-xs md:text-sm font-bold tabular-nums">{formatCurrency(item.amount)}</p>
-                    <p className="text-[9px] md:text-[10px] text-[var(--text-muted)]">
+                    <p dir="ltr" className="text-sm font-bold tabular-nums">{formatCurrency(item.amount)}</p>
+                    <p className="text-2xs text-[var(--text-muted)]">
                       {t("dashboard.recurring.perMonth", { amount: formatCurrency(item.monthly_equivalent) })}
                     </p>
                   </div>
@@ -414,10 +459,10 @@ export function RecurringSection() {
                       what tells the user whether ruling it out was a
                       mistake — a bare merchant label does not. */}
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs md:text-sm font-medium truncate" dir="auto" title={item.label}>
+                    <p className="text-sm font-medium truncate" dir="auto" title={item.label}>
                       {item.label}
                     </p>
-                    <p className="text-[9px] md:text-[10px] text-[var(--text-muted)]">
+                    <p className="text-2xs text-[var(--text-muted)]">
                       {t("dashboard.recurring.review.evidence", {
                         cadence: t(`dashboard.recurring.cadence.${item.cadence}`),
                         count: item.occurrences,
@@ -428,7 +473,7 @@ export function RecurringSection() {
                   <button
                     type="button"
                     onClick={() => decideOne(item, "pending")}
-                    className="shrink-0 text-[10px] md:text-xs px-2 py-1 rounded-lg bg-[var(--surface-light)] hover:bg-[var(--surface-light)]/70 transition-colors"
+                    className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--surface-light)] hover:bg-[var(--surface-light)]/70 transition-colors"
                   >
                     {t("dashboard.recurring.review.restore")}
                   </button>
@@ -442,7 +487,7 @@ export function RecurringSection() {
               <button
                 type="button"
                 onClick={() => setShowDismissed((shown) => !shown)}
-                className="flex items-center gap-1.5 text-[10px] md:text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
               >
                 {showDismissed ? <EyeOff size={12} /> : <Eye size={12} />}
                 {showDismissed
@@ -459,7 +504,7 @@ export function RecurringSection() {
                 type="button"
                 data-testid="recurring-toggle-ended"
                 onClick={() => setShowEnded((shown) => !shown)}
-                className="flex items-center gap-1.5 text-[10px] md:text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
               >
                 {showEnded ? <EyeOff size={12} /> : <Eye size={12} />}
                 {showEnded

@@ -163,3 +163,29 @@ export function useBudgetFreshness(): BudgetFreshness {
     isLoading,
   };
 }
+
+/**
+ * Whether transactions can still land in a month that has started.
+ *
+ * The current month always can. A past month can until every account has
+ * synced past its last day — the weakest-link sync date decides. Accounts with
+ * nothing to scrape (cash, manual entries, Demo Mode) are current by
+ * definition, so a past month with none is settled.
+ */
+export function monthMayStillChange(
+  freshness: Pick<BudgetFreshness, "oldestSyncDate" | "hasScrapableAccounts">,
+  year: number,
+  month: number,
+  today: Date = new Date(),
+): boolean {
+  if (!freshness.hasScrapableAccounts) return false;
+  const viewedIndex = year * 12 + (month - 1);
+  const currentIndex = today.getFullYear() * 12 + today.getMonth();
+  if (viewedIndex > currentIndex) return false;
+  if (viewedIndex === currentIndex) return true;
+  const monthEnd = new Date(year, month, 0, 23, 59, 59, 999).getTime();
+  return (
+    freshness.oldestSyncDate !== null &&
+    monthEnd >= new Date(freshness.oldestSyncDate).getTime()
+  );
+}

@@ -102,6 +102,15 @@ test.describe("Empty database smoke", () => {
       expect(errors, errors.join("\n")).toHaveLength(0);
     });
   }
+
+  test("an empty page outside demo mode offers to try it", async ({ page }) => {
+    await page.goto("/liabilities");
+    // The empty state owns the offer and hides it only in Demo Mode, so a
+    // real, empty database must still show it.
+    await expect(page.getByRole("button", { name: /Try demo mode/i })).toBeVisible({
+      timeout: 10_000,
+    });
+  });
 });
 
 /** Capture every uncaught browser-side error for the duration of a test. */

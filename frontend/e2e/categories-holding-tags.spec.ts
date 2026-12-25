@@ -1,16 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * A liability (like an investment) is identified by the (category, tag) its
  * payments carry, so tag operations on the Categories page must keep it
  * linked: deleting its tag is refused with a toast, renaming it carries the
  * liability along.
- *
- * `page.request` does not run the app's axios interceptor, so the direct
- * backend read declares the demo header itself.
  */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
 
 test.describe("Tags that track a holding", () => {
   test.beforeAll(async () => {
@@ -34,13 +30,19 @@ test.describe("Tags that track a holding", () => {
     const tagRow = panel.locator("div.group\\/tag", { hasText: /^Car Loan$/ });
     await expect(tagRow).toBeVisible();
 
-    // --- Delete is refused: toast, and the tag stays ---
+    // --- Delete warns that the rules and budgets go too, and is refused:
+    // the toast carries the server's reason, and the tag stays ---
     await tagRow.hover();
-    await tagRow.getByTitle("Delete Tag").click();
-    await page.getByRole("button", { name: /^Delete$/ }).last().click();
+    await tagRow.getByTitle("Delete tag").click();
+    const confirmDelete = page.getByRole("alertdialog");
     await expect(
-      page.getByText(/Couldn't change this tag/i).first(),
+      confirmDelete.getByText(/tagging rules will be deleted/i),
     ).toBeVisible();
+    await expect(confirmDelete.getByText(/removed from your budgets/i)).toBeVisible();
+    await confirmDelete.getByRole("button", { name: /^Delete$/ }).click();
+    const refusal = page.getByRole("alert").filter({ hasText: "Couldn't delete this tag" });
+    await expect(refusal).toBeVisible();
+    await expect(refusal).toContainText("Cannot delete tag 'Car Loan': it tracks");
     await expect(tagRow).toBeVisible();
 
     // --- Rename carries the liability to the new tag ---

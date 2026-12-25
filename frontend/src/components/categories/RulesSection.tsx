@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
     Plus,
@@ -19,7 +19,15 @@ import { RuleEditorModal } from "../transactions/RuleEditorModal";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { useConfirm } from "../../context/DialogContext";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
+import { usePendingRows } from "../../hooks/usePendingRows";
 import { qkPrefix } from "../../services/queryKeys";
+import { serverMessage } from "../../utils/serverMessage";
+import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
+import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 /**
  * Categories-page entry point for auto-tagging rules: a launcher card that opens
@@ -40,10 +48,10 @@ export function RulesSection() {
                 className="w-full flex items-center gap-3 p-4 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] hover:border-[var(--primary)]/50 hover:bg-[var(--surface-light)]/30 transition-all text-start"
             >
                 <div className="w-11 h-11 flex items-center justify-center rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 shrink-0">
-                    <ShieldCheck className="text-[var(--primary)]" size={22} />
+                    <ShieldCheck className="text-[var(--primary-text)]" size={22} />
                 </div>
                 <div className="min-w-0 flex-1">
-                    <h2 className="font-bold text-base md:text-lg truncate">{t("categories.rules.title")}</h2>
+                    <h2 className="type-card-title truncate">{t("categories.rules.title")}</h2>
                     <p className="text-xs text-[var(--text-muted)] truncate">{t("categories.rules.subtitle")}</p>
                 </div>
                 <span className="text-xs text-[var(--text-muted)] shrink-0" dir="ltr">
@@ -70,9 +78,20 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     const { t, i18n } = useTranslation();
     const queryClient = useQueryClient();
     const confirm = useConfirm();
-    useScrollLock(isOpen);
 
     const [error, setError] = useState<string | null>(null);
+    // The manager stays mounted while closed, so an old failure would greet
+    // the user on the next open.
+    const close = () => {
+        setError(null);
+        onClose();
+    };
+    useScrollLock(isOpen);
+    useBackToClose(isOpen, close);
+    const dialogRef = useRef<HTMLDivElement>(null);
+    useEscapeToClose(dialogRef, close);
+    useDialogFocus(dialogRef, isOpen);
+
     const [success, setSuccess] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
     const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -85,9 +104,22 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
         setTimeout(() => setSuccess(null), 3000);
     };
 
+    // Deleting a rule untags nothing (`tagging_rules_service.delete_rule`), so
+    // the rule list is all it changes: drop the row now and refetch only it.
     const deleteMutation = useMutation({
         mutationFn: (id: number) => taggingApi.deleteRule(id),
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: qkPrefix.taggingRules }),
+        onMutate: async (id: number) => {
+            await queryClient.cancelQueries({ queryKey: qkPrefix.taggingRules });
+            const before = queryClient.getQueriesData<TaggingRule[]>({ queryKey: qkPrefix.taggingRules });
+            for (const [key, list] of before) {
+                if (list) queryClient.setQueryData(key, list.filter((rule) => rule.id !== id));
+            }
+            return {
+                refresh: { only: [qkPrefix.taggingRules] },
+                restore: () => before.forEach(([key, list]) => queryClient.setQueryData(key, list)),
+            };
+        },
+        onError: (_error, _id, context) => context?.restore(),
     });
 
     const askDeleteRule = async (rule: TaggingRule) => {
@@ -104,26 +136,31 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
 
     const applyMutation = useMutation({
         mutationFn: () => taggingApi.applyRules(),
+        // Applying retags rows in months nothing here knows: everything a tag
+        // feeds refreshes, but not the rules, categories and accounts.
+        onMutate: () => {
+            setError(null);
+            return { refresh: { skip: UNCHANGED_BY_RETAG } };
+        },
         onSuccess: (res) => {
-            queryClient.invalidateQueries({ queryKey: qkPrefix.transactions });
             flash(t("transactions.autoTagging.appliedRules", { count: res.data.tagged_count }));
         },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.applyRulesFailed"));
-        },
+        onError: (err) => setError(serverMessage(err) ?? t("transactions.autoTagging.applyRulesFailed")),
     });
 
+    const applyingRules = usePendingRows<number>();
     const applySingleMutation = useMutation({
         mutationFn: ({ id, overwrite }: { id: number; overwrite: boolean }) => taggingApi.applyRule(id, overwrite),
+        onMutate: ({ id }) => {
+            applyingRules.begin(id);
+            setError(null);
+            return { refresh: { skip: UNCHANGED_BY_RETAG } };
+        },
         onSuccess: (res) => {
-            queryClient.invalidateQueries({ queryKey: qkPrefix.transactions });
             flash(t("transactions.autoTagging.appliedRule", { count: res.data.tagged_count }));
         },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.applyRuleFailed"));
-        },
+        onError: (err) => setError(serverMessage(err) ?? t("transactions.autoTagging.applyRuleFailed")),
+        onSettled: (_data, _error, { id }) => applyingRules.end(id),
     });
 
     const filteredRules = rules
@@ -153,39 +190,43 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     return (
         <div className="modal-overlay fixed inset-0 z-50 flex items-stretch sm:items-center justify-center">
             {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={close} />
 
             {/* Modal */}
             <div
+                ref={dialogRef}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="rules-manager-title"
-                className="relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden"
+                tabIndex={-1}
+                className="outline-none relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden"
             >
                 {/* Header */}
                 <div className="flex items-center justify-between gap-3 px-4 md:px-6 py-3 md:py-4 border-b border-[var(--surface-light)] bg-[var(--surface)]">
                     <div className="flex items-center gap-2 min-w-0">
-                        <ShieldCheck className="text-[var(--primary)] shrink-0" size={20} />
-                        <h2 id="rules-manager-title" className="text-lg md:text-xl font-bold truncate">
+                        <ShieldCheck className="text-[var(--primary-text)] shrink-0" size={20} />
+                        <h2 id="rules-manager-title" className="type-section-title truncate">
                             {t("categories.rules.title")}
                         </h2>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                         <button
                             onClick={openCreate}
-                            className="px-3 py-2 flex items-center justify-center gap-2 bg-[var(--primary)]/10 text-[var(--primary)] rounded-xl border border-[var(--primary)]/20 hover:bg-[var(--primary)]/20 font-bold transition-all text-sm"
+                            className="px-3 py-2 flex items-center justify-center gap-2 bg-[var(--primary)]/10 text-[var(--primary-text)] rounded-xl border border-[var(--primary)]/20 hover:bg-[var(--primary)]/20 font-bold transition-all text-sm"
                         >
                             <Plus size={16} /> <span className="hidden sm:inline">{t("transactions.autoTagging.newRule")}</span>
                         </button>
-                        <button
+                        <PendingButton
+                            pending={applyMutation.isPending}
                             onClick={() => applyMutation.mutate()}
-                            disabled={applyMutation.isPending}
                             className="px-3 py-2 flex items-center justify-center gap-2 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20 hover:bg-emerald-500/20 font-bold transition-all disabled:opacity-50 text-sm"
+                            icon={<Play size={16} />}
+                            spinnerSize={16}
                         >
-                            <Play size={16} /> <span className="hidden sm:inline">{t("transactions.autoTagging.applyRules")}</span>
-                        </button>
+                            <span className="hidden sm:inline">{t("transactions.autoTagging.applyRules")}</span>
+                        </PendingButton>
                         <button
-                            onClick={onClose}
+                            onClick={close}
                             aria-label={t("common.close")}
                             className="p-2 hover:bg-[var(--surface-light)] rounded-lg transition-colors"
                         >
@@ -228,7 +269,26 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                         <div className="text-center text-[var(--text-muted)] py-8">{t("transactions.autoTagging.loadingRules")}</div>
                     ) : filteredRules?.length === 0 ? (
                         <div className="text-center p-8 border border-dashed border-[var(--surface-light)] rounded-xl text-[var(--text-muted)]">
-                            {searchQuery ? t("transactions.autoTagging.noMatchingRules") : t("transactions.autoTagging.noRules")}
+                            <p>
+                                {searchQuery ? t("transactions.autoTagging.noMatchingRules") : t("transactions.autoTagging.noRules")}
+                            </p>
+                            {searchQuery ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery("")}
+                                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+                                >
+                                    {t("common.clearSearch")}
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={openCreate}
+                                    className="mt-3 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--primary-solid-hover)]"
+                                >
+                                    {t("transactions.autoTagging.newRule")}
+                                </button>
+                            )}
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
@@ -239,15 +299,16 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                                     className="group p-3 bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] hover:border-[var(--primary)]/30 transition-all"
                                 >
                                     <div className="flex justify-between items-start gap-2 mb-2">
-                                        <h4 className="font-bold text-sm truncate" dir="auto">{rule.name}</h4>
-                                        <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
-                                            <button
+                                        <h4 className="type-item-title truncate" dir="auto">{rule.name}</h4>
+                                        <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:has-[[data-pending]]:opacity-100 transition-opacity shrink-0">
+                                            <PendingButton
+                                                pending={applyingRules.isPending(rule.id)}
                                                 onClick={() => applySingleMutation.mutate({ id: rule.id, overwrite: false })}
                                                 className="p-2 hover:bg-emerald-500/10 text-emerald-400 rounded"
                                                 title={t("transactions.autoTagging.applyRuleTitle")}
-                                            >
-                                                <Play size={16} />
-                                            </button>
+                                                icon={<Play size={16} />}
+                                                spinnerSize={16}
+                                            />
                                             <button
                                                 onClick={() => openEdit(rule)}
                                                 className="p-2 hover:bg-blue-500/10 text-blue-400 rounded"
@@ -255,6 +316,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                                             >
                                                 <Edit2 size={16} />
                                             </button>
+                                            <ActionDivider />
                                             <button
                                                 onClick={() => askDeleteRule(rule)}
                                                 className="p-2 hover:bg-red-500/10 text-red-400 rounded"

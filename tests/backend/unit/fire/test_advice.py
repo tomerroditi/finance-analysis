@@ -9,8 +9,9 @@ from __future__ import annotations
 from datetime import date
 
 import parity
+import pytest
 from backend.services.fire.advice import AdviceOutcome, advise, apply, propose
-from backend.services.fire.models import PortfolioDesignation
+from backend.services.fire.models import BaseProblem, PortfolioDesignation
 from backend.services.fire.reference_form import plan_from_reference
 from backend.services.fire.solver import solve
 
@@ -73,5 +74,43 @@ class TestSmartAdvice:
         plan.decumulation_return_pct = 0.0246
         baseline = solve(plan, RECORDED_IN)
         recommendation = advise(plan, baseline, RECORDED_IN)
-        if recommendation is not None and recommendation.outcome is AdviceOutcome.IMPROVED:
-            assert recommendation.months_saved > 0
+        assert recommendation.outcome is AdviceOutcome.IMPROVED
+        assert recommendation.months_saved == 32
+
+    @pytest.mark.parametrize(
+        "problem", [BaseProblem.RETIRE_AT_AGE, BaseProblem.IMPROVE_CASH]
+    )
+    def test_a_pinned_age_improves_by_becoming_possible(self, problem):
+        """A named age the plan misses, and the advice reaches, is an improvement.
+
+        The retirement month is the same with and without the advice, so
+        there are no months to report saved.
+        """
+        plan = plan_from_reference(_fixture("baseline")["overrides"])
+        plan.decumulation_return_pct = 0.0246
+        soonest = advise(plan, solve(plan, RECORDED_IN), RECORDED_IN).improved
+        plan.base_problem = problem
+        plan.wanted_retire_age = soonest.retire_age
+        plan.max_cash_improvement = 0.0
+
+        baseline = solve(plan, RECORDED_IN)
+        recommendation = advise(plan, baseline, RECORDED_IN)
+
+        assert not baseline.succeeded
+        assert recommendation.improved.succeeded
+        assert recommendation.outcome is AdviceOutcome.IMPROVED
+        assert recommendation.months_saved == 0
+
+    @pytest.mark.parametrize("wanted_age", [59.0, 38.0], ids=["reached", "missed"])
+    def test_a_pinned_age_the_advice_does_not_change_is_no_improvement(self, wanted_age):
+        """An age already reached, or still out of reach, gains nothing."""
+        plan = plan_from_reference(_fixture("baseline")["overrides"])
+        plan.decumulation_return_pct = 0.0246
+        plan.base_problem = BaseProblem.RETIRE_AT_AGE
+        plan.wanted_retire_age = wanted_age
+
+        baseline = solve(plan, RECORDED_IN)
+        recommendation = advise(plan, baseline, RECORDED_IN)
+
+        assert recommendation.improved.succeeded is baseline.succeeded
+        assert recommendation.outcome is AdviceOutcome.NOT_BENEFICIAL

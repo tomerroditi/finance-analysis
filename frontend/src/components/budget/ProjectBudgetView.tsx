@@ -1,17 +1,16 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, Trash2, PenSquare } from "lucide-react";
-import {
-  budgetApi,
-  pendingRefundsApi,
-  type PendingRefund,
-  type ProjectStatus,
-} from "../../services/api";
+import { budgetApi, type ProjectStatus } from "../../services/api";
 import { ProjectModal } from "../modals/ProjectModal";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
 import { useConfirm, useNotify } from "../../context/DialogContext";
-import { ProjectBudgetList } from "./ProjectBudgetList";
+import {
+  ProjectBudgetList,
+  type ProjectBudgetRule,
+  type ProjectRuleItem,
+} from "./ProjectBudgetList";
 import { isAllTagsRule } from "../../utils/budgetRules";
 import { BAR_CONTROL, BudgetCommandBar } from "./BudgetCommandBar";
 import { BudgetStatusBand, type BandStat } from "./BudgetStatusBand";
@@ -19,8 +18,11 @@ import { BudgetNoticeLine } from "./BudgetNoticeLine";
 import { RuleSparkline } from "./RuleSparkline";
 import { BudgetGoalLink } from "./BudgetGoalLink";
 import { SelectDropdown } from "../common/SelectDropdown";
+import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LoadError } from "../common/LoadError";
+import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { qkPrefix } from "../../services/queryKeys";
+import { projectPlan } from "./budgetPlans";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatMonthCompact } from "../../utils/dateFormatting";
 import {
@@ -28,23 +30,11 @@ import {
   projectMonthKeys,
   type TrendTransaction,
 } from "../../utils/budgetTrends";
+import { serverMessage } from "../../utils/serverMessage";
 import type { Transaction } from "../../types/transaction";
-
-interface ProjectBudgetRule {
-  id: number;
-  name: string;
-  category: string;
-  amount: number;
-  tags?: string | string[];
-}
-
-interface ProjectRuleItem {
-  rule: ProjectBudgetRule;
-  current_amount: number;
-  data: Transaction[];
-  allow_edit: boolean;
-  allow_delete: boolean;
-}
+import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
+import { EmptyState } from "../common/EmptyState";
 
 interface ProjectBudgetViewProps {
   tabs: React.ReactNode;
@@ -57,22 +47,37 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   initialProject,
 }) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   const confirm = useConfirm();
   const notify = useNotify();
-  const [selectedProject, setSelectedProject] = useState<string>(initialProject ?? "");
+  const [selectedProject, setSelectedProject] = useEntryState<string>(
+    "budget.project",
+    initialProject ?? "",
+  );
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editingRule, setEditingRule] = useState<ProjectBudgetRule | null>(null);
-  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
-  const [includeSplitParents, setIncludeSplitParents] = useState(false);
+  const [expandedRuleId, setExpandedRuleId] = useEntryState<string | null>(
+    "budget.expandedProjectRule",
+    null,
+  );
+  const [includeSplitParents, setIncludeSplitParents] = useEntryState(
+    "budget.splitParents",
+    false,
+  );
 
-  const queryClient = useQueryClient();
   const qk = useQueryKeys();
+  const queryClient = useQueryClient();
 
   // One read answers both "which projects" and "which are finished" — the
   // picker has to label the closed ones, so a plain name list is not enough.
-  const { data: projectsStatus = [] } = useQuery({
+  const {
+    data: projectsStatus = [],
+    isPending: isProjectsLoading,
+    isLoadingError: projectsFailed,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: qk.budget.projectsStatus(),
     queryFn: () => budgetApi.getProjectsStatus().then((res) => res.data),
   });
@@ -84,19 +89,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     projectsStatus.find((p: ProjectStatus) => p.name === selectedProject)?.closed,
   );
 
-  const { data: pendingRefunds } = useQuery({
-    queryKey: qk.pendingRefunds.all(),
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-  });
-
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      map.set(`${pr.source_table}_${pr.source_id}`, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
-
   // Auto-select a project when none is selected yet: the first *open* one,
   // since a closed project is a finished one and landing on it means the tab
   // opens on history the user is no longer spending against. Only when every
@@ -105,47 +97,63 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   useEffect(() => {
     if (selectedProject || projectsStatus.length === 0) return;
     const firstOpen = projectsStatus.find((p: ProjectStatus) => !p.closed);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedProject((firstOpen ?? projectsStatus[0]).name);
-  }, [projectsStatus, selectedProject]);
+  }, [projectsStatus, selectedProject, setSelectedProject]);
 
-  const { data: projectDetails } = useQuery({
+  const {
+    data: projectDetails,
+    isPending: isDetailsLoading,
+    isLoadingError: detailsFailed,
+    refetch: refetchDetails,
+  } = useQuery({
     queryKey: qk.budget.projectDetails(selectedProject, includeSplitParents),
     queryFn: () =>
       budgetApi.getProjectDetails(selectedProject, includeSplitParents).then((res) => res.data),
     enabled: !!selectedProject,
+    // "Show split parents" is another read of the same project, so the page
+    // stays up while it loads; another project's figures never stand in.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryHash ===
+      hashKey(qk.budget.projectDetails(selectedProject, !includeSplitParents))
+        ? previous
+        : undefined,
   });
 
+  // Every write refreshes along `projectPlan`: the project list and the
+  // selected project's details first. Creating or deleting a project claims
+  // or frees a whole category, so it reaches analytics too; the rest do not.
   const createMutation = useMutation({
     mutationFn: budgetApi.createProject,
+    onMutate: (variables) => ({ refresh: projectPlan(variables.category, "structure") }),
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
       setSelectedProject(variables.category);
       setIsProjectModalOpen(false);
     },
     onError: (error: unknown) => {
-      // ProjectModal closes itself on submit regardless of outcome (see
-      // handleSubmit there), so a 400 from the backend — e.g. the category
-      // picker being bypassed/racing another tab into claiming a category
-      // already used by a monthly/yearly budget — must be surfaced here.
-      const axiosErr = error as { response?: { data?: { detail?: string } } };
-      notify.error(axiosErr.response?.data?.detail || t("budget.failedCreateProject"));
+      // ProjectModal stays open until this succeeds, so a 400 from the
+      // backend — e.g. the category picker being bypassed/racing another tab
+      // into claiming a category already used by a monthly/yearly budget —
+      // is said here and the user can pick again.
+      notify.error(serverMessage(error) ?? t("budget.failedCreateProject"));
     },
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ name, data }: { name: string; data: { total_budget: number } }) =>
       budgetApi.updateProject(name, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-      setIsProjectModalOpen(false);
-    },
+    onMutate: ({ name }) => ({ refresh: projectPlan(name, "edit") }),
+    onSuccess: () => setIsProjectModalOpen(false),
   });
 
   const deleteMutation = useMutation({
     mutationFn: budgetApi.deleteProject,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
+    onMutate: () => ({ refresh: projectPlan(undefined, "structure") }),
+    onSuccess: (_, name) => {
+      // The list is refetched after this, and the auto-select above would pick
+      // the deleted project straight back out of the old one.
+      queryClient.setQueryData<ProjectStatus[]>(qk.budget.projectsStatus(), (cached) =>
+        cached?.filter((project) => project.name !== name),
+      );
       setSelectedProject("");
     },
   });
@@ -153,20 +161,17 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   const closedMutation = useMutation({
     mutationFn: ({ name, closed }: { name: string; closed: boolean }) =>
       budgetApi.setProjectClosed(name, closed),
-    onSuccess: () => {
-      // The whole budget prefix, not just the project keys: the Overview's
-      // rule list is built from this flag, so it has to refetch too.
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-    },
+    // Not only the project keys: the Overview's envelope list is built from
+    // this flag, and the plan leaves the budget family unskipped.
+    onMutate: ({ name }) => ({ refresh: projectPlan(name, "edit") }),
     onError: () => notify.error(t("budget.failedCloseProject")),
   });
 
   const updateRuleMutation = useMutation({
+    meta: { reportsOwnError: true },
     mutationFn: ({ id, rule }: { id: number; rule: object }) =>
       budgetApi.updateRule(id, rule),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-    },
+    onMutate: () => ({ refresh: projectPlan(selectedProject, "edit") }),
   });
 
   const handleCreateProject = (data: { category: string; total_budget: number }) =>
@@ -203,12 +208,8 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   };
 
   const handleSaveRule = async (rule: object) => {
-    if (editingRule) {
-      await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
-    } else {
-      await budgetApi.createRule(rule);
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-    }
+    if (!editingRule) return;
+    await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
   };
 
   const toggleExpand = (id: string) =>
@@ -250,8 +251,8 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       label: t("budget.projectTags"),
       value: (
         <span className="flex items-baseline gap-1">
-          <span className="text-lg md:text-xl font-bold">{tagCount}</span>
-          <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+          <span className="type-stat">{tagCount}</span>
+          <span className="text-xs text-[var(--text-muted)]">
             {t("budget.projectTagRules")}
           </span>
         </span>
@@ -261,7 +262,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       key: "burnRate",
       label: t("budget.projectAvgPerMonth"),
       value: (
-        <span className="text-lg md:text-xl font-bold" dir="ltr">
+        <span className="type-stat" dir="ltr">
           {formatCurrency(Math.max(spent, 0) / activeMonths)}
         </span>
       ),
@@ -271,7 +272,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       label: t("budget.projectBurn"),
       trend: (
         <RuleSparkline
-          variant="burn"
           series={bucketByMonth(
             allTransactions as TrendTransaction[],
             monthKeys,
@@ -287,6 +287,11 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     },
   ];
 
+  const openNewProject = () => {
+    setIsEditMode(false);
+    setIsProjectModalOpen(true);
+  };
+
   return (
     <div className="space-y-1.5">
       <BudgetCommandBar
@@ -294,11 +299,8 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
         actions={
           <>
             <button
-              onClick={() => {
-                setIsEditMode(false);
-                setIsProjectModalOpen(true);
-              }}
-              className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+              onClick={openNewProject}
+              className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
             >
               <Plus size={18} className="shrink-0" />
               {t("budget.newProject")}
@@ -306,50 +308,55 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
             {selectedProject && (
               <>
                 <BudgetGoalLink category={selectedProject} name={selectedProject} />
-                <button
+                <PendingButton
+                  pending={closedMutation.isPending}
                   onClick={handleToggleClosed}
-                  disabled={closedMutation.isPending}
                   data-testid="project-closed-toggle"
                   className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--surface-light)] border border-[var(--surface-light)] rounded-lg hover:bg-[var(--surface)] transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
+                  icon={
+                    isSelectedClosed ? (
+                      <ArchiveRestore size={18} className="shrink-0" />
+                    ) : (
+                      <Archive size={18} className="shrink-0" />
+                    )
+                  }
+                  spinnerSize={18}
                 >
-                  {isSelectedClosed ? (
-                    <ArchiveRestore size={18} className="shrink-0" />
-                  ) : (
-                    <Archive size={18} className="shrink-0" />
-                  )}
                   {isSelectedClosed
                     ? t("budget.reopenProject")
                     : t("budget.closeProject")}
-                </button>
-                <button
+                </PendingButton>
+                <ActionDivider />
+                <PendingButton
+                  pending={deleteMutation.isPending}
                   onClick={handleDeleteProject}
                   data-testid="project-delete"
-                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-500 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
+                  icon={<Trash2 size={18} className="shrink-0" />}
+                  spinnerSize={18}
                 >
-                  <Trash2 size={18} className="shrink-0" />
                   {t("common.delete")}
-                </button>
+                </PendingButton>
               </>
             )}
           </>
         }
       >
-        {/* The picker takes the space beside its label instead of sitting in
-            it at a fixed 160px: a project name is free text, and it was being
-            truncated mid-name while the rest of the row stood empty. `w-full`
-            (not `flex-1`) keeps the group a full line on a phone, so the
-            actions still wrap below it rather than squeezing the select back
-            down; the desktop cap stops it stretching across a wide screen,
-            where that space belongs to the actions. */}
-        <div className="flex w-full md:w-auto md:flex-auto items-center gap-2 min-w-0">
-          <label className="text-xs md:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
+        {/* The picker takes a fixed width beside the tabs from `md:` up, like
+            the month stepper does on the other tabs: it used to grow
+            (`flex-auto`) and shove the actions onto a line of their own. On a
+            phone it is a full line, so the actions wrap below it rather than
+            squeezing the select down. */}
+        <div className="flex w-full md:w-auto items-center gap-2 min-w-0">
+          <label id={`${fieldId}-select-project-label`} htmlFor={`${fieldId}-select-project`} className="text-xs md:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
             {t("budget.selectProject")}
           </label>
           <div
-            className="flex-1 min-w-0 md:max-w-80"
+            className="flex-1 min-w-0 md:flex-none md:w-64"
             data-testid="project-picker"
           >
             <SelectDropdown
+              id={`${fieldId}-select-project`}
               options={projectsStatus.map((p: ProjectStatus) => ({
                 label: p.closed
                   ? t("budget.projectClosedOption", { name: p.name })
@@ -359,7 +366,11 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
               value={selectedProject}
               onChange={setSelectedProject}
               placeholder={
-                projects.length === 0 ? t("budget.noProjects") : t("budget.selectProject")
+                isProjectsLoading
+                  ? t("common.loading")
+                  : projects.length === 0 && !projectsFailed
+                    ? t("budget.noProjects")
+                    : t("budget.selectProject")
               }
               disabled={projects.length === 0}
               size="sm"
@@ -400,7 +411,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                       setIsEditMode(true);
                       setIsProjectModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
                   >
                     <PenSquare size={14} />
                     {t("budget.editTotalBudget")}
@@ -415,25 +426,35 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
             monthKeys={monthKeys}
             expandedRuleId={expandedRuleId}
             toggleExpand={toggleExpand}
-            pendingRefundsMap={pendingRefundsMap}
             includeSplitParents={includeSplitParents}
             onIncludeSplitParentsChange={setIncludeSplitParents}
             onEditTagRule={(rule) => {
               setEditingRule(rule);
               setIsRuleModalOpen(true);
             }}
-            onTransactionUpdated={() =>
-              queryClient.invalidateQueries({ queryKey: qkPrefix.budget })
-            }
           />
         </>
       )}
 
-      {!selectedProject && projects.length === 0 && (
-        <div className="text-center text-[var(--text-muted)] py-8 md:py-12 bg-[var(--surface)] rounded-xl border border-dashed border-[var(--surface-light)]">
-          <h3 className="text-lg font-medium mb-2">{t("budget.noProjectsFound")}</h3>
-          <p className="mb-4">{t("budget.createProjectToStart")}</p>
-        </div>
+      {(isProjectsLoading || (selectedProject && isDetailsLoading)) && (
+        <LoadingSpinner />
+      )}
+
+      {(projectsFailed || detailsFailed) && (
+        <LoadError
+          onRetry={() => {
+            if (projectsFailed) void refetchProjects();
+            if (detailsFailed) void refetchDetails();
+          }}
+        />
+      )}
+
+      {!isProjectsLoading && !projectsFailed && !selectedProject && projects.length === 0 && (
+        <EmptyState
+          title={t("budget.noProjectsFound")}
+          description={t("budget.createProjectToStart")}
+          cta={{ label: t("budget.newProject"), onClick: openNewProject }}
+        />
       )}
 
       <ProjectModal
@@ -442,6 +463,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
         onSubmit={isEditMode ? handleUpdateProject : handleCreateProject}
         initialData={initialModalData}
         isEdit={isEditMode}
+        isSaving={createMutation.isPending || updateMutation.isPending}
       />
 
       <BudgetRuleModal

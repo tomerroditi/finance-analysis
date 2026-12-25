@@ -122,6 +122,16 @@ class TestTokenHelpers:
         assert auth.token_matches("secret", None) is False
         assert auth.token_matches("", "") is False
 
+    def test_session_cookie_belongs_to_one_token(self):
+        """Verify a cookie is accepted only for the token it was issued for."""
+        cookie = auth.remote_session_value("secret")
+        assert "secret" not in cookie
+        assert auth.remote_session_matches(cookie, "secret") is True
+        assert auth.remote_session_matches(cookie, "rotated") is False
+        assert auth.remote_session_matches("secret", "secret") is False
+        assert auth.remote_session_matches(None, "secret") is False
+        assert auth.remote_session_matches(cookie, None) is False
+
 
 class TestApiTokenStorage:
     """Tests for token resolution and creation."""
@@ -225,6 +235,11 @@ class TestOriginAllowed:
         """Verify non-browser clients (curl, desktop app) are not blocked."""
         assert self._check(None) is True
         assert self._check("") is True
+
+    @pytest.mark.parametrize("port", ["99999", "abc", "-1"])
+    def test_origin_with_an_impossible_port_is_rejected(self, port):
+        """A port no browser sends is refused rather than failing the request."""
+        assert self._check(f"http://localhost:{port}") is False
 
     def test_foreign_origin_is_rejected(self):
         """Verify a hostile site cannot drive state-changing requests."""

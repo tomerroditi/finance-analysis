@@ -7,9 +7,9 @@ import {
   BarChart2,
   DollarSign,
   Pencil,
-  Settings,
 } from "lucide-react";
 import type { Investment } from "../../services/api";
+import { typeLabelKey } from "./investmentTypes";
 import { Skeleton } from "../common/Skeleton";
 import { Sparkline } from "../common/Sparkline";
 import { InfoTooltip } from "../common/InfoTooltip";
@@ -19,6 +19,7 @@ import {
   formatChange,
   formatPercentChange,
 } from "../../utils/numberFormatting";
+import { CARD_ACTION, RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
 
 export interface AllocationItem {
   id: number;
@@ -30,20 +31,9 @@ export interface AllocationItem {
   history?: number[];
   total_deposits?: number;
   total_withdrawals?: number;
-  cagr?: number;
+  /** `null` for a holding younger than a year, or with no return to annualise. */
+  cagr?: number | null;
 }
-
-const TYPE_KEY_MAP: Record<string, string> = {
-  stocks: "stocks",
-  crypto: "crypto",
-  bonds: "bonds",
-  real_estate: "realEstate",
-  pension: "pension",
-  brokerage_account: "brokerageAccount",
-  p2p_lending: "p2pLending",
-  hishtalmut: "kerenHishtalmut",
-  other: "other",
-};
 
 export function InvestmentCard({
   inv,
@@ -51,6 +41,7 @@ export function InvestmentCard({
   onClose,
   onReopen,
   onDelete,
+  writing = null,
   onUpdateBalance,
   onEditCloseDate,
   onEdit,
@@ -60,6 +51,8 @@ export function InvestmentCard({
   onViewAnalysis: (id: number) => void;
   onClose: (id: number) => void;
   onReopen: (id: number) => void;
+  /** This card's reopen or delete is waiting for the server. */
+  writing?: "reopen" | "delete" | null;
   onDelete: (id: number) => void;
   onUpdateBalance: (id: number) => void;
   onEditCloseDate: (id: number, closedDate?: string) => void;
@@ -87,10 +80,10 @@ export function InvestmentCard({
             <TrendingUp size={24} />
           </div>
           <div>
-            <h3 className="font-bold text-lg text-white">{inv.name}</h3>
+            <h3 className="type-card-title text-white">{inv.name}</h3>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
-                {t(`investments.types.${TYPE_KEY_MAP[inv.type] || "other"}`)}
+              <span className="type-label px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
+                {t(typeLabelKey(inv.type))}
               </span>
               <span className="text-[var(--text-muted)]">•</span>
               <span className="text-xs text-[var(--text-muted)] font-medium">
@@ -100,7 +93,7 @@ export function InvestmentCard({
           </div>
         </div>
         {!!inv.is_closed && (
-          <div className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-tighter bg-red-500/20 text-red-400">
+          <div className="type-label px-2.5 py-1 rounded-lg bg-red-500/20 text-red-400">
             {t("investments.closed")}
           </div>
         )}
@@ -113,19 +106,21 @@ export function InvestmentCard({
             inv.is_closed ? (
               <>
                 <p
-                  className={`text-2xl font-black ${(analysisData.profit_loss ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}
+                  className={`type-figure ${(analysisData.profit_loss ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}
                   dir="ltr"
                 >
                   {formatChange(analysisData.profit_loss ?? 0, { compact: false })}
                 </p>
-                <p className="text-sm font-semibold mt-1 text-[var(--text-muted)]" dir="ltr">
-                  {analysisData.roi != null &&
-                    `ROI: ${formatPercentChange(analysisData.roi)}`}
-                </p>
+                {analysisData.roi != null && (
+                  <p className="text-sm font-semibold mt-1 text-[var(--text-muted)]">
+                    {t("investments.roi")}:{" "}
+                    <span dir="ltr">{formatPercentChange(analysisData.roi)}</span>
+                  </p>
+                )}
               </>
             ) : (
               <>
-                <p className="text-2xl font-black text-white" dir="ltr">
+                <p className="type-figure text-white" dir="ltr">
                   {formatCurrency(analysisData.balance)}
                 </p>
                 <p
@@ -160,21 +155,21 @@ export function InvestmentCard({
       </div>
 
       {/* Metrics Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 md:gap-3 mb-3 md:mb-4">
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.deposits")}</p>
+      <div className="grid grid-cols-3 gap-2 md:gap-3 mb-3 md:mb-4">
+        <div className="text-center px-1 py-2 rounded-lg bg-[var(--surface-base)]">
+          <p className="type-label text-[var(--text-muted)]">{t("investments.deposits")}</p>
           <p className="text-sm font-bold text-white mt-0.5">
             {analysisData ? formatCurrency(analysisData.total_deposits ?? 0) : "—"}
           </p>
         </div>
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.withdrawals")}</p>
+        <div className="text-center px-1 py-2 rounded-lg bg-[var(--surface-base)]">
+          <p className="type-label text-[var(--text-muted)]">{t("investments.withdrawals")}</p>
           <p className="text-sm font-bold text-white mt-0.5">
             {analysisData ? formatCurrency(analysisData.total_withdrawals ?? 0) : "—"}
           </p>
         </div>
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.cagr")}</p>
+        <div className="text-center px-1 py-2 rounded-lg bg-[var(--surface-base)]">
+          <p className="type-label text-[var(--text-muted)]">{t("investments.cagr")}</p>
           <p className="text-sm font-bold text-white mt-0.5" dir="ltr">
             {analysisData?.cagr != null ? formatPercentChange(analysisData.cagr) : "—"}
           </p>
@@ -182,8 +177,18 @@ export function InvestmentCard({
       </div>
 
       {/* Metadata */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--text-muted)] font-medium mb-4 px-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-[var(--text-muted)] font-medium mb-4 px-1">
         <span>{t("investments.opened")} {inv.first_transaction_date || inv.created_date}</span>
+        {inv.interest_rate_type === "prime_linked" && inv.rate_spread != null && (
+          <>
+            <span>·</span>
+            <span dir="ltr">
+              {t("liabilities.primeLabel")}
+              {inv.rate_spread >= 0 ? "+" : ""}
+              {inv.rate_spread}%
+            </span>
+          </>
+        )}
         {inv.latest_snapshot_date && (
           <>
             <span>·</span>
@@ -236,70 +241,66 @@ export function InvestmentCard({
         )}
       </div>
 
-      <div className="mt-auto flex items-center justify-between pt-4 border-t border-[var(--surface-light)]">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[var(--surface-light)]">
         <div className="flex gap-2">
-          {!inv.is_closed ? (
-            <button
-              onClick={() => onClose(inv.id)}
-              className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-all"
-              title={t("common.close")}
-            >
-              <PowerOff size={16} />
-            </button>
-          ) : (
-            <button
-              onClick={() => onReopen(inv.id)}
-              className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-all"
-              title={t("investments.reopen")}
-            >
-              <Power size={16} />
+          <button
+            type="button"
+            onClick={() => onViewAnalysis(inv.id)}
+            className={CARD_ACTION}
+            aria-label={t("investments.viewAnalysis")}
+          >
+            <BarChart2 size={14} /> {t("investments.analysis")}
+          </button>
+          {!inv.is_closed && (
+            <button type="button" onClick={() => onUpdateBalance(inv.id)} className={CARD_ACTION}>
+              <DollarSign size={14} /> {t("investments.updateBalance")}
             </button>
           )}
-          <button
-            onClick={async () => {
-              const ok = await confirm({
-                title: t("common.deleteTitle"),
-                message: t("investments.confirmDelete"),
-                confirmLabel: t("common.delete"),
-                isDestructive: true,
-              });
-              if (ok) onDelete(inv.id);
-            }}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-red-400 transition-all"
-            title={t("common.delete")}
-          >
-            <Trash2 size={16} />
-          </button>
+        </div>
+        <div className="flex items-center gap-1">
           {inv.notes && (
-            <div className="p-2 rounded-lg bg-[var(--surface-light)] flex items-center">
+            <div className="flex items-center p-2">
               <InfoTooltip text={inv.notes} iconSize={16} width={192} />
             </div>
           )}
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => onEdit(inv)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("common.edit")}
-          >
-            <Settings size={16} />
-          </button>
-          {!inv.is_closed && (
-            <button
-              onClick={() => onUpdateBalance(inv.id)}
-              className="p-2 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 transition-all"
-              title={t("investments.updateBalance")}
-            >
-              <DollarSign size={16} />
-            </button>
-          )}
-          <button
-            onClick={() => onViewAnalysis(inv.id)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("investments.viewAnalysis")}
-          >
-            <BarChart2 size={16} />
-          </button>
+          <RowActionsMenu size="card" busy={writing !== null}>
+            {(closeMenu) => (
+              <>
+                <RowMenuItem
+                  icon={<Pencil size={15} />}
+                  label={t("common.edit")}
+                  onClick={() => {
+                    closeMenu();
+                    onEdit(inv);
+                  }}
+                />
+                <RowMenuItem
+                  icon={inv.is_closed ? <Power size={15} /> : <PowerOff size={15} />}
+                  label={t(inv.is_closed ? "investments.reopen" : "investments.closeInvestment")}
+                  onClick={() => {
+                    closeMenu();
+                    if (inv.is_closed) onReopen(inv.id);
+                    else onClose(inv.id);
+                  }}
+                />
+                <RowMenuItem
+                  destructive
+                  icon={<Trash2 size={15} />}
+                  label={t("common.delete")}
+                  onClick={async () => {
+                    closeMenu();
+                    const ok = await confirm({
+                      title: t("common.deleteTitle"),
+                      message: t("investments.confirmDelete"),
+                      confirmLabel: t("common.delete"),
+                      isDestructive: true,
+                    });
+                    if (ok) onDelete(inv.id);
+                  }}
+                />
+              </>
+            )}
+          </RowActionsMenu>
         </div>
       </div>
     </div>

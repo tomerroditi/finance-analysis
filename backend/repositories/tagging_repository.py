@@ -325,12 +325,12 @@ class TaggingRepository:
 
         categories: dict[str, list[str] | None] = {}
         if os.path.exists(categories_path):
-            with open(categories_path) as f:
+            with open(categories_path, encoding="utf-8") as f:
                 categories = yaml.safe_load(f) or {}
 
         icons: dict[str, str] = {}
         if os.path.exists(icons_path):
-            with open(icons_path) as f:
+            with open(icons_path, encoding="utf-8") as f:
                 icons = yaml.safe_load(f) or {}
 
         for name, tags in categories.items():

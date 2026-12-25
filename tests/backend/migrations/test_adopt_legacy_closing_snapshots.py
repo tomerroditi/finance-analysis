@@ -4,20 +4,13 @@ Closing an investment has always written a zero snapshot, but before the
 ``closed`` source existed it was stored as ``manual``. Only ``closed``
 snapshots follow an investment's transactions when a later one lands, so the
 legacy zeros have to be recognised first.
-
-``backend.database.get_database_url`` is monkeypatched so Alembic's online
-``env.py`` targets the throwaway file instead of the user's real data DB.
 """
-
-import os
 
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from alembic.config import Config
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-ALEMBIC_DIR = os.path.join(PROJECT_ROOT, "backend", "alembic")
+from tests.backend.migrations.alembic_helpers import query, upgrade_from
 
 PREV_REVISION = "c1a3e5b7d9f2"
 REVISION = "d4e6f8a0b2c4"
@@ -53,19 +46,10 @@ _INVESTMENTS = (
 )
 
 
-def _alembic_config(url: str) -> Config:
-    """Build an Alembic Config pointed at the project's migration env."""
-    cfg = Config()
-    cfg.set_main_option("script_location", ALEMBIC_DIR)
-    cfg.set_main_option("sqlalchemy.url", url)
-    return cfg
-
-
 @pytest.fixture
-def legacy_db(tmp_path, monkeypatch):
+def legacy_db(db_url):
     """Create a temp DB holding closed and open investments with zero snapshots."""
-    url = f"sqlite:///{tmp_path / 'legacy.db'}"
-    engine = sa.create_engine(url)
+    engine = sa.create_engine(db_url)
     with engine.begin() as conn:
         for statement in filter(None, (s.strip() for s in _SCHEMA.split(";"))):
             conn.exec_driver_sql(statement)
@@ -82,29 +66,15 @@ def legacy_db(tmp_path, monkeypatch):
                     (inv_id, snap_date, balance, source),
                 )
     engine.dispose()
-
-    monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
-    return url
+    return db_url
 
 
 def _sources(url):
     """Return ``{(investment_id, date): source}`` for every snapshot."""
-    engine = sa.create_engine(url)
-    try:
-        with engine.connect() as conn:
-            rows = conn.exec_driver_sql(
-                "SELECT investment_id, date, source FROM investment_balance_snapshots"
-            ).fetchall()
-    finally:
-        engine.dispose()
+    rows = query(
+        url, "SELECT investment_id, date, source FROM investment_balance_snapshots"
+    )
     return {(inv_id, snap_date): source for inv_id, snap_date, source in rows}
-
-
-def _upgrade(url):
-    """Stamp the DB one revision below the migration and upgrade to it."""
-    cfg = _alembic_config(url)
-    command.stamp(cfg, PREV_REVISION)
-    command.upgrade(cfg, REVISION)
 
 
 class TestAdoptLegacyClosingSnapshots:
@@ -112,7 +82,7 @@ class TestAdoptLegacyClosingSnapshots:
 
     def test_final_zero_of_a_closed_investment_becomes_closed(self, legacy_db):
         """Verify the legacy close zero is relabelled and earlier snapshots are not."""
-        _upgrade(legacy_db)
+        upgrade_from(legacy_db, PREV_REVISION, REVISION)
 
         sources = _sources(legacy_db)
         assert sources[(1, "2024-12-08")] == "closed"
@@ -120,13 +90,13 @@ class TestAdoptLegacyClosingSnapshots:
 
     def test_open_investment_zero_is_left_alone(self, legacy_db):
         """Verify a zero snapshot on an open investment is a real valuation, not a close."""
-        _upgrade(legacy_db)
+        upgrade_from(legacy_db, PREV_REVISION, REVISION)
 
         assert _sources(legacy_db)[(2, "2024-12-08")] == "manual"
 
     def test_zero_that_is_not_the_final_snapshot_is_left_alone(self, legacy_db):
         """Verify a closed investment whose newest snapshot is non-zero keeps every label."""
-        _upgrade(legacy_db)
+        upgrade_from(legacy_db, PREV_REVISION, REVISION)
 
         sources = _sources(legacy_db)
         assert sources[(3, "2024-01-01")] == "manual"
@@ -134,9 +104,8 @@ class TestAdoptLegacyClosingSnapshots:
 
     def test_upgrade_is_idempotent(self, legacy_db):
         """Verify running the relabel twice changes nothing further."""
-        _upgrade(legacy_db)
+        cfg = upgrade_from(legacy_db, PREV_REVISION, REVISION)
         first = _sources(legacy_db)
-        cfg = _alembic_config(legacy_db)
         command.downgrade(cfg, PREV_REVISION)
         command.upgrade(cfg, REVISION)
 

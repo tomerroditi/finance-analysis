@@ -1,22 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 // Mutating spec (kept out of READ_ONLY_SPECS): creates a prime-linked loan
 // through the API and verifies the Liabilities page renders the new
 // loan-type metadata, then cleans up.
-//
-// The `request` fixture is Playwright's own HTTP client — it does not run
-// the app's JS, so the axios interceptor that attaches `X-FAD-Demo` from
-// localStorage never runs for it. Every call below must declare the header
-// itself to read/write the same database the UI (seeded via
-// `enableDemoMode(page)`) is showing, instead of the real one.
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
 
 test.describe("Liabilities loan types", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -52,9 +41,24 @@ test.describe("Liabilities loan types", () => {
       await expect(card).toBeVisible({ timeout: 15_000 });
 
       // Loan-type label + spread expression + effective rate line
-      await expect(card.getByText("Prime-Linked")).toBeVisible();
+      await expect(card.getByText("Prime-linked")).toBeVisible();
       await expect(card.getByText(/Prime-0\.5%/)).toBeVisible();
       await expect(card.getByText(/% interest/)).toBeVisible();
+
+      // --- Emptying the lender clears it, on the card and on the server ---
+      await expect(card.getByText("E2E Bank")).toBeVisible();
+      await chooseCardAction(page, card, "Edit");
+      const dialog = page.getByRole("dialog", { name: "Edit liability" });
+      await dialog.getByRole("textbox").nth(1).fill("");
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(card.getByText("E2E Bank")).toHaveCount(0);
+      const saved = await request.get(`${API_BASE}/liabilities/`, {
+        headers: DEMO_HEADERS,
+      });
+      expect(
+        (await saved.json()).find((l: { name: string }) => l.name === "E2E Prime Loan").lender,
+      ).toBeNull();
     } finally {
       const list = await request.get(`${API_BASE}/liabilities/`, {
         headers: DEMO_HEADERS,

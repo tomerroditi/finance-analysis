@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from datetime import date, datetime, timedelta
 
 from dateutil.relativedelta import relativedelta
@@ -14,15 +13,11 @@ from scraper.utils import (
     convert_credit_debit_rows,
     element_present_on_page,
     page_eval,
-    page_eval_all,
     parse_digits_identifier,
     wait_for_first,
-    wait_for_navigation,
     wait_until_element_disappear,
     wait_until_element_found,
 )
-
-logger = logging.getLogger(__name__)
 
 SHEKEL_CURRENCY = "ILS"
 SHEKEL_CURRENCY_SYMBOL = "\u20aa"
@@ -122,14 +117,13 @@ async def _wait_readiness_for_all(page) -> None:
 
 
 async def _redirect_or_dialog(page) -> None:
-    """Handle post-login redirects or bank message dialogs.
+    """Get past the bank's messages on the page the login led to.
 
     Parameters
     ----------
     page : Page
         Playwright page instance.
     """
-    await wait_for_navigation(page)
     await wait_until_element_disappear(page, ".loading-bar-spinner")
 
     has_message = await element_present_on_page(
@@ -273,8 +267,7 @@ async def _get_account_transactions(page) -> list[Transaction]:
         page, ".under-line-txn-table-header", only_visible=True
     )
 
-    transaction_divs = await page_eval_all(
-        page,
+    transaction_divs = await page.eval_on_selector_all(
         ".list-item-holder .entire-content-ctr",
         """divs => divs.map(div => ({
             id: div.getAttribute('id') || '',
@@ -282,11 +275,10 @@ async def _get_account_transactions(page) -> list[Transaction]:
                 el => el.innerText
             )
         }))""",
-        [],
     )
 
     txns: list[dict] = []
-    for row in transaction_divs or []:
+    for row in transaction_divs:
         divs = row.get("innerDivs", [])
         if len(divs) < 6:
             continue
@@ -414,6 +406,8 @@ class YahavScraper(BrowserScraper):
             ],
             submit_button_selector=SUBMIT_LOGIN_SELECTOR,
             check_readiness=lambda: _wait_readiness_for_all(self.page),
+            submit_navigates=True,
+            login_refused=lambda: self.page.is_visible(INVALID_DETAILS_SELECTOR),
             post_action=lambda: _redirect_or_dialog(self.page),
             possible_results=_get_possible_login_results(self.page),
         )

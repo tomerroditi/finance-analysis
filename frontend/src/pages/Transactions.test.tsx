@@ -10,7 +10,7 @@ describe("Transactions", () => {
       renderWithProviders(<Transactions />);
       await waitFor(() => {
         expect(screen.getByText("All")).toBeInTheDocument();
-        expect(screen.getByText("Credit Card")).toBeInTheDocument();
+        expect(screen.getByText("Credit card")).toBeInTheDocument();
         expect(screen.getByText("Bank")).toBeInTheDocument();
         expect(screen.getByText("Cash")).toBeInTheDocument();
         expect(screen.getByText("Investment")).toBeInTheDocument();
@@ -19,18 +19,10 @@ describe("Transactions", () => {
   });
 
   describe("transaction list", () => {
-    it("displays transactions from the API", async () => {
+    it("displays transactions from the API with their amounts", async () => {
       renderWithProviders(<Transactions />);
-      await waitFor(() => {
-        expect(screen.getByText("Supermarket Purchase")).toBeInTheDocument();
-      });
-    });
-
-    it("shows transaction amounts", async () => {
-      renderWithProviders(<Transactions />);
-      await waitFor(() => {
-        expect(screen.getByText("Supermarket Purchase")).toBeInTheDocument();
-      });
+      const row = (await screen.findByText("Supermarket Purchase")).closest("tr");
+      expect(row).toHaveTextContent(/-250\.00/);
     });
   });
 
@@ -39,17 +31,11 @@ describe("Transactions", () => {
       const user = userEvent.setup();
       renderWithProviders(<Transactions />);
 
-      await waitFor(() => {
-        expect(screen.getByText("All")).toBeInTheDocument();
-      });
+      expect(await screen.findByText("Supermarket Purchase")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Cash" }));
 
-      const cashTab = screen.getByRole("button", { name: "Cash" });
-      await user.click(cashTab);
-
-      // Cash tab should now be active (visual state change)
-      await waitFor(() => {
-        expect(cashTab).toHaveClass(/bg-/);
-      });
+      expect(await screen.findByText("Coffee")).toBeInTheDocument();
+      expect(screen.queryByText("Supermarket Purchase")).not.toBeInTheDocument();
     });
   });
 });

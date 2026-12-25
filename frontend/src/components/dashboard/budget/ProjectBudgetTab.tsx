@@ -1,20 +1,23 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Archive, ArchiveRestore, Plus } from "lucide-react";
 import { budgetApi, type ProjectStatus } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { SelectDropdown } from "../../common/SelectDropdown";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { ProjectModal } from "../../modals/ProjectModal";
 import { useConfirm, useNotify } from "../../../context/DialogContext";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
-import { qkPrefix } from "../../../services/queryKeys";
+import { serverMessage } from "../../../utils/serverMessage";
+import { projectPlan } from "../../budget/budgetPlans";
 import { budgetLink } from "../../../utils/budgetNavigation";
 import { BudgetRuleGrid } from "./BudgetRuleGrid";
 import { normalizeAnalysis } from "./normalizeAnalysis";
 import { ForwardArrow } from "../../common/ForwardArrow";
+import { PendingButton } from "../../common/PendingButton";
 
 interface ProjectBudgetTabProps {
   selectedProject: string | null;
@@ -31,12 +34,16 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
   const confirm = useConfirm();
   const notify = useNotify();
   const qk = useQueryKeys();
-  const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // The status read, not the plain name list: finishing a project from here
   // means the picker has to say which ones are already closed.
-  const { data: projectsStatus, isLoading: isProjectsLoading } = useQuery({
+  const {
+    data: projectsStatus,
+    isPending: isProjectsLoading,
+    isLoadingError: projectsFailed,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: qk.budget.projectsStatus(),
     queryFn: async () => {
       const res = await budgetApi.getProjectsStatus();
@@ -54,21 +61,22 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
 
   const createProject = useMutation({
     mutationFn: budgetApi.createProject,
+    onMutate: (variables) => ({ refresh: projectPlan(variables.category, "structure") }),
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
       onSelectProject(variables.category);
       setIsModalOpen(false);
+    },
+    onError: (error: unknown) => {
+      notify.error(serverMessage(error) ?? t("budget.failedCreateProject"));
     },
   });
 
   const closedMutation = useMutation({
     mutationFn: ({ name, closed }: { name: string; closed: boolean }) =>
       budgetApi.setProjectClosed(name, closed),
-    onSuccess: () => {
-      // The whole budget prefix: this card's own Overview tab builds its
-      // rule list from the flag, so it has to refetch too.
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-    },
+    // Not only the project keys: this card's own Overview tab builds its
+    // envelope list from the flag, and the plan leaves the budget unskipped.
+    onMutate: ({ name }) => ({ refresh: projectPlan(name, "edit") }),
     onError: () => notify.error(t("budget.failedCloseProject")),
   });
 
@@ -78,7 +86,12 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
     }
   }, [projects, selectedProject, onSelectProject]);
 
-  const { data, isLoading: isDetailsLoading } = useQuery({
+  const {
+    data,
+    isLoading: isDetailsLoading,
+    isLoadingError: detailsFailed,
+    refetch: refetchDetails,
+  } = useQuery({
     queryKey: qk.budget.projectDetails(selectedProject ?? "", false),
     queryFn: async () => {
       const res = await budgetApi.getProjectDetails(selectedProject!, false);
@@ -115,6 +128,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
       isOpen={isModalOpen}
       onClose={() => setIsModalOpen(false)}
       onSubmit={(payload) => createProject.mutate(payload)}
+      isSaving={createProject.isPending}
     />
   );
 
@@ -126,6 +140,10 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
     );
   }
 
+  if (projectsFailed) {
+    return <LoadError onRetry={refetchProjects} />;
+  }
+
   if (projects.length === 0) {
     return (
       <div className="flex flex-1 flex-col min-h-0">
@@ -135,7 +153,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           </p>
           <button
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.addProject")}
@@ -161,22 +179,22 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
         />
       </div>
       {!!selectedProject && (
-        <button
+        <PendingButton
+          pending={closedMutation.isPending}
           onClick={handleToggleClosed}
-          disabled={closedMutation.isPending}
           data-testid="card-project-closed-toggle"
           aria-label={
             isSelectedClosed ? t("budget.reopenProject") : t("budget.closeProject")
           }
           title={isSelectedClosed ? t("budget.reopenProject") : t("budget.closeProject")}
           className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors shrink-0 disabled:opacity-60"
-        >
-          {isSelectedClosed ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-        </button>
+          icon={isSelectedClosed ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+          spinnerSize={16}
+        />
       )}
       <button
         onClick={() => setIsModalOpen(true)}
-        className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--primary)] transition-colors shrink-0"
+        className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--primary-text)] transition-colors shrink-0"
         title={t("tooltips.addNewProject")}
       >
         <Plus size={16} />
@@ -190,13 +208,15 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
       {isSelectedClosed && (
         <p
           data-testid="card-project-closed-notice"
-          className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] mb-3"
+          className="flex items-center gap-1.5 text-2xs text-[var(--text-muted)] mb-3"
         >
           <Archive size={12} className="shrink-0" />
           {t("budget.projectClosedNotice")}
         </p>
       )}
-      {isDetailsLoading || !analysis ? (
+      {detailsFailed ? (
+        <LoadError onRetry={refetchDetails} />
+      ) : isDetailsLoading || !analysis ? (
         <Skeleton variant="chart" className="h-16" />
       ) : (
         <>
@@ -207,7 +227,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           <div className="text-end">
             <Link
               to={budgetLink("projects", { project: selectedProject })}
-              className="text-sm font-medium text-[var(--primary)] hover:underline"
+              className="text-sm font-medium text-[var(--primary-text)] hover:underline"
             >
               {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
             </Link>

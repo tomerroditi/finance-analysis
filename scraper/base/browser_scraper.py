@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import random
 import re
@@ -7,20 +8,24 @@ from urllib.parse import urlparse
 
 from playwright.async_api import Browser, Frame, Page, async_playwright
 
-from scraper.base.base_scraper import BaseScraper
-from scraper.exceptions import BrowserNotFoundError
+from scraper.base.base_scraper import BaseScraper, describe_exception
+from scraper.exceptions import AutomationBlockedError, BrowserNotFoundError
 from scraper.models.result import LoginResult
 from scraper.utils import (
     click_button,
     fetch_get_within_page,
     fetch_post_within_page,
     fill_input,
-    get_current_url,
-    wait_for_navigation,
+    is_bot_challenge_url,
+    navigate_after,
     wait_until_element_found,
 )
 
 logger = logging.getLogger(__name__)
+
+# Leaves room, within TERMINATE_TIMEOUT_SECONDS, to stop the Playwright
+# driver, which also ends a browser that would not close.
+BROWSER_CLOSE_TIMEOUT_SECONDS = 8
 
 LoginResultCheck = Union[str, re.Pattern, Callable[..., Awaitable[bool]]]
 
@@ -56,7 +61,14 @@ def _redact_url(url: str) -> str:
 
 @dataclass
 class LoginOptions:
-    """Configuration for the generic login flow."""
+    """Configuration for the generic login flow.
+
+    Submitting is expected to load a new page unless ``post_action`` says how
+    to tell the login ended; set ``submit_navigates`` when both hold, and the
+    ``post_action`` then runs on the new page. ``login_refused`` tells that the
+    site answered in place (an inline error on a wrong password), so the flow
+    need not wait out a navigation that will not come.
+    """
 
     login_url: str
     fields: list[dict[str, str]]
@@ -65,6 +77,8 @@ class LoginOptions:
     check_readiness: Optional[Callable[[], Awaitable[None]]] = None
     pre_action: Optional[Callable[[], Awaitable[Optional[Frame]]]] = None
     post_action: Optional[Callable[[], Awaitable[None]]] = None
+    submit_navigates: bool = False
+    login_refused: Optional[Callable[[], Awaitable[bool]]] = None
     user_agent: Optional[str] = None
     wait_until: str = "load"
 
@@ -100,6 +114,12 @@ class BrowserScraper(BaseScraper):
     # Edge (always pre-installed on Windows since Win10). Both are
     # Chromium-based, so the stealth scripts and CDP usage are identical.
     _BROWSER_CHANNELS = ("chrome", "msedge")
+
+    # How often a headless login looks at where the page is, and how long a
+    # bot-protection page must stay up before the login is abandoned. The
+    # grace keeps a check that clears itself from being read as a block.
+    _BOT_CHALLENGE_POLL_SECONDS = 0.5
+    _BOT_CHALLENGE_GRACE_SECONDS = 3.0
 
     async def initialize(self) -> None:
         """Launch the user's installed Chrome (or Edge), with stealth.
@@ -194,6 +214,73 @@ class BrowserScraper(BaseScraper):
             raise
 
     async def login(self) -> LoginResult:
+        """Run the login flow, giving up early if bot protection takes the page.
+
+        A provider's bot protection answers with a challenge page in place of
+        the login page. Every wait in the flow then runs to its timeout on a
+        page that will never show what it is waiting for, and the failure is
+        recorded as a selector timeout — nothing in it says the site refused
+        the browser. So a headless login is raced against a watcher for that
+        page, and any login that ends on it is reported as a block.
+
+        With a visible browser there is someone to answer the check, so the
+        flow keeps its ordinary timeouts.
+
+        Returns
+        -------
+        LoginResult
+            The outcome of the login attempt.
+
+        Raises
+        ------
+        AutomationBlockedError
+            If the provider's bot protection stopped the login.
+        """
+        flow = asyncio.ensure_future(self._login_flow())
+        tasks = [flow]
+        if not self.options.show_browser:
+            tasks.append(asyncio.ensure_future(self._wait_for_bot_challenge()))
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        if flow.cancelled():
+            raise self._bot_challenge_error()
+        exc = flow.exception()
+        if exc is None:
+            return flow.result()
+        if isinstance(exc, AutomationBlockedError) or not is_bot_challenge_url(
+            self.page.url
+        ):
+            raise exc
+        raise self._bot_challenge_error() from exc
+
+    async def _wait_for_bot_challenge(self) -> None:
+        """Return once a bot-protection page has held the browser for the grace."""
+        held = 0.0
+        while held < self._BOT_CHALLENGE_GRACE_SECONDS:
+            await asyncio.sleep(self._BOT_CHALLENGE_POLL_SECONDS)
+            on_challenge = is_bot_challenge_url(self.page.url)
+            held = held + self._BOT_CHALLENGE_POLL_SECONDS if on_challenge else 0.0
+
+    def _bot_challenge_error(self) -> AutomationBlockedError:
+        """Build the error for a login the provider's bot protection stopped.
+
+        Returns
+        -------
+        AutomationBlockedError
+            Names the provider and where the browser was sent, without the
+            query string (it carries the challenge's session tokens).
+        """
+        return AutomationBlockedError(
+            f"{self.provider}'s website showed a bot-protection check instead "
+            f"of the page the login needs (sent to {_redact_url(self.page.url)})"
+        )
+
+    async def _login_flow(self) -> LoginResult:
         """Execute the generic login flow.
 
         Calls `get_login_options()` to obtain provider-specific configuration,
@@ -237,16 +324,25 @@ class BrowserScraper(BaseScraper):
 
         # Submit
         self._emit_progress("submitting login form")
-        if callable(login_options.submit_button_selector):
-            await login_options.submit_button_selector()
-        else:
-            await click_button(active_frame, login_options.submit_button_selector)
 
-        # Post-action or wait for navigation
-        if login_options.post_action:
-            await login_options.post_action()
+        async def submit() -> None:
+            if callable(login_options.submit_button_selector):
+                await login_options.submit_button_selector()
+            else:
+                await click_button(
+                    active_frame, login_options.submit_button_selector
+                )
+
+        post_action = login_options.post_action
+        if post_action is None or login_options.submit_navigates:
+            left_login_page = await navigate_after(
+                self.page, submit, login_options.login_refused
+            )
         else:
-            await wait_for_navigation(self.page)
+            await submit()
+            left_login_page = True
+        if post_action is not None and left_login_page:
+            await post_action()
 
         # Detect login result
         self._emit_progress("detecting login result")
@@ -255,23 +351,16 @@ class BrowserScraper(BaseScraper):
         )
 
     async def terminate(self, success: bool) -> None:
-        """Take failure screenshot if configured, then close browser."""
-        if not success and self.options.store_failure_screenshot_path:
-            try:
-                await self.page.screenshot(
-                    path=self.options.store_failure_screenshot_path
-                )
-                logger.info(
-                    "Failure screenshot saved to %s",
-                    self.options.store_failure_screenshot_path,
-                )
-            except Exception as e:
-                logger.warning("Failed to take failure screenshot: %s", e)
-
+        """Close the browser and stop the Playwright driver."""
         try:
-            await self.browser.close()
+            await asyncio.wait_for(
+                self.browser.close(), BROWSER_CLOSE_TIMEOUT_SECONDS
+            )
         except Exception as exc:
-            logger.warning("Failed to close browser during terminate: %s", exc)
+            logger.warning(
+                "Failed to close browser during terminate: %s",
+                describe_exception(exc),
+            )
         try:
             await self._playwright.stop()
         except Exception as exc:
@@ -398,7 +487,9 @@ class BrowserScraper(BaseScraper):
         discarded in the same breath. The no-match case is the other half: every
         check missed and the only surviving clue was a log line.
         """
-        current_url = await get_current_url(self.page)
+        current_url = self.page.url
+        if is_bot_challenge_url(current_url):
+            raise self._bot_challenge_error()
 
         async def detected(result: LoginResult) -> LoginResult:
             if result == LoginResult.SUCCESS:

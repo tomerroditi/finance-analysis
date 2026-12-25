@@ -17,7 +17,18 @@ describe("shouldDehydrateQuery", () => {
     expect(shouldDehydrateQuery(query(qk.transactions.list("all", false)))).toBe(
       true,
     );
-    expect(shouldDehydrateQuery(query(qk.fire.planProjection()))).toBe(true);
+    expect(shouldDehydrateQuery(query(qk.fire.planProjectionSummary()))).toBe(true);
+  });
+
+  it("keeps the bulky reads out of the snapshot, all but the ones a page opens on", () => {
+    const now = new Date();
+    const [year, month] = [now.getFullYear(), now.getMonth() + 1];
+    expect(shouldDehydrateQuery(query(qk.transactions.list(undefined, false)))).toBe(true);
+    expect(shouldDehydrateQuery(query(qk.transactions.list(undefined, true)))).toBe(false);
+    expect(shouldDehydrateQuery(query(qk.transactions.list("insurances", false)))).toBe(false);
+    expect(shouldDehydrateQuery(query(qk.budget.analysis(year, month, false)))).toBe(true);
+    expect(shouldDehydrateQuery(query(qk.budget.analysis(year - 1, month, false)))).toBe(false);
+    expect(shouldDehydrateQuery(query(qk.fire.planProjection()))).toBe(false);
   });
 
   it("never persists a query that has not settled successfully", () => {
@@ -57,10 +68,11 @@ describe("PERSIST_BUSTER", () => {
   // `monthly_transactions` for per-date `flows`, and then the Income &
   // Expenses card re-keyed its two remaining queries and started reporting a
   // category left in credit as a negative, and then savings goals became
-  // manual and every goal payload changed shape. Bump this string whenever a
+  // manual and every goal payload changed shape, and then the yearly read
+  // turned from savings into net worth growth. Bump this string whenever a
   // cached response shape changes.
-  it("is past v9, the last shape-incompatible cache generation", () => {
-    expect(PERSIST_BUSTER).not.toBe("v9");
-    expect(PERSIST_BUSTER).toBe("v10");
+  it("is past v10, the last shape-incompatible cache generation", () => {
+    expect(PERSIST_BUSTER).not.toBe("v10");
+    expect(PERSIST_BUSTER).toBe("v11");
   });
 });

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from backend.errors import EntityNotFoundException
@@ -15,7 +15,7 @@ from backend.models.savings_goal import (
     SavingsGoalLink,
     YearlySavingsTarget,
 )
-from backend.repositories._sql import orm_rows_to_frame
+from backend.repositories._sql import chunked, orm_rows_to_frame
 
 GOAL_COLUMNS = [
     "id",
@@ -109,6 +109,11 @@ class SavingsGoalRepository:
         """Return all savings goals as a DataFrame (empty with no rows)."""
         records = self.db.execute(select(SavingsGoal)).scalars().all()
         return orm_rows_to_frame(records, GOAL_COLUMNS)
+
+    def get_all_ordered(self) -> list[SavingsGoal]:
+        """Return every goal as ORM rows, ordered by ``(priority, id)``."""
+        stmt = select(SavingsGoal).order_by(SavingsGoal.priority, SavingsGoal.id)
+        return list(self.db.execute(stmt).scalars().all())
 
     def get(self, goal_id: int) -> SavingsGoal | None:
         """Return a single goal by id, or None."""
@@ -284,12 +289,41 @@ class SavingsGoalRepository:
         self.db.delete(link)
         self._commit()
 
-    def delete_links_for_goal(self, goal_id: int) -> None:
-        """Delete every transaction link a goal has."""
-        self.db.query(SavingsGoalLink).filter(
-            SavingsGoalLink.goal_id == goal_id
-        ).delete()
-        self._commit()
+    def delete_links_for_sources(
+        self,
+        source_type: str,
+        source_ids: list[int],
+        source_tables: list[str],
+        *,
+        commit: bool = True,
+    ) -> None:
+        """Delete the links of many sources at once.
+
+        Parameters
+        ----------
+        source_type : str
+            Type of source: ``"transaction"`` or ``"split"``.
+        source_ids : list[int]
+            Ids of the sources.
+        source_tables : list[str]
+            Every accepted spelling of the source table.
+        commit : bool, optional
+            ``False`` leaves the deletes to the caller's own commit.
+        """
+        if not source_ids:
+            return
+        for chunk in chunked(source_ids):
+            self.db.execute(
+                delete(SavingsGoalLink).where(
+                    SavingsGoalLink.source_type == source_type,
+                    SavingsGoalLink.source_id.in_(chunk),
+                    SavingsGoalLink.source_table.in_(source_tables),
+                )
+            )
+        if commit:
+            self._commit()
+        else:
+            self.db.flush()
 
     def set_utilization_rule(
         self, goal_id: int, category: str | None, tags: str | None
@@ -463,12 +497,12 @@ class SavingsGoalRepository:
                     yield goal, category_col, tags_col, tags
 
     def get_yearly_targets(self) -> dict[int, float]:
-        """Return every year's savings target as ``{year: target_amount}``."""
+        """Return every year's net worth growth target as ``{year: target_amount}``."""
         rows = self.db.execute(select(YearlySavingsTarget)).scalars().all()
         return {int(row.year): float(row.target_amount) for row in rows}
 
     def set_yearly_target(self, year: int, target_amount: float | None) -> None:
-        """Set a year's savings target; ``None`` clears it."""
+        """Set a year's net worth growth target; ``None`` clears it."""
         row = self.db.get(YearlySavingsTarget, year)
         if target_amount is None:
             if row is not None:

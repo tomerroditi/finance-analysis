@@ -43,12 +43,12 @@ class UpdatePendingRefundRequest(ApiRequestModel):
     notes: str | None = None
 
 
-class SourceNoteRequest(ApiRequestModel):
-    """Request to set or clear the note on a refund source transaction."""
+class LeftoverDismissalRequest(ApiRequestModel):
+    """Request to dismiss, or offer again, a refund source's unlinked remainder."""
 
     refund_source: str
     refund_transaction_id: int
-    note: str | None = None
+    dismissed: bool
 
 
 @router.post("/")
@@ -122,17 +122,17 @@ def get_refund_sources(
     return service.get_refund_sources()
 
 
-@router.put("/refund-sources/note")
-def set_refund_source_note(
-    request: SourceNoteRequest,
+@router.put("/refund-sources/dismissed")
+def set_refund_source_leftover_dismissed(
+    request: LeftoverDismissalRequest,
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
-    """Set or clear the user note on a refund source transaction."""
+    """Dismiss, or offer again, the unlinked remainder of a refund source."""
     service = PendingRefundsService(db)
-    return service.set_source_note(
+    return service.set_leftover_dismissed(
         refund_source=request.refund_source,
         refund_transaction_id=request.refund_transaction_id,
-        note=request.note,
+        dismissed=request.dismissed,
     )
 
 

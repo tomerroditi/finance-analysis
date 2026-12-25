@@ -26,7 +26,7 @@ def flatten(d: dict, prefix: str = ""):
 def main() -> int:
     locales = {}
     for name in ("en", "he"):
-        with open(FRONTEND / "src" / "locales" / f"{name}.json") as f:
+        with open(FRONTEND / "src" / "locales" / f"{name}.json", encoding="utf-8") as f:
             locales[name] = set(flatten(json.load(f)))
 
     missing = []
@@ -34,7 +34,7 @@ def main() -> int:
         rel = path.relative_to(FRONTEND)
         if ".test." in path.name or "mocks" in path.parts:
             continue
-        src = path.read_text()
+        src = path.read_text(encoding="utf-8")
         for m in re.finditer(r'[^a-zA-Z_.]t\(\s*"([a-zA-Z0-9_.]+)"', src):
             key = m.group(1)
             if "." not in key:

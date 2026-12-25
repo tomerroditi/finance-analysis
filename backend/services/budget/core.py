@@ -23,7 +23,7 @@ from backend.constants.budget import (
 )
 from backend.constants.tables import TransactionsTableFields
 from backend.repositories.budget_repository import BudgetRepository
-from backend.services.budget.ledger import assign_claims, is_all_tags
+from backend.services.budget.ledger import assign_claims
 from backend.services.budget.rules import BudgetRuleStore
 from backend.services.budget_month_override_service import BudgetMonthOverrideService
 from backend.services.pending_refunds_service import (
@@ -34,6 +34,7 @@ from backend.services.pending_refunds_service import (
 from backend.services.tagging_service import CategoriesTagsService
 from backend.services.transaction_views import NON_EXPENSE_CATEGORIES
 from backend.services.transactions_service import TransactionsService
+from backend.utils import data_cache
 
 # Serializes the auto-fill of a month's budget rules across concurrent
 # requests. FastAPI runs the (synchronous) budget-analysis handlers in its
@@ -121,8 +122,6 @@ class BudgetService:
             If no rule with ``id_`` exists.
         """
         self.rules.delete(id_)
-
-    _is_all_tags = staticmethod(is_all_tags)
 
     def _copy_rules(
         self,
@@ -230,12 +229,25 @@ class BudgetService:
         :data:`GROSS_AMOUNT_COLUMN` for the transaction lists, which show the
         real figures.
 
+        Every budget read aggregates from this ledger, and a Budget page opens
+        several at once — the month, its neighbours, the trend, the alerts,
+        the overview — each of which recomputed it over the whole history.
+        It is shared through ``data_cache`` instead, so the first read after a
+        write pays for it and the rest reuse it until the next commit.
+
         Returns
         -------
         pd.DataFrame
             Expense rows with ``budget_year``, ``budget_month``,
-            ``claim_kind`` and ``claim_rule_id`` added.
+            ``claim_kind`` and ``claim_rule_id`` added — a copy the caller may
+            change.
         """
+        return data_cache.cached(
+            self.db, ("budget.get_claims",), self._compute_claims
+        ).copy()
+
+    def _compute_claims(self) -> pd.DataFrame:
+        """Build the claim ledger behind :meth:`get_claims`'s cache."""
         expenses = self.transactions_service.get_data_for_analysis()
         if not expenses.empty:
             expenses = self._drop_split_parents(self._expense_rows(expenses))
@@ -255,7 +267,6 @@ class BudgetService:
     def get_filtered_expenses(
         self,
         exclude_pending_refunds: bool = True,
-        include_split_parents: bool = False,
         net_refunds: bool = False,
     ) -> pd.DataFrame:
         """
@@ -270,9 +281,6 @@ class BudgetService:
         exclude_pending_refunds : bool, optional
             When ``True``, excludes transactions marked as pending refunds.
             Default is ``True``.
-        include_split_parents : bool, optional
-            When ``True``, include parent transactions alongside split children.
-            Default is ``False``.
         net_refunds : bool, optional
             When ``True``, net matched refunds against the purchases they pay
             back by amount instead of dropping whole rows, so a refund cancels
@@ -290,9 +298,7 @@ class BudgetService:
             negative (raw convention). The caller should negate to get
             positive expense values.
         """
-        all_data = self.transactions_service.get_data_for_analysis(
-            include_split_parents
-        )
+        all_data = self.transactions_service.get_data_for_analysis()
 
         if all_data.empty:
             return all_data

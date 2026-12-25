@@ -1,13 +1,31 @@
-import { useState, useMemo, useCallback } from "react";
+import {
+  useState,
+  useMemo,
+  useCallback,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { Transaction } from "../types/transaction";
 import type { TaggingRule } from "../services/api";
 import { isWithoutRule } from "../utils/taggingRuleEval";
+import { humanizeService } from "../utils/textFormatting";
+import { matchesSearch } from "../utils/transactionSearch";
+import { isUncategorized } from "../utils/uncategorized";
+
+/** Which side of zero a row sits on: money out, money in, or either. */
+export type AmountDirection = "all" | "expense" | "income";
 
 export interface TransactionFilterState {
   filterText: string;
   onlyUntagged: boolean;
   onlyWithoutRule: boolean;
   selectedAccounts: string[];
+  /** Expenses only, income only, or both. */
+  direction: AmountDirection;
+  /**
+   * Bounds on the amount's *size*, whatever its sign: 200–400 matches a
+   * ₪300 expense and a ₪300 refund alike. `direction` is what picks a side.
+   */
   amountMin: number | null;
   amountMax: number | null;
   dateStart: string | null;
@@ -22,11 +40,12 @@ export interface FilterOptions {
   tags: string[];
 }
 
-const DEFAULT_FILTERS: TransactionFilterState = {
+export const DEFAULT_FILTERS: TransactionFilterState = {
   filterText: "",
   onlyUntagged: false,
   onlyWithoutRule: false,
   selectedAccounts: [],
+  direction: "all",
   amountMin: null,
   amountMax: null,
   dateStart: null,
@@ -35,12 +54,8 @@ const DEFAULT_FILTERS: TransactionFilterState = {
   selectedTags: [],
 };
 
-const getDescription = (tx: Transaction): string => {
-  return tx.description || tx.desc || "";
-};
-
 const buildAccountLabel = (tx: Transaction): string => {
-  const provider = tx.provider || (tx.source?.includes("cash") ? "Cash" : "Manual");
+  const provider = tx.provider || humanizeService(tx.source ?? "");
   const account = tx.account_name || "";
   return `${provider} - ${account}`;
 };
@@ -51,12 +66,17 @@ const buildAccountLabel = (tx: Transaction): string => {
  * `rules` feeds the "without rule" filter; until it is defined that filter
  * passes every row, since an empty list would read as "no rules at all" and
  * flag everything while the rules are still loading.
+ *
+ * `state` lets the caller hold the filters (`useEntryState`, so a refresh and
+ * Back keep them); without it they live in this hook.
  */
 export function useTransactionFilters(
   transactions: Transaction[],
   rules?: TaggingRule[],
+  state?: [TransactionFilterState, Dispatch<SetStateAction<TransactionFilterState>>],
 ) {
-  const [filters, setFilters] = useState<TransactionFilterState>(DEFAULT_FILTERS);
+  const own = useState<TransactionFilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = state ?? own;
 
   const options = useMemo<FilterOptions>(() => {
     const accountSet = new Set<string>();
@@ -101,6 +121,7 @@ export function useTransactionFilters(
     if (filters.onlyUntagged) count++;
     if (filters.onlyWithoutRule) count++;
     if (filters.selectedAccounts.length > 0) count++;
+    if (filters.direction !== "all") count++;
     if (filters.amountMin !== null) count++;
     if (filters.amountMax !== null) count++;
     if (filters.dateStart !== null) count++;
@@ -114,7 +135,7 @@ export function useTransactionFilters(
     let result = transactions;
 
     if (filters.onlyUntagged) {
-      result = result.filter((tx) => !tx.tag || tx.tag === "-");
+      result = result.filter(isUncategorized);
     }
 
     if (filters.onlyWithoutRule && rules) {
@@ -122,15 +143,7 @@ export function useTransactionFilters(
     }
 
     if (filters.filterText.trim()) {
-      const lower = filters.filterText.toLowerCase();
-      result = result.filter(
-        (tx) =>
-          getDescription(tx).toLowerCase().includes(lower) ||
-          (tx.category ?? "").toLowerCase().includes(lower) ||
-          (tx.tag ?? "").toLowerCase().includes(lower) ||
-          (tx.provider ?? "").toLowerCase().includes(lower) ||
-          (tx.account_name ?? "").toLowerCase().includes(lower),
-      );
+      result = result.filter((tx) => matchesSearch(tx, filters.filterText));
     }
 
     if (filters.selectedAccounts.length > 0) {
@@ -139,11 +152,21 @@ export function useTransactionFilters(
       );
     }
 
+    if (filters.direction === "expense") {
+      result = result.filter((tx) => tx.amount < 0);
+    } else if (filters.direction === "income") {
+      result = result.filter((tx) => tx.amount > 0);
+    }
+
+    // Size, not sign: a typed minus is read as its magnitude, so "-200" and
+    // "200" ask for the same thing.
     if (filters.amountMin !== null) {
-      result = result.filter((tx) => tx.amount >= filters.amountMin!);
+      const min = Math.abs(filters.amountMin);
+      result = result.filter((tx) => Math.abs(tx.amount) >= min);
     }
     if (filters.amountMax !== null) {
-      result = result.filter((tx) => tx.amount <= filters.amountMax!);
+      const max = Math.abs(filters.amountMax);
+      result = result.filter((tx) => Math.abs(tx.amount) <= max);
     }
 
     if (filters.dateStart) {
@@ -170,25 +193,14 @@ export function useTransactionFilters(
 
   const updateFilters = useCallback(
     (updates: Partial<TransactionFilterState>) => {
-      setFilters((prev) => {
-        const next = { ...prev, ...updates };
-        // Clear selected tags that are no longer valid when categories change
-        if (updates.selectedCategories !== undefined && next.selectedTags.length > 0) {
-          const validCategories = updates.selectedCategories;
-          if (validCategories.length > 0) {
-            // We'll let the tags stay - they get filtered in the options derivation
-            // and the user can see they have stale selections
-          }
-        }
-        return next;
-      });
+      setFilters((prev) => ({ ...prev, ...updates }));
     },
-    [],
+    [setFilters],
   );
 
   const resetFilters = useCallback(() => {
     setFilters(DEFAULT_FILTERS);
-  }, []);
+  }, [setFilters]);
 
   return {
     filters,

@@ -16,7 +16,6 @@ export interface ProjectSpendingItem {
 interface ProjectsThisMonthSummaryProps {
   projects: ProjectSpendingItem[];
   onViewAll: () => void;
-  onTransactionUpdated?: () => void;
 }
 
 /**
@@ -32,7 +31,6 @@ interface ProjectsThisMonthSummaryProps {
 export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> = ({
   projects,
   onViewAll,
-  onTransactionUpdated,
 }) => {
   const { t } = useTranslation();
   const isRtl = i18n.language === "he";
@@ -40,16 +38,17 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
 
   if (!projects || projects.length === 0) return null;
 
-  const total = projects.reduce((sum, p) => sum + Math.abs(p.spent), 0);
+  // Net, like every other budget figure: a month of refunds is a negative.
+  const total = projects.reduce((sum, p) => sum + p.spent, 0);
 
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
+          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)]">
             <Layers size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold truncate">
+          <p className="type-card-title truncate">
             {t("budget.projectsThisMonth")}
           </p>
         </div>
@@ -80,8 +79,8 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
                   {project.category}
                 </span>
                 <span className="flex items-center gap-2 shrink-0">
-                  <span dir="ltr" className="font-mono text-xs tabular-nums">
-                    {formatCurrency(Math.abs(project.spent))}
+                  <span dir="ltr" className="text-xs tabular-nums">
+                    {formatCurrency(project.spent)}
                   </span>
                   <span className="text-[var(--text-muted)]">
                     {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -91,12 +90,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
 
               {isOpen && (
                 <div className="px-3 pb-3">
-                  <TransactionCollapsibleList
-                    transactions={transactions}
-                    isOpen
-                    showActions
-                    onTransactionUpdated={onTransactionUpdated}
-                  />
+                  <TransactionCollapsibleList transactions={transactions} isOpen />
                 </div>
               )}
             </div>
@@ -106,7 +100,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
 
       <button
         onClick={onViewAll}
-        className="inline-flex items-center gap-1 mt-3 text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+        className="inline-flex items-center gap-1 mt-3 text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
       >
         {t("budget.viewAllProjects")}
         <ArrowRight size={14} className={isRtl ? "rotate-180" : ""} />

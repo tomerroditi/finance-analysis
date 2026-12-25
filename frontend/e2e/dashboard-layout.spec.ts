@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, resetDemoData } from "./helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Customizable dashboard layout: the Settings → Dashboard tab lets users
@@ -7,38 +7,21 @@ import { enableDemoMode, resetDemoData } from "./helpers";
  * insights) ship hidden by default. Persistence is localStorage-backed.
  */
 test.describe("Dashboard layout customization", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
 
-  test.beforeEach(async ({ page }) => {
-    // Start each test from a clean (default) layout.
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
-  });
-
-  // One dashboard load covers every settings-popup scenario that starts from
+  // One dashboard load covers every Settings scenario that starts from
   // the clean default layout: the pinned KPI header, hiding a card, beta
-  // badges, enabling a beta card, closing the popup with the X button, and
-  // (re-opening the popup) drag-reordering. Hiding "Spending calendar" and
+  // badges, enabling a beta card, and (back in Settings) drag-reordering. Hiding "Spending calendar" and
   // enabling "forecast" touch independent cards, so both post-conditions can
   // be asserted on the same dashboard, and neither changes the first visible
   // row ("Budget spending") the drag scenario starts from.
-  test("settings popup: hide card, beta badges, enable beta, X-close, drag-reorder (KPI header stays pinned)", async ({
+  test("settings page: hide card, beta badges, enable beta, drag-reorder (KPI header stays pinned)", async ({
     page,
   }) => {
     await page.goto("/");
@@ -56,42 +39,12 @@ test.describe("Dashboard layout customization", () => {
     // "This month" total label).
     await expect(page.getByText(/Safe to spend/i)).toHaveCount(0);
 
-    await page
-      .getByRole("button", { name: /^Settings$/ })
-      .first()
-      .click();
-    await expect(
-      page.getByRole("heading", { name: /^Settings$/ }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: /^Dashboard$/ }).click();
-
-    // The popup scrolls its body, not the rounded panel: a scrollbar on the
-    // panel itself is painted over its border and pokes out of the rounded
-    // corners. The panel clips (overflow hidden) and never scrolls, the body
-    // owns the scrollbar, and the body's box stays inside the panel's.
-    const scrollBox = await page
-      .getByRole("heading", { name: /^Settings$/ })
-      .evaluate((heading) => {
-        const panel = heading.closest<HTMLElement>(".rounded-2xl");
-        const body = panel?.lastElementChild as HTMLElement | null;
-        if (!panel || !body) throw new Error("settings panel not found");
-        return {
-          panelOverflow: getComputedStyle(panel).overflowY,
-          panelScrollOverflow: panel.scrollHeight - panel.clientHeight,
-          bodyOverflow: getComputedStyle(body).overflowY,
-          bodyOverhang:
-            body.getBoundingClientRect().right -
-            panel.getBoundingClientRect().right,
-        };
-      });
-    expect(scrollBox.panelOverflow).toBe("hidden");
-    expect(scrollBox.panelScrollOverflow).toBe(0);
-    expect(scrollBox.bodyOverflow).toBe("auto");
-    expect(scrollBox.bodyOverhang).toBeLessThanOrEqual(0);
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // The beta forecast card sits under Hidden cards with a Beta badge.
     const betaRow = page
-      .getByText("This Month (forecast)", { exact: true })
+      .getByText("This month (forecast)", { exact: true })
       .locator("xpath=..");
     await expect(betaRow).toBeVisible();
     await expect(betaRow.getByText(/^Beta$/i)).toBeVisible();
@@ -114,11 +67,8 @@ test.describe("Dashboard layout customization", () => {
     // Opt into the beta forecast card.
     await betaRow.getByRole("button", { name: /Show card/i }).click();
 
-    // The X button closes the settings popup.
-    await page.getByRole("button", { name: /^Close$/ }).click();
-    await expect(page.getByRole("heading", { name: /^Settings$/ })).toHaveCount(
-      0,
-    );
+    // Back on the dashboard, the layout has changed.
+    await page.locator('aside a[href="/"]').click();
 
     // The hidden card is gone from the dashboard.
     await expect(page.getByText(/Spending Calendar/i)).toHaveCount(0);
@@ -129,12 +79,9 @@ test.describe("Dashboard layout customization", () => {
     // "Safe to spend" is unique to the forecast card.
     await expect(page.getByText(/Safe to spend/i).first()).toBeVisible();
 
-    // --- Drag-reorder: re-open the popup and drag the first row down ---
-    await page
-      .getByRole("button", { name: /^Settings$/ })
-      .first()
-      .click();
-    await page.getByRole("button", { name: /^Dashboard$/ }).click();
+    // --- Drag-reorder: back in Settings, drag the first row down ---
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // Visible order still starts with "Budget spending"; drag it down.
     await expect(
@@ -192,34 +139,27 @@ test.describe("Dashboard layout customization", () => {
   test("hidden card persists across reload and can be restored", async ({
     page,
   }) => {
-    // Current (v:4) layout so it isn't migrated; heatmap hidden explicitly.
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        "fa.dashboard.layout",
-        JSON.stringify({
-          v: 4,
-          order: ["budget", "recent", "income_expenses", "net_worth"],
-          hidden: ["heatmap"],
-        }),
-      );
-    });
-    await page.goto("/");
+    const calendarRow = page
+      .getByText("Spending calendar", { exact: true })
+      .locator("xpath=..");
+    await navigateTo(page, "/settings");
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
+    await calendarRow.getByRole("button", { name: /Hide card/i }).click();
+    await expect(calendarRow.getByRole("button", { name: /Show card/i })).toBeVisible();
+
+    await page.reload();
+    await expect(calendarRow.getByRole("button", { name: /Show card/i })).toBeVisible();
+    await page.locator('aside a[href="/"]').click();
     await expect(page.getByText(/Recent Transactions/i).first()).toBeVisible({
       timeout: 45_000,
     });
     await expect(page.getByText(/Spending Calendar/i)).toHaveCount(0);
 
     // Restore it from settings.
-    await page
-      .getByRole("button", { name: /^Settings$/ })
-      .first()
-      .click();
-    await page.getByRole("button", { name: /^Dashboard$/ }).click();
-    const hiddenRow = page
-      .getByText("Spending calendar", { exact: true })
-      .locator("xpath=..");
-    await hiddenRow.getByRole("button", { name: /Show card/i }).click();
-    await page.keyboard.press("Escape");
+    await page.locator('aside a[href="/settings"]').click();
+    await expect(page.getByTestId("settings-dashboard")).toBeVisible();
+    await calendarRow.getByRole("button", { name: /Show card/i }).click();
+    await page.locator('aside a[href="/"]').click();
 
     // A restored card is appended to the end of the order — below the fold,
     // where cards defer their mount until scrolled near. Scroll to it, then

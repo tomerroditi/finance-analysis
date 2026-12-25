@@ -118,6 +118,14 @@ composition (the two breakdown tabs) of the same money. They therefore read
   per month (`toLedger` in `incomeExpensesScope.ts`), and every KPI folds
   those ledger rows. Nothing in the card can disagree with anything else,
   because there is only one number.
+- The third KPI card, **Net**, folds `income - |expenses|` per period — the
+  Totals ledger's own Net column — through the same averages (3/6/12 months),
+  yearly totals and all-scope per-month figure as the other two.
+- **The KPI cards carry no trend chip.** One used to compare the headline to
+  the 12-month average; it named neither the window nor the basis (a phone has
+  no hover for the title), so a net's "↓ 22K ₪" read as a second net figure,
+  and one windfall month in the average turned an ordinary quarter into a
+  collapse. The windows under the headline are the comparison.
 - Two switches move all of it at once: **projects** (`exclude_projects`) and
   **loans** (`exclude_liabilities`, which drops loan payments from the expense
   side *and* loan receipts from the income side — dropping only the payments
@@ -192,6 +200,14 @@ was used.
 
 Mixing them reported last month's card bill as this month's spending. Keep
 each column in its own basis.
+
+**The trajectory is anchored on the balance, not on income and expenses.**
+`daily` starts from `current_bank_balance` less every *bank* row of the month,
+so today's point is the balance and the last one is `projected_end_balance`.
+The opening point must come from the same rows the days add back: it used to be
+derived from income less expenses, which leave out investment deposits and
+`Ignore` transfers, and the line ended off by exactly those. Cash and manual
+investment rows never touch the account and are in neither.
 
 Confirmed recurring charges come **out** of the daily trend
 (`avg_monthly_expenses - committed_monthly`) and are added back at their due
@@ -291,7 +307,7 @@ Prior wealth represents money that existed **before the system started tracking 
 | Source | Stored In | Calculation | When Set |
 |--------|-----------|-------------|----------|
 | **Bank prior wealth** | `bank_balances.prior_wealth_amount` | `balance - sum(all bank txns for account)` | Re-derived on every scrape from the balance the bank reports (`BankBalanceService.apply_scraped_balance`; the sum of the credential's checking accounts, savings deposits excluded), or when the user enters one by hand. Banks reporting none (Union, Yahav) keep the stored prior wealth and re-add transactions. The gap the bank's figure closed is kept as `last_drift` and shown on the account card — a non-zero drift means a transaction is missing, duplicated or mis-dated |
-| **Investment prior wealth** | `investments.prior_wealth_amount` | `-(sum of manual_investment_transactions)` | Auto-recalculated when manually inserted investment transactions change |
+| **Investment prior wealth** | `investments.prior_wealth_amount` | `-(sum of manual_investment_transactions)` | Auto-recalculated when manually inserted investment transactions change, and when the investment is created — its transactions may predate it |
 | **Cash prior wealth** | `cash_balances.prior_wealth_amount` | Calculated when user enters current balance via API (`POST /api/cash-balances`). Auto-recalculates after transaction changes via service integration. |
 
 ### Why Investment Prior Wealth Lives in Bank Balance
@@ -405,16 +421,18 @@ Balance snapshots (`investment_balance_snapshots` table) store timestamped marke
 - When no snapshots: daily transaction-based cumulative balance
 
 **Snapshot sources:**
-- `manual` — user-entered via UI
+- `manual` — user-entered via UI, or any snapshot the user edited: an edit makes the row theirs, so the next recalculation or sync leaves it alone
 - `calculated` — auto-generated for fixed-rate investments (daily compounding)
 - `scraped` — reserved for future scraping integration
 - `closed` — never stored: the derived closing zero `get_balance_snapshots` appends for a closed investment (`id: null`, read-only in the UI)
 
-**Fixed-rate auto-calculation:** For investments with `interest_rate_type = "fixed"`, the system generates monthly snapshots using daily compounding: `daily_rate = (1 + annual_rate)^(1/365) - 1`. Manual/scraped snapshots are never overwritten (protected dates).
+**Fixed-rate auto-calculation:** For investments with `interest_rate_type = "fixed"`, the system generates monthly snapshots using daily compounding: `daily_rate = (1 + annual_rate)^(1/365) - 1`. Manual/scraped snapshots are never overwritten. A run replaces the previous one in a single commit (`InvestmentSnapshotsRepository.replace_snapshots_from_source`).
 
 **Closing an investment:** stores nothing but the flag and `closed_date` (user-selectable, editable later via `InvestmentUpdate`). The zero is derived on every read by `ValuationTimeline` (`backend/services/investments/timeline.py`), the one valuation path every reader shares: it sits on the **last transaction date** (the closure date when there are none), pushed forward to the newest snapshot if one is later, and replaces any snapshot on that date. Reopening removes it, because nothing was written.
 
 **The closing zero follows later transactions — for free.** Snapshots are carried forward over the transactions after them, so a zero stored on a fixed date let a withdrawal dated past it (a sale's settlement, a re-dated scraped row, a row tagged onto the fund after it closed) value the closed fund below zero, and every write path had to realign it. Because the zero is now computed from the transactions themselves, it always sits on the last one; no write path calls anything. Migration `b2d4f6a8c0e1` deleted the stored `closed` rows the old scheme wrote.
+
+**A sync closes an emptied study fund, and only ever undoes its own closing.** `InsuranceSyncMixin._follow_policy_balance` closes the investment when the clearing house explicitly reports the policy inactive and empty, dated by the first zero of the run its snapshots end on, so a fund already at zero but still open closes on its next sync with the right date. `investments.sync_closure` tells the closures apart: `closed` (the sync did it; a later report with money reopens it), `declined` (the user reopened it by hand; repeats of the empty report leave it open until the policy holds money again), `NULL` (everything else, a closure by hand included, which no sync touches). It writes no closing snapshot: the zero on the report's date is the provider's own balance, and the derived zero lands on the same date.
 
 ### Key Metrics (`calculate_profit_loss`)
 ```
@@ -424,9 +442,24 @@ net_invested      = total_deposits - total_withdrawals
 current_balance   = (snapshot_balance - sum(amounts after snapshot)) OR -(sum of all amounts)  [0 if closed]
 profit_loss       = current_balance - net_invested  [withdrawals - deposits if closed]
 roi               = (final_value / total_deposits - 1) * 100
+cagr              = ((final_value / total_deposits) ^ (1 / years) - 1) * 100  [None if held under 365 days]
 ```
 
 Where `final_value = current_balance + total_withdrawals` (open) or `total_withdrawals` (closed).
+
+A return is annualised only once it was earned over a full year
+(`MIN_CAGR_DAYS`), as performance-reporting standards have it: compounding a
+few weeks' gain over a year gives a figure nobody earned, and it once ran to
+twenty-odd digits. Render `None` as "—", never as 0%.
+
+## Loan payments
+
+A loan's payments are its tagged transactions plus the ones the user **recorded** (`liability_transactions`): added by hand, or filled in from the plan (`LiabilitiesService.add_payments`, one all-or-nothing write; `analysis.missing_payments` is what the fill offers, nothing once the loan is paid off).
+
+- **A recorded payment is a record on the loan only.** Nothing outside `LiabilitiesService` reads the table: no balance, budget, spending, income, forecast, debt-payments chart or net-worth asset. The retirement plan carries the loan's remaining balance, so that follows.
+- **Never counted twice.** `backend/services/liability_payments.py` pairs dates one to one, nearest first, when they are at most 15 days apart or in the same month. A scheduled payment is missing when nothing pairs with it. A recorded payment gives way when a real one pairs with it: whatever the real amount when it stands for a scheduled payment (`payment_number` >= 1), only within 10% when it is on top of the plan (`payment_number` 0). It stays stored as `superseded`, and counts again if the real one is untagged.
+- **A payment added by hand takes the unpaid scheduled payment near its date**, else it is on top of the plan; a changed date is matched afresh.
+- **Recorded payments can pay a loan off by themselves**, like tagged ones: the user confirmed each, and the state is derived, so removing one reopens it. A loan with a provider-reported balance never closes this way.
 
 ## Resolved Misalignments
 

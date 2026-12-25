@@ -1,13 +1,14 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Tags, X } from "lucide-react";
 import { pendingRefundsApi, type PendingRefund } from "../../services/api";
 import { Modal } from "../common/Modal";
 import { useDialog } from "../../context/DialogContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { qkPrefix } from "../../services/queryKeys";
+import { REFUND_LINK_PLAN } from "../../writePlans";
 import { formatCurrency } from "../../utils/numberFormatting";
+import { PendingButton } from "../common/PendingButton";
 
 const DISMISS_KEY = "fad_refund_tag_mismatch_dismissed";
 
@@ -34,7 +35,6 @@ export const RefundTagMismatchNotice: React.FC<{ refunds: PendingRefund[] | unde
 }) => {
   const { t } = useTranslation();
   const qk = useQueryKeys();
-  const queryClient = useQueryClient();
   const { notifySuccess } = useDialog();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(readDismissed);
@@ -42,9 +42,6 @@ export const RefundTagMismatchNotice: React.FC<{ refunds: PendingRefund[] | unde
   const { data: mismatches } = useQuery({
     queryKey: qk.pendingRefunds.tagMismatches(),
     queryFn: () => pendingRefundsApi.getTagMismatches().then((res) => res.data),
-    // Any tag write on a linked refund can open a mismatch, and those writes
-    // invalidate the transactions cache, not this one — re-ask on every visit.
-    staleTime: 0,
   });
 
   const signature = useMemo(
@@ -59,11 +56,10 @@ export const RefundTagMismatchNotice: React.FC<{ refunds: PendingRefund[] | unde
   }, [refunds]);
 
   const fixMutation = useMutation({
+    meta: { reportsOwnError: true },
     mutationFn: () => pendingRefundsApi.fixTagMismatches().then((res) => res.data),
+    onMutate: () => ({ refresh: REFUND_LINK_PLAN }),
     onSuccess: ({ fixed }) => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.pendingRefunds });
-      queryClient.invalidateQueries({ queryKey: qkPrefix.transactions });
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
       setPreviewOpen(false);
       notifySuccess(t("transactions.refunds.tagMismatch.fixed", { count: fixed }));
     },
@@ -84,18 +80,26 @@ export const RefundTagMismatchNotice: React.FC<{ refunds: PendingRefund[] | unde
     <>
       <div
         data-testid="refund-tag-mismatch-chip"
-        className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/10 ps-2.5 pe-1 py-0.5 text-[11px] text-amber-300"
+        className="flex w-full items-center gap-2.5 rounded-2xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-300"
       >
-        <Tags size={12} className="shrink-0" />
-        <button className="hover:underline" onClick={() => setPreviewOpen(true)}>
+        <Tags size={16} className="shrink-0" />
+        <span className="min-w-0 flex-1">
           {t("transactions.refunds.tagMismatch.chip", { count: mismatches.length })}
+        </span>
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          className="shrink-0 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-amber-500/30"
+        >
+          {t("transactions.refunds.tagMismatch.review")}
         </button>
         <button
+          type="button"
           onClick={dismiss}
           aria-label={t("transactions.refunds.tagMismatch.dismiss")}
-          className="p-0.5 rounded-full hover:bg-amber-500/20"
+          className="shrink-0 rounded-lg p-2 transition-colors hover:bg-amber-500/20"
         >
-          <X size={12} />
+          <X size={14} />
         </button>
       </div>
       <Modal
@@ -144,13 +148,13 @@ export const RefundTagMismatchNotice: React.FC<{ refunds: PendingRefund[] | unde
           >
             {t("common.cancel")}
           </button>
-          <button
+          <PendingButton
+            pending={fixMutation.isPending}
             onClick={() => fixMutation.mutate()}
-            disabled={fixMutation.isPending}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 transition-colors"
           >
             {t("transactions.refunds.tagMismatch.fixAll", { count: mismatches.length })}
-          </button>
+          </PendingButton>
         </div>
       </Modal>
     </>

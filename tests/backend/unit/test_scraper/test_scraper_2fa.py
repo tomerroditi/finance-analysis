@@ -95,6 +95,32 @@ class TestAdapter2FA:
             DUMMY_PROCESS_ID, "waiting_for_2fa"
         )
 
+    def test_otp_callback_calls_the_otp_requested_hook(self):
+        """The hook fires once the scraper parks, and its failure is swallowed."""
+        calls = []
+
+        def hook(adapter):
+            calls.append(adapter.process_id)
+            raise RuntimeError("push down")
+
+        adapter = ScraperAdapter(
+            "banks", "onezero", DUMMY_ACCOUNT,
+            DUMMY_CREDENTIALS, DUMMY_START_DATE, DUMMY_PROCESS_ID,
+            on_otp_requested=hook,
+        )
+
+        async def run():
+            async def set_code():
+                await asyncio.sleep(0)
+                adapter.set_otp_code("999")
+
+            asyncio.create_task(set_code())
+            return await adapter._otp_callback()
+
+        with patch.object(adapter, "_mark_waiting_for_2fa"):
+            assert asyncio.run(run()) == "999"
+        assert calls == [DUMMY_PROCESS_ID]
+
     def test_otp_callback_survives_status_update_failure(self):
         """OTP flow continues even if the WAITING_FOR_2FA status flip fails.
 

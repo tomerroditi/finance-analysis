@@ -16,6 +16,11 @@ A targeted run needs `--no-cov` or the gate fails it (see `CLAUDE.md` → Comman
 traces for a fraction of settrace's cost. The full run with coverage takes
 ~30 s on 4 cores (it took ~3.5 min serial under settrace). Consequences:
 
+- **A run that names one or two test files is serial by itself**
+  (`tests/worker_count.py`, applied in the root `conftest.py`): starting the
+  workers costs more than the tests. Three files, a directory or no path keep
+  the workers; `-n 4` forces them. A single file that takes ~30 s+ serially
+  belongs in `ALWAYS_PARALLEL` there.
 - Pass `-n0` to run serially (`pdb`, `print` debugging, `-x` on the first
   failure in file order).
 - **A test must not assume what ran before it on its worker.** Any
@@ -101,7 +106,6 @@ Composable, function-scoped seed data — tests pick only what they need:
 | `seed_tagging_rules` | Auto-tagging rules (Supermarket, Uber, Netflix) |
 | `seed_investments` | Investment records + manual investment transactions |
 | `sample_categories_yaml` | Categories-to-tags mapping dict (no DB) |
-| `sample_credentials_yaml` | Fake credentials dict (no DB — name is legacy; credentials are DB+Keyring now) |
 
 ### Route conftest (`tests/backend/routes/conftest.py`)
 Overrides `db_engine` with **StaticPool** (`make_memory_engine(poolclass=StaticPool)`, required for TestClient sharing the same in-memory DB) and provides `test_client` fixture with dependency overrides.
@@ -237,6 +241,40 @@ invalidations remounting components mid-interaction).
    the regression can't return silently. The spec uses Demo Mode and the
    helpers in `frontend/e2e/helpers.ts`. Run it once locally
    (`cd frontend && npx playwright test e2e/<file>.spec.ts`).
+
+5. Look at every page you touched at phone width **and** at desktop widths
+   (1440px and 1920px). Desktop layout bugs — empty margins, a tiny scroll
+   region in a big card, a chart that fills a third of its card, controls that
+   move when a toolbar wraps — pass every functional test. See
+   "Desktop screenshot sweep" below and `frontend_pitfalls.md` →
+   "Desktop Layout".
+
+### Desktop screenshot sweep
+
+`.claude/scripts/desktop_audit.cjs` opens every page (and each budget tab) in
+Demo Mode at 1920px and 1440px and saves full-page screenshots, so a layout
+change can be checked across the app in one run:
+
+```bash
+python .claude/scripts/with_server.py -- node .claude/scripts/desktop_audit.cjs <out-dir>
+```
+
+Pass `--widths 1280,1920` or `--only budget,liabilities` to narrow it. Read the
+screenshots; they assert nothing. Sidebar artifacts in a full-page shot are
+expected — it is `position: fixed`, so it is captured only at the top.
+
+### A prefilled picker is a placeholder until its options load
+
+`SelectDropdown` shows its placeholder until its value is among the options it
+has loaded, so a picker prefilled with a category reads "Select Category" until
+the category list arrives. A spec that clicks "the" Select Category button then
+matches two of them on a slow load (CI's production build) and fails in strict
+mode. Wait for the prefilled picker to show its value first:
+
+```ts
+await expect(dialog.getByRole("button", { name: tx.category!, exact: true })).toBeVisible();
+await dialog.getByRole("button", { name: /select category/i }).click();
+```
 
 ### Running e2e specs (start both servers + sandbox browser override)
 

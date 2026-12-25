@@ -28,16 +28,12 @@ async function mockLastScrapes(
 ) {
   await page.route("**/scraping/last-scrapes", async (route) => {
     await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(
-        accounts.map((a) => ({
-          service: a.service ?? "banks",
-          provider: a.provider,
-          account_name: a.account_name,
-          last_scrape_date: a.last_scrape_date,
-        })),
-      ),
+      json: accounts.map((a) => ({
+        service: a.service ?? "banks",
+        provider: a.provider,
+        account_name: a.account_name,
+        last_scrape_date: a.last_scrape_date,
+      })),
     });
   });
 }
@@ -45,10 +41,6 @@ async function mockLastScrapes(
 const badgeOf = (page: Page) => page.getByRole("button", { name: /Show sync details/i });
 
 test.describe("Budget data freshness", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -264,5 +256,42 @@ test.describe("Budget data freshness", () => {
 
     await prev.click();
     await expect(badgeOf(page)).toHaveCount(0); // settled
+  });
+  test("a past month is Closed only once synced past its end, and its name stays readable on a phone", async ({
+    page,
+  }) => {
+    // A sync behind November's end: transactions can still land in it, so it
+    // is "so far", not closed. October is fully synced and is closed. On a
+    // phone the month stepper shares its row with Today and the freshness
+    // chip; it used to give up its room and show only the month's first letter.
+    await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
+    await mockLastScrapes(page, [
+      {
+        provider: "hapoalim",
+        account_name: "Checking",
+        last_scrape_date: new Date(2026, 10, 28, 12).toISOString(),
+      },
+    ]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await navigateTo(page, "/budget");
+
+    const prev = page.getByRole("button", { name: /Previous/i }).first();
+    await prev.click();
+    await expect(page.getByText("29–30 Nov")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("November so far · not final yet")).toBeVisible();
+    await expect(page.getByText("Closed", { exact: true })).toHaveCount(0);
+
+    const monthHeading = page.locator("h2").filter({ hasText: "November 2026" });
+    await expect(monthHeading).toBeVisible();
+    expect(await monthHeading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+      ),
+    ).toBe(true);
+
+    await prev.click();
+    await expect(page.getByText("How October closed")).toBeVisible();
+    await expect(page.getByText("Closed", { exact: true })).toBeVisible();
   });
 });

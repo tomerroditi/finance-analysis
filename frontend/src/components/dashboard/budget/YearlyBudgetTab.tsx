@@ -1,15 +1,16 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { budgetApi, type YearlyAnalysis } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { YearlyRuleModal } from "../../modals/YearlyRuleModal";
 import { useConfirm, useNotify } from "../../../context/DialogContext";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
-import { qkPrefix } from "../../../services/queryKeys";
+import { useYearlyRuleMutations } from "../../budget/useYearlyRuleMutations";
 import { BudgetRuleGrid } from "./BudgetRuleGrid";
 import { RuleRowAction } from "./RuleRowAction";
 import type { BudgetRule } from "./types";
@@ -32,34 +33,20 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
   const confirm = useConfirm();
   const notify = useNotify();
   const qk = useQueryKeys();
-  const queryClient = useQueryClient();
   const [editRule, setEditRule] = useState<
     YearlyAnalysis["rules"][number]["rule"] | null
   >(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });
 
-  // The whole budget prefix, not just this year's key: the card's own
-  // Overview tab builds its rule list from these rules and their closed
-  // flag, so it has to refetch too.
-  const invalidateBudget = () =>
-    queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-
-  const closedMutation = useMutation({
-    mutationFn: ({ id, closed }: { id: number; closed: boolean }) =>
-      budgetApi.setYearlyRuleClosed(id, closed),
-    onSuccess: invalidateBudget,
-    onError: () => notify.error(t("budget.yearly.closeFailed")),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: number) => budgetApi.deleteYearlyRule(id),
-    onSuccess: invalidateBudget,
-    onError: () => notify.error(t("budget.yearly.deleteFailed")),
-  });
+  // The row flips or goes on click; the card's own Overview tab, built from
+  // these rules and their closed flag, refetches first after the write.
+  const { closedMutation, deleteMutation } = useYearlyRuleMutations(year, (kind) =>
+    notify.error(t(kind === "closed" ? "budget.yearly.closeFailed" : "budget.yearly.deleteFailed")),
+  );
 
   // Reopening is a plain undo, so only closing asks first — same as the
   // Budget page's yearly tab.
@@ -168,7 +155,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
         <p
-          className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center"
+          className="text-sm font-semibold w-32 sm:w-36 text-center"
           dir="ltr"
         >
           {year}
@@ -193,6 +180,15 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
     );
   }
 
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
   // Editing is reached from a row, so the modal only ever opens where rows
   // exist — but it is rendered beside both returns so a delete that empties
   // the year cannot unmount it mid-flight.
@@ -213,7 +209,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
           <p className="text-sm text-[var(--text-muted)] mb-3">{t("budget.yearly.empty")}</p>
           <Link
             to={budgetLink("yearly", { year })}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.yearly.addRule")}
@@ -241,7 +237,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
       <div className="text-end">
         <Link
           to={budgetLink("yearly", { year })}
-          className="text-sm font-medium text-[var(--primary)] hover:underline"
+          className="text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
         </Link>

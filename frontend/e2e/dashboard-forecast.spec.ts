@@ -1,5 +1,5 @@
-import { test, expect, request } from "@playwright/test";
-import { API_BASE, enableDemoMode, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers";
 
 /**
  * E2E coverage for the Israeli-finance-app feature additions:
@@ -13,19 +13,10 @@ import { API_BASE, enableDemoMode, resetDemoData } from "./helpers";
  * dashboard, so they share a single (expensive) dashboard load.
  */
 test.describe("Dashboard — forecast, recurring, goals", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -62,7 +53,7 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await page.waitForLoadState("domcontentloaded");
 
     // The "This Month" cash-flow forecast hero.
-    await expect(page.getByText("This Month").first()).toBeVisible({
+    await expect(page.getByText("This month").first()).toBeVisible({
       timeout: 45_000,
     });
     await expect(page.getByText(/Safe to spend/i).first()).toBeVisible();
@@ -74,10 +65,8 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     // The demo household is paid two monthly salaries, so the forecast must
     // reach them by detection; an averaged baseline would carry the annual
     // bonus into every month it sat in the window.
-    const forecast = await (
-      await request.newContext()
-    ).get(`${API_BASE}/analytics/cash-flow-forecast`, {
-      headers: { "X-FAD-Demo": "1" },
+    const forecast = await page.request.get(`${API_BASE}/analytics/cash-flow-forecast`, {
+      headers: DEMO_HEADERS,
     });
     expect(forecast.ok()).toBeTruthy();
     const data = await forecast.json();
@@ -98,18 +87,32 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
       await expect(page.getByTestId("forecast-income-due")).toBeVisible();
     }
 
-    // The subscriptions / recurring panel.
+    // The subscriptions / recurring panel. It sits below the four eager
+    // cards, so it mounts as it scrolls near.
+    await page.locator('[data-card-id="recurring"]').scrollIntoViewIfNeeded();
     await expect(
       page.getByText(/Subscriptions & Recurring/i).first(),
     ).toBeVisible({
       timeout: 45_000,
     });
 
-    // The savings goals panel and spending calendar.
-    await expect(page.getByText(/Savings Goals/i).first()).toBeVisible({
+    // The net worth growth & goals panel and spending calendar.
+    await expect(page.getByText(/Cash goals/i).first()).toBeVisible({
       timeout: 45_000,
     });
-    await expect(page.getByText(/Spending Calendar/i).first()).toBeVisible();
+    await page.locator('[data-card-id="heatmap"]').scrollIntoViewIfNeeded();
+    await expect(page.getByText(/Spending Calendar/i).first()).toBeVisible({ timeout: 45_000 });
+
+    // Pressing a day shows that day's spend; pressing it again clears it.
+    const heatmap = page.locator('[data-card-id="heatmap"]');
+    const firstDay = heatmap.getByRole("button", { name: /^1: / }).last();
+    await firstDay.click();
+    await expect(firstDay).toHaveAttribute("aria-pressed", "true");
+    const detail = heatmap.getByTestId("heatmap-day-detail");
+    await expect(detail).toContainText(/charge/);
+    await expect(detail).toContainText("₪");
+    await firstDay.click();
+    await expect(detail).toHaveCount(0);
 
     // The add-goal editor modal opens.
     await page
@@ -128,6 +131,8 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
+    await expect(page.getByText("This month").first()).toBeVisible({ timeout: 45_000 });
+    await page.locator('[data-card-id="recurring"]').scrollIntoViewIfNeeded();
     await expect(
       page.getByText(/Subscriptions & Recurring/i).first(),
     ).toBeVisible({ timeout: 45_000 });
@@ -140,21 +145,28 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await expect(page.getByTestId("recurring-confirmed-item")).toHaveCount(0);
     await expect(page.getByText(/Needs review/i).first()).toBeVisible();
 
-    // A charge that stopped billing is history, not a commitment: the demo
-    // data's lapsed national-insurance run is detected but kept off the card
-    // until it is asked for. The toggle names how many are waiting.
-    const endedToggle = page.getByTestId("recurring-toggle-ended");
-    await expect(endedToggle).toContainText("1");
-    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
-
-    await endedToggle.click();
-    await expect(page.getByText(/BITUACH LEUMI/i).first()).toBeVisible();
-    await expect(pending).toHaveCount(pendingBefore + 1);
-
-    await endedToggle.click();
-    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
+    // A charge that stopped billing is still a question while it awaits a
+    // verdict: the demo data's lapsed national-insurance run is listed for
+    // review with its "ended" chip, not hidden behind the ended toggle —
+    // which, with nothing confirmed yet, has nothing to hide.
+    const endedPending = pending.filter({ hasText: /BITUACH LEUMI/i });
+    await expect(endedPending).toHaveCount(1);
+    await expect(endedPending.getByTestId("recurring-status-badge")).toBeVisible();
+    await expect(page.getByTestId("recurring-toggle-ended")).toHaveCount(0);
 
     // Confirming the first one moves it into the list of real charges.
+    // --- The refresh after a verdict reaches only what reads verdicts ---
+    // The budget Overview is refetched; the transaction history, the
+    // savings goals and the balances are not.
+    await page.waitForLoadState("networkidle");
+    const afterVerdict: string[] = [];
+    const record = (req: { method(): string; url(): string }) => {
+      if (req.method() === "GET" && req.url().includes("/api/")) afterVerdict.push(req.url());
+    };
+    page.on("request", record);
+    const overviewRefetched = page.waitForRequest((req) =>
+      req.url().includes("/api/budget/overview/"),
+    );
     await pending
       .first()
       .getByRole("button", { name: /Confirm .* as recurring/i })
@@ -162,6 +174,12 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
 
     await expect(page.getByTestId("recurring-confirmed-item")).toHaveCount(1);
     await expect(pending).toHaveCount(pendingBefore - 1);
+    await overviewRefetched;
+    await page.waitForTimeout(1500);
+    page.off("request", record);
+    for (const path of ["/api/transactions/", "/api/savings-goals/", "/api/cash-balances/"]) {
+      expect(afterVerdict.filter((url) => url.includes(path))).toEqual([]);
+    }
 
     // Dismissing another one hides it behind the "show dismissed" toggle.
     await pending
@@ -198,6 +216,16 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     // the direction, not a worded badge that wrapped the next date away.
     await page.getByRole("button", { name: /Confirm all/i }).click();
     await expect(pending).toHaveCount(0);
+
+    // Once confirmed, an ended charge is history rather than a commitment:
+    // it leaves the list and waits behind the toggle, which names how many.
+    const endedToggle = page.getByTestId("recurring-toggle-ended");
+    await expect(endedToggle).toContainText("1");
+    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
+    await endedToggle.click();
+    await expect(page.getByText(/BITUACH LEUMI/i).first()).toBeVisible();
+    await endedToggle.click();
+    await expect(page.getByText(/BITUACH LEUMI/i)).toHaveCount(0);
     await page.setViewportSize({ width: 360, height: 800 });
     await expect(
       page.getByRole("img", { name: /Price went (up|down) by/ }).first(),

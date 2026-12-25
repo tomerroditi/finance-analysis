@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { buildLayers, buildPlatformFeatures, buildCallouts, connectionDefs } from "./dataFlowData";
+import { buildLayers, buildPlatformFeatures, connectionDefs } from "./dataFlowData";
 import enContent from "./dataFlowContent.en";
 import heContent from "./dataFlowContent.he";
 import type { DataFlowContent } from "./dataFlowData";
@@ -20,7 +20,7 @@ export function useDataFlowData() {
       layers: buildLayers(content),
       details: content.details,
       platformFeatures: buildPlatformFeatures(content),
-      callouts: buildCallouts(content),
+      callouts: content.callouts,
       connectionDefs,
     };
   }, [lang]);

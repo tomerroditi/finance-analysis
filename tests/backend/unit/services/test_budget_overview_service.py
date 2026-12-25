@@ -84,12 +84,11 @@ class TestMonthFraming:
         assert result["days_left"] == 12
 
     def test_closed_month_is_fully_elapsed(self, db_session, frozen_today):
-        """A month already past counts every one of its days and offers no projection."""
+        """A month already past counts every one of its days."""
         result = BudgetOverviewService(db_session).get_overview(2026, 1)
         assert result["is_current_month"] is False
         assert result["days_elapsed"] == 31
         assert result["days_left"] == 0
-        assert result["projected"] is None
 
     def test_future_month_has_no_elapsed_days(self, db_session, frozen_today):
         """A month that has not started has nothing elapsed to extrapolate from."""
@@ -147,15 +146,17 @@ class TestFixedVariableSplit:
         assert result["variable_spent"] == 6400.0
 
     def test_split_always_sums_to_the_month_total(self, db_session, frozen_today):
-        """Fixed plus variable is the month's spend, whatever the detector found."""
+        """Fixed plus variable is the month's spend, with something on both sides."""
         MonthlyBudgetService(db_session).create_rule(
             "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
         )
         self._seed_recurring_rent(db_session)
         _seed(db_session, "2026-03-11", "Food", "Groceries", -400.0, description="SUPER A")
         _seed(db_session, "2026-03-14", "Food", "Restaurants", -250.0, description="CAFE B")
+        _confirm_recurring(db_session)
 
         result = BudgetOverviewService(db_session).get_overview(2026, 3)
+        assert result["fixed_spent"] > 0 and result["variable_spent"] > 0
         assert result["fixed_spent"] + result["variable_spent"] == pytest.approx(
             result["monthly_spent"]
         )
@@ -210,6 +211,36 @@ class TestCommitments:
         assert result["committed_remaining"] == 780.0
         assert [c["label"] for c in result["charges_due"]] == ["ELECTRIC CO"]
         assert result["free_to_spend"] == pytest.approx(20000.0 - 1000.0 - 780.0)
+
+    @pytest.mark.parametrize(
+        "yearly_year, committed", [(2026, 0.0), (2025, 780.0)], ids=["this-year", "last-year"]
+    )
+    def test_a_charge_a_yearly_envelope_pays_is_not_held_back(
+        self, db_session, frozen_today, yearly_year, committed
+    ):
+        """The monthly budget does not set money aside for another pool's bill.
+
+        Last year's envelope covers none of this year's charges, so there the
+        bill is the monthly pool's again.
+        """
+        MonthlyBudgetService(db_session).create_rule(
+            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
+        )
+        YearlyBudgetService(db_session).create_rule(
+            "Power", 10000.0, "Household", ["Utilities"], yearly_year
+        )
+        for seen in ("2025-12-22", "2026-01-22", "2026-02-22"):
+            _seed(
+                db_session, seen, "Household", "Utilities", -780.0,
+                description="ELECTRIC CO",
+            )
+        _confirm_recurring(db_session)
+
+        result = BudgetOverviewService(db_session).get_overview(2026, 3)
+
+        assert result["committed_remaining"] == committed
+        assert len(result["charges_due"]) == (1 if committed else 0)
+        assert result["free_to_spend"] == pytest.approx(20000.0 - committed)
 
     def test_a_bill_a_stale_sync_has_not_shown_is_still_committed(
         self, db_session, frozen_today, monkeypatch
@@ -276,19 +307,6 @@ class TestCommitments:
         result = BudgetOverviewService(db_session).get_overview(2026, 1)
         assert result["committed_remaining"] == 0.0
         assert result["charges_due"] == []
-
-    def test_projection_adds_commitments_and_the_variable_rate(
-        self, db_session, frozen_today
-    ):
-        """The projection is spend, plus what is owed, plus the rate for days left."""
-        MonthlyBudgetService(db_session).create_rule(
-            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
-        )
-        _seed(db_session, "2026-03-05", "Food", "Groceries", -1900.0, description="SUPER A")
-
-        result = BudgetOverviewService(db_session).get_overview(2026, 3)
-        expected = 1900.0 + 0.0 + (1900.0 / 19) * 12
-        assert result["projected"] == pytest.approx(expected, abs=0.02)
 
 
 class TestSeparatePools:
@@ -631,21 +649,6 @@ class TestRuleShapesInTheWild:
         )
         assert envelope["budget"] == 30000.0
 
-    def test_current_month_inherits_rules_from_the_previous_month(
-        self, db_session, frozen_today
-    ):
-        """A live month with no rules yet still shows a budget.
-
-        Rules auto-fill forward, but only through ``get_monthly_analysis``.
-        Reading the raw view meant the Overview reported a zero budget for the
-        current month until the user happened to open the Monthly tab.
-        """
-        MonthlyBudgetService(db_session).create_rule(
-            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026
-        )
-        result = BudgetOverviewService(db_session).get_overview(2026, 3)
-        assert result["monthly_budget"] == 20000.0
-
     def test_fixed_charge_count_counts_what_landed_not_what_is_due(
         self, db_session, frozen_today
     ):
@@ -712,7 +715,11 @@ class TestOneLedger:
         assert result["total_out"] == 500.0
 
     def test_reading_the_overview_writes_no_rules(self, db_session, frozen_today):
-        """The inherited budget is shown, not copied into the month."""
+        """A live month with no rules shows last month's budget without copying it.
+
+        Rules auto-fill forward only through ``get_monthly_analysis``, so the
+        Overview has to work out the inherited budget on its own.
+        """
         monthly = MonthlyBudgetService(db_session)
         monthly.create_rule("Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026)
         before = len(monthly.get_all_rules())

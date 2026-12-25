@@ -1,14 +1,12 @@
 """Tests for LiabilitiesService using real in-memory SQLite database."""
 
 from datetime import date
-from unittest.mock import patch
 
 import pandas as pd
 import pytest
-from sqlalchemy import select
 
 from backend.errors import ValidationException
-from backend.models.liability import Liability, LiabilityTransaction
+from backend.models.liability import Liability
 from backend.models.transaction import BankTransaction
 from backend.services.liabilities_service import LiabilitiesService, _optional_number
 
@@ -198,49 +196,37 @@ class TestLiabilitiesService:
         assert result["receipt"] is None
         assert len(result["payments"]) == 1
 
-    @patch("backend.services.liabilities_service.date", _FakeDate)
-    def test_generate_missing_transactions(self, db_session, seed_liabilities):
-        """Verify generate_missing_transactions fills months without payments, and only once."""
-        # Car Loan: start 2023-06-01, payments exist for Jul/Aug/Sep 2023
-        # _FakeDate.today() returns 2023-12-15 so months Oct/Nov/Dec should be generated
-        _FakeDate._today = date(2023, 12, 15)
-
+    def test_rows_of_both_kinds_carry_no_nan(self, db_session, seed_liabilities):
+        """Verify a column only one kind of row fills reads None in the other."""
         service = LiabilitiesService(db_session)
         car_loan = seed_liabilities["liabilities"][0]
-
-        created = service.generate_missing_transactions(car_loan.id)
-        assert created == 3  # Oct, Nov, Dec
-
-        # Verify transactions were inserted
-        gen_txns = db_session.execute(
-            select(LiabilityTransaction).where(
-                LiabilityTransaction.liability_id == car_loan.id
-            )
-        ).scalars().all()
-        assert len(gen_txns) == 3
-        assert all(t.amount < 0 for t in gen_txns)
-        assert {t.payment_number for t in gen_txns} == {4, 5, 6}
-
-        assert service.generate_missing_transactions(car_loan.id) == 0
-
-    @patch("backend.services.liabilities_service.date", _FakeDate)
-    def test_get_liability_transactions_includes_generated(self, db_session, seed_liabilities):
-        """Verify get_liability_transactions merges real and generated transactions."""
-        _FakeDate._today = date(2023, 11, 15)
-
-        service = LiabilitiesService(db_session)
-        car_loan = seed_liabilities["liabilities"][0]
-
-        # Generate 2 missing months (Oct, Nov)
-        service.generate_missing_transactions(car_loan.id)
+        service.liabilities_repo.add_liability_transaction(
+            liability_id=car_loan.id, date="2023-10-01", amount=-1140.0,
+            payment_number=4, description="Payment #4",
+        )
+        service.liabilities_repo.commit()
 
         transactions = service.get_liability_transactions(car_loan.id)
-        # 4 real (1 disbursement + 3 payments) + 2 generated
-        assert len(transactions) == 6
 
-        # Verify generated ones have the liability_transactions source
-        generated = [t for t in transactions if t.get("source") == "liability_transactions"]
-        assert len(generated) == 2
+        assert [t["payment_number"] for t in transactions] == [None] * 4 + [4]
+        assert transactions[-1]["unique_id"] is None
+        assert not any(value != value for t in transactions for value in t.values())
+
+    @pytest.mark.parametrize(
+        "fields", [{"interest_rate": -1.0}, {"interest_rate": None}, {"name": None}]
+    )
+    def test_update_rejects_what_would_break_the_loan(
+        self, db_session, seed_liabilities, fields
+    ):
+        """Verify a negative rate and a cleared name or rate leave the loan as it was."""
+        service = LiabilitiesService(db_session)
+        car_loan = seed_liabilities["liabilities"][0]
+
+        with pytest.raises(ValidationException):
+            service.update_liability(car_loan.id, **fields)
+
+        record = service.get_liability(car_loan.id)
+        assert (record["name"], record["interest_rate"]) == ("Car Loan", 4.5)
 
 
 class TestAmortizationStrategies:
@@ -424,6 +410,58 @@ class TestPrimeBasedLoans:
         rates = {e["annual_rate"] for e in schedule}
         assert rates == {4.0, 5.0}
 
+    def test_a_fixed_loan_can_be_switched_to_follow_prime(self, db_session):
+        """Verify the switch re-prices the loan and reports the rate in force today."""
+        self._seed_rates(
+            db_session,
+            [
+                {"date": "2023-01-01", "value": 3.0},  # prime 4.5
+                {"date": "2024-06-10", "value": 4.0},  # prime 5.5
+            ],
+        )
+        service = LiabilitiesService(db_session)
+        service.create_liability(
+            name="Loan",
+            tag="Mortgage",
+            principal_amount=100000.0,
+            term_months=1200,
+            start_date="2024-01-01",
+            interest_rate=7.0,
+        )
+        loan_id = service.get_all_liabilities()[0]["id"]
+
+        service.update_liability(loan_id, loan_type="prime_linked", rate_spread=0.5)
+
+        loan = service.get_liability(loan_id)
+        assert loan["current_rate"] == 6.0
+        schedule = service.get_liability_analysis(loan_id)["schedule"]
+        assert {e["annual_rate"] for e in schedule} == {5.0, 6.0}
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"loan_type": "prime_linked"},
+            {"loan_type": "variable_unlinked", "rate_spread": 1.0},
+            {"loan_type": "prime_linked", "rate_spread": -50.0},
+            {"loan_type": "nonsense"},
+            {"loan_type": None},
+        ],
+    )
+    def test_switching_type_needs_its_rate_terms(self, db_session, fields):
+        """Verify a type change without usable rate terms is refused."""
+        service = LiabilitiesService(db_session)
+        service.create_liability(
+            name="Loan",
+            tag="Mortgage",
+            principal_amount=1000.0,
+            term_months=1200,
+            start_date="2024-01-01",
+            interest_rate=7.0,
+        )
+        loan_id = service.get_all_liabilities()[0]["id"]
+        with pytest.raises(ValidationException):
+            service.update_liability(loan_id, **fields)
+
     def test_variable_rate_locks_between_resets(self, db_session):
         """Verify a variable loan only picks up prime changes at its reset dates."""
         self._seed_rates(
@@ -502,6 +540,107 @@ class TestOptionalNumber:
             assert isinstance(result, float)
 
 
+def _seed_short_loan(db_session, payment_dates, **fields):
+    """Add a two-payment, interest-free loan and one payment per given date."""
+    loan = Liability(
+        **{
+            "name": "Short Loan",
+            "category": "Liabilities",
+            "tag": "Short Loan",
+            "principal_amount": 1000.0,
+            "interest_rate": 0.0,
+            "term_months": 2,
+            "start_date": "2024-01-01",
+            "is_paid_off": 0,
+            "created_date": "2024-01-01",
+            **fields,
+        }
+    )
+    db_session.add(loan)
+    for i, d in enumerate(payment_dates):
+        db_session.add(
+            BankTransaction(
+                id=f"short_{i}",
+                date=d,
+                provider="leumi",
+                account_name="Checking",
+                description="payment",
+                amount=-500.0,
+                category="Liabilities",
+                tag="Short Loan",
+                source="bank_transactions",
+                type="normal",
+                status="completed",
+            )
+        )
+    db_session.commit()
+    return loan
+
+
+class TestPaidOffByPayments:
+    """A loan whose payments bring its balance to zero is paid off by itself."""
+
+    def test_reads_as_paid_off_on_its_last_payment(self, db_session):
+        """The last payment closes the loan on its own date, storing nothing."""
+        loan = _seed_short_loan(db_session, ["2024-02-01", "2024-03-05"])
+        service = LiabilitiesService(db_session)
+
+        [record] = service.get_all_liabilities(include_paid_off=True)
+
+        assert record["remaining_balance"] == 0
+        assert record["is_paid_off"] == 1
+        assert record["fully_repaid"] is True
+        assert record["paid_off_date"] == "2024-03-05"
+        assert service.get_all_liabilities(include_paid_off=False) == []
+        db_session.refresh(loan)
+        assert loan.is_paid_off == 0
+
+    def test_stays_open_while_a_payment_is_left(self, db_session):
+        """One payment short, the loan is open and reports its last payment."""
+        _seed_short_loan(db_session, ["2024-02-01"])
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities()
+
+        assert not record["is_paid_off"]
+        assert record["fully_repaid"] is False
+        assert record["last_payment_date"] == "2024-02-01"
+
+    def test_no_payments_report_no_last_payment(self, db_session):
+        """A loan never paid on has no last payment date."""
+        _seed_short_loan(db_session, [])
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities()
+
+        assert record["last_payment_date"] is None
+
+    def test_the_date_the_user_closed_it_on_wins(self, db_session):
+        """A loan closed by hand keeps its own paid-off date."""
+        _seed_short_loan(
+            db_session,
+            ["2024-02-01", "2024-03-01"],
+            is_paid_off=1,
+            paid_off_date="2024-04-10",
+        )
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities(
+            include_paid_off=True
+        )
+
+        assert record["paid_off_date"] == "2024-04-10"
+
+    def test_a_pension_policy_loan_waits_for_its_provider(self, db_session):
+        """The clearing house reports that loan's balance, so payments don't close it."""
+        _seed_short_loan(
+            db_session,
+            ["2024-02-01", "2024-03-01"],
+            insurance_loan_key="policy:2024-01-01",
+        )
+
+        [record] = LiabilitiesService(db_session).get_all_liabilities()
+
+        assert not record["is_paid_off"]
+
+
 class TestDebtOverTime:
     """Tests for ``get_debt_over_time`` using actual payment transactions."""
 
@@ -534,42 +673,14 @@ class TestDebtOverTime:
         balances = [p["balance"] for p in points]
         assert balances == sorted(balances, reverse=True)
 
-    def test_payments_beyond_the_term_are_clamped_to_the_final_balance(self, db_session):
-        """More payments than schedule entries keep reading the last schedule row."""
-        db_session.add(
-            Liability(
-                name="Short Loan",
-                category="Liabilities",
-                tag="Short Loan",
-                principal_amount=1000.0,
-                interest_rate=0.0,
-                term_months=2,
-                start_date="2024-01-01",
-                is_paid_off=0,
-                created_date="2024-01-01",
-            )
-        )
-        for i, d in enumerate(["2024-02-01", "2024-03-01", "2024-04-01"]):
-            db_session.add(
-                BankTransaction(
-                    id=f"short_{i}",
-                    date=d,
-                    provider="leumi",
-                    account_name="Checking",
-                    description="payment",
-                    amount=-500.0,
-                    category="Liabilities",
-                    tag="Short Loan",
-                    source="bank_transactions",
-                    type="normal",
-                    status="completed",
-                )
-            )
-        db_session.commit()
+    def test_a_loan_its_payments_cleared_is_left_out(self, db_session):
+        """A loan with every payment made is paid off, so it draws no debt line."""
+        _seed_short_loan(db_session, ["2024-02-01", "2024-03-01"])
 
-        points = LiabilitiesService(db_session).get_debt_over_time()["series"][0]["points"]
-
-        assert [round(p["balance"], 2) for p in points] == [1000.0, 500.0, 0.0, 0.0]
+        assert LiabilitiesService(db_session).get_debt_over_time() == {
+            "series": [],
+            "total": [],
+        }
 
     def test_total_line_sums_last_known_balance_per_liability(self, db_session, seed_liabilities):
         """The total at each date is the sum of each liability's most recent balance."""
@@ -629,9 +740,9 @@ class TestDebtOverTime:
                 name="Early Loan",
                 category="Liabilities",
                 tag="Early Loan",
-                principal_amount=1000.0,
+                principal_amount=2000.0,
                 interest_rate=0.0,
-                term_months=2,
+                term_months=4,
                 start_date="2024-01-10",
                 is_paid_off=0,
                 created_date="2024-01-10",
@@ -659,8 +770,8 @@ class TestDebtOverTime:
         points = result["series"][0]["points"]
 
         assert [p["date"] for p in points] == ["2024-01-05", "2024-01-05", "2024-02-05"]
-        assert [round(p["balance"], 2) for p in points] == [1000.0, 500.0, 0.0]
+        assert [round(p["balance"], 2) for p in points] == [2000.0, 1500.0, 1000.0]
         assert [(t["date"], t["balance"]) for t in result["total"]] == [
-            ("2024-01-05", 500.0),
-            ("2024-02-05", 0.0),
+            ("2024-01-05", 1500.0),
+            ("2024-02-05", 1000.0),
         ]

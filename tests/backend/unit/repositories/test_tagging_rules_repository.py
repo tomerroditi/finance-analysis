@@ -63,8 +63,7 @@ class TestTaggingRulesRepository:
         result = repo.get_all_rules()
 
         assert len(result) == 3
-        # Creation order (id ASC) is load-bearing: it is the order rules are
-        # applied in, and the first match wins.
+        # Creation order (id ASC) is the order the rules are listed in.
         assert result["name"].tolist() == [
             "Supermarket Rule", "Uber Rule", "Netflix Rule",
         ]
