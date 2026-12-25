@@ -34,6 +34,12 @@ describe("formatCurrency", () => {
     expect(formatCurrency(0)).toBe(wrap("0"));
   });
 
+  it("puts no minus on a negative that rounds to zero", () => {
+    expect(formatCurrency(-0.3)).toBe(wrap("0"));
+    expect(formatCurrency(-0.004, 2, 2)).toBe(wrap("0.00"));
+    expect(formatCurrency(-0.3, 1)).toBe(wrap("-0.3"));
+  });
+
   it("respects maximumFractionDigits", () => {
     expect(formatCurrency(1234.5678, 2)).toBe(wrap("1,234.57"));
     expect(formatCurrency(-1234.5678, 2)).toBe(wrap("-1,234.57"));
@@ -75,6 +81,15 @@ describe("formatCompactCurrency", () => {
 
   it("renders zero without a sign", () => {
     expect(formatCompactCurrency(0)).toBe(wrap("0"));
+    expect(formatCompactCurrency(-0.3)).toBe(wrap("0"));
+  });
+
+  it("rolls over to the next unit instead of printing 1000K", () => {
+    expect(formatCompactCurrency(999.6)).toBe(wrap("1.0K"));
+    expect(formatCompactCurrency(9_960)).toBe(wrap("10K"));
+    expect(formatCompactCurrency(999_400)).toBe(wrap("999K"));
+    expect(formatCompactCurrency(999_600)).toBe(wrap("1.0M"));
+    expect(formatCompactCurrency(-999_600)).toBe(wrap("-1.0M"));
   });
 });
 
@@ -121,6 +136,8 @@ describe("formatChange", () => {
   it("always includes a leading + on non-negative values", () => {
     expect(formatChange(35_000)).toBe(wrap("+35K"));
     expect(formatChange(0)).toBe(wrap("+0"));
+    expect(formatChange(-0.3)).toBe(wrap("+0"));
+    expect(formatChange(-0.3, { compact: false })).toBe(wrap("+0"));
   });
 
   it("always includes a leading - on negative values", () => {
@@ -131,6 +148,7 @@ describe("formatChange", () => {
   it("uses M suffix for millions", () => {
     expect(formatChange(1_100_000)).toBe(wrap("+1.1M"));
     expect(formatChange(-603_000)).toBe(wrap("-603K"));
+    expect(formatChange(999_600)).toBe(wrap("+1.0M"));
   });
 
   it("renders sub-thousand deltas without abbreviation but in canonical layout", () => {
@@ -163,6 +181,7 @@ describe("formatPercentChange", () => {
     expect(formatPercentChange(2.5)).toBe("+2.5%");
     expect(formatPercentChange(-1.6)).toBe("-1.6%");
     expect(formatPercentChange(0)).toBe("+0.0%");
+    expect(formatPercentChange(-0.04)).toBe("+0.0%");
   });
 
   it("respects fractionDigits", () => {
@@ -179,6 +198,7 @@ describe("formatAmount", () => {
 
   it("keeps the minus with its digits inside the isolate", () => {
     expect(formatAmount(-132)).toBe(`${LRI}-132${PDI}`);
+    expect(formatAmount(-0.3)).toBe(`${LRI}0${PDI}`);
   });
 
   it("is isolated like the currency helpers, so RTL cannot reorder it", () => {

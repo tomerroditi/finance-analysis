@@ -67,6 +67,12 @@ describe("design rules", () => {
     ).toEqual([]);
   });
 
+  it("follows the app's theme, not the system's", () => {
+    // Tailwind's `dark:` reads the operating system; the app's theme is
+    // `data-theme` on <html>. Colour with the CSS variables instead.
+    expect(offenders(/(?<![\w-])dark:[a-z][\w-]*/g)).toEqual([]);
+  });
+
   it("ties every label to a control", () => {
     // Either `htmlFor`, or a control written inside the label. A caption over
     // a group of buttons is a <p>, with the group carrying the name.
