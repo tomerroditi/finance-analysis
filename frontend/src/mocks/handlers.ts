@@ -761,10 +761,7 @@ export const handlers = [
     }),
   ),
   http.get("/api/credentials/fields/:provider", () =>
-    HttpResponse.json([
-      { name: "username", type: "text", label: "Username" },
-      { name: "password", type: "password", label: "Password" },
-    ]),
+    HttpResponse.json({ fields: ["username", "password"], optional: [] }),
   ),
   http.post("/api/credentials", () =>
     HttpResponse.json({ status: "ok" }),

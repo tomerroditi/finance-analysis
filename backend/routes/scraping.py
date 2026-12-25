@@ -26,6 +26,7 @@ class StartScrapingRequest(BaseModel):
     account: str
     scraping_period_days: int | None = Field(default=None, gt=0, le=365)
     force_2fa: bool = False
+    credentials: dict[str, str] | None = Field(default=None, repr=False)
 
 
 class TFAFinishRequest(BaseModel):
@@ -65,7 +66,8 @@ def start_scraping_single(
     data : StartScrapingRequest
         ``service`` (e.g. ``credit_cards``, ``banks``), ``provider``
         (e.g. ``hapoalim``), and ``account`` name identifying which account
-        to scrape.
+        to scrape. ``credentials`` carries the login details the account
+        does not save, typed for this scrape alone; they are never stored.
 
     Returns
     -------
@@ -79,6 +81,7 @@ def start_scraping_single(
         account=data.account,
         scraping_period_days=data.scraping_period_days,
         force_2fa=data.force_2fa,
+        credentials=data.credentials,
     )
 
 

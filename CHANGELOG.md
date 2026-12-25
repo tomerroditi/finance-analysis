@@ -1,3 +1,9 @@
+## v2.34.0 (2026-12-25)
+
+### Feat
+
+- **data-sources**: choose what login details an account saves (#559)
+
 ## v2.33.7 (2026-12-25)
 
 ### Refactor
