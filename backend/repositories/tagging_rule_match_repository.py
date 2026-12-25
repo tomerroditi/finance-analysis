@@ -4,14 +4,14 @@ A rule's conditions are a recursive tree of ``AND``/``OR`` groups and
 ``CONDITION`` leaves (see ``TaggingRulesService``). This module compiles such
 a tree into a SQLAlchemy filter for one transaction model and runs the
 queries the service needs: which rows match, which of them a write would
-change, and the write itself. Validation, precedence between rules and table
-selection stay in the service.
+change, and the write itself. Validation and precedence between rules stay in
+the service.
 """
 
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, literal, or_, select, update
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from backend.constants.tables import Tables
@@ -26,6 +26,12 @@ from backend.repositories._sql import chunked
 RULE_TABLE_MODELS: dict[str, type[TransactionBase]] = {
     Tables.CREDIT_CARD.value: CreditCardTransaction,
     Tables.BANK.value: BankTransaction,
+}
+
+# What a ``service`` condition calls each of those tables.
+SERVICE_MODELS: dict[str, type[TransactionBase]] = {
+    "credit_card": CreditCardTransaction,
+    "bank": BankTransaction,
 }
 
 # Rule-matching ``IN (...)`` lists: kept under SQLite's 999-parameter cap with
@@ -69,14 +75,14 @@ def model_column(
     -------
     InstrumentedAttribute or None
         The model column, or ``None`` for the ``"service"`` field (which
-        is handled at the table-selection level) and unknown fields.
+        names a table, not a column) and unknown fields.
     """
     field_mapping = {
         "description": model.description,
         "amount": model.amount,
         "provider": model.provider,
         "account_name": model.account_name,
-        "service": None,  # Handled by table selection
+        "service": None,
     }
     return field_mapping.get(field)
 
@@ -96,17 +102,18 @@ def build_single_filter(
     Returns
     -------
     ColumnElement[bool] or bool
-        Filter clause. ``True`` for the ``service`` pseudo-field (handled
-        by table selection); ``False`` for an unknown field or operator
-        so a malformed rule matches nothing rather than everything.
+        Filter clause. ``service`` holds for every row of the table it names
+        and for none of any other, so it narrows only the branch of the tree
+        it sits in. ``False`` for an unknown field or operator, so a
+        malformed rule matches nothing rather than everything.
     """
     field = condition.get("field")
     operator = condition.get("operator")
     value = condition.get("value")
 
     if field == "service":
-        # Restriction handled at the table-selection level, not here.
-        return True
+        named = str(value).strip().lower().replace(" ", "_")
+        return literal(operator == "equals" and SERVICE_MODELS.get(named) is model)
 
     column = model_column(field, model)
     if column is None:
@@ -116,8 +123,15 @@ def build_single_filter(
 
     if operator == "contains":
         return column.like(f"%{escape_like(value)}%", escape="\\")
+    if operator == "not_contains":
+        # A row with no value at all does not contain the text either.
+        return or_(
+            column.is_(None), column.notlike(f"%{escape_like(value)}%", escape="\\")
+        )
     if operator == "equals":
         return column == value
+    if operator == "not_equals":
+        return or_(column.is_(None), column != value)
     if operator == "starts_with":
         return column.like(f"{escape_like(value)}%", escape="\\")
     if operator == "ends_with":

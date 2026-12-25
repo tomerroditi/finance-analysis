@@ -50,7 +50,7 @@ export function ChartTooltip({
   return (
     <div
       className={`rounded-lg border border-[rgba(148,163,184,0.2)] bg-[#1e293b] text-[#e2e8f0] shadow-lg ${
-        compact ? "px-2 py-1.5 text-[10px] leading-snug" : "px-3 py-2 text-xs"
+        compact ? "px-2 py-1.5 text-2xs leading-snug" : "px-3 py-2 text-xs"
       }`}
     >
       {label !== undefined && label !== "" && (

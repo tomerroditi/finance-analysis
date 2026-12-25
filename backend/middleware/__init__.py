@@ -6,6 +6,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from backend.middleware import security
 from backend.middleware.demo import resolve_demo_mode
+from backend.middleware.revalidation import RevalidationMiddleware
 
 # Registration order, innermost first. Starlette makes the last-registered
 # middleware the outermost, so a request passes through these bottom-up:
@@ -15,6 +16,7 @@ from backend.middleware.demo import resolve_demo_mode
 _HTTP_MIDDLEWARE = (
     resolve_demo_mode,
     security.limit_request_size,
+    security.exchange_share_link_token,
     security.enforce_host_allowlist,
     security.require_token_for_remote_clients,
     security.enforce_same_origin_for_writes,
@@ -37,8 +39,13 @@ def register_middleware(app: FastAPI) -> None:
     # 1233 KB -> 111 KB). Registered first, so it is the innermost layer and
     # compresses what the routes and static files return; the outer layers
     # only add headers or short-circuit with tiny error bodies. 500 bytes is
-    # the usual floor below which framing costs more than it saves.
-    app.add_middleware(GZipMiddleware, minimum_size=500)
+    # the usual floor below which framing costs more than it saves. Level 6,
+    # not the default 9: on the 8.5 MB transactions body 9 took ~206 ms
+    # against ~75 ms for 6, for output only ~8% smaller.
+    app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=6)
+    # Outside compression, so an unchanged read skips that as well, and inside
+    # CORS, which a 304 needs like any other reply.
+    app.add_middleware(RevalidationMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=security.CORS_ORIGINS,

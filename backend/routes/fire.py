@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from backend.dependencies import get_database
 from backend.routes.schemas import ApiRequestModel
 from backend.services.fire.projection import project
+from backend.services.fire.reference_form import is_runnable
 from backend.services.fire_plan_service import FirePlanService
 
 router = APIRouter()
@@ -221,6 +222,8 @@ def plan_projection(
 @router.post("/calculate", response_model=FireProjection)
 def calculate(scenario: FireScenario) -> FireProjection:
     """Run a scenario and return its projection."""
+    if not is_runnable(scenario.fields):
+        return _empty("needs_setup", 0, inferred=False)
     return _project(scenario.fields, scenario.decumulation_return_pct)
 
 
@@ -257,18 +260,20 @@ def _project(
         return _empty("no_result", result.search_limit, result.inferred)
 
     recommendation = projection.recommendation
-    retired = (
-        result.simulation.months[result.retire_index - 1]
-        if result.retire_index
-        else None
-    )
+    retire_year, retire_month = None, None
+    if result.retire_index is not None:
+        # Counted from the first month, not looked up in the series: a pinned
+        # age can lie behind today or past the horizon.
+        first = result.simulation.months[0]
+        elapsed = first.year * 12 + first.month - 1 + result.retire_index - 1
+        retire_year, retire_month = elapsed // 12, elapsed % 12 + 1
 
     return FireProjection(
         status="success" if result.succeeded else "goals_not_met",
         retire_index=result.retire_index,
         retire_age=result.retire_age,
-        retire_year=retired.year if retired else None,
-        retire_month=retired.month if retired else None,
+        retire_year=retire_year,
+        retire_month=retire_month,
         search_limit_months=result.search_limit,
         inferred=result.inferred,
         goals=[
@@ -311,7 +316,7 @@ def _project(
                 to_age=w.to_age,
                 monthly_average=w.monthly_average,
             )
-            for w in result.simulation.withdrawal_plan()
+            for w in result.simulation.withdrawal_plan(fold_refunds=True)
         ],
         snapshots=[
             SnapshotRow(

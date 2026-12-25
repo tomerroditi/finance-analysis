@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQueryClient, useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Link2, X, Lock, ChevronDown, ChevronUp } from "lucide-react";
 import { pendingRefundsApi, type PendingRefund } from "../../services/api";
 import { humanizeProvider, humanizeService } from "../../utils/textFormatting";
@@ -8,7 +8,8 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
 import { LinkRefundModal } from "../modals/LinkRefundModal";
 import { useConfirm, useNotify } from "../../context/DialogContext";
-import { qkPrefix } from "../../services/queryKeys";
+import { REFUND_WRITE_PLAN, cancelPendingRefund, closePendingRefund } from "../../writePlans";
+import { useQueryKeys } from "../../hooks/useQueryKeys";
 
 interface PendingRefundsSectionProps {
   pendingRefunds: {
@@ -21,7 +22,6 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
   pendingRefunds,
 }) => {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const confirm = useConfirm();
   const notify = useNotify();
   const { items, total_expected } = pendingRefunds;
@@ -29,11 +29,30 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
   const [mobileActionsId, setMobileActionsId] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState(true);
 
+  const queryClient = useQueryClient();
+  const qk = useQueryKeys();
+  const refundOf = (id: number) => items.find((item) => item.id === id) ?? id;
+
+  // Both answer on click; the mutation cache refreshes after them, following
+  // the refund plan.
   const closeMutation = useMutation({
     mutationFn: (id: number) => pendingRefundsApi.close(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-      queryClient.invalidateQueries({ queryKey: qkPrefix.pendingRefunds });
+    onMutate: (id) => ({
+      refresh: REFUND_WRITE_PLAN,
+      restore: closePendingRefund(queryClient, qk.pendingRefunds.all(), refundOf(id)),
+    }),
+    onError: (_error, _id, context) => context?.restore(),
+  });
+  const cancelMutation = useMutation({
+    meta: { reportsOwnError: true },
+    mutationFn: (id: number) => pendingRefundsApi.cancel(id),
+    onMutate: (id) => ({
+      refresh: REFUND_WRITE_PLAN,
+      restore: cancelPendingRefund(queryClient, qk.pendingRefunds.all(), refundOf(id)),
+    }),
+    onError: (_error, _id, context) => {
+      context?.restore();
+      notify.error(t("budget.failedCancelRefund"));
     },
   });
 
@@ -48,14 +67,7 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
       confirmLabel: t("common.confirm"),
       isDestructive: true,
     });
-    if (!ok) return;
-    try {
-      await pendingRefundsApi.cancel(id);
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
-      queryClient.invalidateQueries({ queryKey: qkPrefix.pendingRefunds });
-    } catch {
-      notify.error(t("budget.failedCancelRefund"));
-    }
+    if (ok) cancelMutation.mutate(id);
   };
 
   const handleClose = async (id: number) => {
@@ -81,7 +93,7 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
             <RefreshCw className="w-5 h-5 text-amber-400" />
           </div>
           <div className="min-w-0">
-            <h3 className="font-semibold text-white">{t("budget.pendingRefunds")}</h3>
+            <h3 className="type-card-title text-white">{t("budget.pendingRefunds")}</h3>
             <p className="text-xs text-[var(--text-muted)]">
               {t("budget.pendingCount", { count: items.length })}
             </p>
@@ -89,10 +101,10 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
         </div>
         <div className="flex items-center gap-2 md:gap-3 shrink-0">
           <div className="text-end">
-            <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+            <p className="type-label text-[var(--text-muted)]">
               {t("budget.expectedBack")}
             </p>
-            <p className="text-base md:text-lg font-bold text-amber-400" dir="ltr">
+            <p className="type-stat text-amber-400" dir="ltr">
               {formatCurrency(total_expected)}
             </p>
           </div>
@@ -119,10 +131,10 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
               <div className="flex flex-col gap-1 min-w-0">
                 {/* Top row: Date & Description */}
                 <div className="flex items-center gap-2 md:gap-3">
-                  <span className="text-xs font-mono text-[var(--text-muted)] bg-[var(--surface-light)] px-1.5 py-0.5 rounded shrink-0" dir="ltr">
+                  <span className="text-xs tabular-nums text-[var(--text-muted)] bg-[var(--surface-light)] px-1.5 py-0.5 rounded shrink-0" dir="ltr">
                     {item.date ? formatDate(item.date) : t("transactions.refunds.noDate")}
                   </span>
-                  <span className="font-medium text-[var(--text-primary)] truncate" dir="auto">
+                  <span className="font-medium text-[var(--text)] truncate" dir="auto">
                     {item.description || t("budget.unknownTransaction")}
                   </span>
                 </div>
@@ -155,8 +167,11 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="text-amber-400 font-semibold">
-                  {formatCurrency(item.expected_amount)}
+                <span
+                  data-testid="budget-pending-refund-owed"
+                  className="text-amber-400 font-semibold"
+                >
+                  {formatCurrency(item.remaining ?? item.expected_amount)}
                 </span>
                 {item.status === "partial" && item.total_refunded !== undefined && (
                   <span className="text-xs text-emerald-400 hidden sm:inline">

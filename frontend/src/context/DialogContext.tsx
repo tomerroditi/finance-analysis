@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useScrollLock } from "../hooks/useScrollLock";
+import { useBackToClose } from "../hooks/useBackToClose";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -179,13 +180,15 @@ function ConfirmDialog({
   const { t } = useTranslation();
   const isOpen = state !== null;
   useScrollLock(isOpen);
+  useBackToClose(isOpen, () => onClose(false));
 
-  // Close on Escape
+  // Escape cancels from anywhere. Enter is left to the focused button: the
+  // confirm button takes focus on open, and a window-level Enter answered
+  // "yes" even with Cancel or the close button focused.
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose(false);
-      if (e.key === "Enter") onClose(true);
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
@@ -211,7 +214,7 @@ function ConfirmDialog({
         className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl shadow-2xl w-full max-w-[calc(100vw-2rem)] sm:max-w-md overflow-hidden max-h-[90dvh] flex flex-col animate-in zoom-in-95 duration-150"
       >
         <div className="shrink-0 px-4 md:px-6 py-4 flex items-center justify-between border-b border-[var(--surface-light)] bg-[var(--surface-light)]/20">
-          <h2 className="text-base md:text-lg font-bold text-white flex items-center gap-2">
+          <h2 className="type-section-title text-white flex items-center gap-2">
             {isDestructive && (
               <AlertTriangle size={20} className="text-[var(--danger)]" />
             )}
@@ -245,7 +248,7 @@ function ConfirmDialog({
             className={`flex-1 px-4 py-2 rounded-xl text-sm font-semibold text-white shadow-lg transition-all ${
               isDestructive
                 ? "bg-[var(--danger)] hover:brightness-110 shadow-red-500/20"
-                : "bg-[var(--primary)] hover:bg-[var(--primary-dark)] shadow-[var(--primary)]/20"
+                : "bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] shadow-[var(--primary)]/20"
             }`}
           >
             {confirmLabel}
@@ -265,23 +268,23 @@ const VARIANT_STYLES: Record<
   { ring: string; iconClass: string; Icon: typeof Info }
 > = {
   success: {
-    ring: "ring-1 ring-[var(--success)]/40 border-l-4 border-[var(--success)]",
+    ring: "ring-1 ring-[var(--success)]/40 border-s-4 border-[var(--success)]",
     iconClass: "text-[var(--success)]",
     Icon: CheckCircle2,
   },
   error: {
-    ring: "ring-1 ring-[var(--danger)]/40 border-l-4 border-[var(--danger)]",
+    ring: "ring-1 ring-[var(--danger)]/40 border-s-4 border-[var(--danger)]",
     iconClass: "text-[var(--danger)]",
     Icon: XCircle,
   },
   warning: {
-    ring: "ring-1 ring-[var(--warning)]/40 border-l-4 border-[var(--warning)]",
+    ring: "ring-1 ring-[var(--warning)]/40 border-s-4 border-[var(--warning)]",
     iconClass: "text-[var(--warning)]",
     Icon: AlertTriangle,
   },
   info: {
-    ring: "ring-1 ring-[var(--primary)]/40 border-l-4 border-[var(--primary)]",
-    iconClass: "text-[var(--primary)]",
+    ring: "ring-1 ring-[var(--primary)]/40 border-s-4 border-[var(--primary)]",
+    iconClass: "text-[var(--primary-text)]",
     Icon: Info,
   },
 };
@@ -295,7 +298,7 @@ function NotificationStack({
 }) {
   if (notifications.length === 0) return null;
   return (
-    <div className="fixed z-[80] bottom-4 inset-x-4 sm:inset-x-auto sm:end-4 sm:bottom-4 flex flex-col gap-2 pointer-events-none sm:max-w-sm w-auto sm:w-96">
+    <div className="fixed z-[80] bottom-[4.5rem] md:bottom-4 inset-x-4 sm:inset-x-auto sm:end-4 flex flex-col gap-2 pointer-events-none sm:max-w-sm w-auto sm:w-96">
       {notifications.map((n) => (
         // `onDismiss` is passed through by identity (the stable
         // `dismissNotification` callback) and the id is applied inside the

@@ -1,5 +1,9 @@
 # Where the clone stands
 
+> **Updated 2026-12: the reference now settles tax once a year (notes/19).** The
+> counts below are from September. Runs recorded before the change are compared up
+> to the month the two tax rules part; 51 runs are recorded under the new one.
+
 Measured by `python research/zeke_retire_calc/parity.py` over every recorded
 reference run (all three charts plus net worth, every month, relative to the
 run's peak net worth), and asserted run by run by `test_corpus_parity.py`.
@@ -43,8 +47,8 @@ estate, one-off flows, rising costs, every pension tactic, severance.
   from the month's surplus (`cx1_009`).
 - **A couple runs until the younger spouse is 81**, but its **bridge** ends at
   the older's 81 and weighs each phase by the running mean of the needs so far
-  (notes/18 §6); its capital gains are taxed on the older spouse only while the
-  main person is under 60.
+  (notes/18 §6); its capital gains are all taxed on one spouse, chosen each
+  December (notes/19).
 - **One-off rows count toward the coverage by their end type** (`forever` by
   default), so a windfall before 60 can cancel the spending entirely.
 - Surtax above 721,560/yr; the national-insurance ceiling at 51,910/month;
@@ -56,5 +60,4 @@ estate, one-off flows, rising costs, every pension tactic, severance.
 | item | size | notes |
 |---|---|---|
 | FIFO/LIFO lot history | ≤ 0.05% | The reference's synthetic purchase history is compressed at both ends relative to ours (notes/13); within target. |
-| Drawdown prose on random households | presentation only | Segments break differently from ours where every monthly series agrees; the result-section tests cover the curated fixtures only. |
 | Wiring to the user's tracked data | medium | deferred by the user |

@@ -10,7 +10,11 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from backend.models.bank_balance import BankBalance
-from backend.models.transaction import BankTransaction, CreditCardTransaction
+from backend.models.transaction import (
+    BankTransaction,
+    CreditCardTransaction,
+    SplitTransaction,
+)
 from backend.services.budget.project import ProjectBudgetService
 from backend.services.tagging_service import CategoriesTagsService
 
@@ -59,12 +63,7 @@ def add_txn(
 
 
 def add_card_txn(
-    db: Session,
-    month: str,
-    amount: float,
-    category: str,
-    day: int = 15,
-    billing_date: str | None = None,
+    db: Session, month: str, amount: float, category: str, day: int = 15
 ) -> CreditCardTransaction:
     """Insert one itemized credit-card purchase into a month and return it."""
     txn = CreditCardTransaction(
@@ -77,12 +76,30 @@ def add_card_txn(
         category=category,
         source="credit_card_transactions",
         type="normal",
-        billing_date=billing_date,
     )
     db.add(txn)
     db.commit()
     db.refresh(txn)
     return txn
+
+
+def split_txn(
+    db: Session, txn: BankTransaction, parts: list[tuple[float, str]]
+) -> list[SplitTransaction]:
+    """Split a bank transaction into ``(amount, category)`` parts and return them."""
+    txn.type = "split_parent"
+    slices = [
+        SplitTransaction(
+            transaction_id=txn.unique_id,
+            source="bank_transactions",
+            amount=amount,
+            category=category,
+        )
+        for amount, category in parts
+    ]
+    db.add_all(slices)
+    db.commit()
+    return slices
 
 
 def seed_surplus(db: Session, month: str, income: float, expenses: float) -> None:

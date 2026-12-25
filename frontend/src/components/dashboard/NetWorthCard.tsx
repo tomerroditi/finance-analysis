@@ -17,6 +17,7 @@ import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useTranslation } from "react-i18next";
 import { formatCurrency, formatChange, formatPercentChange } from "../../utils/numberFormatting";
 import {
+  CHART_FONT_SIZE,
   AXIS_DEFAULTS,
   BAR_RADIUS,
   CHART_TEXT_COLOR,
@@ -24,7 +25,9 @@ import {
 } from "../../utils/chartStyle";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { ChartLegend } from "../charts/ChartLegend";
-import { formatMonthCompact, formatMonthYear } from "../../utils/dateFormatting";
+import { LoadError } from "../common/LoadError";
+import { LoadingSpinner } from "../common/LoadingSpinner";
+import { formatMonthCompact, formatMonthYear, monthsAgoKey } from "../../utils/dateFormatting";
 
 type NetWorthView = "all" | "bank_balance" | "investments" | "net_worth" | "debt_payments";
 
@@ -41,18 +44,35 @@ export function NetWorthCard() {
   const qk = useQueryKeys();
   const [netWorthView, setNetWorthView] = useState<NetWorthView>("all");
 
-  const { data: debtPaymentsData } = useQuery({
+  // Only the debt view reads these, so they wait until it is opened.
+  const {
+    data: debtPaymentsData,
+    isPending: isDebtPaymentsLoading,
+    isLoadingError: debtPaymentsFailed,
+    refetch: refetchDebtPayments,
+  } = useQuery({
     queryKey: qk.analytics.debtPayments(),
     queryFn: async () => (await analyticsApi.getDebtPaymentsOverTime()).data,
+    enabled: netWorthView === "debt_payments",
   });
 
-  const { data: debtOverTime } = useQuery<{ total: { date: string; balance: number }[] }>({
+  const {
+    data: debtOverTime,
+    isPending: isDebtLoading,
+    isLoadingError: debtFailed,
+    refetch: refetchDebt,
+  } = useQuery<{ total: { date: string; balance: number }[] }>({
     queryKey: qk.liabilities.debtOverTime(),
     queryFn: async () => (await liabilitiesApi.getDebtOverTime()).data,
     enabled: netWorthView === "debt_payments",
   });
 
-  const { data: netWorthData } = useQuery({
+  const {
+    data: netWorthData,
+    isPending: isNetWorthLoading,
+    isLoadingError: netWorthFailed,
+    refetch: refetchNetWorth,
+  } = useQuery({
     queryKey: qk.analytics.netWorthOverTime(),
     queryFn: async () => (await analyticsApi.getNetWorthOverTime()).data,
   });
@@ -125,11 +145,13 @@ export function NetWorthCard() {
 
   const renderChart = () => {
     if (netWorthView === "debt_payments") {
+      if (isDebtPaymentsLoading || isDebtLoading) return <LoadingSpinner />;
       if (!debtSeries) {
+        if (debtPaymentsFailed) return <LoadError onRetry={refetchDebtPayments} />;
         return <p className="text-[var(--text-muted)]">{t("common.noData")}</p>;
       }
       const lastTag = debtSeries.allTags[debtSeries.allTags.length - 1];
-      return (
+      const chart = (
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={debtSeries.rows} margin={{ top: 8, bottom: 4, left: 0, right: 0 }}>
             <XAxis dataKey="month" {...AXIS_DEFAULTS} tickFormatter={formatMonthCompact} />
@@ -142,24 +164,26 @@ export function NetWorthCard() {
                 value: t("dashboard.monthlyDebtPayment"),
                 angle: -90,
                 position: "insideLeft",
-                style: { fill: CHART_TEXT_COLOR, fontSize: 11 },
+                style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
               }}
             />
-            <YAxis
-              yAxisId="right"
-              orientation="right"
-              axisLine={false}
-              tickLine={false}
-              tick={{ fill: DEBT_TOTAL_COLOR, fontSize: 11 }}
-              tickFormatter={formatAxisNumber}
-              width={56}
-              label={{
-                value: t("dashboard.outstandingDebt"),
-                angle: 90,
-                position: "insideRight",
-                style: { fill: DEBT_TOTAL_COLOR, fontSize: 11 },
-              }}
-            />
+            {!debtFailed && (
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE }}
+                tickFormatter={formatAxisNumber}
+                width={56}
+                label={{
+                  value: t("dashboard.outstandingDebt"),
+                  angle: 90,
+                  position: "insideRight",
+                  style: { fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE },
+                }}
+              />
+            )}
             <Tooltip cursor={false} content={chartTooltip} />
             <Legend content={<ChartLegend />} />
             {debtSeries.allTags.map((tag, i) => (
@@ -174,18 +198,31 @@ export function NetWorthCard() {
                 isAnimationActive={false}
               />
             ))}
-            <Line
-              yAxisId="right"
-              dataKey="debt"
-              name={t("dashboard.outstandingDebt")}
-              type="monotone"
-              stroke={DEBT_TOTAL_COLOR}
-              strokeWidth={3}
-              dot={false}
-              isAnimationActive={false}
-            />
+            {!debtFailed && (
+              <Line
+                yAxisId="right"
+                dataKey="debt"
+                name={t("dashboard.outstandingDebt")}
+                type="monotone"
+                stroke={DEBT_TOTAL_COLOR}
+                strokeWidth={3}
+                dot={false}
+                isAnimationActive={false}
+              />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
+      );
+      if (!debtFailed) return chart;
+      // The payments still stand on their own; only the debt line is missing.
+      return (
+        <div className="h-full flex flex-col">
+          <div className="flex flex-wrap items-center justify-center gap-x-2">
+            <span className="text-xs font-bold">{t("dashboard.outstandingDebt")}</span>
+            <LoadError onRetry={refetchDebt} size="inline" />
+          </div>
+          <div className="flex-1 min-h-0">{chart}</div>
+        </div>
       );
     }
 
@@ -209,7 +246,7 @@ export function NetWorthCard() {
                 value: t("dashboard.amountILS"),
                 angle: -90,
                 position: "insideLeft",
-                style: { fill: CHART_TEXT_COLOR, fontSize: 11 },
+                style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
               }}
             />
             <Tooltip content={chartTooltip} />
@@ -246,7 +283,7 @@ export function NetWorthCard() {
               value: t("dashboard.monthlyChange"),
               angle: -90,
               position: "insideLeft",
-              style: { fill: CHART_TEXT_COLOR, fontSize: 11 },
+              style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
             }}
           />
           <YAxis
@@ -254,14 +291,14 @@ export function NetWorthCard() {
             orientation="right"
             axisLine={false}
             tickLine={false}
-            tick={{ fill: config.color, fontSize: 11 }}
+            tick={{ fill: config.color, fontSize: CHART_FONT_SIZE }}
             tickFormatter={formatAxisNumber}
             width={56}
             label={{
               value: config.label,
               angle: 90,
               position: "insideRight",
-              style: { fill: config.color, fontSize: 11 },
+              style: { fill: config.color, fontSize: CHART_FONT_SIZE },
             }}
           />
           <Tooltip cursor={false} content={chartTooltip} />
@@ -300,11 +337,15 @@ export function NetWorthCard() {
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] overflow-hidden flex flex-col">
       <div className="px-3 md:px-6 pt-4 md:pt-5">
-        <h2 className="text-sm md:text-base font-bold">{t("dashboard.netWorth")}</h2>
+        <h2 className="type-card-title">{t("dashboard.netWorth")}</h2>
       </div>
-      <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 min-h-[400px] md:h-[600px] overflow-y-auto flex flex-col">
+      <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 h-[480px] md:h-[600px] overflow-y-auto flex flex-col">
         <div className="flex flex-col flex-1 min-h-0">
-          {netWorthData && netWorthData.length > 0 ? (
+          {isNetWorthLoading ? (
+            <LoadingSpinner />
+          ) : netWorthFailed ? (
+            <LoadError onRetry={refetchNetWorth} />
+          ) : netWorthData && netWorthData.length > 0 ? (
             <>
               <div className="flex flex-wrap items-center gap-2 md:gap-3 mb-3">
                 <div
@@ -314,10 +355,8 @@ export function NetWorthCard() {
                 {(() => {
                   const latest = netWorthData[netWorthData.length - 1];
                   const findMonthsAgo = (n: number) => {
-                    const d = new Date();
-                    d.setMonth(d.getMonth() - n);
-                    const target = d.toISOString().slice(0, 7);
-                    return [...netWorthData].reverse().find((d) => d.month <= target) ?? netWorthData[0];
+                    const target = monthsAgoKey(n);
+                    return [...netWorthData].reverse().find((d) => d.month <= target);
                   };
                   const periods = [
                     { label: t("dashboard.change10Y"), months: 120 },
@@ -330,17 +369,21 @@ export function NetWorthCard() {
                   ];
                   return periods.map(({ label, months }) => {
                     const past = findMonthsAgo(months);
+                    // The history does not reach that far back: measured from
+                    // its first month, "10Y" would be the change of a shorter
+                    // time under the wrong name.
+                    if (!past) return null;
                     const delta = latest.net_worth - past.net_worth;
                     const pct = past.net_worth !== 0 ? (delta / Math.abs(past.net_worth)) * 100 : null;
                     const isPositive = delta >= 0;
                     return (
                       <div key={label} className="bg-[var(--surface-light)] rounded-lg px-2.5 py-1.5 text-center shrink-0 whitespace-nowrap" title={`${isPositive ? "+" : ""}${formatCurrency(delta)}`}>
-                        <p className="text-[var(--text-muted)] text-[9px] leading-tight">{label}</p>
+                        <p className="text-[var(--text-muted)] text-2xs leading-tight">{label}</p>
                         <p dir="ltr" className={`text-xs font-bold leading-tight ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                           {formatChange(delta)}
                         </p>
                         {pct !== null && (
-                          <p dir="ltr" className={`text-[9px] leading-tight ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
+                          <p dir="ltr" className={`text-2xs leading-tight ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                             {formatPercentChange(pct)}
                           </p>
                         )}
@@ -363,9 +406,9 @@ export function NetWorthCard() {
                     <button
                       key={key}
                       onClick={() => setNetWorthView(key)}
-                      className={`px-2 md:px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap ${
+                      className={`px-2 md:px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                         netWorthView === key
-                          ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                          ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                           : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
                       }`}
                     >

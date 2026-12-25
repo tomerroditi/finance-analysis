@@ -84,12 +84,11 @@ class TestMonthFraming:
         assert result["days_left"] == 12
 
     def test_closed_month_is_fully_elapsed(self, db_session, frozen_today):
-        """A month already past counts every one of its days and offers no projection."""
+        """A month already past counts every one of its days."""
         result = BudgetOverviewService(db_session).get_overview(2026, 1)
         assert result["is_current_month"] is False
         assert result["days_elapsed"] == 31
         assert result["days_left"] == 0
-        assert result["projected"] is None
 
     def test_future_month_has_no_elapsed_days(self, db_session, frozen_today):
         """A month that has not started has nothing elapsed to extrapolate from."""
@@ -147,15 +146,17 @@ class TestFixedVariableSplit:
         assert result["variable_spent"] == 6400.0
 
     def test_split_always_sums_to_the_month_total(self, db_session, frozen_today):
-        """Fixed plus variable is the month's spend, whatever the detector found."""
+        """Fixed plus variable is the month's spend, with something on both sides."""
         MonthlyBudgetService(db_session).create_rule(
             "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
         )
         self._seed_recurring_rent(db_session)
         _seed(db_session, "2026-03-11", "Food", "Groceries", -400.0, description="SUPER A")
         _seed(db_session, "2026-03-14", "Food", "Restaurants", -250.0, description="CAFE B")
+        _confirm_recurring(db_session)
 
         result = BudgetOverviewService(db_session).get_overview(2026, 3)
+        assert result["fixed_spent"] > 0 and result["variable_spent"] > 0
         assert result["fixed_spent"] + result["variable_spent"] == pytest.approx(
             result["monthly_spent"]
         )
@@ -211,6 +212,72 @@ class TestCommitments:
         assert [c["label"] for c in result["charges_due"]] == ["ELECTRIC CO"]
         assert result["free_to_spend"] == pytest.approx(20000.0 - 1000.0 - 780.0)
 
+    @pytest.mark.parametrize(
+        "yearly_year, committed", [(2026, 0.0), (2025, 780.0)], ids=["this-year", "last-year"]
+    )
+    def test_a_charge_a_yearly_envelope_pays_is_not_held_back(
+        self, db_session, frozen_today, yearly_year, committed
+    ):
+        """The monthly budget does not set money aside for another pool's bill.
+
+        Last year's envelope covers none of this year's charges, so there the
+        bill is the monthly pool's again.
+        """
+        MonthlyBudgetService(db_session).create_rule(
+            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
+        )
+        YearlyBudgetService(db_session).create_rule(
+            "Power", 10000.0, "Household", ["Utilities"], yearly_year
+        )
+        for seen in ("2025-12-22", "2026-01-22", "2026-02-22"):
+            _seed(
+                db_session, seen, "Household", "Utilities", -780.0,
+                description="ELECTRIC CO",
+            )
+        _confirm_recurring(db_session)
+
+        result = BudgetOverviewService(db_session).get_overview(2026, 3)
+
+        assert result["committed_remaining"] == committed
+        assert len(result["charges_due"]) == (1 if committed else 0)
+        assert result["free_to_spend"] == pytest.approx(20000.0 - committed)
+
+    def test_a_bill_a_stale_sync_has_not_shown_is_still_committed(
+        self, db_session, frozen_today, monkeypatch
+    ):
+        """Due after the last sync but before today: unseen, so still owed."""
+        from backend.services import scraping_history_service
+
+        monkeypatch.setattr(
+            scraping_history_service.ScrapingHistoryService,
+            "get_last_scrape_dates",
+            lambda self: [
+                {
+                    "service": "banks",
+                    "provider": "p",
+                    "account_name": "a",
+                    "last_scrape_date": "2026-03-10",
+                }
+            ],
+        )
+        MonthlyBudgetService(db_session).create_rule(
+            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
+        )
+        for seen in ("2025-12-15", "2026-01-15", "2026-02-15"):
+            _seed(
+                db_session,
+                seen,
+                "Household",
+                "Utilities",
+                -780.0,
+                description="ELECTRIC CO",
+            )
+        _confirm_recurring(db_session)
+
+        result = BudgetOverviewService(db_session).get_overview(2026, 3)
+        assert result["committed_remaining"] == 780.0
+        assert [c["label"] for c in result["charges_due"]] == ["ELECTRIC CO"]
+
     def test_unconfirmed_candidate_commits_nothing(self, db_session, frozen_today):
         """An unreviewed guess never holds money back from free-to-spend."""
         MonthlyBudgetService(db_session).create_rule(
@@ -241,19 +308,6 @@ class TestCommitments:
         assert result["committed_remaining"] == 0.0
         assert result["charges_due"] == []
 
-    def test_projection_adds_commitments_and_the_variable_rate(
-        self, db_session, frozen_today
-    ):
-        """The projection is spend, plus what is owed, plus the rate for days left."""
-        MonthlyBudgetService(db_session).create_rule(
-            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
-        )
-        _seed(db_session, "2026-03-05", "Food", "Groceries", -1900.0, description="SUPER A")
-
-        result = BudgetOverviewService(db_session).get_overview(2026, 3)
-        expected = 1900.0 + 0.0 + (1900.0 / 19) * 12
-        assert result["projected"] == pytest.approx(expected, abs=0.02)
-
 
 class TestSeparatePools:
     """Project and yearly spend is not inside the monthly budget."""
@@ -266,13 +320,14 @@ class TestSeparatePools:
         YearlyBudgetService(db_session).create_rule(
             "Vacations", 20000.0, "Travel", ["Hotels"], 2026
         )
-        ProjectBudgetService(db_session).add_rule(
+        ProjectBudgetService(db_session).rules.insert(
             name="Total Budget",
             amount=30000.0,
             category="Home Renovation",
             tags=["all_tags"],
             month=None,
             year=None,
+            kind="project",
         )
         _seed(db_session, "2026-03-08", "Travel", "Hotels", -3000.0)
         _seed(db_session, "2026-03-09", "Home Renovation", "Materials", -4200.0)
@@ -317,13 +372,14 @@ class TestLongEnvelopes:
         This is the trap the Overview exists to avoid: the standing always
         describes today, so only the contribution may move with the viewed month.
         """
-        ProjectBudgetService(db_session).add_rule(
+        ProjectBudgetService(db_session).rules.insert(
             name="Total Budget",
             amount=30000.0,
             category="Home Renovation",
             tags=["all_tags"],
             month=None,
             year=None,
+            kind="project",
         )
         _seed(db_session, "2026-01-08", "Home Renovation", "Materials", -9000.0)
         _seed(db_session, "2026-03-09", "Home Renovation", "Materials", -4200.0)
@@ -349,13 +405,14 @@ class TestClosedProjects:
     def _open_project(db_session):
         """Seed one project envelope with spend in and before the viewed month."""
         service = ProjectBudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name="Total Budget",
             amount=30000.0,
             category="Home Renovation",
             tags=["all_tags"],
             month=None,
             year=None,
+            kind="project",
         )
         _seed(db_session, "2026-01-08", "Home Renovation", "Materials", -9000.0)
         _seed(db_session, "2026-03-09", "Home Renovation", "Materials", -4200.0)
@@ -416,13 +473,14 @@ class TestClosedProjects:
     ):
         """Closing one project must not take the others with it."""
         service = self._open_project(db_session)
-        service.add_rule(
+        service.rules.insert(
             name="Total Budget",
             amount=10000.0,
             category="Wedding",
             tags=["all_tags"],
             month=None,
             year=None,
+            kind="project",
         )
         _seed(db_session, "2026-03-11", "Wedding", "Venue", -2500.0)
         service.set_project_closed("Home Renovation", True)
@@ -540,13 +598,14 @@ class TestRuleShapesInTheWild:
         with every tag in the project. Matching only the anchor reported every
         such project as having no budget at all.
         """
-        ProjectBudgetService(db_session).add_rule(
+        ProjectBudgetService(db_session).rules.insert(
             name="Home Renovation",
             amount=30000.0,
             category="Home Renovation",
             tags=["Materials", "Labor", "Furniture"],
             month=None,
             year=None,
+            kind="project",
         )
         _seed(db_session, "2026-03-09", "Home Renovation", "Materials", -4200.0)
 
@@ -562,21 +621,23 @@ class TestRuleShapesInTheWild:
     def test_all_tags_anchor_wins_over_a_larger_tag_rule(self, db_session, frozen_today):
         """With an anchor present, per-tag budgets never inflate the total."""
         projects = ProjectBudgetService(db_session)
-        projects.add_rule(
+        projects.rules.insert(
             name="Total Budget",
             amount=30000.0,
             category="Home Renovation",
             tags=["all_tags"],
             month=None,
             year=None,
+            kind="project",
         )
-        projects.add_rule(
+        projects.rules.insert(
             name="Materials",
             amount=44000.0,
             category="Home Renovation",
             tags=["Materials"],
             month=None,
             year=None,
+            kind="project",
         )
 
         envelope = next(
@@ -587,21 +648,6 @@ class TestRuleShapesInTheWild:
             if e["name"] == "Home Renovation"
         )
         assert envelope["budget"] == 30000.0
-
-    def test_current_month_inherits_rules_from_the_previous_month(
-        self, db_session, frozen_today
-    ):
-        """A live month with no rules yet still shows a budget.
-
-        Rules auto-fill forward, but only through ``get_monthly_analysis``.
-        Reading the raw view meant the Overview reported a zero budget for the
-        current month until the user happened to open the Monthly tab.
-        """
-        MonthlyBudgetService(db_session).create_rule(
-            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026
-        )
-        result = BudgetOverviewService(db_session).get_overview(2026, 3)
-        assert result["monthly_budget"] == 20000.0
 
     def test_fixed_charge_count_counts_what_landed_not_what_is_due(
         self, db_session, frozen_today
@@ -630,3 +676,165 @@ class TestRuleShapesInTheWild:
         result = BudgetOverviewService(db_session).get_overview(2026, 3)
         assert result["fixed_charge_count"] == 1
         assert result["charges_due"] == []
+
+
+def _seed_id(db_session, date, category, tag, amount, table="bank_transactions"):
+    """Seed one transaction and return its ``unique_id``."""
+    from backend.models.transaction import BankTransaction, CreditCardTransaction
+
+    model = BankTransaction if table == "bank_transactions" else CreditCardTransaction
+    txn = model(
+        id=f"id_{date}_{tag}_{amount}",
+        date=date,
+        provider="p",
+        account_name="a",
+        description="x",
+        amount=amount,
+        category=category,
+        tag=tag,
+        source=table,
+        type="normal",
+        status="completed",
+    )
+    db_session.add(txn)
+    db_session.commit()
+    return txn.unique_id
+
+
+class TestOneLedger:
+    """The Overview reads the same claim ledger as every budget tab."""
+
+    def test_spend_counts_in_a_month_without_a_budget(self, db_session, frozen_today):
+        """A month nobody budgeted still owns its spend, as the monthly pool's."""
+        _seed(db_session, "2026-03-11", "Food", "Groceries", -400.0)
+        _seed(db_session, "2026-03-12", "Fun", "Movies", -100.0)
+
+        result = BudgetOverviewService(db_session).get_overview(2026, 3)
+        assert result["monthly_budget"] == 0.0
+        assert result["monthly_spent"] == 500.0
+        assert result["total_out"] == 500.0
+
+    def test_reading_the_overview_writes_no_rules(self, db_session, frozen_today):
+        """A live month with no rules shows last month's budget without copying it.
+
+        Rules auto-fill forward only through ``get_monthly_analysis``, so the
+        Overview has to work out the inherited budget on its own.
+        """
+        monthly = MonthlyBudgetService(db_session)
+        monthly.create_rule("Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026)
+        before = len(monthly.get_all_rules())
+
+        result = BudgetOverviewService(db_session).get_overview(2026, 3)
+
+        assert result["monthly_budget"] == 20000.0
+        assert len(monthly.get_all_rules()) == before
+
+    def test_project_refund_is_netted(self, db_session, frozen_today):
+        """A refund matched to a project purchase lowers the project's month spend."""
+        from backend.services.pending_refunds_service import PendingRefundsService
+
+        ProjectBudgetService(db_session).rules.insert(
+            name="Total Budget",
+            amount=30000.0,
+            category="Home Renovation",
+            tags=["all_tags"],
+            month=None,
+            year=None,
+            kind="project",
+        )
+        purchase = _seed_id(db_session, "2026-03-09", "Home Renovation", "Materials", -4200.0)
+        refund = _seed_id(db_session, "2026-03-12", "Home Renovation", "Materials", 1200.0)
+        refunds = PendingRefundsService(db_session)
+        pending = refunds.mark_as_pending_refund(
+            source_type="transaction",
+            source_id=purchase,
+            source_table="banks",
+            expected_amount=1200.0,
+        )
+        refunds.link_refund(
+            pending_refund_id=pending["id"],
+            refund_transaction_id=refund,
+            refund_source="banks",
+            amount=1200.0,
+        )
+
+        result = BudgetOverviewService(db_session).get_overview(2026, 3)
+        assert result["projects_month_spent"] == 3000.0
+        assert result["total_out"] == 3000.0
+
+    def test_month_override_moves_spend_between_overview_months(
+        self, db_session, frozen_today
+    ):
+        """A purchase moved into March is March's spend, not February's."""
+        from backend.services.budget_month_override_service import (
+            BudgetMonthOverrideService,
+        )
+
+        moved = _seed_id(db_session, "2026-02-27", "Food", "Groceries", -700.0)
+        BudgetMonthOverrideService(db_session).set_override(
+            "transaction", moved, "bank_transactions", 2026, 3
+        )
+
+        overview = BudgetOverviewService(db_session)
+        assert overview.get_overview(2026, 3)["monthly_spent"] == 700.0
+        assert overview.get_overview(2026, 2)["monthly_spent"] == 0.0
+
+    def test_split_parent_is_not_counted_beside_its_slices(
+        self, db_session, frozen_today
+    ):
+        """The monthly project summary counts a split's slices, never its parent too."""
+        from backend.services.transactions_service import TransactionsService
+
+        ProjectBudgetService(db_session).rules.insert(
+            name="Total Budget",
+            amount=30000.0,
+            category="Home Renovation",
+            tags=["all_tags"],
+            month=None,
+            year=None,
+            kind="project",
+        )
+        parent = _seed_id(db_session, "2026-03-09", "Home Renovation", "Materials", -1000.0)
+        TransactionsService(db_session).split_transaction(
+            parent,
+            "bank_transactions",
+            [
+                {"amount": -600.0, "category": "Home Renovation", "tag": "Materials"},
+                {"amount": -400.0, "category": "Home Renovation", "tag": "Labor"},
+            ],
+        )
+
+        summary = MonthlyBudgetService(db_session).get_monthly_project_spending_summary(
+            2026, 3, include_split_parents=True
+        )
+        assert summary["total_spent"] == 1000.0
+
+
+class TestEffectiveTotalBudget:
+    """The month's budget as auto-fill would give it, read without writing."""
+
+    def test_month_with_rules_answers_with_its_own(self, db_session, frozen_today):
+        """A month's own Total Budget wins over any earlier month's."""
+        monthly = MonthlyBudgetService(db_session)
+        monthly.create_rule("Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026)
+        monthly.create_rule("Total Budget", 18000.0, "Total Budget", ["all_tags"], 3, 2026)
+        assert monthly.effective_total_budget(2026, 3) == 18000.0
+
+    def test_empty_future_month_inherits_the_latest_earlier_one(
+        self, db_session, frozen_today
+    ):
+        """An empty month from the current one on shows what auto-fill would copy."""
+        monthly = MonthlyBudgetService(db_session)
+        monthly.create_rule("Total Budget", 15000.0, "Total Budget", ["all_tags"], 1, 2026)
+        monthly.create_rule("Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026)
+        assert monthly.effective_total_budget(2026, 5) == 20000.0
+
+    def test_empty_past_month_has_no_budget(self, db_session, frozen_today):
+        """Auto-fill never reaches back, so an empty past month stays at zero."""
+        monthly = MonthlyBudgetService(db_session)
+        monthly.create_rule("Total Budget", 20000.0, "Total Budget", ["all_tags"], 1, 2026)
+        assert monthly.effective_total_budget(2026, 2) == 0.0
+
+    def test_no_rules_at_all(self, db_session, frozen_today):
+        """With nothing configured the budget is zero."""
+        assert MonthlyBudgetService(db_session).effective_total_budget(2026, 3) == 0.0

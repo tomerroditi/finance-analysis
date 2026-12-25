@@ -13,7 +13,7 @@ export type MoneyBasis = "net_cost" | "cash_flow";
 const KEY = "fa.moneyBasis";
 const DEFAULT_BASIS: MoneyBasis = "net_cost";
 
-// Module-level pub-sub so the Settings popup and every card reading the basis
+// Module-level pub-sub so the Settings page and every card reading the basis
 // update together (same pattern as useBudgetAlertSettings).
 const listeners = new Set<() => void>();
 function subscribe(cb: () => void): () => void {
@@ -32,9 +32,8 @@ function readBasis(): MoneyBasis {
 }
 
 /**
- * The dashboard's counting basis, persisted to localStorage and shared by the
- * Income & Expenses card and the yearly savings figure, so the two always
- * count the same way.
+ * The dashboard's counting basis, persisted to localStorage: chosen on the
+ * Settings page, read by the Income & Expenses card.
  */
 export function useMoneyBasis() {
   const basis = useSyncExternalStore(subscribe, readBasis, () => DEFAULT_BASIS);

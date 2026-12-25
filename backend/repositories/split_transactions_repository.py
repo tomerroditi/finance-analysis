@@ -4,8 +4,18 @@ import pandas as pd
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from backend.constants.tables import canonical_table, table_aliases
 from backend.models.transaction import SplitTransaction
 from backend.repositories._sql import chunked
+
+
+def _spellings(source: str) -> list[str]:
+    """Return every stored spelling of ``source``'s table.
+
+    Older slices may name their parent's table by its service name
+    (``"banks"``); new ones always store the table name.
+    """
+    return table_aliases(canonical_table(source))
 
 
 class SplitTransactionsRepository:
@@ -67,7 +77,7 @@ class SplitTransactionsRepository:
         """
         stmt = select(SplitTransaction).where(
             SplitTransaction.transaction_id == transaction_id,
-            SplitTransaction.source == source,
+            SplitTransaction.source.in_(_spellings(source)),
         )
         return pd.read_sql(stmt, self.db.bind)
 
@@ -101,7 +111,7 @@ class SplitTransactionsRepository:
         """
         split = SplitTransaction(
             transaction_id=transaction_id,
-            source=source,
+            source=canonical_table(source),
             amount=amount,
             category=category,
             tag=tag,
@@ -134,35 +144,47 @@ class SplitTransactionsRepository:
         self.db.execute(stmt)
         self.db.commit()
 
-    def delete_split(self, split_id: int) -> None:
-        """Delete a split by ID.
+    def get_splits(self, split_ids: list[int]) -> list[SplitTransaction]:
+        """Return many split slices by primary key.
 
         Parameters
         ----------
-        split_id : int
-            Primary key of the split record to delete.
-        """
-        stmt = delete(SplitTransaction).where(SplitTransaction.id == split_id)
-        self.db.execute(stmt)
-        self.db.commit()
+        split_ids : list[int]
+            Primary keys of the ``split_transactions`` rows; queried in ``IN``
+            chunks.
 
-    def delete_all_splits_for_transaction(
-        self, transaction_id: int, source: str
+        Returns
+        -------
+        list[SplitTransaction]
+            The slices that exist.
+        """
+        rows: list[SplitTransaction] = []
+        for chunk in chunked(split_ids):
+            rows.extend(
+                self.db.execute(
+                    select(SplitTransaction).where(SplitTransaction.id.in_(chunk))
+                ).scalars()
+            )
+        return rows
+
+    def update_tagging(
+        self, split_ids: list[int], values: dict[str, str | None]
     ) -> None:
-        """Delete all splits for a specific transaction.
+        """Write the category and/or tag of many slices in one commit.
 
         Parameters
         ----------
-        transaction_id : int
-            Unique ID of the parent transaction.
-        source : str
-            Table name of the parent transaction's source.
+        split_ids : list[int]
+            Primary keys of the slices to update.
+        values : dict[str, str or None]
+            ``category`` and/or ``tag``; a column left out is not touched.
         """
-        stmt = delete(SplitTransaction).where(
-            SplitTransaction.transaction_id == transaction_id,
-            SplitTransaction.source == source,
-        )
-        self.db.execute(stmt)
+        for chunk in chunked(split_ids):
+            self.db.execute(
+                update(SplitTransaction)
+                .where(SplitTransaction.id.in_(chunk))
+                .values(**values)
+            )
         self.db.commit()
 
     def delete_splits_for_transactions(
@@ -181,7 +203,7 @@ class SplitTransactionsRepository:
             self.db.execute(
                 delete(SplitTransaction).where(
                     SplitTransaction.transaction_id.in_(chunk),
-                    SplitTransaction.source == source,
+                    SplitTransaction.source.in_(_spellings(source)),
                 )
             )
         self.db.commit()

@@ -1,7 +1,7 @@
 """add billing_date to credit_card_transactions
 
 Revision ID: 9d3f5b7a1c42
-Revises: b7d9f1a3c5e2
+Revises: 6c8e0a2b4d73
 Create Date: 2026-10-11 12:00:00.000000
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "9d3f5b7a1c42"
-down_revision: str | Sequence[str] | None = "b7d9f1a3c5e2"
+down_revision: str | Sequence[str] | None = "6c8e0a2b4d73"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

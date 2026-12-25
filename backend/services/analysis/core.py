@@ -2,7 +2,7 @@
 Analysis service — public API and dashboard overview.
 
 Defines ``AnalysisService``, assembling the cash-flow (``cashflow.py``),
-net-worth/Sankey (``net_worth.py``), and forecasting (``forecast.py``)
+net-worth (``net_worth.py``), and forecasting (``forecast.py``)
 mixins around the dashboard overview aggregation.
 """
 
@@ -20,6 +20,7 @@ from backend.services.analysis.net_worth import NetWorthMixin
 from backend.services.bank_balance_service import BankBalanceService
 from backend.services.cash_balance_service import CashBalanceService
 from backend.services.investments import InvestmentsService
+from backend.services.transaction_views import TransactionViews
 
 
 class AnalysisService(CashflowMixin, NetWorthMixin, ForecastMixin):
@@ -27,7 +28,7 @@ class AnalysisService(CashflowMixin, NetWorthMixin, ForecastMixin):
     Service for financial analysis and dashboard aggregations.
 
     Computes income/expense breakdowns, category summaries, net balance
-    trends, Sankey diagram data, and net worth over time by querying
+    trends, and net worth over time by querying
     transaction, bank balance, and investment repositories.
     """
 
@@ -42,6 +43,7 @@ class AnalysisService(CashflowMixin, NetWorthMixin, ForecastMixin):
         """
         self.db = db
         self.repo = TransactionsRepository(db)
+        self.views = TransactionViews(db)
         self.balance_repo = BankBalanceRepository(db)
         self.investments_repo = InvestmentsRepository(db)
         self.investments_service = InvestmentsService(db)
@@ -74,13 +76,13 @@ class AnalysisService(CashflowMixin, NetWorthMixin, ForecastMixin):
             else latest_date_val
         )
 
-        income, investments, expenses = self.get_income_investments_and_expenses(df)
-        prior_wealth = (
-            self.bank_balance_service.get_total_prior_wealth()
-            + self.investments_service.get_total_prior_wealth()
-            + self.cash_balance_service.get_total_prior_wealth()
-        )
-        income += prior_wealth
+        # The overview has no pending-refunds chip: a purchase still awaiting
+        # its refund did leave the account.
+        totals = self.views.bank(exclude_pending_refunds=False).totals()
+        income = totals["income"]
+        investments = totals["investments"]
+        expenses = totals["expenses"]
+        income += self.get_total_prior_wealth()
 
         return {
             "latest_data_date": latest_date,
@@ -89,3 +91,21 @@ class AnalysisService(CashflowMixin, NetWorthMixin, ForecastMixin):
             "total_investments": investments,
             "net_balance_change": income - expenses,
         }
+
+    def get_total_prior_wealth(self) -> float:
+        """
+        Get the money the household had before tracking began.
+
+        Returns
+        -------
+        float
+            Stored bank, cash and investment prior wealth, plus the bank and
+            cash rows tagged ``Prior Wealth`` (which the stored bank and cash
+            figures are derived net of).
+        """
+        return (
+            self.bank_balance_service.get_total_prior_wealth()
+            + self.investments_service.get_total_prior_wealth()
+            + self.cash_balance_service.get_total_prior_wealth()
+            + self.views.tagged_prior_wealth()
+        )

@@ -39,9 +39,11 @@ from backend.repositories.retirement_goal_repository import RetirementGoalReposi
 from backend.services.analysis import AnalysisService
 from backend.services.bank_balance_service import BankBalanceService
 from backend.services.cash_balance_service import CashBalanceService
+from backend.services.fire.reference_form import is_runnable
 from backend.services.insurance_account_service import InsuranceAccountService
 from backend.services.investments import InvestmentsService
 from backend.services.liabilities_service import LiabilitiesService
+from backend.services.running_month import typical
 
 KEREN_TYPE = "hishtalmut"
 PENSION_TYPE = "pension"
@@ -112,6 +114,15 @@ AMORTIZATION_TO_LOAN_TYPE = {"shpitzer": "spitzer", "balloon": "baloon"}
 has no counterpart; it is modelled as Spitzer, the same term and rate."""
 
 
+def _paid_up(loan: dict[str, Any], today: date) -> bool:
+    """Whether a liability is owed nothing, though it is not marked paid off."""
+    if float(loan.get("remaining_balance") or 0) <= 0.5:
+        return True
+    start = pd.Timestamp(loan["start_date"])
+    months_run = (today.year - start.year) * 12 + (today.month - start.month)
+    return months_run >= int(loan["term_months"])
+
+
 def _fmt(value: float) -> str:
     """Write a number as the form does: two decimals at most, no trailing zeros."""
     return f"{value:.2f}".rstrip("0").rstrip(".") or "0"
@@ -161,6 +172,7 @@ class FirePlanService:
         self.insurance = InsuranceAccountService(db)
         self.investments = InvestmentsService(db)
         self.liabilities = LiabilitiesService(db)
+        self._open: list[dict[str, Any]] | None = None
 
     # -- public API -----------------------------------------------------------
 
@@ -206,9 +218,9 @@ class FirePlanService:
         return self.get_plan()
 
     def runnable_fields(self) -> dict[str, str] | None:
-        """Return the plan's fields, or None while it lacks the date of birth it needs."""
+        """Return the plan's fields, or None while it lacks a date of birth it needs."""
         fields = self.get_plan()["fields"]
-        return fields if fields.get("dateOfBirth") else None
+        return fields if is_runnable(fields) else None
 
     # -- tracked data ---------------------------------------------------------
 
@@ -244,16 +256,15 @@ class FirePlanService:
 
         Complete months only, and the median rather than the mean on both
         sides — 6 months of income, 12 of expenses — so one windfall or one
-        wedding does not become the plan.
+        wedding does not become the plan (:func:`~backend.services.running_month.typical`, the
+        forecast's own baseline).
         """
         months = self.analysis.get_income_expenses_over_time()
-        if not months:
-            return 0.0, 0.0
-        running = pd.Timestamp.today().strftime("%Y-%m")
-        complete = [m for m in months if m["month"] < running] or months
-        income = float(pd.Series([m["income"] for m in complete[-6:]]).median())
-        expenses = float(pd.Series([m["expenses"] for m in complete[-12:]]).median())
-        return income, expenses
+        today = pd.Timestamp.today()
+        return (
+            typical(months, "income", today),
+            typical(months, "expenses", today, count=12),
+        )
 
     @staticmethod
     def _flow_rows(side: str, amount: float) -> list[TrackedRow]:
@@ -274,7 +285,10 @@ class FirePlanService:
         ]
 
     def _open_investments(self) -> list[dict[str, Any]]:
-        return self.investments.get_all_investments(include_closed=False)
+        """Return the open investments, read once per service (four sections walk them)."""
+        if self._open is None:
+            self._open = self.investments.get_all_investments(include_closed=False)
+        return self._open
 
     def _portfolio_rows(self) -> list[TrackedRow]:
         """One row per open investment that is not a fund the plan models apart."""
@@ -286,7 +300,9 @@ class FirePlanService:
             balance = float(result["current_balance"])
             if balance <= 0:
                 continue
-            gain = max(balance - float(result["net_invested"]), 0.0)
+            # Capped at the balance: once more has come out than went in, all
+            # that is left is gain.
+            gain = min(max(balance - float(result["net_invested"]), 0.0), balance)
             seed = {
                 "portfolioDesignation": "withdraw",
                 "portfolio_type": "portfolio",
@@ -376,9 +392,16 @@ class FirePlanService:
         return scalars
 
     def _loan_rows(self) -> list[TrackedRow]:
-        """One row per active liability."""
+        """One row per liability still owed.
+
+        A loan is paid up when it is marked so, when the payments made have
+        cleared its balance, or when its term is over — a loan run to term is
+        rarely marked by hand.
+        """
         rows = []
         for loan in self.liabilities.get_all_liabilities(include_paid_off=False):
+            if _paid_up(loan, date.today()):
+                continue
             rate = loan.get("current_rate")
             rows.append(
                 TrackedRow(

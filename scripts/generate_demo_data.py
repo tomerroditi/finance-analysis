@@ -141,10 +141,8 @@ TAGGING_RULES_DATA = [
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "UBER"},
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "GETT"},
     ]}, "Transportation", "Taxi"),
-    ("Streaming", {"type": "OR", "subconditions": [
-        {"type": "CONDITION", "field": "description", "operator": "contains", "value": "NETFLIX"},
-        {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SPOTIFY"},
-    ]}, "Subscriptions", "Netflix"),
+    ("Netflix", {"type": "CONDITION", "field": "description", "operator": "contains", "value": "NETFLIX"}, "Subscriptions", "Netflix"),
+    ("Spotify", {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SPOTIFY"}, "Subscriptions", "Spotify"),
     ("Gas Station", {"type": "OR", "subconditions": [
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "PAZ"},
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SONOL"},
@@ -186,7 +184,7 @@ def create_categories(session):
 
 
 def create_tagging_rules(session):
-    """Insert 8 tagging rules."""
+    """Insert the demo tagging rules."""
     for name, conditions, category, tag in TAGGING_RULES_DATA:
         session.add(TaggingRule(
             name=name,
@@ -3432,7 +3430,7 @@ def main():
 
         # 18. Link hishtalmut policies to Investment records. Done after
         # commit because the generator inserts InsuranceAccount rows directly
-        # (bypassing the scraper's _post_save_hook that normally triggers this).
+        # (bypassing InsuranceIngestion.after_save that normally triggers this).
         print("  Syncing hishtalmut investments...")
         from backend.services.investments import InvestmentsService
         synced = InvestmentsService(session).backfill_from_insurance_accounts()

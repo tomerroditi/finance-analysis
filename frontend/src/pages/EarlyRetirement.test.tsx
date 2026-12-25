@@ -5,8 +5,14 @@ import { renderWithProviders } from "../test-utils";
 import { server } from "../mocks/server";
 import { mockFireProjection } from "../mocks/handlers";
 import { EarlyRetirement } from "./EarlyRetirement";
+import { SECTIONS } from "../components/fire/schema";
 
+/** Render the page with every section unfolded, as a user who opened them all. */
 async function renderPage() {
+  window.localStorage.setItem(
+    "fa.fire.openSections",
+    JSON.stringify(SECTIONS.map((section) => section.key)),
+  );
   renderWithProviders(<EarlyRetirement />);
   await screen.findByTestId("fire-row-portfolio-1");
 }
@@ -17,6 +23,19 @@ function cashInput() {
 }
 
 describe("EarlyRetirement", () => {
+  it("starts with the account detail folded, and remembers what was opened", async () => {
+    window.localStorage.removeItem("fa.fire.openSections");
+    renderWithProviders(<EarlyRetirement />);
+    const toggle = await screen.findByTestId("fire-toggle-portfolio");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("fire-row-portfolio-1")).toBeNull();
+    expect(screen.getByTestId("fire-toggle-problem")).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(toggle);
+    expect(await screen.findByTestId("fire-row-portfolio-1")).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("fa.fire.openSections")!)).toContain("portfolio");
+  });
+
   it("fills the form from the plan and shows the saved projection", async () => {
     await renderPage();
     const row = screen.getByTestId("fire-row-portfolio-1");
@@ -59,6 +78,39 @@ describe("EarlyRetirement", () => {
     await waitFor(() => expect(body).toBeDefined());
     expect(body!.fields.portfolioSource1).toBe("investment:1");
     expect(body!.linked).toEqual(["balance"]);
+  });
+
+  it("calculates without going through the mutation cache — it writes nothing", async () => {
+    const { queryClient } = renderWithProviders(<EarlyRetirement />);
+    await screen.findByTestId("fire-row-portfolio-1");
+    const writes: unknown[] = [];
+    queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === "added") writes.push(event.mutation.options.mutationFn);
+    });
+
+    fireEvent.click(screen.getByTestId("fire-calculate"));
+
+    expect(await screen.findByTestId("fire-preview-note")).toBeInTheDocument();
+    expect(writes).toEqual([]);
+  });
+
+  it("asks for the projection alongside the plan, not after it", async () => {
+    let planAnswered = false;
+    let projectionAskedBeforePlan = false;
+    server.use(
+      http.get("/api/fire/plan", async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        planAnswered = true;
+        const { mockFirePlan } = await import("../mocks/handlers");
+        return HttpResponse.json(mockFirePlan);
+      }),
+      http.get("/api/fire/plan/projection", () => {
+        projectionAskedBeforePlan = !planAnswered;
+        return HttpResponse.json(mockFireProjection);
+      }),
+    );
+    await renderPage();
+    expect(projectionAskedBeforePlan).toBe(true);
   });
 
   it("asks for setup while the plan has no date of birth", async () => {

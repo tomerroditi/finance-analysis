@@ -12,6 +12,14 @@ on:
 permissions:
   contents: read
 
+# One release at a time. Two merges seconds apart used to run side by side,
+# and the second computed the version the first had just tagged ("tag
+# 'v2.17.2' already exists"). Together with checking out the tip of main
+# below, a run that waited its turn sees the previous bump and moves past it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   get-version:
     runs-on: ubuntu-latest
@@ -23,6 +31,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Get version from pyproject.toml
         id: get-version
@@ -47,11 +57,12 @@ jobs:
         with:
           token: "${{ secrets.PERSONAL_ACCESS_TOKEN }}"
           fetch-depth: 0
+          ref: main
 
-      - name: Set up Node 20
+      - name: Set up Node 24
         uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
 
       - id: bump
         name: Run Commitizen bump
@@ -93,10 +104,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up Node 20
+      - name: Set up Node 24
         uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -144,7 +155,7 @@ jobs:
           fi
 
       - name: Upload artifact to GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: v${{ needs.bump-version.outputs.version }}
           name: Release v${{ needs.bump-version.outputs.version }}

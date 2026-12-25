@@ -1,11 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, resetDemoData } from "./helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 test.describe("Dashboard bank-balance update chip", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -69,11 +65,7 @@ test.describe("Dashboard bank-balance update chip", () => {
         ],
       });
     });
-    await page.goto("/");
-    await page.evaluate(() =>
-      sessionStorage.setItem("onboardingDismissedAt", String(Date.now())),
-    );
-    await page.goto("/");
+    await navigateTo(page, "/");
   });
 
   // One dashboard load covers both scenarios: the disabled stale chip and the
@@ -81,17 +73,17 @@ test.describe("Dashboard bank-balance update chip", () => {
   test("per-account chips: stale is disabled; fresh opens the modal, saves, and keeps the card expanded", async ({
     page,
   }) => {
-    await page.getByText("Bank Balance", { exact: true }).click(); // expand KPI header
+    await page.getByText("Bank balance", { exact: true }).click(); // expand KPI header
     await expect(page.getByText("Fresh Checking")).toBeVisible();
     await expect(page.getByText("Stale Savings")).toBeVisible();
     const staleChip = page.getByRole("button", {
-      name: /scrape first to set balance/i,
+      name: /sync first to set balance/i,
     });
     await expect(staleChip).toBeVisible();
     await expect(staleChip).toBeDisabled();
 
     await page
-      .getByRole("button", { name: /^Set Balance$/ })
+      .getByRole("button", { name: /^Set balance$/ })
       .first()
       .click();
 

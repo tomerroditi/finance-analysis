@@ -1,27 +1,15 @@
 /**
  * Helpers for the per-rule trend sparklines on the Budget page.
  *
- * Monthly rules get their series from the trailing per-month analyses (see
- * `useBudgetTrend`), which already fetches them. Yearly and project rules have
- * no per-period endpoint, so their series is bucketed client-side from the
- * transactions the analysis already returns with each rule.
+ * Yearly and project rules have no per-period endpoint, so their series is
+ * bucketed client-side from the transactions the analysis already returns with
+ * each rule.
  */
 
 export interface TrendTransaction {
   date?: string | null;
   amount?: number | null;
-}
-
-/** `YYYY-MM` keys for `count` calendar months ending at (and including) year/month. */
-export function monthKeysEndingAt(
-  year: number,
-  month: number,
-  count: number,
-): string[] {
-  return Array.from({ length: count }, (_, i) => {
-    const date = new Date(year, month - 1 - (count - 1 - i));
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  });
+  type?: string | null;
 }
 
 /** `YYYY-MM` keys for every month of a calendar year. */
@@ -70,7 +58,8 @@ export function projectMonthKeys(
  * Sum transactions into one bucket per month key.
  *
  * Amounts are summed as spend-positive (`-amount`, since expenses are stored
- * negative). `spentReference` is the authoritative total the row already
+ * negative). A split transaction listed beside its parts is skipped — the parts
+ * carry its money. `spentReference` is the authoritative total the row already
  * displays: when its sign disagrees with the bucketed total, the whole series
  * is flipped, so a caller passing either sign convention gets a series whose
  * total matches what the row shows instead of a mirrored chart.
@@ -84,7 +73,7 @@ export function bucketByMonth(
   const series = monthKeys.map(() => 0);
 
   for (const tx of transactions ?? []) {
-    if (!tx?.date) continue;
+    if (!tx?.date || tx.type === "split_parent") continue;
     const key = String(tx.date).slice(0, 7);
     const slot = index.get(key);
     if (slot === undefined) continue;

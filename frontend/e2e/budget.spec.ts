@@ -8,10 +8,6 @@ import {
 } from "./helpers";
 
 test.describe("Budget", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
     // The Overview's fixed and committed segments count *confirmed* recurring
@@ -21,11 +17,6 @@ test.describe("Budget", () => {
     await confirmAllRecurring();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -34,7 +25,7 @@ test.describe("Budget", () => {
   // navigation, collapse/expand toggles), so they run as one journey on a
   // single navigation — the /budget cold load is the expensive step and it
   // used to be paid once per assertion group (8×).
-  test("tabs, month navigation, trend figure, card toggles, and projects jump on one load", async ({
+  test("tabs, month navigation, month strip, card toggles, and projects jump on one load", async ({
     page,
   }) => {
     await navigateTo(page, "/budget");
@@ -46,15 +37,34 @@ test.describe("Budget", () => {
       timeout: 30_000,
     });
 
+    // --- The page fills the content column on wide screens ---
+    // It used to sit in a `max-w-7xl` box, leaving wide empty margins on
+    // either side that no other page has.
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    const pageWidths = await page.getByTestId("budget-page").evaluate((el) => ({
+      page: el.getBoundingClientRect().width,
+      column: (el.parentElement as HTMLElement).clientWidth,
+    }));
+    expect(pageWidths.page).toBeGreaterThan(1400);
+    expect(pageWidths.column - pageWidths.page).toBeLessThan(80);
+
     // --- Both tabs visible ---
     await expect(page.getByText(/Monthly Budget/i)).toBeVisible();
     await expect(page.getByText(/Project Budgets/i)).toBeVisible();
 
     // --- Tab switching: Projects hides the month header, Monthly restores it ---
+    // The tab strip stays put across the switch: a selected project's actions
+    // wrap the bar onto a second line, and the strip used to centre itself in
+    // the taller bar and drop down.
+    const stripBefore = await page.getByTestId("budget-tab-strip").boundingBox();
     await page.getByText(/Project Budgets/i).click();
     await expect(
       page.getByRole("button", { name: "Previous" }).first(),
     ).toBeHidden();
+    await expect(page.getByTestId("project-delete")).toBeVisible();
+    const stripAfter = await page.getByTestId("budget-tab-strip").boundingBox();
+    expect(Math.abs(stripAfter!.y - stripBefore!.y)).toBeLessThan(2);
+    expect(Math.abs(stripAfter!.x - stripBefore!.x)).toBeLessThan(2);
 
     await page.getByText(/Monthly Budget/i).click();
     const prevMonth = page.getByRole("button", { name: "Previous" }).first();
@@ -74,32 +84,124 @@ test.describe("Budget", () => {
     await nextMonth.click();
     await expect(monthLabel).toHaveText(initialMonth ?? "");
 
-    // --- Budget-vs-actual lives in the summary band, not a card of its own ---
-    // The dedicated rail chart was removed: it restated the band's trend
-    // figure, so the band is now the only place this appears.
+    // A month column in the band opens that month, and the strip follows.
+    const stripColumns = page.getByTestId("month-trend-strip").getByRole("button");
+    await expect(stripColumns.nth(1)).toBeVisible({ timeout: 30_000 });
+    const currentIndex = await stripColumns.evaluateAll((cols) =>
+      cols.findIndex((col) => col.getAttribute("aria-current") === "date"),
+    );
+    expect(currentIndex).toBeGreaterThan(0);
+    await stripColumns.nth(currentIndex - 1).click();
+    await expect(monthLabel).not.toHaveText(initialMonth ?? "");
+    await expect(stripColumns.nth(currentIndex - 1)).toHaveAttribute("aria-current", "date");
+    await nextMonth.click();
+    await expect(monthLabel).toHaveText(initialMonth ?? "");
+
+    // --- A month before any budget, opened in Demo Mode: its empty state
+    // offers to add a rule, not to "try demo mode" — that's where we are ---
+    await stripColumns.first().click();
+    await expect(page.getByText("No budgets configured")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add rule" }).last()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Try demo mode/i })).toHaveCount(0);
+    await page.getByRole("button", { name: "Today" }).click();
+    await expect(monthLabel).toHaveText(initialMonth ?? "");
+
+    // --- The band carries the cap, days left and the month strip. No
+    // over-budget count (the rows' own colours say it), no per-row sparkline,
+    // and no "Biggest overspend" — sorted by % used, the list puts it first.
     const band = page.getByTestId("budget-status-band");
     await expect(band).toBeVisible();
     await expect(band.getByText(/Budget vs Actual/i)).toBeVisible();
-    await expect(page.locator(".recharts-wrapper")).toHaveCount(0);
+    await expect(band.getByText(/Biggest overspend/i)).toHaveCount(0);
+    await expect(band.getByText(/^Over budget$/i)).toHaveCount(0);
+    await expect(page.getByTestId("rule-sparkline")).toHaveCount(0);
 
-    // The figure carries the trailing months and the Total Budget cap in its
-    // accessible label — if the old per-category-rule sum had crept back, the
-    // budget it names would be smaller than the gauge's cap.
-    const bandTrend = band.getByTestId("rule-sparkline");
-    await expect(bandTrend).toBeVisible();
-    await expect(bandTrend.locator("svg")).toHaveAttribute(
-      "aria-label",
-      /Budget\s/,
+    // --- Days left rides the figures line; under the bar, the remaining /
+    // over line reads like a rule card's, with the edit pencil at its end ---
+    const bar = band.getByTestId("budget-total-bar");
+    const daysLeft = bar.getByTestId("days-left");
+    // The same count the Overview shows and divides its per-day figures by:
+    // the days after today.
+    const today = new Date();
+    const daysAfterToday =
+      new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate();
+    await expect(daysLeft).toHaveText(
+      daysAfterToday === 0
+        ? "Last day of the month"
+        : `${daysAfterToday} ${daysAfterToday === 1 ? "day" : "days"} left`,
     );
+    const remainingLine = bar.getByTestId("budget-total-remaining");
+    await expect(remainingLine).toHaveText(/(remaining|over)$/);
+    const editTotal = bar.getByTestId("edit-total-budget");
+    const remainingBox = (await remainingLine.boundingBox())!;
+    const editBox = (await editTotal.boundingBox())!;
+    const fillBox = (await bar.getByTestId("budget-total-bar-fill").boundingBox())!;
+    expect(remainingBox.y).toBeGreaterThan(fillBox.y);
+    expect(Math.abs(remainingBox.y + remainingBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThan(8);
+    expect(editBox.x).toBeGreaterThan(remainingBox.x + remainingBox.width);
+    expect((await daysLeft.boundingBox())!.y).toBeLessThan(fillBox.y);
+
+    // --- Budget vs actual: one column per month, the viewed one current ---
+    const monthStrip = band.getByTestId("month-trend-strip");
+    const monthColumns = monthStrip.getByRole("button");
+    await expect(monthColumns.first()).toBeVisible();
+    expect(await monthColumns.count()).toBeGreaterThan(1);
+    const viewedColumn = monthStrip.locator('[aria-current="date"]');
+    await expect(viewedColumn).toHaveCount(1);
+    // Its accessible name carries the figures, so the bar is not colour alone.
+    await expect(viewedColumn).toHaveAttribute("aria-label", /spent of/);
+    // One budget mark per budgeted month, and none clipped to the top: the
+    // scale always clears the highest budget.
+    await expect(monthStrip.getByTestId("month-budget-mark").first()).toBeVisible();
+
+    // --- Sorting the rule cards ---
+    const ruleNames = async () =>
+      (
+        await page
+          .locator("button[aria-expanded]")
+          .filter({ has: page.getByTestId("ledger-figures") })
+          .locator("span.md\\:hidden span.truncate")
+          .allTextContents()
+      ).filter((name) => name !== "Other Expenses");
+    const sort = page.getByTestId("rule-sort");
+    // The sort card spans the ledger like the rule cards under it, its label
+    // inside it — not a small box parked at the end of an empty row.
+    const sortBox = (await sort.boundingBox())!;
+    const firstRuleCard = (await page
+      .locator("button[aria-expanded]")
+      .filter({ has: page.getByTestId("ledger-figures") })
+      .first()
+      .locator("xpath=../..")
+      .boundingBox())!;
+    expect(Math.abs(sortBox.width - firstRuleCard.width)).toBeLessThan(2);
+    await expect(sort.getByText(/^Sort$/i)).toBeVisible();
+    await sort.getByRole("button", { name: "A–Z" }).click();
+    await expect(sort.getByRole("button", { name: "A–Z" })).toHaveAttribute("aria-pressed", "true");
+    const alphabetical = await ruleNames();
+    expect(alphabetical.length).toBeGreaterThan(1);
+    expect(alphabetical).toEqual([...alphabetical].sort((a, b) => a.localeCompare(b)));
+    await sort.getByRole("button", { name: "% used" }).click();
+    await expect(sort.getByRole("button", { name: "% used" })).toHaveAttribute("aria-pressed", "true");
+    const percents = (
+      await page
+        .locator("button[aria-expanded]")
+        .filter({ has: page.getByTestId("ledger-figures") })
+        .filter({ hasNotText: "Other Expenses" })
+        .getByTestId("ledger-percent")
+        .filter({ visible: true })
+        .allTextContents()
+    )
+      .map((text) => Number(text.replace(/[^\d]/g, "")));
+    expect(percents).toEqual([...percents].sort((a, b) => b - a));
 
     // --- The rule list is always shown; the band's label is no longer a toggle ---
     await expect(
-      page.getByRole("button", { name: /^\s*Total Budget\s*$/ }),
+      page.getByRole("button", { name: /^\s*Total Budget\s*$/i }),
     ).toHaveCount(0);
     await expect(band.getByText(/Total Budget/i).first()).toBeVisible();
 
-    // "View month transactions" rides on the band's heading line and reveals a
-    // transactions table under the card.
+    // "View month transactions" rides on the band's heading line and reveals
+    // the month's transactions under the card.
     const viewMonth = page.getByRole("button", {
       name: /View month transactions/i,
     });
@@ -113,6 +215,18 @@ test.describe("Budget", () => {
       await expect(
         page.getByRole("button", { name: /Hide Transactions/i }).first(),
       ).toBeVisible();
+
+      // --- The list is the dashboard's feed, not a paginated table: rows
+      //     grouped by date in a capped region that scrolls in place ---
+      const monthFeed = page.locator("[data-scroll-root]").filter({ visible: true }).first();
+      await expect(monthFeed.getByTestId("recent-tx-row").first()).toBeVisible();
+      await expect(monthFeed.getByTestId("recent-tx-date").first()).toBeVisible();
+      // A split's parent counts for nothing in a month's pool, so there is no
+      // control offering to list it here.
+      await expect(page.getByRole("button", { name: "Show split parents" })).toHaveCount(0);
+      if ((await monthFeed.getByTestId("recent-tx-row").count()) >= 20) {
+        await expect(monthFeed).toHaveCSS("overflow-y", /^(auto|scroll)$/);
+      }
     }
 
     // --- Pending Refunds section collapses from its header ---
@@ -131,33 +245,6 @@ test.describe("Budget", () => {
       await page.waitForTimeout(300);
       await expect(refundsHeader.first()).toBeVisible();
     }
-
-    // --- Per-rule trend column ---
-    // Every budgeted rule carries its own sparkline on top of the band's
-    // figure, and the summary in its aria-label names each month plus the
-    // reference figure, so the status is never conveyed by colour alone.
-    const sparklines = page.getByTestId("rule-sparkline");
-    await expect(sparklines.first()).toBeVisible();
-    expect(await sparklines.count()).toBeGreaterThan(1);
-    const monthlyLabel = await sparklines.first().locator("svg").getAttribute("aria-label");
-    expect(monthlyLabel).toBeTruthy();
-    expect(monthlyLabel).toMatch(/Budget/i);
-
-    // Monthly rules plot discrete bars against a dashed budget line; the
-    // yearly tab plots a cumulative burn line instead (different question,
-    // different mark), so the two must not render the same element type.
-    // Counted, not `toBeVisible`: a month with no spend draws a zero-height
-    // bar, and the leading month of a 12-month series is often exactly that.
-    expect(await sparklines.first().locator("rect").count()).toBeGreaterThan(0);
-    await expect(sparklines.first().locator("polyline")).toHaveCount(0);
-
-    // The dashed budget reference is one stepped path, not a straight line:
-    // each month is drawn against the limit it actually carried, so an
-    // rule raised or cut later cannot rewrite its own history.
-    await expect(
-      sparklines.first().locator('[data-testid="budget-reference"]'),
-    ).toHaveCount(1);
-    await expect(sparklines.first().locator("line")).toHaveCount(0);
 
     // --- Rule rows carry no chevron; the row itself is the toggle ---
     // The trailing chevron was a decorative <span>, not a control: it could
@@ -215,6 +302,26 @@ test.describe("Budget", () => {
     const projectRows = page.getByTestId("ledger-figures");
     await expect(projectRows.first()).toBeVisible();
     await expect(page.getByTestId("ledger-sublabel")).toHaveCount(0);
+
+    // --- Showing split parents keeps the project up while it is asked again ---
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const withParents = /\/api\/budget\/projects\/.*include_split_parents=true/;
+    await page.route(withParents, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const splitParents = page.getByRole("button", { name: "Show split parents" });
+    await projectRows.first().click();
+    const asked = page.waitForRequest(withParents);
+    await splitParents.first().click();
+    await asked;
+    await expect(splitParents.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(projectRows.first()).toBeVisible();
+    answer();
+    await expect(projectRows.first()).toBeVisible();
   });
 
   // Its own test because the assertion is about layout at a mobile width.
@@ -231,16 +338,48 @@ test.describe("Budget", () => {
     const bar = page.getByTestId("budget-commitment-bar").first();
     await expect(bar).toBeVisible();
     // A live month owes money it has not yet spent, so all four parts exist.
-    await expect(page.getByTestId("commitment-segment-fixed").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-variable").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-committed").first()).toBeVisible();
-    await expect(page.getByTestId("commitment-segment-free").first()).toBeVisible();
+    // Attached, not visible: a segment's width is its shekels, and early in a
+    // month (the 1st, before any recurring charge lands) "fixed, charged" is
+    // 0 ₪ and draws no width at all — that is the bar being right, not missing.
+    for (const key of ["fixed", "variable", "committed", "free"]) {
+      await expect(page.getByTestId(`commitment-segment-${key}`).first()).toBeAttached();
+    }
     // Both fixed parts are named as one pair: what was charged, what is still to come.
-    await expect(bar.getByText("Fixed, charged")).toBeVisible();
-    await expect(bar.getByText("Fixed, committed")).toBeVisible();
+    await expect(bar.getByText("Bills paid")).toBeVisible();
+    await expect(bar.getByText("Bills still due")).toBeVisible();
 
-    // --- Three pools, stated as three pools ---
+    // --- One answer leads the page, what has happened, not a forecast ---
+    await expect(page.getByTestId("overview-headline")).toHaveText(/₪/);
+
+    // --- Three pools, stated as three pools, under the month's true total ---
     await expect(page.getByTestId("budget-across-all-three")).toBeVisible();
+    await expect(page.getByTestId("overview-total-out")).toHaveText(/₪/);
+    await expect(page.getByTestId("overview-pool-monthly")).toBeVisible();
+
+    // --- The attention header counts exactly the rows listed under it ---
+    const attention = page.getByTestId("overview-attention");
+    await expect(attention).toBeVisible();
+    // The monthly rules join the list once the month's analysis is in.
+    await expect(attention.getByTestId("loading-spinner")).toHaveCount(0);
+    const attentionRows = await attention.getByTestId("overview-attention-row").count();
+    if (attentionRows > 0) {
+      const counted = (await attention.getByTestId("overview-attention-summary").innerText())
+        .match(/\d+/g)!
+        .reduce((sum, n) => sum + Number(n), 0);
+      expect(counted).toBe(attentionRows);
+    }
+
+    // --- Bookkeeping rows lead to where they are fixed ---
+    const uncategorized = page.getByTestId("overview-tidy-uncategorized");
+    if (await uncategorized.count()) {
+      await expect(uncategorized).toHaveAttribute("href", "/transactions?untagged=1");
+    }
+
+    // --- The trend is a readable chart: twelve labelled months, values on hover ---
+    const trendBars = page.getByTestId("budget-trend-chart").locator(".recharts-bar-rectangle");
+    await expect(trendBars).toHaveCount(12);
+    await trendBars.last().hover();
+    await expect(page.getByTestId("budget-trend-tooltip")).toContainText(/Spent/);
 
     // --- Long rules carry both figures, under separate headings ---
     const rows = page.getByTestId("long-rule-row");
@@ -272,6 +411,51 @@ test.describe("Budget", () => {
       .textContent();
     expect(pastStanding).toBe(liveStanding);
     expect(pastContribution).not.toBe(liveContribution);
+
+    // --- A settled month reads as closed, not as money still free to spend ---
+    await expect(page.getByTestId("overview-hero")).toContainText(/closed/i);
+    await expect(bar.getByText("Free to spend")).toHaveCount(0);
+
+    // --- Clicking a month's bar opens that month ---
+    const period = page.locator("h2").filter({ hasText: /\d{4}/ }).first();
+    const before = await period.textContent();
+    await trendBars.first().click();
+    await expect(period).not.toHaveText(before!);
+
+    // --- Every row is a way in: a long rule opens its own tab... ---
+    const firstRule = rows.first();
+    const isProject = /project/i.test((await firstRule.textContent()) ?? "");
+    await firstRule.click();
+    await expect(
+      page.getByRole("button", { name: isProject ? "Project budgets" : "Yearly" }).first(),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // --- ...and a rule that needs attention opens the tab it lives on ---
+    await page.getByRole("button", { name: "Overview" }).first().click();
+    const firstAttention = page.getByTestId("overview-attention-row").first();
+    await expect(page.getByTestId("overview-attention")).toBeVisible();
+    if (await firstAttention.count()) {
+      await firstAttention.click();
+      await expect(page.getByTestId("budget-tab-strip").locator('[aria-pressed="true"]')).not.toHaveText(
+        "Overview",
+      );
+    }
+
+    // --- "Review" lands on the dashboard's recurring card, not just the dashboard ---
+    await navigateTo(page, "/budget");
+    const nudge = page.getByTestId("overview-recurring-nudge");
+    await expect(page.getByTestId("overview-hero")).toBeVisible();
+    if (await nudge.count()) {
+      await nudge.click();
+      const recurringCard = page.locator('[data-card-id="recurring"]');
+      await expect(recurringCard).toBeInViewport({ timeout: 15_000 });
+      await expect(page).toHaveURL(/\/$/);
+      // It stays there once the cards above have finished loading.
+      await page.waitForLoadState("networkidle");
+      const top = await recurringCard.evaluate((el) => el.getBoundingClientRect().top);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(200);
+    }
   });
 
   test("at mobile width the page does not scroll sideways, the active tab stays in view, and the picker fills its row", async ({
@@ -291,6 +475,70 @@ test.describe("Budget", () => {
       clientWidth: document.documentElement.clientWidth,
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
+
+    // --- The tab strip scrolls, and says so: a fade marks the cut-off end ---
+    await expect(page.getByTestId("budget-tab-strip-more")).toBeVisible();
+
+    // --- An expanded rule's transactions sit inset from the card's start
+    // edge (the dates side), while the amounts keep the rows' own padding
+    // at the end ---
+    await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
+    const mobileRule = page
+      .locator("button[aria-expanded]")
+      .filter({ has: page.getByTestId("ledger-figures") })
+      .first();
+    await mobileRule.click();
+    await expect(mobileRule).toHaveAttribute("aria-expanded", "true");
+    const ruleCard = mobileRule.locator("xpath=../..");
+    const txList = ruleCard.getByTestId("budget-tx-list");
+    await expect(txList).toBeVisible();
+    const cardBox = (await ruleCard.boundingBox())!;
+    const listBox = (await txList.boundingBox())!;
+    expect(listBox.x - cardBox.x).toBeGreaterThanOrEqual(8);
+    expect(cardBox.x + cardBox.width - (listBox.x + listBox.width)).toBeLessThan(4);
+
+    // --- The month stepper, freshness chip and Add Rule share one row: the
+    // chip and the button shrink to their icons, keeping their names ---
+    const addRule = page.getByRole("button", { name: "Add rule" });
+    const stepper = page.getByRole("button", { name: "Previous" }).first();
+    const addBox = (await addRule.boundingBox())!;
+    const stepperBox = (await stepper.boundingBox())!;
+    expect(Math.abs(addBox.y + addBox.height / 2 - (stepperBox.y + stepperBox.height / 2))).toBeLessThan(4);
+    // The month name fits whole.
+    const monthHeading = page.locator("h2").filter({ hasText: /\d{4}/ }).first();
+    expect(
+      await monthHeading.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+
+    // --- A rule card's edit/delete sit at the end of its remaining/over line ---
+    const firstCard = page
+      .locator("button[aria-expanded]")
+      .filter({ has: page.getByTestId("ledger-figures") })
+      .first()
+      .locator("xpath=../..");
+    const leftLabel = firstCard.getByTestId("ledger-left-label");
+    const editIcon = firstCard.getByRole("button", { name: /Edit Rule/i }).filter({ visible: true });
+    await expect(leftLabel).toHaveText(/remaining|over|refund/i);
+    const labelBox = (await leftLabel.boundingBox())!;
+    const editBox = (await editIcon.boundingBox())!;
+    expect(Math.abs(labelBox.y + labelBox.height / 2 - (editBox.y + editBox.height / 2))).toBeLessThan(6);
+    expect(editBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
+
+    // --- The month strip scrolls sideways inside the band, never the page.
+    // It reaches back past the first month with a budget (months with only
+    // spending get a column too), so the demo history overflows a phone. ---
+    const monthStrip = page.getByTestId("month-trend-strip");
+    await expect(monthStrip.locator('[aria-current="date"]')).toBeInViewport();
+    const overflow = await monthStrip.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeGreaterThan(0);
+    const scrolledFrom = await monthStrip.evaluate((el) => el.scrollLeft);
+    await monthStrip.evaluate((el) => el.scrollBy({ left: -200 }));
+    await expect
+      .poll(() => monthStrip.evaluate((el) => el.scrollLeft))
+      .toBeLessThan(scrolledFrom);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+    ).toBe(true);
 
     // --- The tab bar scrolls at this width, so the tab you switch to is not
     // necessarily inside it: Projects is the last of four and starts out of
@@ -333,7 +581,7 @@ test.describe("Budget", () => {
     }
   });
 
-  test("over-budget rules are flagged inline; the alerts toggle gates the bell", async ({
+  test("the alerts toggle gates the bell", async ({
     page,
   }) => {
     await navigateTo(page, "/budget");
@@ -343,29 +591,49 @@ test.describe("Budget", () => {
       timeout: 30_000,
     });
 
-    // The budget page no longer carries an alerts banner: every rule row
-    // already shows a rose dot, an over-by figure and a >100% percentage, so
-    // a strip restating "N budgets need attention" only pushed those rows down.
-    await expect(page.getByTestId("budget-status-band")).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(page.getByText(/budgets need attention/i)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Dismiss all/i })).toHaveCount(0);
-
-    // The bell in the app shell is the surviving alerts surface, and the
-    // Settings toggle still gates it.
+    // The bell in the app shell is where budget alerts show, and the Settings
+    // toggle gates it.
     const bell = page.getByRole("button", { name: /Budget Alerts/i }).first();
     await expect(bell).toBeVisible();
 
-    // The settings control is a <label>, so scope to it.
-    await page.getByRole("button", { name: "Settings" }).first().click();
-    const toggleRow = page
-      .locator("label", { hasText: "Budget Alerts" })
-      .first();
-    await expect(toggleRow).toBeVisible();
-    await toggleRow.click();
-    await page.keyboard.press("Escape");
+    await page.locator('aside a[href="/settings"]').click();
+    const toggle = page.getByRole("switch", { name: "Budget alerts" });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
 
     await expect(page.getByRole("button", { name: /Budget Alerts/i })).toHaveCount(0);
+  });
+
+  test("the month's total budget is editable from its band", async ({ page }) => {
+    await navigateTo(page, "/budget");
+    await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
+    const band = page.getByTestId("budget-status-band");
+    await expect(band).toBeVisible({ timeout: 30_000 });
+
+    await band.getByTestId("edit-total-budget").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Edit total budget")).toBeVisible();
+    // The cap has no real category or tags, so the dialog asks for neither.
+    await expect(dialog.getByText(/^Category$/i)).toHaveCount(0);
+    await expect(dialog.getByText(/^Tags$/i)).toHaveCount(0);
+
+    // The dialog's entrance animation is one the stylesheet defines, and Save
+    // is the blue that white text reads on (--primary-solid).
+    await expect(dialog).toHaveCSS("animation-name", "enter");
+    await expect(dialog.getByRole("button", { name: /Save Rule/i })).toHaveCSS(
+      "background-color",
+      "rgb(37, 99, 235)",
+    );
+    // A label focuses the field it names.
+    const amount = dialog.locator('input[type="number"]');
+    await dialog.locator("label", { hasText: /amount/i }).click();
+    await expect(amount).toBeFocused();
+
+    await amount.fill("987654");
+    await dialog.getByRole("button", { name: /Save Rule/i }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(band.getByTestId("budget-total-bar")).toContainText("987,654");
   });
 });

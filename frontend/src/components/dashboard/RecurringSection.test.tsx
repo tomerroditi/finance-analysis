@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { RecurringSection } from "./RecurringSection";
+import { createMutationCache } from "../../queryInvalidation";
 import {
   analyticsApi,
   testingApi,
@@ -10,6 +11,7 @@ import {
   type RecurringSummary,
 } from "../../services/api";
 import { DemoModeProvider } from "../../context/DemoModeContext";
+import { makeRecurringItem as makeItem } from "../../mocks/fixtures";
 
 /**
  * The card's job is to let a verdict be given, taken back, and seen landing
@@ -18,29 +20,6 @@ import { DemoModeProvider } from "../../context/DemoModeContext";
  * arithmetic rather than waiting for it, and that a charge which has stopped
  * billing stays out of the way.
  */
-
-function makeItem(overrides: Partial<RecurringItem> = {}): RecurringItem {
-  return {
-    label: "NETFLIX.COM",
-    normalized: "netflix com",
-    amount: 45,
-    last_amount: 45,
-    cadence: "monthly",
-    period_days: 30,
-    monthly_equivalent: 45,
-    occurrences: 6,
-    category: "Entertainment",
-    first_date: "2026-03-01",
-    last_date: "2026-09-01",
-    next_expected_date: "2026-10-01",
-    status: "active",
-    price_change: 0,
-    confirmation: "pending",
-    confidence: 0.9,
-    amount_kind: "fixed",
-    ...overrides,
-  };
-}
 
 /**
  * Build a summary the way ``RecurringService.get_recurring`` does: dismissed
@@ -83,6 +62,7 @@ type SetDecisions = typeof analyticsApi.setRecurringDecisions;
 async function renderCard(
   items: RecurringItem[],
   decide?: (decisions: RecurringDecisionInput[]) => Promise<unknown>,
+  client: QueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
   let stored = items;
   vi.spyOn(analyticsApi, "getRecurring").mockImplementation(
@@ -109,9 +89,6 @@ async function renderCard(
     data: { demo_mode: false, forced: false },
   } as Awaited<ReturnType<typeof testingApi.getDemoModeStatus>>);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   return render(
     <QueryClientProvider client={client}>
       <DemoModeProvider>
@@ -132,7 +109,7 @@ describe("RecurringSection", () => {
       const decide = vi.fn(() => new Promise(() => {}));
       await renderCard([makeItem()], decide);
 
-      fireEvent.click(await screen.findByTestId("recurring-pending-item"));
+      await screen.findByTestId("recurring-pending-item");
       fireEvent.click(
         screen.getByRole("button", { name: /Confirm .* as recurring/i }),
       );
@@ -158,7 +135,7 @@ describe("RecurringSection", () => {
     it("moves the monthly total at the same moment", async () => {
       await renderCard([makeItem()], vi.fn(() => new Promise(() => {})));
 
-      fireEvent.click(await screen.findByTestId("recurring-pending-item"));
+      await screen.findByTestId("recurring-pending-item");
       fireEvent.click(
         screen.getByRole("button", { name: /Confirm .* as recurring/i }),
       );
@@ -172,7 +149,7 @@ describe("RecurringSection", () => {
       const decide = vi.fn().mockRejectedValue(new Error("offline"));
       await renderCard([makeItem()], decide);
 
-      fireEvent.click(await screen.findByTestId("recurring-pending-item"));
+      await screen.findByTestId("recurring-pending-item");
       fireEvent.click(
         screen.getByRole("button", { name: /Confirm .* as recurring/i }),
       );
@@ -201,6 +178,23 @@ describe("RecurringSection", () => {
 
       fireEvent.click(screen.getByTestId("recurring-toggle-ended"));
       expect(await screen.findByText("GITHUB INC")).toBeTruthy();
+    });
+
+    it("always lists an ended charge still awaiting a verdict", async () => {
+      await renderCard([
+        makeItem({ confirmation: "confirmed" }),
+        makeItem({
+          label: "GITHUB INC",
+          normalized: "github inc",
+          status: "ended",
+          confirmation: "pending",
+        }),
+      ]);
+
+      const row = await screen.findByTestId("recurring-pending-item");
+      expect(row.textContent).toContain("GITHUB INC");
+      expect(within(row).getByTestId("recurring-status-badge")).toBeTruthy();
+      expect(screen.queryByTestId("recurring-toggle-ended")).toBeNull();
     });
 
     it("still offers the way back when every charge has ended", async () => {
@@ -237,6 +231,91 @@ describe("RecurringSection", () => {
       expect(vi.mocked(analyticsApi.getRecurring).mock.calls.length).toBe(
         readsBefore,
       );
+    });
+  });
+
+  describe("the refresh after a verdict", () => {
+    it("refetches the budget overview, never the rows or the month analyses", async () => {
+      const client: QueryClient = new QueryClient({
+        mutationCache: createMutationCache(() => client, 5),
+        defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+      });
+      const fetches: Record<string, number> = {};
+      const watch = (key: unknown[]) => {
+        const name = String(key[1]);
+        return new QueryObserver(client, {
+          queryKey: key,
+          queryFn: async () => (fetches[name] = (fetches[name] ?? 0) + 1),
+        }).subscribe(() => {});
+      };
+      const stops = [
+        watch(["budget", "overview", 2026, 10, false, false]),
+        watch(["budget", "analysis", 2026, 10, false, false]),
+        watch(["transactions", "list", "all", false, false]),
+      ];
+      await renderCard([makeItem()], undefined, client);
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Confirm .* as recurring/i }),
+      );
+
+      await waitFor(() => expect(fetches.overview).toBe(2));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(fetches.analysis).toBe(1);
+      expect(fetches.list).toBe(1);
+      stops.forEach((stop) => stop());
+    });
+  });
+
+  describe("a verdict racing the previous verdict's sweep", () => {
+    it("keeps the second confirmation when the sweep's read predates it", async () => {
+      // Every verdict schedules the app-wide sweep, which refetches the card.
+      // The second write outlives the sweep the first one scheduled, so the
+      // sweep's read is answered from the state before the second verdict is
+      // stored: a payload in which that charge is still pending.
+      const sweepMs = 20;
+      const flush = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const client: QueryClient = new QueryClient({
+        mutationCache: createMutationCache(() => client, sweepMs),
+        defaultOptions: { queries: { retry: false, staleTime: 5 * 60_000 } },
+      });
+      await renderCard(
+        [
+          makeItem(),
+          makeItem({ label: "SPOTIFY", normalized: "spotify", monthly_equivalent: 20 }),
+        ],
+        undefined,
+        client,
+      );
+      const setDecisions = vi.mocked(analyticsApi.setRecurringDecisions);
+      const store = setDecisions.getMockImplementation()!;
+      let committed = 0;
+      setDecisions.mockImplementation(async (decisions) => {
+        await flush(sweepMs * 6);
+        const reply = await store(decisions);
+        committed += 1;
+        return reply;
+      });
+      const confirmButtons = () =>
+        screen.getAllByRole("button", { name: /Confirm .* as recurring/i });
+
+      await waitFor(() => expect(confirmButtons()).toHaveLength(2));
+      fireEvent.click(confirmButtons()[0]);
+
+      // Only once the first write has landed, which is what schedules the
+      // sweep, is the second verdict given: the sweep then fires mid-write.
+      await waitFor(() => expect(committed).toBe(1));
+      fireEvent.click(confirmButtons()[0]);
+      await waitFor(() =>
+        expect(screen.getAllByTestId("recurring-confirmed-item")).toHaveLength(2),
+      );
+
+      // Let every sweep, refetch and write settle. Both verdicts must survive.
+      await flush(sweepMs * 20);
+      await waitFor(() => {
+        expect(screen.queryAllByTestId("recurring-pending-item")).toHaveLength(0);
+      });
+      expect(screen.getAllByTestId("recurring-confirmed-item")).toHaveLength(2);
+      expect(screen.getByTestId("recurring-total").textContent).toMatch(/65/);
     });
   });
 

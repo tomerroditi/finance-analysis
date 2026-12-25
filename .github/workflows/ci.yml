@@ -2,6 +2,12 @@ name: CI
 
 on:
   pull_request:
+    # A knowledge-only PR (rules, docs, CLAUDE.md) changes nothing a job
+    # reads, so it starts no run. Any other file runs the whole workflow.
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - ".claude/rules/**"
   workflow_dispatch:
 
 # Least privilege: CI only reads the checkout. Without this the workflow
@@ -58,10 +64,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Node 20
+      - name: Set up Node 24
         uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -82,21 +88,22 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    name: E2E (Playwright, shard ${{ matrix.shard }}/4)
+    name: E2E (Playwright, shard ${{ matrix.shard }}/${{ strategy.job-total }})
     # Feature PRs target dev; dev → main is the release gate. Both get the
     # full e2e suite. Only the Schemathesis fuzz job below stays main-only.
     if: github.base_ref == 'main' || github.base_ref == 'dev'
     timeout-minutes: 15
     strategy:
-      # Run 4 parallel shards. Wall time drops from ~7 min to ~2-3 min.
-      # Costs 4x CI minutes but PR feedback is the constraint we care
-      # about, and GitHub Actions minutes are unlimited on public repos.
-      # Bump the shard count when wall time creeps back over 5 min — but
-      # at some point the right fix is the dashboard-bundle endpoint, not
-      # more runners.
+      # Six shards bring a shard down to about the length of the backend
+      # and frontend jobs, so more of them would not make the gate shorter:
+      # each one repeats ~50 s of setup. GitHub Actions minutes are
+      # unlimited on public repos, and PR feedback is what we wait for.
+      # Specs land on shards by the durations in e2e_shard_timings.json;
+      # when one shard runs much longer than the rest, refresh them from
+      # the per-test times this job prints.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
 
@@ -119,10 +126,10 @@ jobs:
       - name: Install backend deps
         run: poetry install --no-root
 
-      - name: Set up Node 20
+      - name: Set up Node 24
         uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
@@ -159,6 +166,7 @@ jobs:
           CI: "true"
           PYTHON_KEYRING_BACKEND: keyrings.alt.file.PlaintextKeyring
           SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
           # OS keyring isnt available on GitHub runners — the env above
           # routes keyring access to a plaintext file backend.
@@ -170,7 +178,13 @@ jobs:
           # Spec files packed by recorded duration, not Playwright's
           # count-based --shard, which left one job at 2.5 min of tests beside
           # another at 1 min.
-          npx playwright test $(python3 ../.claude/scripts/e2e_shard_files.py "$SHARD_INDEX" 4)
+          npx playwright test --reporter=list,html $(python3 ../.claude/scripts/e2e_shard_files.py "$SHARD_INDEX" "$SHARD_TOTAL")
+
+      # A spec that passes on its retry leaves no report behind, so a 500 the
+      # backend answered on the way would otherwise go unexplained.
+      - name: Show backend errors
+        if: always()
+        run: grep -A60 -E '^Traceback|^ERROR' /tmp/backend.log | tail -n 400 || true
 
       - name: Upload Playwright report on failure
         if: failure()

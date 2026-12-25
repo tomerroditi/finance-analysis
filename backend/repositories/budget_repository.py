@@ -6,7 +6,7 @@ import pandas as pd
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from backend.constants.budget import PERIOD_MONTHLY, PERIOD_PROJECT, PERIOD_YEARLY
+from backend.constants.budget import PERIOD_PROJECT, TOTAL_BUDGET
 from backend.errors import EntityNotFoundException
 from backend.models.budget import BudgetRule
 from backend.utils.session_cache import session_cache_get, session_cache_set
@@ -33,7 +33,8 @@ class BudgetRepository:
         tags: str,
         month: int | None,
         year: int | None,
-        period_type: str | None = None,
+        *,
+        period_type: str,
     ) -> None:
         """Create a new budget rule.
 
@@ -51,18 +52,10 @@ class BudgetRepository:
             Calendar month (1-12). None for yearly/project rules.
         year : int or None
             Calendar year. None for project rules.
-        period_type : str or None
-            One of ``"monthly"``/``"yearly"``/``"project"``. When ``None`` it is
-            derived: ``month`` set ⇒ monthly, ``year`` set only ⇒ yearly,
-            neither ⇒ project.
+        period_type : str
+            One of ``"monthly"``/``"yearly"``/``"project"`` — always explicit,
+            never derived from which of ``month``/``year`` are null.
         """
-        if period_type is None:
-            if month is not None:
-                period_type = PERIOD_MONTHLY
-            elif year is not None:
-                period_type = PERIOD_YEARLY
-            else:
-                period_type = PERIOD_PROJECT
         new_rule = BudgetRule(
             name=name,
             amount=amount,
@@ -277,33 +270,73 @@ class BudgetRepository:
         self.db.execute(stmt)
         self.db.commit()
 
+    def _rules_naming(self, category: str, tag: str) -> list[BudgetRule]:
+        """Return the rules of ``category`` whose tag list names ``tag``.
+
+        ``LIKE`` only narrows the candidates: it also hits substrings
+        (``"food"`` inside ``"fastfood"``), which the split rejects.
+        """
+        candidates = (
+            self.db.query(BudgetRule)
+            .filter(
+                BudgetRule.category == category,
+                BudgetRule.tags.isnot(None),
+                BudgetRule.tags.like(f"%{tag}%"),
+            )
+            .all()
+        )
+        return [rule for rule in candidates if tag in rule.tags.split(";")]
+
     def rename_tag(self, category: str, old_tag: str, new_tag: str) -> None:
         """Rename a tag in the budget rules of one category.
 
         Tags are scoped to their category (``Home/Rent`` and ``Other/Rent``
         are different tags), so only rules whose ``category`` matches are
-        touched. Budget tags are semicolon-separated strings (``"tag1;tag2"``).
-        A bulk SQL ``REPLACE`` is unsafe here: it would corrupt substring
-        matches (renaming ``"food"`` would also hit ``"fastfood"``). So we keep
-        the per-row split/parse for correctness, but narrow the candidate set
-        with a ``LIKE`` filter so only rows whose tag string actually contains
-        ``old_tag`` as a substring are loaded — the per-row parse then rejects
-        any false-positive substring matches.
+        touched. Budget tags are semicolon-separated strings (``"tag1;tag2"``),
+        so a bulk SQL ``REPLACE`` is unsafe: renaming ``"food"`` would also
+        hit ``"fastfood"``.
         """
-        rules = (
-            self.db.query(BudgetRule)
-            .filter(
-                BudgetRule.category == category,
-                BudgetRule.tags.isnot(None),
-                BudgetRule.tags.like(f"%{old_tag}%"),
+        for rule in self._rules_naming(category, old_tag):
+            rule.tags = ";".join(
+                new_tag if t == old_tag else t for t in rule.tags.split(";")
             )
-            .all()
-        )
-        for rule in rules:
-            tags = rule.tags.split(";") if rule.tags else []
-            if old_tag in tags:
-                tags = [new_tag if t == old_tag else t for t in tags]
-                rule.tags = ";".join(tags)
+        self.db.commit()
+
+    def drop_category(self, category: str) -> None:
+        """Delete every rule on a deleted category, whatever its kind.
+
+        A month's Total Budget is stored under its own reserved category name
+        and is never a rule on a user's category.
+
+        Parameters
+        ----------
+        category : str
+            Category being deleted.
+        """
+        if category == TOTAL_BUDGET:
+            return
+        self.db.execute(delete(BudgetRule).where(BudgetRule.category == category))
+        self.db.commit()
+
+    def drop_tag(self, category: str, tag: str) -> None:
+        """Remove a deleted tag from every rule on ``category``.
+
+        A rule that budgets only this tag is deleted; one that budgets
+        several keeps its amount for the tags it has left.
+
+        Parameters
+        ----------
+        category : str
+            Category the tag belonged to.
+        tag : str
+            Tag being deleted.
+        """
+        for rule in self._rules_naming(category, tag):
+            remaining = [t for t in rule.tags.split(";") if t != tag]
+            if remaining:
+                rule.tags = ";".join(remaining)
+            else:
+                self.db.delete(rule)
         self.db.commit()
 
     def reallocate_tag(self, old_category: str, new_category: str, tag: str) -> None:
@@ -316,19 +349,8 @@ class BudgetRepository:
         deciding how, and leaving a tag the category no longer owns would
         make the rule reference a tag that matches nothing.
         """
-        rules = (
-            self.db.query(BudgetRule)
-            .filter(
-                BudgetRule.category == old_category,
-                BudgetRule.tags.isnot(None),
-                BudgetRule.tags.like(f"%{tag}%"),
-            )
-            .all()
-        )
-        for rule in rules:
-            tags = rule.tags.split(";") if rule.tags else []
-            if tag not in tags:
-                continue
+        for rule in self._rules_naming(old_category, tag):
+            tags = rule.tags.split(";")
             if tags == [tag]:
                 rule.category = new_category
             else:

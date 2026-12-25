@@ -1,30 +1,25 @@
 """
-Net-balance / net-worth trends and the Sankey flow diagram.
+Net-balance / net-worth trends.
 
-Provides the ``NetWorthMixin`` with the cumulative net-balance series,
-the monthly net-worth reconstruction (bank + investments + cash), and the
-two-layer Sankey cash-flow data. Mixed into ``AnalysisService`` (see
+Provides the ``NetWorthMixin`` with the cumulative net-balance series, the
+monthly net-worth reconstruction (bank + investments + cash) and how much net
+worth grew in each calendar year. Mixed into ``AnalysisService`` (see
 ``core.py``).
 """
 
+from datetime import date
 from typing import Any
 
 import pandas as pd
 
-from backend.constants.categories import (
-    CREDIT_CARDS,
-    IGNORE_CATEGORY,
-    INVESTMENTS_CATEGORY,
-    LIABILITIES_CATEGORY,
-    PRIOR_WEALTH_TAG,
-    IncomeCategories,
-)
+from backend.constants.categories import INVESTMENTS_CATEGORY
 from backend.constants.tables import Tables
+from backend.utils import data_cache
 from backend.utils.dataframe_dates import to_month_series
 
 
 class NetWorthMixin:
-    """Net-balance, net-worth, and Sankey methods for ``AnalysisService``."""
+    """Net-balance and net-worth methods for ``AnalysisService``."""
 
     def get_net_balance_over_time(self) -> list[dict[str, Any]]:
         """
@@ -80,158 +75,6 @@ class NetWorthMixin:
 
         return trend
 
-    def get_sankey_data(self, exclude_pending_refunds: bool = True) -> dict[str, Any]:
-        """
-        Get data for a two-layer Sankey (flow) diagram.
-
-        Layer 1 flows: income sources → ``Total Income`` node.
-        Layer 2 flows: ``Total Income`` node → expense destinations.
-
-        Sources include: Salary, Prior Wealth, Other Income, Loans, and
-        Wealth Deficit (added when expenses exceed income). Destinations
-        include: per-category expenses, Paid Debt, and Wealth Growth
-        (added when income exceeds expenses). Credit Cards and Ignore
-        categories are excluded.
-
-        A refund matched to its purchase is netted against it (see
-        :meth:`CashflowMixin._net_matched_refunds`), so a fully repaid charge
-        stops flowing out to its category and stops flowing back in as a
-        ``Refunds:`` source. The ``Unknown`` destination is deliberately
-        measured *before* netting: it is how much of the card bill has no
-        itemized detail, a question about coverage that a refund does not
-        answer. Netting first would shrink the itemized side of that
-        subtraction while the bill it is compared against stayed put, and
-        invent untracked spend that never happened.
-
-        Parameters
-        ----------
-        exclude_pending_refunds : bool, optional
-            Passed to :meth:`CashflowMixin._net_matched_refunds`.
-            Defaults to True.
-
-        Returns
-        -------
-        dict[str, Any]
-            Dictionary with keys:
-
-            - ``nodes`` – list of node names sorted with ``Total Income`` first.
-            - ``node_labels`` – list of node names in link-index order.
-            - ``links`` – list of dicts with ``source`` (int), ``target`` (int),
-              ``value`` (float), and ``label`` (str).
-        """
-        df = self.repo.get_itemized_transactions(include_split_parents=False)
-
-        if df.empty:
-            return {"nodes": [], "links": []}
-
-        # Calculate CC gap before filtering out Credit Cards category — and
-        # before netting, which would otherwise shrink only the itemized side.
-        bank_cc_payments = abs(df[df["category"] == CREDIT_CARDS]["amount"].sum())
-        itemized_cc_total = abs(
-            df[df["source"] == Tables.CREDIT_CARD.value]["amount"].sum()
-        )
-        cc_gap = bank_cc_payments - itemized_cc_total
-
-        df = self._net_matched_refunds(df, exclude_pending_refunds)
-
-        df = df[df["category"] != CREDIT_CARDS]
-
-        SALARY = IncomeCategories.SALARY.value
-        OTHER_INCOME = IncomeCategories.OTHER_INCOME.value
-
-        total_income_node = "Total Income"
-
-        sources: dict[str, float] = {}
-        destinations: dict[str, float] = {}
-
-        sources[SALARY] = df[df["category"] == SALARY]["amount"].sum()
-        other_income_df = df[df["category"] == OTHER_INCOME]
-        sources[PRIOR_WEALTH_TAG] = (
-            self.cash_balance_service.get_total_prior_wealth()
-            + self.bank_balance_service.get_total_prior_wealth()
-            + self.investments_service.get_total_prior_wealth()
-        )
-        sources[OTHER_INCOME] = other_income_df[
-            other_income_df["tag"] != PRIOR_WEALTH_TAG
-        ]["amount"].sum()
-        sources["Loans"] = df[
-            (df["category"] == LIABILITIES_CATEGORY) & (df["amount"] > 0)
-        ]["amount"].sum()
-
-        destinations["Paid Debt"] = abs(
-            df[(df["category"] == LIABILITIES_CATEGORY) & (df["amount"] < 0)][
-                "amount"
-            ].sum()
-        )
-
-        # Ignore covers internal transfers and CC bill summaries. Its two legs
-        # only cancel when both are tracked, so any residual would otherwise
-        # surface as a phantom expense (or refund) and skew Wealth Growth.
-        exclude_cats = [
-            SALARY,
-            OTHER_INCOME,
-            LIABILITIES_CATEGORY,
-            INVESTMENTS_CATEGORY,
-            IGNORE_CATEGORY,
-        ]
-        expenses_df = df[~df["category"].isin(exclude_cats)]
-        for cat, group in expenses_df.groupby("category"):
-            net = group["amount"].sum()
-            if net > 0:
-                sources[f"Refunds: {cat}"] = net
-            elif net < 0:
-                destinations[cat] = abs(net)
-
-        if cc_gap > 0:
-            destinations["Unknown"] = cc_gap
-
-        net = sum(sources.values()) - sum(destinations.values())
-        if net < 0:
-            sources["Wealth Deficit"] = abs(net)
-        else:
-            destinations["Wealth Growth"] = net
-
-        nodes: list[str] = []
-        node_idx: dict[str, int] = {}
-        links: list[dict[str, Any]] = []
-
-        def get_node_idx(name: str) -> int:
-            """Return ``name``'s node index, registering it on first sight."""
-            idx = node_idx.get(name)
-            if idx is None:
-                idx = len(nodes)
-                nodes.append(name)
-                node_idx[name] = idx
-            return idx
-
-        # Layer 1: income sources -> Total Income.
-        for name, val in sources.items():
-            links.append(
-                {
-                    "source": get_node_idx(name),
-                    "target": get_node_idx(total_income_node),
-                    "value": round(val, 2),
-                    "label": "",
-                }
-            )
-
-        # Layer 2: Total Income -> destinations.
-        for name, val in destinations.items():
-            links.append(
-                {
-                    "source": get_node_idx(total_income_node),
-                    "target": get_node_idx(name),
-                    "value": round(val, 2),
-                    "label": "",
-                }
-            )
-
-        return {
-            "nodes": sorted(nodes, key=lambda x: (x != total_income_node, x)),
-            "node_labels": nodes,
-            "links": links,
-        }
-
     def get_net_worth_over_time(self) -> list[dict[str, Any]]:
         """
         Get monthly net worth (bank balance + investment value + cash) over time.
@@ -255,7 +98,24 @@ class NetWorthMixin:
             - ``investment_value`` – snapshot-resolved investment value at month end.
             - ``cash`` – reconstructed cash balance at month end.
             - ``net_worth`` – ``bank_balance + investment_value + cash``.
+
+        Notes
+        -----
+        A pure function of the stored rows (it reads no clock), so it is
+        shared across requests through ``data_cache``: the Net Worth card and
+        the yearly growth both read it on one dashboard load. Every caller
+        gets its own copy of the rows. It sits above
+        ``investments.valuation_inputs`` in the cache's lock order.
         """
+        rows = data_cache.cached(
+            self.db,
+            ("analysis.net_worth_over_time",),
+            self._compute_net_worth_over_time,
+        )
+        return [dict(row) for row in rows]
+
+    def _compute_net_worth_over_time(self) -> list[dict[str, Any]]:
+        """Do the reconstruction behind :meth:`get_net_worth_over_time`."""
         bank_prior_wealth = self.bank_balance_service.get_total_prior_wealth()
         investment_prior_wealth = self.investments_service.get_total_prior_wealth()
         cash_prior_wealth = self.cash_balance_service.get_total_prior_wealth()
@@ -315,13 +175,8 @@ class NetWorthMixin:
 
             inv_value = inv_values[month_end_str]
 
-            cash_balance = (
-                cash_prior_wealth
-                + float(
-                    cash_df.loc[cash_df["date_parsed"] <= month_end, "amount"].sum()
-                )
-                if not cash_df.empty
-                else cash_prior_wealth
+            cash_balance = cash_prior_wealth + float(
+                cash_df.loc[cash_df["date_parsed"] <= month_end, "amount"].sum()
             )
 
             result.append(
@@ -335,3 +190,81 @@ class NetWorthMixin:
             )
 
         return result
+
+    def get_net_worth_growth_by_year(self) -> list[dict[str, Any]]:
+        """
+        Get how much net worth grew in each calendar year.
+
+        A year's growth is net worth at its end (now, for the running year)
+        less net worth at the end of the year before; the first year on record
+        starts from the anchor of :meth:`get_net_worth_over_time`, the money
+        that was there before tracking began. Loans are not subtracted, exactly
+        as on the Net Worth card.
+
+        Growth splits into what the household put aside — the change in bank
+        and cash plus the net money moved into investments — and what the
+        investments themselves gained or lost on top of that money.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            One entry per year from the first on record through the current
+            one, oldest first, each with ``year``, ``growth``, ``put_aside``
+            and ``investment_growth`` (the last two sum to ``growth``). Empty
+            when nothing is recorded yet.
+        """
+        rows = self.get_net_worth_over_time()
+        today = date.today()
+        current_month = today.strftime("%Y-%m")
+        # Later months overwrite earlier ones, so each year keeps its last.
+        closing = {
+            int(row["month"][:4]): row
+            for row in rows[1:]
+            if row["month"] <= current_month
+        }
+        if not closing:
+            return []
+
+        invested = self._net_invested_by_year(current_month)
+        growth_by_year = []
+        previous = rows[0]
+        for year in range(min(closing), today.year + 1):
+            row = closing.get(year, previous)
+            growth = row["net_worth"] - previous["net_worth"]
+            investment_growth = (
+                row["investment_value"]
+                - previous["investment_value"]
+                - invested.get(year, 0.0)
+            )
+            growth_by_year.append(
+                {
+                    "year": year,
+                    "growth": round(growth, 2) + 0.0,
+                    "put_aside": round(growth - investment_growth, 2) + 0.0,
+                    "investment_growth": round(investment_growth, 2) + 0.0,
+                }
+            )
+            previous = row
+        return growth_by_year
+
+    def _net_invested_by_year(self, last_month: str) -> dict[int, float]:
+        """
+        Get the net money moved into investments each year.
+
+        Parameters
+        ----------
+        last_month : str
+            Last month to count (inclusive), in ``YYYY-MM`` format.
+
+        Returns
+        -------
+        dict[int, float]
+            Deposits less withdrawals by calendar year.
+        """
+        df = self.repo.get_cashflow_transactions()
+        if df.empty:
+            return {}
+        months = to_month_series(df["date"])
+        counted = (df["category"] == INVESTMENTS_CATEGORY) & (months <= last_month)
+        moved = df.loc[counted, "amount"].groupby(months[counted].str[:4]).sum()
+        return {int(year): -float(amount) for year, amount in moved.items()}

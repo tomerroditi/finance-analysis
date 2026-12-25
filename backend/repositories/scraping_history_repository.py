@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from backend.models.scraping import ScrapingHistory
@@ -197,6 +197,28 @@ class ScrapingHistoryRepository:
         )
 
         return self.db.execute(stmt).scalar()
+
+    def get_last_scrape_dates_by_status(self) -> list[tuple[str, str, str, str, str]]:
+        """Return the latest scrape date of every account per outcome.
+
+        Returns
+        -------
+        list[tuple[str, str, str, str, str]]
+            ``(service, provider, account, status, latest ISO date)`` rows.
+        """
+        stmt = select(
+            ScrapingHistory.service_name,
+            ScrapingHistory.provider_name,
+            ScrapingHistory.account_name,
+            ScrapingHistory.status,
+            func.max(ScrapingHistory.date),
+        ).group_by(
+            ScrapingHistory.service_name,
+            ScrapingHistory.provider_name,
+            ScrapingHistory.account_name,
+            ScrapingHistory.status,
+        )
+        return [tuple(row) for row in self.db.execute(stmt).all()]
 
     def delete_for_account(self, service: str, provider: str, account: str) -> None:
         """Delete all scrape history for one account.

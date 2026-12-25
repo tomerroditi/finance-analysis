@@ -169,7 +169,7 @@ class TestEverythingAtOnce:
             seen.update(k for k, v in record.expenses.items() if v)
         for key in ("work", "one_time", "cash", "state_pension", "state_pension_partner",
                     "recognised", "entitling", "recognised_partner", "entitling_partner",
-                    "living", "loans", "unplanned"):
+                    "living", "loans", "unplanned", "tax_refund"):
             assert key in seen, f"{key} never moved"
         assert any(k.startswith("portfolio") for k in seen)
         assert any(k.startswith("deposit_portfolio") for k in seen)
@@ -190,13 +190,15 @@ class TestEverythingAtOnce:
     def test_goal_portfolios_stop_at_their_goal(self, run):
         """A deposit never pushes an account past the goal it was given."""
         plan, result = run
-        for record in result.months:
+        deposits = 0
+        for previous, record in zip(result.months, result.months[1:]):
             for index, portfolio in enumerate(plan.portfolios):
-                if not portfolio.goal:
-                    continue
                 deposit = record.expenses.get(f"deposit_portfolio{index}", 0.0)
-                if deposit:
-                    assert record.assets[f"portfolio{index}"] <= portfolio.goal * 1.5
+                if portfolio.goal and deposit:
+                    deposits += 1
+                    room = portfolio.goal - previous.assets[f"portfolio{index}"]
+                    assert deposit <= room + 1e-6
+        assert deposits, "no goal portfolio was ever paid into"
 
     def test_severance_is_paid_once_and_charted_as_one_off_income(self, run):
         """The redemption lands in the first retired month, once, as one-off pay."""
@@ -205,15 +207,15 @@ class TestEverythingAtOnce:
         assert len(months) == 2, "the typed one-off and the severance, one month each"
         assert result.retire_index in [m.index for m in months]
 
-    def test_a_womans_pension_arrives_before_a_mans(self, run):
-        """Statutory ages differ, so the couple's state pensions start apart."""
+    def test_state_pensions_start_at_each_partners_own_age(self, run):
+        """He is 67 in April 2052, she is 65 in December 2053."""
         _, result = run
-        hers = next(m.index for m in result.months if m.incomes.get("state_pension_partner"))
-        his = next(m.index for m in result.months if m.incomes.get("state_pension"))
-        assert hers != his
+        his = next(m for m in result.months if m.incomes.get("state_pension"))
+        hers = next(m for m in result.months if m.incomes.get("state_pension_partner"))
+        assert (his.year, his.month) == (2052, 4)
+        assert (hers.year, hers.month) == (2053, 12)
         # While only one of them is eligible, that one draws the spouse increment.
-        assert result.months[min(hers, his)].incomes[
-            "state_pension_partner" if hers < his else "state_pension"] == 4143.0
+        assert his.incomes["state_pension"] == 4143.0
 
 
 class TestCombinationsThatCouldInteract:

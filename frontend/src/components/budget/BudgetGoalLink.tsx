@@ -5,10 +5,12 @@ import { Target } from "lucide-react";
 import { savingsGoalsApi, type SavingsGoal } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { qkPrefix } from "../../services/queryKeys";
+import { savingsGoalPlan } from "./budgetPlans";
 import { useNotify } from "../../context/DialogContext";
 import { Modal } from "../common/Modal";
 import { BAR_CONTROL } from "./BudgetCommandBar";
 import { joinRuleTags } from "../../utils/goalRuleTags";
+import { PendingButton, SavingSpinner } from "../common/PendingButton";
 
 /** Whether `goal` pays for exactly the spending `(category, tags)` names. */
 function goalCovers(goal: SavingsGoal, category: string, tags: string | null): boolean {
@@ -62,14 +64,23 @@ export function BudgetGoalLink({
       link
         ? savingsGoalsApi.setSpendingLink(goalId, category, tags ?? null)
         : savingsGoalsApi.setSpendingLink(goalId, null),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qkPrefix.savingsGoals });
-      // The monthly budget view carries each goal's month of movement.
-      queryClient.invalidateQueries({ queryKey: qkPrefix.budget });
+    // The reply is the goal list, shown at once; the rest of the goals and
+    // the budget month (it carries each goal's month of movement) refresh
+    // after, along the plan.
+    onMutate: () => ({
+      refresh: savingsGoalPlan([qkPrefix.savingsGoals, qkPrefix.budgetAnalysis]),
+    }),
+    onSuccess: (res) => {
+      if (Array.isArray(res.data)) queryClient.setQueryData(qk.savingsGoals.all(), res.data);
       setIsOpen(false);
     },
     onError: () => notify.error(t("budget.goalLink.failed")),
   });
+
+  // The two writes share one mutation; each button spins only for its own.
+  const linkingGoalId =
+    mutation.isPending && mutation.variables.link ? mutation.variables.goalId : null;
+  const isUnlinking = mutation.isPending && !mutation.variables.link;
 
   // A closed goal keeps what it already pays for, but nothing new can be
   // pointed at it: its history is frozen.
@@ -90,7 +101,7 @@ export function BudgetGoalLink({
           data-testid="budget-goal-link"
           title={title}
           className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--surface-light)] border border-[var(--surface-light)] rounded-lg hover:bg-[var(--surface)] transition-colors shadow-sm font-medium whitespace-nowrap min-w-0 max-w-full ${BAR_CONTROL} ${
-            fundingGoal ? "text-[var(--primary)]" : ""
+            fundingGoal ? "text-[var(--primary-text)]" : ""
           }`}
         >
           <Target size={18} className="shrink-0" />
@@ -110,7 +121,7 @@ export function BudgetGoalLink({
           aria-label={title}
           className={`p-1.5 rounded-lg transition-all hover:bg-blue-500/10 ${
             fundingGoal
-              ? "text-[var(--primary)]"
+              ? "text-[var(--primary-text)]"
               : "text-[var(--text-muted)] hover:text-blue-500"
           }`}
         >
@@ -134,8 +145,10 @@ export function BudgetGoalLink({
             {openGoals.map((goal) => {
               const isFunding = goal.id === fundingGoal?.id;
               return (
-                <button
+                <PendingButton
                   key={goal.id}
+                  pending={linkingGoalId === goal.id}
+                  ownSpinner
                   onClick={() => mutation.mutate({ goalId: goal.id, link: true })}
                   disabled={mutation.isPending || isFunding}
                   aria-pressed={isFunding}
@@ -148,8 +161,10 @@ export function BudgetGoalLink({
                   <span className="text-sm truncate" dir="auto" title={goal.name}>
                     {goal.name}
                   </span>
-                  {isFunding ? (
-                    <span className="text-xs font-medium text-[var(--primary)] shrink-0">
+                  {linkingGoalId === goal.id ? (
+                    <SavingSpinner />
+                  ) : isFunding ? (
+                    <span className="text-xs font-medium text-[var(--primary-text)] shrink-0">
                       {t("budget.goalLink.linked")}
                     </span>
                   ) : (
@@ -167,19 +182,20 @@ export function BudgetGoalLink({
                       </span>
                     )
                   )}
-                </button>
+                </PendingButton>
               );
             })}
 
             <div className="flex justify-between items-center gap-2 pt-2">
               {fundingGoal ? (
-                <button
-                  onClick={() => mutation.mutate({ goalId: fundingGoal.id, link: false })}
+                <PendingButton
+                  pending={isUnlinking}
                   disabled={mutation.isPending}
+                  onClick={() => mutation.mutate({ goalId: fundingGoal.id, link: false })}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-rose-400 hover:bg-[var(--surface-light)] disabled:opacity-50 transition-colors"
                 >
                   {t("budget.goalLink.unlink")}
-                </button>
+                </PendingButton>
               ) : (
                 <span />
               )}

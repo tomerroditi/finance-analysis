@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import ssl
 from datetime import date
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +13,7 @@ from scraper.base.base_scraper import (
     OtpCanceledError,
     ScraperOptions,
 )
+from scraper.exceptions import AutomationBlockedError
 from scraper.models.result import LoginResult
 from scraper.providers.banks import onezero
 from scraper.providers.banks.onezero import IDENTITY_SERVER_URL, OneZeroScraper
@@ -24,12 +24,7 @@ from scraper.utils.otp_rate_limit import (
 )
 
 
-@pytest.fixture(autouse=True)
-def reset_otp_rate_limiter():
-    """Reset the shared rate limiter so tests never leak state between runs."""
-    otp_prepare_rate_limiter.reset()
-    yield
-    otp_prepare_rate_limiter.reset()
+pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
 class TestRefreshedOtpToken:
@@ -68,6 +63,121 @@ class TestRefreshedOtpToken:
         token = asyncio.run(scraper._resolve_otp_token())
         assert token == "STORED"
         assert scraper.refreshed_otp_long_term_token is None
+
+
+def _http_error(status: int) -> httpx.HTTPStatusError:
+    """Build the error an HTTP reply with ``status`` raises."""
+    request = httpx.Request("POST", "https://identity.example.invalid")
+    return httpx.HTTPStatusError(
+        f"HTTP {status}", request=request, response=httpx.Response(status)
+    )
+
+
+class TestStoredTokenFallback:
+    """A rejected stored token falls back to the SMS flow once."""
+
+    def _scraper(self, on_otp: AsyncMock | None) -> OneZeroScraper:
+        """Build a scraper holding a stored token."""
+        scraper = OneZeroScraper(
+            provider="onezero",
+            credentials={
+                "email": "e",
+                "password": "p",
+                "phoneNumber": "+15551234567",
+                "otpLongTermToken": "STALE",
+            },
+            options=ScraperOptions(),
+        )
+        scraper.on_otp_request = on_otp
+        return scraper
+
+    @pytest.mark.parametrize(
+        "rejection",
+        [
+            _http_error(400),
+            _http_error(401),
+            _http_error(403),
+            onezero.OneZeroReplyError("API error — no resultData in response"),
+        ],
+        ids=["http-400", "http-401", "http-403", "no-token-in-reply"],
+    )
+    def test_rejected_token_asks_for_a_code_and_records_the_new_token(
+        self, rejection
+    ):
+        """The stale token fails, a code is asked for, and the new token is kept."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        presented: list[str] = []
+
+        async def open_session(token: str) -> None:
+            """Reject the stale token, accept the fresh one."""
+            presented.append(token)
+            if token == "STALE":
+                raise rejection
+
+        async def run():
+            with patch.object(scraper, "_open_session", new=open_session), patch.object(
+                scraper,
+                "_trigger_two_factor_auth",
+                new=AsyncMock(return_value={"success": True}),
+            ), patch.object(
+                scraper,
+                "_get_long_term_token",
+                new=AsyncMock(return_value={"success": True, "long_term_token": "FRESH"}),
+            ):
+                return await scraper.login()
+
+        assert asyncio.run(run()) == LoginResult.SUCCESS
+        assert presented == ["STALE", "FRESH"]
+        assert scraper.refreshed_otp_long_term_token == "FRESH"
+
+    def test_without_a_code_prompt_the_failure_stands(self):
+        """With no way to ask for a code, a rejected token fails the login."""
+        scraper = self._scraper(None)
+
+        async def run():
+            with patch.object(
+                scraper, "_open_session", new=AsyncMock(side_effect=_http_error(401))
+            ):
+                return await scraper.login()
+
+        assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+
+    @pytest.mark.parametrize(
+        "failure",
+        [httpx.ConnectError("offline"), httpx.ReadTimeout("slow"), _http_error(500)],
+        ids=["offline", "timeout", "http-500"],
+    )
+    def test_a_failure_that_says_nothing_of_the_token_sends_no_sms(self, failure):
+        """The stored token is kept for the next run instead of being replaced."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        trigger = AsyncMock(return_value={"success": True})
+
+        async def run():
+            with patch.object(
+                scraper, "_open_session", new=AsyncMock(side_effect=failure)
+            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
+                return await scraper.login()
+
+        assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+        trigger.assert_not_called()
+        assert scraper.credentials["otpLongTermToken"] == "STALE"
+
+    def test_an_edge_block_keeps_its_own_error_and_sends_no_sms(self):
+        """A block is recorded as one, whatever the token."""
+        scraper = self._scraper(AsyncMock(return_value="123456"))
+        trigger = AsyncMock(return_value={"success": True})
+
+        async def run():
+            with patch.object(
+                scraper,
+                "_open_session",
+                new=AsyncMock(side_effect=AutomationBlockedError("blocked")),
+            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
+                await scraper.login()
+
+        with pytest.raises(AutomationBlockedError):
+            asyncio.run(run())
+        trigger.assert_not_called()
 
 
 def _make_scraper() -> OneZeroScraper:
@@ -304,13 +414,11 @@ class TestSmsProviderBlockCircuitBreaker:
 
         The failure must propagate as the original HTTPStatusError
         unchanged (not converted to OtpProviderBlockedError), and a
-        subsequent call for a *different* phone (isolating this test from
-        the pre-existing, unrelated min-interval rule) must not be
-        short-circuited by a provider block.
+        retry straight away may hit the ordinary minimum interval but not a
+        provider block.
         """
         scraper = _make_scraper()
         phone = "+15551234567"
-        other_phone = "+15557654321"
         device_ok = {"resultData": {"deviceToken": "dt"}}
 
         async def run():
@@ -324,16 +432,14 @@ class TestSmsProviderBlockCircuitBreaker:
                     ]
                 ),
             ):
-                with pytest.raises(httpx.HTTPStatusError) as exc_info:
+                with pytest.raises(httpx.HTTPStatusError):
                     await scraper._trigger_two_factor_auth(phone)
-                return exc_info.value
 
-        error = asyncio.run(run())
-        assert not isinstance(error, OtpProviderBlockedError)
+        asyncio.run(run())
 
-        # Must not raise — no block was armed for any phone number,
-        # including the one that just saw the generic 500.
-        otp_prepare_rate_limiter.check_and_record(other_phone)
+        with pytest.raises(OtpRateLimitError) as exc_info:
+            otp_prepare_rate_limiter.check_and_record(phone)
+        assert not isinstance(exc_info.value, OtpProviderBlockedError)
 
     def test_verify_error_otp_code_does_not_arm_the_block(self):
         """The 401 ErrorOtpCode (wrong code, on verify) never arms the block.
@@ -432,16 +538,15 @@ class TestOtpCancel:
             asyncio.run(run())
 
 
-class TestPhoneNumberMasking:
-    """Phone numbers must never reach the logs in full.
+class TestPhoneNumberLogging:
+    """No part of the phone number may reach the logs.
 
-    The prepare path deliberately masks the number to its last 4 digits;
-    the SMS-provider-block branch a few lines later logged it in full,
-    defeating the masking for exactly the users hitting a problem.
+    The SMS-provider-block branch once logged it in full, for exactly the
+    users hitting a problem and about to share their log.
     """
 
-    def test_provider_block_warning_masks_the_phone_number(self, caplog):
-        """The provider-block warning logs only the last 4 digits."""
+    def test_code_request_logs_leave_out_the_phone_number(self, caplog):
+        """Neither the send nor the provider-block line carries any of it."""
         scraper = _make_scraper()
         phone = "+15551234567"
 
@@ -458,22 +563,13 @@ class TestPhoneNumberMasking:
             ):
                 await scraper._trigger_two_factor_auth(phone)
 
-        with caplog.at_level(logging.WARNING, logger=onezero.__name__):
+        with caplog.at_level(logging.DEBUG, logger=onezero.__name__):
             with pytest.raises(OtpProviderBlockedError):
                 asyncio.run(run())
 
-        assert phone not in caplog.text
-        assert "4567" in caplog.text
-
-    def test_mask_phone_keeps_only_the_last_four_digits(self):
-        """The masking helper never emits more than the trailing 4 digits."""
-        assert onezero._mask_phone("+15551234567") == "***4567"
-        assert "1234" not in onezero._mask_phone("+15551234567")
-
-    def test_mask_phone_handles_short_and_missing_values(self):
-        """Short or missing numbers mask entirely rather than leaking."""
-        assert onezero._mask_phone("123") == "***"
-        assert onezero._mask_phone(None) == "***"
+        assert "Sending OTP" in caplog.text
+        assert "SMS provider blocked" in caplog.text
+        assert "4567" not in caplog.text
 
 
 def _movement(**overrides) -> dict:
@@ -554,6 +650,72 @@ class TestMovementDateBasis:
         ]
 
 
+class TestBalanceFromLatestMovement:
+    """The balance is the running balance of the bank's latest movement.
+
+    Movements arrive newest first and several can share a timestamp. A stable
+    ascending sort kept such a tie newest first, so the "last" movement was
+    the oldest of the tie and the account showed a balance from mid-day.
+    """
+
+    def _fetch(self, pages: list[list[dict]]):
+        """Run _fetch_portfolio_movements over canned pages, newest page first."""
+        scraper = _make_scraper()
+        scraper._access_token = "token"
+        scraper.client = None
+        portfolio = {
+            "portfolioId": "p1",
+            "portfolioNum": "12345",
+            "accounts": [{"accountId": "a1"}],
+        }
+        responses = [
+            {
+                "movements": {
+                    "movements": page,
+                    "pagination": {
+                        "cursor": f"c{i}",
+                        "hasMore": i < len(pages) - 1,
+                    },
+                }
+            }
+            for i, page in enumerate(pages)
+        ]
+
+        async def run():
+            with patch.object(
+                onezero, "fetch_graphql", new=AsyncMock(side_effect=responses)
+            ):
+                return await scraper._fetch_portfolio_movements(
+                    portfolio, date(2024, 3, 1)
+                )
+
+        return asyncio.run(run())
+
+    def test_tied_timestamps_take_the_bank_s_newest_movement(self):
+        """Three movements at one timestamp: the first one listed is the latest."""
+        ts = "2024-03-14T00:00:00Z"
+        result = self._fetch([[
+            _movement(movementId="c", movementTimestamp=ts, runningBalance="5000"),
+            _movement(movementId="b", movementTimestamp=ts, runningBalance="4000"),
+            _movement(movementId="a", movementTimestamp=ts, runningBalance="3000"),
+        ]])
+        assert result.balance == 5000.0
+        assert [t.identifier for t in result.transactions] == ["a", "b", "c"]
+
+    def test_a_tie_split_across_pages_keeps_the_bank_s_order(self):
+        """A tie straddling two pages still resolves to the newest movement."""
+        ts = "2024-03-14T00:00:00Z"
+        result = self._fetch([
+            [
+                _movement(movementId="c", movementTimestamp=ts, runningBalance="300"),
+                _movement(movementId="b", movementTimestamp=ts, runningBalance="200"),
+            ],
+            [_movement(movementId="a", movementTimestamp=ts, runningBalance="100")],
+        ])
+        assert result.balance == 300.0
+        assert [t.identifier for t in result.transactions] == ["a", "b", "c"]
+
+
 class TestMutualTls:
     """initialize() presents the vendored Cloudflare client certificate.
 
@@ -581,16 +743,6 @@ class TestMutualTls:
         finally:
             asyncio.run(scraper.terminate(True))
 
-    def test_ssl_context_loads_the_real_cert_pair(self):
-        """The bundled cert + key load into an SSL context without error.
-
-        A near-end-to-end check: ``load_cert_chain`` parses and cross-checks
-        the cert against its private key, so this fails loudly if the vendored
-        pair is corrupt or mismatched.
-        """
-        context = onezero._build_mtls_ssl_context()
-        assert isinstance(context, ssl.SSLContext)
-
     def test_initialize_raises_when_cert_missing(self):
         """A missing bundled cert raises the actionable OneZeroMtlsError."""
         scraper = self._scraper()
@@ -599,22 +751,25 @@ class TestMutualTls:
                 asyncio.run(scraper.initialize())
 
     def test_initialize_presents_a_client_certificate(self):
-        """initialize() passes an mTLS-configured SSL context to httpx.
+        """initialize() sends through a browser-fingerprint transport with the cert.
 
-        Guards the wiring: the client must be built with ``verify=<context>``
-        carrying the client cert, not a bare default context.
+        Guards the wiring: Cloudflare rejects both a missing client cert and a
+        non-browser TLS fingerprint, so the transport must carry both, plus
+        the app User-Agent.
         """
         scraper = self._scraper()
-        sentinel = onezero._build_mtls_ssl_context()
         with patch(
-            "scraper.providers.banks.onezero._build_mtls_ssl_context",
-            return_value=sentinel,
-        ), patch(
+            "scraper.providers.banks.onezero.CurlCffiTransport"
+        ) as mock_transport, patch(
             "scraper.providers.banks.onezero.httpx.AsyncClient"
         ) as mock_client:
             asyncio.run(scraper.initialize())
+        _, transport_kwargs = mock_transport.call_args
+        assert transport_kwargs["impersonate"] == onezero.TLS_IMPERSONATE_PROFILE
+        assert transport_kwargs["cert"] == (onezero.MTLS_CERT_PATH, onezero.MTLS_KEY_PATH)
         _, kwargs = mock_client.call_args
-        assert kwargs["verify"] is sentinel
+        assert kwargs["transport"] is mock_transport.return_value
+        assert kwargs["headers"]["User-Agent"] == onezero.APP_USER_AGENT
 
 
 class TestLegacyLocalPhoneNumber:

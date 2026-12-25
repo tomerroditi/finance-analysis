@@ -305,56 +305,43 @@ class TestSplitRequestValidation:
 
 
 class TestUnknownSourceHandling:
-    """Tests that an unrecognised ``source`` yields 400, never 500."""
+    """Tests that an unrecognised ``source`` yields 400, never 500 or 403."""
 
-    def test_update_transaction_unknown_source(self, test_client):
-        """PUT /api/transactions/{id} with an unknown source returns 400."""
-        response = test_client.put(
-            "/api/transactions/1",
-            json={"category": "Food", "source": "not_a_table"},
-        )
+    @pytest.mark.parametrize(
+        "http_method, url, body",
+        [
+            (
+                "PUT",
+                "/api/transactions/1",
+                {"category": "Food", "source": "not_a_table"},
+            ),
+            (
+                "POST",
+                "/api/transactions/1/split",
+                {
+                    "source": "not_a_table",
+                    "splits": [
+                        {"amount": -25.0, "category": "Food", "tag": "Groceries"}
+                    ],
+                },
+            ),
+            ("DELETE", "/api/transactions/1/split?source=not_a_table", None),
+            ("DELETE", "/api/transactions/1?source=not_a_table", None),
+        ],
+        ids=["update", "split", "revert-split", "delete"],
+    )
+    def test_unknown_source_is_a_named_400(self, test_client, http_method, url, body):
+        """Every write names the table it does not know."""
+        response = test_client.request(http_method, url, json=body)
         assert response.status_code == 400
         assert "not_a_table" in response.json()["detail"]
-
-    def test_split_transaction_unknown_source(self, test_client):
-        """POST /api/transactions/{id}/split with an unknown source returns 400."""
-        response = test_client.post(
-            "/api/transactions/1/split",
-            json={
-                "source": "not_a_table",
-                "splits": [
-                    {"amount": -25.0, "category": "Food", "tag": "Groceries"},
-                ],
-            },
-        )
-        assert response.status_code == 400
-        assert "not_a_table" in response.json()["detail"]
-
-    def test_revert_split_unknown_source(self, test_client):
-        """DELETE /api/transactions/{id}/split with an unknown source returns 400."""
-        response = test_client.delete(
-            "/api/transactions/1/split?source=not_a_table"
-        )
-        assert response.status_code == 400
-        assert "not_a_table" in response.json()["detail"]
-
-
-class TestDeleteUnknownSource:
-    """An unknown source is a bad request, not a permission failure."""
-
-    def test_delete_with_unknown_source_returns_400(self, test_client):
-        """DELETE with a nonexistent source table returns 400, not 403."""
-        response = test_client.delete(
-            "/api/transactions/1", params={"source": "not_a_table"}
-        )
-        assert response.status_code == 400
 
 
 class TestNonIntegerUniqueId:
-    """A ``unique_id`` path segment that is not an integer keeps its status codes.
+    """A ``unique_id`` path segment that is not an integer is always a 400.
 
-    These routes take ``unique_id`` as a string, so the parse happens in the
-    service; the answer (and its message) must not change with that move.
+    These routes take ``unique_id`` as a string; ``TxRef.parse`` turns it into
+    an int in the service, and fails the same way whichever route asked.
     """
 
     def test_update_with_non_integer_id_returns_400(self, test_client):
@@ -364,15 +351,15 @@ class TestNonIntegerUniqueId:
             json={"category": "Food", "source": "cash_transactions"},
         )
         assert response.status_code == 400
-        assert "invalid literal for int()" in response.json()["detail"]
+        assert "Invalid transaction id" in response.json()["detail"]
 
-    def test_delete_with_non_integer_id_returns_404(self, test_client):
-        """DELETE /api/transactions/{id} with a non-numeric id is a 404."""
+    def test_delete_with_non_integer_id_returns_400(self, test_client):
+        """DELETE /api/transactions/{id} with a non-numeric id is a 400, like update."""
         response = test_client.delete(
             "/api/transactions/abc", params={"source": "cash_transactions"}
         )
-        assert response.status_code == 404
-        assert "invalid literal for int()" in response.json()["detail"]
+        assert response.status_code == 400
+        assert "Invalid transaction id" in response.json()["detail"]
 
     def test_legacy_tag_with_non_integer_id_returns_400(self, test_client):
         """PUT /api/transactions/{id}/tag with a non-numeric id is a 400."""
@@ -381,7 +368,7 @@ class TestNonIntegerUniqueId:
             params={"category": "Food", "tag": "Groceries", "service": "banks"},
         )
         assert response.status_code == 400
-        assert "invalid literal for int()" in response.json()["detail"]
+        assert "Invalid transaction id" in response.json()["detail"]
 
     def test_unknown_source_wins_over_non_integer_id(self, test_client):
         """An unknown source is reported before the id is parsed."""

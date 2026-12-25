@@ -1,5 +1,5 @@
-import { test, expect, type Page, type Locator } from "@playwright/test";
-import { enableDemoMode, navigateTo } from "./helpers";
+import { test, expect, type Page } from "@playwright/test";
+import { enableDemoMode, openIncomeExpensesCard } from "./helpers";
 
 /**
  * The Income & Expenses breakdown on a touch device.
@@ -24,20 +24,17 @@ test.describe("Income & Expenses on touch", () => {
     await enableDemoMode(page);
   });
 
-  async function openCard(page: Page): Promise<Locator> {
-    await navigateTo(page, "/");
-    const card = page.locator('[data-card-id="income_expenses"]');
-    await expect(card).toBeVisible({ timeout: 45_000 });
-    await card.scrollIntoViewIfNeeded();
-    await expect(
-      card.getByRole("heading", { name: "Income & Expenses" }),
-    ).toBeVisible({ timeout: 45_000 });
-    return card;
+  /**
+   * Tap the backdrop's corner: its centre is wherever the readout happens to
+   * be pinned when the card sits mid-screen, and the readout swallows the tap.
+   */
+  async function tapOffReadout(page: Page): Promise<void> {
+    await page.getByTestId("composition-tooltip-backdrop").tap({ position: { x: 8, y: 8 } });
   }
 
   test("a tap reads a slice; only the readout's button filters", async ({ page }) => {
-    const card = await openCard(page);
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    const card = await openIncomeExpensesCard(page);
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
 
     const segments = card
       .getByTestId("composition-row")
@@ -56,7 +53,7 @@ test.describe("Income & Expenses on touch", () => {
     await expect(card.getByTestId("series-focus-row")).toHaveCount(0);
 
     // --- Tapping off it dismisses it, still without filtering ---
-    await page.getByTestId("composition-tooltip-backdrop").tap();
+    await tapOffReadout(page);
     await expect(tooltip).toHaveCount(0);
     await expect(card.getByTestId("series-focus-row")).toHaveCount(0);
 
@@ -82,8 +79,8 @@ test.describe("Income & Expenses on touch", () => {
         json: [{ month: "2026-08", categories: { Loan: 5823, Food: 946, Shopping: -1000 } }],
       }),
     );
-    const card = await openCard(page);
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    const card = await openIncomeExpensesCard(page);
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
 
     const credit = card.getByTestId("composition-credit");
     await expect(credit).toBeVisible({ timeout: 45_000 });
@@ -95,16 +92,16 @@ test.describe("Income & Expenses on touch", () => {
     await expect(tooltip.getByTestId("composition-tooltip-line")).toHaveText([/^Shopping: \u2066?-1,000/]);
     await expect(page.getByTestId("composition-tooltip-filter")).toHaveCount(0);
 
-    await page.getByTestId("composition-tooltip-backdrop").tap();
+    await tapOffReadout(page);
     await expect(tooltip).toBeHidden();
   });
 
   test("the all-time donut leads with its legend and filters from a row", async ({
     page,
   }) => {
-    const card = await openCard(page);
+    const card = await openIncomeExpensesCard(page);
     await card.getByTestId("scope-toggle").getByRole("button", { name: "All time" }).tap();
-    await card.getByRole("button", { name: "Income Breakdown" }).tap();
+    await card.getByRole("button", { name: "Income breakdown" }).tap();
 
     await expect(card.getByTestId("donut-chart")).toBeVisible({ timeout: 45_000 });
 

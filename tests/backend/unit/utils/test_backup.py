@@ -25,6 +25,7 @@ import pytest
 
 from backend.config import AppConfig
 from backend.errors import BadRequestException, EntityNotFoundException
+from backend.services import credentials_service, tagging_service
 from backend.utils.backup import (
     _upgrade_restored_db,
     backup_db,
@@ -32,6 +33,7 @@ from backend.utils.backup import (
     list_backups,
     restore_backup,
 )
+from backend.utils.db_path_cache import cache_key
 
 
 def _make_sqlite_file(path: Path) -> None:
@@ -107,11 +109,6 @@ class TestRestoreBackupSuccess:
         finally:
             conn.close()
         assert rows == [("from backup",)]
-
-
-# ---------------------------------------------------------------------------
-# backup_db / list_backups / restore validation / post-restore migration
-# ---------------------------------------------------------------------------
 
 
 def _install_live_db(tmp_path: Path) -> Path:
@@ -208,11 +205,31 @@ class TestBackupDb:
         assert len(list(backup_dir.glob("data_*.db"))) == 4
 
     def test_copy_failure_returns_none_and_leaves_no_partial_file(self, tmp_path):
-        """A failing SQLite copy is logged and reported as None."""
+        """A failing SQLite copy is reported as None and leaves nothing behind."""
         _install_live_db(tmp_path)
 
         with patch("backend.utils.backup.sqlite3.connect", side_effect=sqlite3.OperationalError("locked")):
             assert backup_db() is None
+
+        assert list(get_backup_dir().iterdir()) == []
+
+    def test_copy_failure_costs_no_good_backup(self, tmp_path):
+        """A failed backup is not listed and prunes nothing.
+
+        It used to leave an empty file under a backup's name, which counted
+        as the newest one and pushed the oldest good backup out.
+        """
+        _install_live_db(tmp_path)
+        backup_dir = get_backup_dir()
+        backup_dir.mkdir(parents=True)
+        good = [f"data_2020010{i}_000000.db" for i in (1, 2)]
+        for name in good:
+            _make_sqlite_file(backup_dir / name)
+
+        with patch("backend.utils.backup.sqlite3.connect", side_effect=sqlite3.OperationalError("locked")):
+            assert backup_db(max_backups=2) is None
+
+        assert sorted(b["filename"] for b in list_backups()) == good
 
     def test_chmod_failure_is_tolerated(self, tmp_path):
         """A platform that refuses chmod still gets its backup."""
@@ -290,6 +307,65 @@ class TestRestoreBackupValidation:
 
         assert db_path.read_bytes() == before
 
+    def test_rejects_an_empty_file(self, tmp_path):
+        """A zero-byte file opens as a database, but restoring it wipes the live one."""
+        db_path = _install_live_db(tmp_path)
+        before = db_path.read_bytes()
+        backup_dir = get_backup_dir()
+        backup_dir.mkdir(parents=True)
+        (backup_dir / "data_20260101_000000.db").write_bytes(b"")
+
+        with pytest.raises(BadRequestException, match="is empty"):
+            restore_backup("data_20260101_000000.db")
+
+        assert db_path.read_bytes() == before
+
+    def test_nothing_is_restored_without_a_safety_backup(self, tmp_path):
+        """The live database is not overwritten when it could not be saved first."""
+        db_path = _install_live_db(tmp_path)
+        before = db_path.read_bytes()
+        backup_dir = get_backup_dir()
+        backup_dir.mkdir(parents=True)
+        _make_sqlite_file(backup_dir / "data_20260101_000000.db")
+
+        with (
+            patch("backend.utils.backup.backup_db", return_value=None),
+            patch("backend.database.reset_engines") as reset,
+            pytest.raises(BadRequestException, match="nothing was restored"),
+        ):
+            restore_backup("data_20260101_000000.db")
+
+        reset.assert_not_called()
+        assert db_path.read_bytes() == before
+
+    def test_restores_from_a_path_with_url_characters(self, tmp_path):
+        """A user directory named with ``#``, ``%`` or a space is opened as named."""
+        base = tmp_path / "100% mine #1"
+        db_path = _install_live_db(base)
+        backup_dir = get_backup_dir()
+        backup_dir.mkdir(parents=True)
+        backup_file = backup_dir / "data_20260101_000000.db"
+        _make_sqlite_file(backup_file)
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.execute("DELETE FROM marker")
+            conn.commit()
+        finally:
+            conn.close()
+
+        with (
+            patch("backend.database.reset_engines"),
+            patch("backend.utils.backup._upgrade_restored_db"),
+        ):
+            restore_backup(backup_file.name)
+
+        conn = sqlite3.connect(str(db_path))
+        try:
+            rows = conn.execute("SELECT note FROM marker").fetchall()
+        finally:
+            conn.close()
+        assert rows == [("from backup",)]
+
     def test_rejects_a_directory_entry_that_is_not_a_regular_file(self, tmp_path):
         """A directory named like a backup is treated as missing."""
         AppConfig()._base_user_dir = str(tmp_path)
@@ -324,9 +400,52 @@ class TestRestoreBackupValidation:
         ):
             restore_backup("data_20260101_000000.db")
 
-        reset.assert_called_once()
+        assert reset.call_count == 2
         upgrade.assert_called_once()
         assert len(list(backup_dir.glob("data_*.db"))) == 2
+
+
+class TestRestoreBackupForgetsCaches:
+    """A restore must not leave categories or credentials read from the old file."""
+
+    def _restore(self, tmp_path: Path, during_copy=None) -> None:
+        """Restore a backup over a live DB, running ``during_copy`` mid-restore."""
+        _install_live_db(tmp_path)
+        backup_dir = get_backup_dir()
+        backup_dir.mkdir(parents=True)
+        _make_sqlite_file(backup_dir / "data_20260101_000000.db")
+        with patch(
+            "backend.utils.backup._upgrade_restored_db", side_effect=during_copy
+        ):
+            restore_backup("data_20260101_000000.db")
+
+    def test_cached_categories_and_credentials_are_dropped(self, tmp_path):
+        """Entries cached from the pre-restore file are gone once it is replaced."""
+        self._restore(tmp_path)
+        key = cache_key()
+        tagging_service._categories_cache[key] = {"Stale": []}
+        credentials_service._credentials_cache[key] = {"banks": {"stale": {}}}
+
+        self._restore_again(tmp_path)
+
+        assert key not in tagging_service._categories_cache
+        assert key not in credentials_service._credentials_cache
+
+    def test_entries_cached_while_the_copy_runs_are_dropped(self, tmp_path):
+        """A request that re-reads the old file mid-restore cannot keep its copy."""
+
+        def reread_old_file() -> None:
+            """Stand in for a request served between engine disposal and the end."""
+            tagging_service._categories_cache[cache_key()] = {"Stale": []}
+
+        self._restore(tmp_path, during_copy=reread_old_file)
+
+        assert cache_key() not in tagging_service._categories_cache
+
+    def _restore_again(self, tmp_path: Path) -> None:
+        """Restore the same backup once more over the now-live database."""
+        with patch("backend.utils.backup._upgrade_restored_db"):
+            restore_backup("data_20260101_000000.db")
 
 
 class TestUpgradeRestoredDb:

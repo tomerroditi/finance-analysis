@@ -1,22 +1,14 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { createListeners } from "../utils/listeners";
 
 const ENABLED_KEY = "fa.budgetAlerts.enabled";
 const THRESHOLD_KEY = "fa.budgetAlerts.threshold";
 const DEFAULT_THRESHOLD = 0.8;
 
-// Module-level pub-sub so the Settings popup, sidebar bell, popup, and the
+// Module-level pub-sub so the Settings page, sidebar bell, alerts popup, and the
 // in-page banner all reflect changes immediately (same pattern as
 // useBudgetAlertDismissals).
-const listeners = new Set<() => void>();
-function emit() {
-  listeners.forEach((l) => l());
-}
-function subscribe(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
-  };
-}
+const { subscribe, notify } = createListeners();
 
 function readEnabled(): boolean {
   try {
@@ -60,7 +52,7 @@ export function useBudgetAlertSettings() {
     } catch {
       // ignore (private mode / quota)
     }
-    emit();
+    notify();
   }, []);
 
   const setThreshold = useCallback((value: number) => {
@@ -70,7 +62,7 @@ export function useBudgetAlertSettings() {
     } catch {
       // ignore
     }
-    emit();
+    notify();
   }, []);
 
   return { enabled, threshold, setEnabled, setThreshold };

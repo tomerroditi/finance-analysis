@@ -51,7 +51,7 @@ class TestAddCardBillingDate:
         cfg = Config()
         cfg.set_main_option("script_location", ALEMBIC_DIR)
         cfg.set_main_option("sqlalchemy.url", url)
-        command.stamp(cfg, "b7d9f1a3c5e2")
+        command.stamp(cfg, "6c8e0a2b4d73")
         command.upgrade(cfg, "9d3f5b7a1c42")
         command.upgrade(cfg, "9d3f5b7a1c42")
         try:

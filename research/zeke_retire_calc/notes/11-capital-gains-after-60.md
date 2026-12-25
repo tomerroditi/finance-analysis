@@ -1,5 +1,9 @@
 # Capital gains after 60 — there is no exemption
 
+> **SUPERSEDED — see notes/19.** This was the reference's rule until December
+> 2026. The brackets-capped-at-25% idea survives, but it is now applied to the
+> whole calendar year in January, not to each sale.
+
 ## The claim this corrects
 
 notes/03 concluded that "from the month after the 60th birthday, portfolio

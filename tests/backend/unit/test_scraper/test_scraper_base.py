@@ -4,12 +4,13 @@
 
 import pytest
 
-from scraper.base.base_scraper import BaseScraper, ScraperOptions
+from scraper.base.base_scraper import OTP_CANCEL_SENTINEL, BaseScraper, ScraperOptions
 from scraper.models.result import LoginResult, ScrapingResult
 from scraper.models.account import AccountResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
 
 from backend.scraper import ScraperAdapter, is_2fa_required
+from backend.services.scrape_ingestion import ScrapeIngestion
 
 
 class _StubScraper(BaseScraper):
@@ -58,21 +59,9 @@ class TestIs2FARequired:
 class TestScraperAdapterAttributes:
     """Tests for ScraperAdapter initialization and attributes."""
 
-    def test_adapter_init(self):
-        """Verify adapter initializes with correct attributes."""
-        adapter = ScraperAdapter(
-            "banks", "hapoalim", DUMMY_ACCOUNT,
-            DUMMY_CREDENTIALS, DUMMY_START_DATE, DUMMY_PROCESS_ID,
-        )
-        assert adapter.service_name == "banks"
-        assert adapter.provider_name == "hapoalim"
-        assert adapter.account_name == DUMMY_ACCOUNT
-        assert adapter.credentials == DUMMY_CREDENTIALS
-        assert adapter.process_id == DUMMY_PROCESS_ID
-
     def test_cancel_constant(self):
-        """Verify the CANCEL constant is set to 'cancel'."""
-        assert ScraperAdapter.CANCEL == "cancel"
+        """The adapter cancels with the same code the scrapers look for."""
+        assert ScraperAdapter.CANCEL == OTP_CANCEL_SENTINEL
 
     def test_set_otp_code_signals_event(self):
         """Verify set_otp_code stores the code and signals the event."""
@@ -85,30 +74,20 @@ class TestScraperAdapterAttributes:
         assert adapter._otp_code == "123456"
         assert adapter._otp_event.is_set()
 
-    def test_set_otp_cancel(self):
-        """Verify setting cancel code works correctly."""
-        adapter = ScraperAdapter(
-            "banks", "onezero", DUMMY_ACCOUNT,
-            DUMMY_CREDENTIALS, DUMMY_START_DATE, DUMMY_PROCESS_ID,
-        )
-        adapter.set_otp_code("cancel")
-        assert adapter._otp_code == ScraperAdapter.CANCEL
-
 
 class TestScraperAdapterDataConversion:
-    """Tests for ScraperAdapter result-to-DataFrame conversion."""
+    """Tests for ScrapeIngestion result-to-DataFrame conversion."""
 
-    def test_result_to_dataframe_empty(self):
+    def test_to_frame_empty(self):
         """Verify empty result produces empty DataFrame."""
-        adapter = ScraperAdapter(
-            "banks", "hapoalim", DUMMY_ACCOUNT,
-            DUMMY_CREDENTIALS, DUMMY_START_DATE, DUMMY_PROCESS_ID,
+        ingestion = ScrapeIngestion(
+            "banks", "hapoalim", DUMMY_ACCOUNT, DUMMY_START_DATE, "test"
         )
         result = ScrapingResult(success=True, accounts=[])
-        df = adapter._result_to_dataframe(result, "banks")
+        df = ingestion.to_frame(result)
         assert df.empty
 
-    def test_result_to_dataframe_with_transactions(self):
+    def test_to_frame_with_transactions(self):
         """Verify transactions are correctly mapped to DataFrame columns."""
         txn = Transaction(
             type=TransactionType.NORMAL,
@@ -128,11 +107,10 @@ class TestScraperAdapterDataConversion:
         )
         result = ScrapingResult(success=True, accounts=[account])
 
-        adapter = ScraperAdapter(
-            "banks", "hapoalim", DUMMY_ACCOUNT,
-            DUMMY_CREDENTIALS, DUMMY_START_DATE, DUMMY_PROCESS_ID,
+        ingestion = ScrapeIngestion(
+            "banks", "hapoalim", DUMMY_ACCOUNT, DUMMY_START_DATE, "test"
         )
-        df = adapter._result_to_dataframe(result, "banks")
+        df = ingestion.to_frame(result)
 
         assert len(df) == 1
         row = df.iloc[0]

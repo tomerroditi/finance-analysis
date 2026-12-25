@@ -136,6 +136,34 @@ class TestCleanupRun:
         ) in called_pairs
         assert ("finance-analysis-app", "field-encryption-key") in called_pairs
 
+    def test_demo_mode_accounts_are_deleted_too(
+        self, tmp_path: Path, fake_keyring: MagicMock
+    ) -> None:
+        """Accounts only the demo databases know leave no password behind, and
+        one that real and demo mode share is attempted once per namespace.
+        """
+        shared = ("banks", "hapoalim", "primary")
+        demo_env = tmp_path / "demo_env"
+        _seed_credentials_db(tmp_path / "data.db", [shared])
+        _seed_credentials_db(
+            demo_env / "demo_data.db", [shared, ("credit_cards", "max", "Family Card")]
+        )
+        _seed_credentials_db(
+            demo_env / "sessions" / "visitor" / "demo_data.db",
+            [("banks", "leumi", "Visitor")],
+        )
+
+        report = cleanup.run(wipe_data=True, user_dir=tmp_path)
+
+        deleted = fake_keyring._deleted  # type: ignore[attr-defined]
+        demo = "finance-analysis-app-demo"
+        assert (demo, "credit_cards_max_Family Card_password") in deleted
+        assert (demo, "banks_leumi_Visitor_password") in deleted
+        assert deleted.count((demo, "banks_hapoalim_primary_password")) == 1
+        # 3 accounts × 4 fields × 2 namespaces, plus the two encryption keys.
+        assert report.keyring_entries_attempted == 26
+        assert not tmp_path.exists()
+
     def test_dry_run_makes_no_destructive_calls(
         self, tmp_path: Path, fake_keyring: MagicMock
     ) -> None:

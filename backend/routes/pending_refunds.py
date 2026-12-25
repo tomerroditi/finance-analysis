@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from backend.dependencies import get_database
 from backend.routes.schemas import ApiRequestModel
 from backend.services.pending_refunds_service import PendingRefundsService
+from backend.services.refund_tag_alignment import RefundTagAlignmentService
 
 router = APIRouter(tags=["pending-refunds"])
 
@@ -32,6 +33,8 @@ class LinkRefundRequest(ApiRequestModel):
     refund_transaction_id: int
     refund_source: str
     amount: float
+    retag: bool = False
+    refund_split_id: int | None = None
 
 
 class UpdatePendingRefundRequest(ApiRequestModel):
@@ -40,12 +43,12 @@ class UpdatePendingRefundRequest(ApiRequestModel):
     notes: str | None = None
 
 
-class SourceNoteRequest(ApiRequestModel):
-    """Request to set or clear the note on a refund source transaction."""
+class LeftoverDismissalRequest(ApiRequestModel):
+    """Request to dismiss, or offer again, a refund source's unlinked remainder."""
 
     refund_source: str
     refund_transaction_id: int
-    note: str | None = None
+    dismissed: bool
 
 
 @router.post("/")
@@ -119,18 +122,30 @@ def get_refund_sources(
     return service.get_refund_sources()
 
 
-@router.put("/refund-sources/note")
-def set_refund_source_note(
-    request: SourceNoteRequest,
+@router.put("/refund-sources/dismissed")
+def set_refund_source_leftover_dismissed(
+    request: LeftoverDismissalRequest,
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
-    """Set or clear the user note on a refund source transaction."""
+    """Dismiss, or offer again, the unlinked remainder of a refund source."""
     service = PendingRefundsService(db)
-    return service.set_source_note(
+    return service.set_leftover_dismissed(
         refund_source=request.refund_source,
         refund_transaction_id=request.refund_transaction_id,
-        note=request.note,
+        dismissed=request.dismissed,
     )
+
+
+@router.get("/tag-mismatches")
+def get_tag_mismatches(db: Session = Depends(get_database)) -> list[dict[str, Any]]:
+    """List linked refunds tagged differently from the purchase they pay back."""
+    return RefundTagAlignmentService(db).get_mismatches()
+
+
+@router.post("/tag-mismatches/fix")
+def fix_tag_mismatches(db: Session = Depends(get_database)) -> dict[str, int]:
+    """Move every mismatched linked refund under its purchase's tag."""
+    return {"fixed": RefundTagAlignmentService(db).fix_mismatches()}
 
 
 @router.patch("/{pending_id}")
@@ -178,6 +193,8 @@ def link_refund(
         refund_transaction_id=request.refund_transaction_id,
         refund_source=request.refund_source,
         amount=request.amount,
+        retag=request.retag,
+        refund_split_id=request.refund_split_id,
     )
 
 

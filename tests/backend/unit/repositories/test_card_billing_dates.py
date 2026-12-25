@@ -7,7 +7,7 @@ import pandas as pd
 
 from backend.models.transaction import CreditCardTransaction
 from backend.repositories.transactions import TransactionsRepository
-from backend.scraper.adapter import ScraperAdapter
+from backend.services.scrape_ingestion import ScrapeIngestion
 
 
 def _scraped(rows: list[dict]) -> pd.DataFrame:
@@ -79,47 +79,33 @@ class TestScrapedCardRowsKeepTheirBillingDate:
         assert row.billing_date == "2026-09-02"
 
 
-class TestAdapterReadsTheBillingDate:
-    """The adapter carries the card's processed date into the billing date."""
+def _frame(service: str, provider: str) -> pd.DataFrame:
+    """The rows one scraped transaction becomes, for a given service."""
+    txn = SimpleNamespace(
+        date="2026-08-20",
+        processed_date="2026-09-02T00:00:00",
+        charged_amount=-100.0,
+        description="shop",
+        identifier="abc",
+        type=SimpleNamespace(value="normal"),
+        status=SimpleNamespace(value="completed"),
+    )
+    result = SimpleNamespace(
+        accounts=[SimpleNamespace(account_number="1234", transactions=[txn])]
+    )
+    ingestion = ScrapeIngestion(service, provider, "Main", date(2026, 8, 1), "test")
+    return ingestion.to_frame(result)
+
+
+class TestScrapeReadsTheBillingDate:
+    """A scrape carries the card's processed date into the billing date."""
 
     def test_card_rows_carry_the_processed_date(self):
         """The date part of the provider's processed date is kept."""
-        adapter = ScraperAdapter(
-            "credit_cards", "isracard", "Card", {}, date(2026, 8, 1), 1
-        )
-        txn = SimpleNamespace(
-            date="2026-08-20",
-            processed_date="2026-09-02T00:00:00",
-            charged_amount=-100.0,
-            description="shop",
-            identifier="abc",
-            type=SimpleNamespace(value="normal"),
-            status=SimpleNamespace(value="completed"),
-        )
-        result = SimpleNamespace(
-            accounts=[SimpleNamespace(account_number="1234", transactions=[txn])]
-        )
-
-        df = adapter._result_to_dataframe(result, "credit_cards")
-
-        assert df["billing_date"].tolist() == ["2026-09-02"]
+        assert _frame("credit_cards", "isracard")["billing_date"].tolist() == [
+            "2026-09-02"
+        ]
 
     def test_bank_rows_have_none(self):
         """Banks report no billing date."""
-        adapter = ScraperAdapter("banks", "hapoalim", "Main", {}, date(2026, 8, 1), 1)
-        txn = SimpleNamespace(
-            date="2026-08-20",
-            processed_date="2026-08-20",
-            charged_amount=-100.0,
-            description="shop",
-            identifier="abc",
-            type=SimpleNamespace(value="normal"),
-            status=SimpleNamespace(value="completed"),
-        )
-        result = SimpleNamespace(
-            accounts=[SimpleNamespace(account_number="1234", transactions=[txn])]
-        )
-
-        df = adapter._result_to_dataframe(result, "banks")
-
-        assert "billing_date" not in df.columns
+        assert "billing_date" not in _frame("banks", "hapoalim").columns

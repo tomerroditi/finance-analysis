@@ -133,6 +133,7 @@ class TestPendingRefundsRoutes:
                 "refund_transaction_id": refund_tx["unique_id"],
                 "refund_source": refund_tx["source"],
                 "amount": min(abs(tx["amount"]), refund_tx["amount"]),
+                "retag": True,
             },
         )
         assert response.status_code == 200
@@ -262,6 +263,7 @@ class TestRefundSourcesRoute:
                 "refund_transaction_id": refund_tx["unique_id"],
                 "refund_source": refund_tx["source"],
                 "amount": link_amount,
+                "retag": True,
             },
         )
         assert link_resp.status_code == 200
@@ -277,6 +279,72 @@ class TestRefundSourcesRoute:
         assert src["available"] == refund_tx["amount"] - link_amount
         assert len(src["allocations"]) == 1
         assert src["allocations"][0]["pending_refund_id"] == pending_id
+
+
+class TestLeftoverDismissalRoute:
+    """Tests for PUT /pending-refunds/refund-sources/dismissed."""
+
+    def test_dismiss_and_restore(self, test_client):
+        """The route records the verdict on the canonical source and undoes it."""
+        resp = test_client.put("/api/pending-refunds/refund-sources/dismissed", json={
+            "refund_source": "banks",
+            "refund_transaction_id": 7,
+            "dismissed": True,
+        })
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "refund_source": "bank_transactions",
+            "refund_transaction_id": 7,
+            "leftover_dismissed": True,
+        }
+
+        resp = test_client.put("/api/pending-refunds/refund-sources/dismissed", json={
+            "refund_source": "bank_transactions",
+            "refund_transaction_id": 7,
+            "dismissed": False,
+        })
+        assert resp.status_code == 200
+        assert resp.json()["leftover_dismissed"] is False
+
+    def test_unknown_source_is_a_400(self, test_client):
+        """A source naming no transaction table is refused, not stored."""
+        resp = test_client.put("/api/pending-refunds/refund-sources/dismissed", json={
+            "refund_source": "nowhere",
+            "refund_transaction_id": 7,
+            "dismissed": True,
+        })
+        assert resp.status_code == 400
+
+    def test_dismissed_remainder_shows_on_refund_sources(
+        self, test_client, seed_base_transactions
+    ):
+        """GET /refund-sources reports the verdict beside the source's amounts."""
+        pending_id = _mark_bank_expense(test_client, expected_amount=10.0).json()["id"]
+        bank_txns = test_client.get("/api/transactions/?service=banks").json()
+        refund_tx = next(t for t in bank_txns if t["amount"] > 10)
+        link = test_client.post(
+            f"/api/pending-refunds/{pending_id}/link",
+            json={
+                "refund_transaction_id": refund_tx["unique_id"],
+                "refund_source": refund_tx["source"],
+                "amount": 10.0,
+                "retag": True,
+            },
+        )
+        assert link.status_code == 200
+        assert test_client.get("/api/pending-refunds/refund-sources").json()[0][
+            "leftover_dismissed"
+        ] is False
+
+        test_client.put("/api/pending-refunds/refund-sources/dismissed", json={
+            "refund_source": refund_tx["source"],
+            "refund_transaction_id": refund_tx["unique_id"],
+            "dismissed": True,
+        })
+
+        source = test_client.get("/api/pending-refunds/refund-sources").json()[0]
+        assert source["leftover_dismissed"] is True
+        assert source["available"] == refund_tx["amount"] - 10.0
 
 
 class TestRefundNotesRoutes:
@@ -300,22 +368,65 @@ class TestRefundNotesRoutes:
         resp = test_client.patch("/api/pending-refunds/9999", json={"notes": "x"})
         assert resp.status_code == 404
 
-    def test_put_source_note(self, test_client):
-        """PUT /pending-refunds/refund-sources/note upserts and clears."""
-        resp = test_client.put("/api/pending-refunds/refund-sources/note", json={
-            "refund_source": "banks",
-            "refund_transaction_id": 7,
-            "note": "Payout for the stolen card claim",
-        })
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["note"] == "Payout for the stolen card claim"
-        assert data["refund_source"] == "bank_transactions"
 
-        resp = test_client.put("/api/pending-refunds/refund-sources/note", json={
-            "refund_source": "bank_transactions",
-            "refund_transaction_id": 7,
-            "note": "",
-        })
-        assert resp.status_code == 200
-        assert resp.json()["note"] is None
+class TestTagMismatchRoutes:
+    """Links whose refund sits under another tag than the purchase."""
+
+    def test_mismatch_is_listed_then_fixed(
+        self, test_client, seed_base_transactions, links_predating_tag_alignment, monkeypatch
+    ):
+        """GET lists a link made before alignment; POST /fix moves it and empties the list."""
+        create = _mark_bank_expense(test_client)
+        pending_id = create.json()["id"]
+        expense = test_client.get(f"/api/pending-refunds/{pending_id}").json()
+        txns = test_client.get("/api/transactions/?service=banks").json()
+        refund = next(
+            t
+            for t in txns
+            if t["amount"] >= 100.0 and t["category"] != expense.get("category")
+        )
+        link = test_client.post(
+            f"/api/pending-refunds/{pending_id}/link",
+            json={
+                "refund_transaction_id": refund["unique_id"],
+                "refund_source": refund["source"],
+                "amount": 100.0,
+            },
+        )
+        assert link.status_code == 200
+        monkeypatch.undo()
+
+        listed = test_client.get("/api/pending-refunds/tag-mismatches")
+        assert listed.status_code == 200
+        mismatches = listed.json()
+        assert len(mismatches) == 1
+        assert mismatches[0]["pending_refund_id"] == pending_id
+        assert mismatches[0]["refund_transaction_id"] == refund["unique_id"]
+
+        fixed = test_client.post("/api/pending-refunds/tag-mismatches/fix")
+        assert fixed.status_code == 200
+        assert fixed.json() == {"fixed": 1}
+        assert test_client.get("/api/pending-refunds/tag-mismatches").json() == []
+
+    def test_link_without_retag_is_refused(self, test_client, seed_base_transactions):
+        """A refund tagged apart from its purchase is a 400 unless retag is sent."""
+        pending_id = _mark_bank_expense(test_client).json()["id"]
+        expense = test_client.get(f"/api/pending-refunds/{pending_id}").json()
+        txns = test_client.get("/api/transactions/?service=banks").json()
+        refund = next(
+            t
+            for t in txns
+            if t["amount"] >= 100.0 and t["category"] != expense.get("category")
+        )
+
+        response = test_client.post(
+            f"/api/pending-refunds/{pending_id}/link",
+            json={
+                "refund_transaction_id": refund["unique_id"],
+                "refund_source": refund["source"],
+                "amount": 100.0,
+            },
+        )
+
+        assert response.status_code == 400
+        assert "retag" in response.json()["detail"]

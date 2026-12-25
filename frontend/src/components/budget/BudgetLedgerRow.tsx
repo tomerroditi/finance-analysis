@@ -2,6 +2,8 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Archive, ArchiveRestore, PenSquare, Trash2 } from "lucide-react";
 import { formatCurrency } from "../../utils/numberFormatting";
+import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 const ACTION_ICON = {
   edit: PenSquare,
@@ -27,38 +29,43 @@ export const LedgerRowAction: React.FC<{
   onClick?: () => void;
   /** Forwarded to the button so a spec can address one action directly. */
   testId?: string;
-}> = ({ kind, label, onClick, testId }) => {
+  /** The write this action fired waits for the server: the icon spins until it settles. */
+  pending?: boolean;
+}> = ({ kind, label, onClick, testId, pending = false }) => {
   const Icon = ACTION_ICON[kind];
   // Destructive red is reserved for delete; retiring a rule is a
   // reversible bookkeeping act, so it gets the neutral hover the edit
   // control uses rather than a warning colour.
   const enabled =
     kind === "delete"
-      ? "hover:text-red-500 hover:bg-red-500/10"
+      ? "hover:text-red-400 hover:bg-red-500/10"
       : "hover:text-blue-500 hover:bg-blue-500/10";
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      disabled={!onClick}
-      onClick={
-        onClick
-          ? (e) => {
-              e.stopPropagation();
-              onClick();
-            }
-          : undefined
-      }
-      className={`p-1.5 rounded-lg transition-all ${
-        onClick
-          ? `text-[var(--text-muted)] ${enabled}`
-          : "text-[var(--text-muted)]/25 cursor-not-allowed"
-      }`}
-      title={label}
-      aria-label={label}
-    >
-      <Icon size={16} />
-    </button>
+    <>
+      {kind === "delete" && <ActionDivider />}
+      <PendingButton
+        pending={pending}
+        data-testid={testId}
+        disabled={!onClick}
+        onClick={
+          onClick
+            ? (e) => {
+                e.stopPropagation();
+                onClick();
+              }
+            : undefined
+        }
+        className={`p-1.5 rounded-lg transition-all ${
+          onClick
+            ? `text-[var(--text-muted)] ${enabled}`
+            : "text-[var(--text-muted)]/25 cursor-not-allowed"
+        }`}
+        title={label}
+        aria-label={label}
+        icon={<Icon size={16} />}
+        spinnerSize={16}
+      />
+    </>
   );
 };
 
@@ -132,7 +139,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
   const bar = (
     <span className="relative block h-1.5 w-full rounded-full bg-[var(--surface-light)] overflow-hidden">
       <span
-        className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-500 ease-out`}
+        className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-300 ease-out`}
         style={{ width: `${percent}%` }}
       />
     </span>
@@ -176,7 +183,13 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               (the old 112px figures track already spilled at "1,770 ₪ /
               3,000 ₪"). Sized measured: 152px holds "123,456 ₪ / 100,000 ₪"
               and 76px holds "-123,456 ₪". */}
-          <span className="hidden md:grid items-center gap-3 grid-cols-[10px_minmax(0,1.3fr)_minmax(0,1fr)_152px_76px_44px_78px]">
+          <span
+            className={`hidden md:grid items-center gap-3 ${
+              trend
+                ? "grid-cols-[10px_minmax(0,1.3fr)_minmax(0,1fr)_152px_76px_44px_78px]"
+                : "grid-cols-[10px_minmax(0,1.3fr)_minmax(0,1fr)_152px_76px_44px]"
+            }`}
+          >
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${total > 0 ? barColor : "bg-[var(--surface-light)]"}`}
             />
@@ -193,7 +206,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               {subLabel && (
                 <span
                   data-testid="ledger-sublabel"
-                  className="block text-[10px] tracking-wide text-[var(--text-muted)] truncate"
+                  className="block text-2xs tracking-wide text-[var(--text-muted)] truncate"
                   dir="auto"
                 >
                   {subLabel}
@@ -202,16 +215,17 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
             </span>
             {bar}
             <span
-              className="text-end font-bold font-mono text-xs whitespace-nowrap"
+              className="text-end font-bold tabular-nums text-xs whitespace-nowrap"
               dir="ltr"
               data-testid="ledger-figures"
             >
               {figures}
             </span>
             <span
-              className={`text-end font-mono text-xs whitespace-nowrap ${over || isNetRefund ? "text-rose-400" : "text-[var(--text-muted)]"}`}
+              className={`text-end tabular-nums text-xs whitespace-nowrap ${over ? "text-rose-400" : "text-[var(--text-muted)]"}`}
               dir="ltr"
               title={leftLabel}
+              data-testid="ledger-remaining"
             >
               {total > 0
                 ? over
@@ -219,10 +233,14 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
                   : formatCurrency(remaining)
                 : "—"}
             </span>
-            <span className={`text-end font-mono text-xs font-bold ${pctColor}`} dir="ltr">
+            <span
+              className={`text-end tabular-nums text-xs font-bold ${pctColor}`}
+              dir="ltr"
+              data-testid="ledger-percent"
+            >
               {total > 0 ? `${Math.round((spent / total) * 100)}%` : "—"}
             </span>
-            <span className="flex justify-end">{trend}</span>
+            {trend && <span className="flex justify-end">{trend}</span>}
           </span>
 
           {/* Mobile: two lines */}
@@ -240,14 +258,18 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
                 </span>
                 {badge}
               </span>
-              <span className={`font-mono text-xs font-bold shrink-0 ${pctColor}`} dir="ltr">
+              <span
+                className={`tabular-nums text-xs font-bold shrink-0 ${pctColor}`}
+                dir="ltr"
+                data-testid="ledger-percent"
+              >
                 {total > 0 ? `${Math.round((spent / total) * 100)}%` : "—"}
               </span>
             </span>
             <span className="flex items-center gap-2">
               {bar}
               <span
-                className="font-mono text-[10px] text-[var(--text-muted)] whitespace-nowrap"
+                className="tabular-nums text-2xs text-[var(--text-muted)] whitespace-nowrap"
                 dir="ltr"
                 data-testid="ledger-figures"
               >
@@ -255,8 +277,8 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               </span>
               {trend}
             </span>
-            {leftLabel && (
-              <span className="text-[10px] text-[var(--text-muted)]">
+            {leftLabel && !actions && (
+              <span className="text-2xs text-[var(--text-muted)]">
                 {leftLabel}
               </span>
             )}
@@ -272,9 +294,20 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
         )}
       </div>
 
-      {/* Mobile has no hover, so actions get their own always-visible row. */}
+      {/* Mobile: the remaining / over figure and the actions share the last
+          line, actions at the end, rather than the actions taking a row of
+          their own under it. */}
       {actions && (
-        <div className="md:hidden flex items-center gap-1 px-2 pb-1.5">{actions}</div>
+        <div className="md:hidden flex items-center justify-between gap-2 px-2 pb-1">
+          <span
+            className="text-2xs text-[var(--text-muted)] min-w-0"
+            onClick={onToggleExpand}
+            data-testid="ledger-left-label"
+          >
+            {leftLabel}
+          </span>
+          <div className="flex items-center gap-1 shrink-0">{actions}</div>
+        </div>
       )}
 
       {isExpanded && children}

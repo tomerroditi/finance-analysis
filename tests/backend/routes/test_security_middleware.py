@@ -116,6 +116,77 @@ class TestRemoteClientTokenMiddleware:
         assert response.status_code != 401
 
 
+class TestShareLinkTokenExchange:
+    """Tests for swapping a ``/?apiToken=`` link for an HttpOnly cookie."""
+
+    @pytest.fixture(autouse=True)
+    def remote_client_with_token(self, monkeypatch):
+        """Configure a token and treat every connection as remote."""
+        monkeypatch.setenv("FAD_API_TOKEN", "correct-token")
+        monkeypatch.setattr(
+            "backend.utils.auth.is_trusted_client", lambda host: False
+        )
+
+    @staticmethod
+    def _open(test_client, token: str, **kwargs):
+        """Open a share link without following its redirect."""
+        return test_client.get(
+            "/", params={"apiToken": token}, follow_redirects=False, **kwargs
+        )
+
+    def test_link_redirects_to_a_url_without_the_token(self, test_client):
+        """Verify the token leaves the address bar and is never cached."""
+        response = self._open(test_client, "correct-token")
+        assert response.status_code == 303
+        assert response.headers["location"] == "/"
+        assert response.headers["cache-control"] == "no-store"
+
+    def test_cookie_is_out_of_reach_of_scripts_and_is_not_the_token(
+        self, test_client
+    ):
+        """Verify the cookie's flags, and that it does not carry the token."""
+        cookie = self._open(test_client, "correct-token").headers["set-cookie"]
+        assert "HttpOnly" in cookie
+        assert "SameSite=strict" in cookie
+        assert "correct-token" not in cookie
+
+    def test_cookie_opens_the_api(self, test_client):
+        """Verify the browser needs nothing but the cookie afterwards."""
+        assert test_client.get("/api/transactions/").status_code == 401
+        self._open(test_client, "correct-token")
+        assert test_client.get("/api/transactions/").status_code == 200
+
+    def test_replacing_the_token_signs_the_browser_out(
+        self, test_client, monkeypatch
+    ):
+        """Verify a cookie issued for an earlier token stops working."""
+        self._open(test_client, "correct-token")
+        monkeypatch.setenv("FAD_API_TOKEN", "rotated-token")
+        assert test_client.get("/api/transactions/").status_code == 401
+
+    def test_wrong_token_gets_no_cookie(self, test_client):
+        """Verify a bad link still loses its token but grants nothing."""
+        response = self._open(test_client, "wrong-token")
+        assert response.status_code == 303
+        assert "set-cookie" not in response.headers
+
+    @pytest.mark.parametrize("proto, secure", [("https", True), ("http", False)])
+    def test_cookie_is_secure_only_behind_tls(self, test_client, proto, secure):
+        """Verify Secure is set over TLS and left off on a plain-HTTP network."""
+        response = self._open(
+            test_client, "correct-token", headers={"X-Forwarded-Proto": proto}
+        )
+        assert ("Secure" in response.headers["set-cookie"]) is secure
+
+    def test_foreign_host_is_rejected_before_the_exchange(self, test_client):
+        """Verify a rebound hostname cannot obtain a cookie."""
+        response = self._open(
+            test_client, "correct-token", headers={"host": "attacker.example.com"}
+        )
+        assert response.status_code == 400
+        assert "set-cookie" not in response.headers
+
+
 class TestProxiedLocalRequests:
     """Tests for requests a local reverse proxy (tailscale serve) relayed.
 

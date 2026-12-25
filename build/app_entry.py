@@ -111,6 +111,11 @@ def _configure_file_logging(user_dir: Path) -> None:
     root.addHandler(handler)
 
 
+# A first launch creates the database and runs every migration, on a disk an
+# antivirus may still be scanning the new bundle on.
+STARTUP_TIMEOUT_SECONDS = 120.0
+
+
 def _pick_port() -> int:
     """Bind to port 0 to let the OS pick a free port, then close and reuse."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -118,7 +123,7 @@ def _pick_port() -> int:
         return s.getsockname()[1]
 
 
-def _wait_for_port(port: int, timeout_s: float = 10.0) -> bool:
+def _wait_for_port(port: int, timeout_s: float = STARTUP_TIMEOUT_SECONDS) -> bool:
     """Poll ``127.0.0.1:port`` until something is accepting connections.
 
     Used by the browser-open thread so we don't navigate the browser to
@@ -164,7 +169,7 @@ def _run_default_mode() -> int:
     server = _build_uvicorn_server(port)
 
     def _open_when_ready() -> None:
-        if _wait_for_port(port, timeout_s=10.0):
+        if _wait_for_port(port):
             opened = webbrowser.open(f"http://127.0.0.1:{port}")
             if not opened:
                 logging.getLogger(__name__).warning(
@@ -173,7 +178,8 @@ def _run_default_mode() -> int:
                 )
         else:
             logging.getLogger(__name__).error(
-                "uvicorn did not start within 10s; not opening browser"
+                "uvicorn did not start within %.0fs; not opening browser",
+                STARTUP_TIMEOUT_SECONDS,
             )
 
     threading.Thread(target=_open_when_ready, daemon=True).start()
@@ -239,7 +245,7 @@ def _run_smoke_test() -> int:
         # expired). Budget generously — this is a liveness check, not a
         # performance assertion, and a genuinely dead bundle still fails,
         # just later.
-        if not _wait_for_port(port, timeout_s=120.0):
+        if not _wait_for_port(port):
             failures.append("uvicorn never opened the port")
             server.should_exit = True
             return

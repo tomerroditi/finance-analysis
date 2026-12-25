@@ -12,8 +12,7 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 
 from backend.dependencies import get_database
-from backend.routes.schemas import ApiRequestModel
-from backend.services.cash_flow_basis import BASIS_NET_COST, Basis
+from backend.routes.schemas import ApiRequestModel, IsoDateStr
 from backend.services.savings_goals import SavingsGoalService
 
 router = APIRouter()
@@ -28,7 +27,7 @@ class SavingsGoalCreate(ApiRequestModel):
     priority: int | None = Field(None, ge=0)
     monthly_amount: float | None = Field(None, gt=0)
     start_month: str | None = None
-    target_date: str | None = None
+    target_date: IsoDateStr | None = None
     contribution_category: str | None = None
     contribution_tags: str | None = None
     utilization_category: str | None = None
@@ -43,7 +42,7 @@ class SavingsGoalUpdate(ApiRequestModel):
     target_amount: float | None = Field(None, gt=0)
     monthly_amount: float | None = Field(None, gt=0)
     start_month: str | None = None
-    target_date: str | None = None
+    target_date: IsoDateStr | None = None
     contribution_category: str | None = None
     contribution_tags: str | None = None
     utilization_category: str | None = None
@@ -52,7 +51,7 @@ class SavingsGoalUpdate(ApiRequestModel):
 
 
 class YearlySavingsTargetUpdate(ApiRequestModel):
-    """Request body for a year's savings target; ``None`` clears it."""
+    """Request body for a year's net worth growth target; ``None`` clears it."""
 
     target_amount: float | None = Field(None, gt=0)
 
@@ -173,22 +172,19 @@ def fund_goals(
 
 
 @router.get("/yearly")
-def get_yearly_savings(
-    basis: Basis = BASIS_NET_COST, db: Session = Depends(get_database)
-) -> dict[str, Any]:
-    """Return how much each year saved, its target, and this year's pace."""
-    return SavingsGoalService(db).get_yearly_savings(basis)
+def get_yearly_growth(db: Session = Depends(get_database)) -> dict[str, Any]:
+    """Return each year's net worth growth, its target, and this year's pace."""
+    return SavingsGoalService(db).get_yearly_growth()
 
 
 @router.put("/yearly/{year}/target")
 def set_yearly_target(
     year: int,
     data: YearlySavingsTargetUpdate,
-    basis: Basis = BASIS_NET_COST,
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
-    """Set or clear how much to save in ``year``; returns the yearly view."""
-    return SavingsGoalService(db).set_yearly_target(year, data.target_amount, basis)
+    """Set or clear how much net worth should grow in ``year``."""
+    return SavingsGoalService(db).set_yearly_target(year, data.target_amount)
 
 
 @router.get("/free-cash")

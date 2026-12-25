@@ -20,6 +20,7 @@ from backend.models.investment import Investment
 from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
 from backend.models.liability import Liability
 from backend.models.retirement_goal import RetirementGoal
+from backend.models.transaction import ManualInvestmentTransaction
 from backend.services.fire_plan_service import FirePlanService
 
 
@@ -106,6 +107,33 @@ class TestTrackedData:
         assert row.fields["portfolioBalance"] == "200000"
         assert row.seed["portfolioFee"] == "0.07"
 
+    def test_profit_fraction_never_passes_the_whole_balance(
+        self, db_session: Session, tracked: dict
+    ) -> None:
+        """A holding that returned more than went in is all gain: 100%, not 200%."""
+        db_session.add_all(
+            ManualInvestmentTransaction(
+                id=f"flow-{amount}",
+                date=day,
+                provider="manual_investments",
+                account_name="Broker",
+                description="flow",
+                amount=amount,
+                category="Investments",
+                tag="Stocks",
+                source="manual_investment_transactions",
+                type="normal",
+                status="completed",
+            )
+            for day, amount in (("2024-01-01", -100_000.0), ("2024-05-01", 300_000.0))
+        )
+        db_session.commit()
+
+        (row,) = _service(db_session).tracked().rows["portfolio"]
+
+        assert row.fields["portfolioBalance"] == "200000"
+        assert row.fields["portfolioProfitFraction"] == "100"
+
     def test_keren_is_its_own_section(self, db_session: Session, tracked: dict) -> None:
         """A keren hishtalmut is a keren row, never a portfolio."""
         rows = _service(db_session).tracked().rows
@@ -118,6 +146,47 @@ class TestTrackedData:
         assert row.fields["debtInitialSum"] == "600000"
         assert row.fields["debtTotalPeriod"] == "20"
         assert row.fields["debtType"] == "spitzer"
+
+    def test_loan_run_to_term_is_not_a_row(
+        self, db_session: Session, tracked: dict
+    ) -> None:
+        """A loan whose term is over is owed nothing, though nobody marked it paid off."""
+        db_session.add(
+            Liability(
+                name="Car loan",
+                category="Liabilities",
+                tag="Car",
+                principal_amount=100_000.0,
+                interest_rate=4.5,
+                term_months=20,
+                start_date="2024-07-23",
+                created_date="2024-07-23",
+            )
+        )
+        db_session.commit()
+        rows = _service(db_session).tracked().rows["loan"]
+        assert [r.label for r in rows] == ["Mortgage"]
+
+    def test_keren_fee_is_seeded_then_the_users(
+        self, db_session: Session, tracked: dict
+    ) -> None:
+        """A keren's fee starts as its provider's; a fee the user typed is kept."""
+        db_session.add(
+            InsuranceAccount(
+                provider="mislaka",
+                policy_id="KH-1",
+                policy_type="hishtalmut",
+                account_name="Keren",
+                balance=80_000.0,
+                commission_savings_pct=0.39,
+            )
+        )
+        tracked["keren"].insurance_policy_id = "KH-1"
+        db_session.commit()
+        service = _service(db_session)
+        assert service.get_plan()["fields"]["kerenFee1"] == "0.39"
+        service.save_plan({**service.get_plan()["fields"], "kerenFee1": "0"}, [])
+        assert service.get_plan()["fields"]["kerenFee1"] == "0"
 
     def test_empty_database(self, db_session: Session) -> None:
         """A fresh install derives a plan without error, with nothing to follow."""

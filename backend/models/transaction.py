@@ -7,6 +7,10 @@ from sqlalchemy import Column, Float, Index, Integer, String
 from backend.constants.tables import Tables
 from backend.models.base import Base, TimestampMixin
 
+#: Longest note a transaction can carry. A note is a one-line reminder, not a
+#: journal entry; the cap keeps every list that carries it small.
+NOTE_MAX_LENGTH = 100
+
 
 def _transaction_indexes(table_name: str) -> tuple[Index, ...]:
     """Build the standard index set for a transaction table.
@@ -65,6 +69,9 @@ class TransactionBase(TimestampMixin):
         Transaction type: ``normal`` or ``split_parent``.
     status : str
         Transaction status (default ``completed``).
+    note : str, optional
+        The user's own one-line note, at most :data:`NOTE_MAX_LENGTH`
+        characters. Never written by a scraper.
     """
 
     unique_id = Column(Integer, primary_key=True, autoincrement=True)
@@ -80,6 +87,7 @@ class TransactionBase(TimestampMixin):
     source = Column(String)
     type = Column(String, default="normal")
     status = Column(String, default="completed")
+    note = Column(String(NOTE_MAX_LENGTH), nullable=True)
 
     # Column names defined by this base mixin (excluding TimestampMixin).
     # Used by TransactionsRepository to detect model-specific extra columns.
@@ -97,6 +105,7 @@ class TransactionBase(TimestampMixin):
         "source",
         "type",
         "status",
+        "note",
     }
 
 

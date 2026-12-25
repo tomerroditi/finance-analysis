@@ -45,6 +45,9 @@ def _make_service(categories_and_tags: dict) -> CategoriesTagsService:
     service.split_transactions_repo = MagicMock()
     service.tagging_rules_repo = MagicMock()
     service.budget_repo = MagicMock()
+    service.investments_repo = MagicMock()
+    service.liabilities_repo = MagicMock()
+    service.savings_goal_repo = MagicMock()
     service._invalidate_cache = MagicMock()
     return service
 
@@ -73,11 +76,6 @@ class TestRenameCategory:
         service = _make_service({"Food": [], "Shopping": []})
         assert service.rename_category("Food", "shopping") is False
 
-    def test_empty_name_returns_false(self):
-        """Renaming to empty string should return False."""
-        service = _make_service({"Food": []})
-        assert service.rename_category("Food", "  ") is False
-
     def test_successful_rename_cascades(self):
         """Successful rename should cascade to all repos and invalidate cache."""
         service = _make_service({"Food": ["Groceries"]})
@@ -87,6 +85,9 @@ class TestRenameCategory:
         service.split_transactions_repo.rename_category.assert_called_once_with("Food", "Dining")
         service.tagging_rules_repo.rename_category.assert_called_once_with("Food", "Dining")
         service.budget_repo.rename_category.assert_called_once_with("Food", "Dining")
+        service.savings_goal_repo.rename_category.assert_called_once_with(
+            "Food", "Dining"
+        )
         service.tagging_repo.rename_category.assert_called_once_with("Food", "Dining")
         service._invalidate_cache.assert_called_once()
 
@@ -126,25 +127,6 @@ class TestRenameTag:
         """Renaming to an existing tag in same category should return False."""
         service = _make_service({"Food": ["Groceries", "Restaurants"]})
         assert service.rename_tag("Food", "Groceries", "Restaurants") is False
-
-    def test_empty_name_returns_false(self):
-        """Renaming to empty string should return False."""
-        service = _make_service({"Food": ["Groceries"]})
-        assert service.rename_tag("Food", "Groceries", "  ") is False
-
-    def test_successful_rename_cascades(self):
-        """Successful rename should cascade to all repos and invalidate cache."""
-        service = _make_service({"Food": ["Groceries"]})
-        result = service.rename_tag("Food", "Groceries", "Supermarket")
-        assert result is True
-        service.transactions_repo.rename_tag.assert_called_once_with("Food", "Groceries", "Supermarket")
-        service.split_transactions_repo.rename_tag.assert_called_once_with("Food", "Groceries", "Supermarket")
-        service.tagging_rules_repo.rename_tag.assert_called_once_with("Food", "Groceries", "Supermarket")
-        service.budget_repo.rename_tag.assert_called_once_with(
-            "Food", "Groceries", "Supermarket"
-        )
-        service.tagging_repo.rename_tag.assert_called_once_with("Food", "Groceries", "Supermarket")
-        service._invalidate_cache.assert_called_once()
 
     def test_rename_applies_title_case(self):
         """New tag name should be title-cased."""

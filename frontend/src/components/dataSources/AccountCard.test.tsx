@@ -33,6 +33,7 @@ function renderCard(bal: BankBalance | undefined, cards?: CardBilling[]) {
         cards ? { provider: "isracard", account_name: "Tomer", cards } : undefined
       }
       scrapedToday
+      needsSync={false}
       selected={false}
       onToggleSelected={vi.fn()}
       tfaIsPending={false}
@@ -45,9 +46,11 @@ function renderCard(bal: BankBalance | undefined, cards?: CardBilling[]) {
       onStartScrape={vi.fn()}
       onAbortScrape={vi.fn()}
       onOpenBalanceModal={vi.fn()}
+      opening={null}
       onView={vi.fn()}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
+      onEditSchedule={vi.fn()}
     />,
   );
 }
@@ -100,7 +103,7 @@ describe("AccountCard bank balance", () => {
   it("keeps the manual entry button for a scraped balance", () => {
     renderCard(balance());
 
-    expect(screen.getByRole("button", { name: "Set Balance" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Set balance" })).toBeEnabled();
   });
 });
 

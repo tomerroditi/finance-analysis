@@ -7,14 +7,16 @@ money counts and in what a refund is:
 
 - **Net cost** (``net_cost``, the default): what things cost. A purchase
   counts on the day it was made, and a refund matched to a purchase comes off
-  that purchase, in the purchase's month; an unmatched one comes off the
-  spending of the category it landed in.
+  that purchase, in the purchase's month (unless the caller asks for refunds
+  as they landed, ``RefundMode``); an unmatched one comes off the spending of
+  the category it landed in.
 - **Cash flow** (``cash_flow``): money as it moved. A card purchase counts on
   the day the card company charged it to the bank — so a month's card
   spending is that month's bills, split by what the bills paid for — and one
   not charged yet does not count at all. A refund is income on the day it
   arrived — on the card's bill, or in the bank account when the issuer paid
-  it there directly — and every purchase counts at its full price.
+  it there directly — and every purchase counts at its full price
+  (``TransactionViews.cash_flow``).
 
 A card row's charge day is its ``billing_date`` as the card's site reported
 it. Rows scraped before that was kept have none until a scrape sees them
@@ -28,7 +30,6 @@ from typing import Literal
 
 import pandas as pd
 
-from backend.constants.categories import NON_EXPENSE_CATEGORIES
 from backend.constants.tables import Tables
 from backend.services.card_billing import (
     CYCLE_CLOSE_DAYS,
@@ -45,25 +46,6 @@ BASIS_CASH_FLOW: Basis = "cash_flow"
 REFUNDS_SOURCE_LABEL = "Refunds"
 
 _BILLING_DATE = "billing_date"
-
-
-def refund_mask(df: pd.DataFrame) -> pd.Series:
-    """Return the rows that are money coming back on spending.
-
-    A positive amount in an expense category — anything outside
-    ``NON_EXPENSE_CATEGORIES``, uncategorised rows included.
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Transactions frame with ``category`` and ``amount``.
-
-    Returns
-    -------
-    pd.Series
-        Boolean Series aligned with ``df``.
-    """
-    return (df["amount"] > 0) & ~df["category"].isin(NON_EXPENSE_CATEGORIES)
 
 
 def date_cards_by_billing(

@@ -5,15 +5,9 @@ interface AppState {
   sidebarOpen: boolean;
   toggleSidebar: () => void;
 
-  // Mobile sidebar overlay
-  mobileSidebarOpen: boolean;
-  setMobileSidebarOpen: (open: boolean) => void;
-
-  // Selected filters
-  selectedYear: number;
-  selectedMonth: number;
-  setSelectedYear: (year: number) => void;
-  setSelectedMonth: (month: number) => void;
+  // The command palette, opened from the navigation and the keyboard
+  paletteOpen: boolean;
+  setPaletteOpen: (open: boolean) => void;
 
   // Active service filter for transactions
   selectedService: "all" | "credit_cards" | "banks" | "cash" | "manual_investments" | "refunds";
@@ -27,15 +21,8 @@ export const useAppStore = create<AppState>((set) => ({
   sidebarOpen: true,
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 
-  // Mobile sidebar
-  mobileSidebarOpen: false,
-  setMobileSidebarOpen: (open) => set({ mobileSidebarOpen: open }),
-
-  // Filters - default to current month/year
-  selectedYear: new Date().getFullYear(),
-  selectedMonth: new Date().getMonth() + 1,
-  setSelectedYear: (year) => set({ selectedYear: year }),
-  setSelectedMonth: (month) => set({ selectedMonth: month }),
+  paletteOpen: false,
+  setPaletteOpen: (open) => set({ paletteOpen: open }),
 
   // Service filter
   selectedService: "all",

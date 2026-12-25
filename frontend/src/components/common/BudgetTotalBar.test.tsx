@@ -70,4 +70,39 @@ describe("BudgetTotalBar", () => {
     expect(fill(container).getAttribute("style")).toContain("width: 0%");
     expect(fill(container).className).toContain("bg-emerald-500");
   });
+
+  describe("remaining below the bar", () => {
+    it("says what is left under the bar, worded like a rule card, with no pill", () => {
+      const { container } = render(
+        <BudgetTotalBar spent={15544} total={28000} remainingBelow />,
+      );
+      const below = screen.getByTestId("budget-total-remaining");
+      expect(below.textContent).toMatch(/12,456\s*\u20aa\W* remaining/);
+      // The figures line no longer carries the pill.
+      const pill = container.querySelector(".rounded-full.px-2");
+      expect(pill).toBeNull();
+    });
+
+    it("says how far over once spending passes the total", () => {
+      render(<BudgetTotalBar spent={1200} total={1000} remainingBelow />);
+      expect(screen.getByTestId("budget-total-remaining").textContent).toMatch(
+        /200\s*\u20aa\W* over/,
+      );
+    });
+
+    it("carries an aside on the figures line and a control at the end of the line below", () => {
+      render(
+        <BudgetTotalBar
+          spent={10}
+          total={100}
+          remainingBelow
+          figureAside={<span>5 days left</span>}
+          belowEnd={<button type="button">Edit</button>}
+        />,
+      );
+      const below = screen.getByTestId("budget-total-remaining").parentElement!;
+      expect(below.querySelector("button")?.textContent).toBe("Edit");
+      expect(screen.getByText("5 days left")).toBeInTheDocument();
+    });
+  });
 });

@@ -6,7 +6,7 @@ real and demo databases (and per-visitor demo sandboxes) each get their own.
 
 import os
 import threading
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 
 from sqlalchemy import create_engine
@@ -45,25 +45,20 @@ def get_database_url(db_path: str | None = None) -> str:
     return f"sqlite:///{db_path}"
 
 
-def create_db_engine(db_path: str | None = None, echo: bool = False) -> Engine:
+def create_db_engine(db_path: str) -> Engine:
     """
     Create a SQLAlchemy engine for the database.
 
     Parameters
     ----------
-    db_path : str, optional
-        Path to the SQLite database file. If None, uses path from AppConfig.
-    echo : bool
-        If True, log all SQL statements.
+    db_path : str
+        Path to the SQLite database file.
 
     Returns
     -------
     Engine
         SQLAlchemy engine instance.
     """
-    if db_path is None:
-        db_path = AppConfig().get_db_path()
-
     # Ensure the directory exists with owner-only permissions. The DB
     # holds financial data; other users on a shared host should not be
     # able to list backups or read the DB file. Windows ignores these mode
@@ -82,7 +77,6 @@ def create_db_engine(db_path: str | None = None, echo: bool = False) -> Engine:
 
     return create_engine(
         get_database_url(db_path),
-        echo=echo,
         connect_args={"check_same_thread": False},  # Required for SQLite with FastAPI
         poolclass=NullPool,  # Create fresh connections for thread safety
     )
@@ -94,6 +88,11 @@ def create_db_engine(db_path: str | None = None, echo: bool = False) -> Engine:
 # to resolve to the same file correctly share one engine.
 _engines: dict[str, Engine] = {}
 _session_factories: dict[str, sessionmaker[Session]] = {}
+
+# Module-level caches keyed by database path (categories, credentials), each
+# forgotten alongside the engine it was read through — see
+# ``register_path_cache``.
+_path_caches: list[Callable[[str | None], None]] = []
 
 # Guards lazy creation. Requests are served from a threadpool, so two threads
 # can miss the cache for the same path at once; without the lock they would
@@ -231,7 +230,7 @@ def reset_engine_for(db_path: str) -> None:
         _session_factories.pop(db_path, None)
     if engine is not None:
         engine.dispose()
-    data_cache.clear()
+    _forget_path_caches(db_path)
 
 
 def reset_engines() -> None:
@@ -247,4 +246,27 @@ def reset_engines() -> None:
         _session_factories.clear()
     for engine in engines:
         engine.dispose()
+    _forget_path_caches(None)
+
+
+def register_path_cache(forget: Callable[[str | None], None]) -> None:
+    """
+    Register a process-wide cache that is partitioned by database path.
+
+    Every engine reset calls ``forget`` with the path being reset, or with
+    ``None`` when every path is, so a cache can never outlive the database
+    file it was read from. Register once, at module import.
+
+    Parameters
+    ----------
+    forget : Callable[[str | None], None]
+        Drops the cache's entries for one path, or for every path on ``None``.
+    """
+    _path_caches.append(forget)
+
+
+def _forget_path_caches(db_path: str | None) -> None:
+    """Drop every cached read of ``db_path`` (or of every path on ``None``)."""
     data_cache.clear()
+    for forget in _path_caches:
+        forget(db_path)

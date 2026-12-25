@@ -1,5 +1,9 @@
 # The taxed-investment-portfolio model
 
+> **SUPERSEDED on tax past 60 — see notes/19.** Since December 2026 every sale
+> withholds a flat 25% at any age and the year is settled the following January.
+> The lot methods, the gross-up and the basis rules below still hold.
+
 > **FIFO/LIFO CONFIRMED — see notes/13.** The synthetic-lot history proposed
 > below is correct, and is now implemented and verified across seven scenarios.
 > (An intermediate version of this note claimed it was disproved; that claim

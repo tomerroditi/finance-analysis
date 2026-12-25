@@ -38,6 +38,9 @@ def backup_db(max_backups: int = MAX_BACKUPS) -> Path | None:
     """Create a backup of the SQLite database.
 
     Uses SQLite's online backup API which is safe during concurrent access.
+    The copy is written beside the backups and takes a backup's name only once
+    it is complete, so a failed one is never listed, restored, or counted when
+    the oldest backups are pruned.
 
     Parameters
     ----------
@@ -64,11 +67,12 @@ def backup_db(max_backups: int = MAX_BACKUPS) -> Path | None:
     if dest is None:
         logger.error("No free backup filename for %s", timestamp)
         return None
+    partial = _partial_path(dest)
 
     try:
         src_conn = sqlite3.connect(str(src))
         try:
-            dst_conn = sqlite3.connect(str(dest))
+            dst_conn = sqlite3.connect(str(partial))
             try:
                 src_conn.backup(dst_conn)
             finally:
@@ -76,12 +80,17 @@ def backup_db(max_backups: int = MAX_BACKUPS) -> Path | None:
         finally:
             src_conn.close()
         try:
-            os.chmod(dest, 0o600)
+            os.chmod(partial, 0o600)
         except OSError:
-            logger.debug("Unable to chmod backup %s", dest)
+            logger.debug("Unable to chmod backup %s", partial)
+        os.replace(partial, dest)
         logger.info("Database backed up to %s", dest)
     except Exception:
         logger.exception("Database backup failed")
+        try:
+            partial.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Unable to delete the failed backup %s", partial)
         return None
 
     if max_backups > 0:
@@ -94,13 +103,19 @@ def backup_db(max_backups: int = MAX_BACKUPS) -> Path | None:
     return dest
 
 
+def _partial_path(dest: Path) -> Path:
+    """Return where the backup ``dest`` is written until it is complete."""
+    return dest.with_name(f"{dest.name}.partial")
+
+
 def _claim_backup_path(backup_dir: Path, timestamp: str) -> Path | None:
-    """Create and return a backup file no other backup is using.
+    """Reserve and return a backup name no other backup is using.
 
     Two backups in the same second used to share a name, so the second
     overwrote the first — and a restore right after a backup replaced the
-    very file it was about to restore with its own safety backup. The file
-    is created exclusively, so concurrent callers cannot claim the same one.
+    very file it was about to restore with its own safety backup. The name's
+    partial file is created exclusively, and the name itself is checked only
+    while holding it, so concurrent callers cannot claim the same one.
 
     Parameters
     ----------
@@ -112,17 +127,21 @@ def _claim_backup_path(backup_dir: Path, timestamp: str) -> Path | None:
     Returns
     -------
     Path or None
-        The claimed (empty) file, or None if every suffix is taken.
+        The claimed name, whose partial file now exists, or None if every
+        suffix is taken.
     """
     for n in range(1000):
         dest = backup_dir / (
             f"data_{timestamp}.db" if n == 0 else f"data_{timestamp}_{n}.db"
         )
+        partial = _partial_path(dest)
         try:
-            with open(dest, "x"):
-                return dest
+            partial.touch(exist_ok=False)
         except FileExistsError:
             continue
+        if not dest.exists():
+            return dest
+        partial.unlink()
     return None
 
 
@@ -170,8 +189,9 @@ def restore_backup(filename: str) -> None:
     """Restore the database from a backup file.
 
     Backs up the current database before restoring, then replaces
-    the active database with the selected backup. The DB engine is
-    disposed before overwriting so no stale connections interfere.
+    the active database with the selected backup; when that safety backup
+    cannot be made, nothing is restored. The DB engine is disposed before
+    overwriting so no stale connections interfere.
 
     Parameters
     ----------
@@ -184,7 +204,8 @@ def restore_backup(filename: str) -> None:
         If the backup file does not exist (404).
     BadRequestException
         If the filename is not a valid backup name, escapes the backup
-        directory, or the file is not a readable SQLite database (400).
+        directory, the file is not a readable SQLite database or holds no
+        tables, or the current database could not be backed up first (400).
     """
     # Reject anything that isn't a plain backup filename — no slashes, no
     # traversal, no symlinks pointing elsewhere.
@@ -222,25 +243,35 @@ def restore_backup(filename: str) -> None:
 
     # Validate the file is actually a readable SQLite database before we
     # overwrite the live DB — prevents restoring a corrupt or hostile file.
+    # An empty file opens as a database without tables, and restoring it would
+    # wipe the live one.
     try:
-        test_conn = sqlite3.connect(f"file:{backup_path}?mode=ro", uri=True)
+        test_conn = sqlite3.connect(f"{backup_path.as_uri()}?mode=ro", uri=True)
         try:
-            test_conn.execute("PRAGMA schema_version").fetchone()
+            has_tables = test_conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
+            ).fetchone()
         finally:
             test_conn.close()
     except sqlite3.DatabaseError as exc:
         raise BadRequestException(
             f"Backup file is not a valid SQLite database: {filename}"
         ) from exc
+    if not has_tables:
+        raise BadRequestException(f"Backup file is empty: {filename}")
 
     config = AppConfig()
     db_path = Path(config.get_db_path())
 
     # Safety: backup current DB before restoring (no pruning, to avoid
     # deleting the backup we're about to restore)
-    backup_db(max_backups=0)
+    if db_path.exists() and backup_db(max_backups=0) is None:
+        raise BadRequestException(
+            "The current database could not be backed up first, so nothing was restored"
+        )
 
-    # Dispose every SQLAlchemy engine so no connections hold the DB file open
+    # Dispose every SQLAlchemy engine so no connections hold the DB file open,
+    # and forget every cache read through them
     from backend.database import reset_engines
 
     reset_engines()
@@ -264,6 +295,10 @@ def restore_backup(filename: str) -> None:
     # otherwise only runs at startup, so restoring an old backup produced
     # "no such column" errors until the app was restarted.
     _upgrade_restored_db()
+
+    # Again, now that the restored file is in place: a request served while
+    # the copy ran may have re-read the old file into a path-keyed cache.
+    reset_engines()
 
     logger.info("Database restored from %s", scrub(filename))
 

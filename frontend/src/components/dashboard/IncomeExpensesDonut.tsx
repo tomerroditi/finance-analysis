@@ -5,6 +5,7 @@ import { formatCompactCurrency, formatCurrency } from "../../utils/numberFormatt
 import { DonutChart } from "../charts/DonutChart";
 import { useScrollCap } from "../../hooks/useScrollCap";
 import { isTouchDevice } from "../../utils/chartStyle";
+import { parseOriginKey, seriesFill, seriesLabel } from "./splitOrigins";
 
 /**
  * The all-scope breakdown: one hollow pie over the whole window plus a
@@ -67,7 +68,11 @@ export function IncomeExpensesDonut({
     <div className="flex flex-col gap-4">
       <div className="w-full min-h-[240px]">
         <DonutChart
-          data={slices}
+          data={slices.map((s) => ({
+            ...s,
+            label: seriesLabel(s.name),
+            hatched: parseOriginKey(s.name) !== null,
+          }))}
           colors={slices.map((s) => colorOf(s.name))}
           height={240}
           onSliceClick={isTouchDevice ? undefined : onSelect}
@@ -107,14 +112,14 @@ export function IncomeExpensesDonut({
             >
               <table className="w-full min-w-[240px] text-sm">
                 <thead>
-                  <tr className="text-[10px] uppercase tracking-widest text-[var(--text-muted)]">
+                  <tr className="type-label text-[var(--text-muted)]">
                     <th className="sticky top-0 z-10 bg-[var(--surface)] text-start px-2 py-2 font-bold whitespace-nowrap shadow-[inset_0_-1px_0_var(--surface-light)]">
                       {seriesHeading}
                     </th>
-                    <th className="sticky top-0 z-10 bg-[var(--surface)] text-center px-2 py-2 font-bold whitespace-nowrap shadow-[inset_0_-1px_0_var(--surface-light)]">
+                    <th className="sticky top-0 z-10 bg-[var(--surface)] text-right px-2 py-2 font-bold whitespace-nowrap shadow-[inset_0_-1px_0_var(--surface-light)]">
                       {t("dashboard.breakdownAmount")}
                     </th>
-                    <th className="sticky top-0 z-10 bg-[var(--surface)] text-center px-2 py-2 font-bold whitespace-nowrap shadow-[inset_0_-1px_0_var(--surface-light)]">
+                    <th className="sticky top-0 z-10 bg-[var(--surface)] text-right px-2 py-2 font-bold whitespace-nowrap shadow-[inset_0_-1px_0_var(--surface-light)]">
                       {t("dashboard.breakdownShare")}
                     </th>
                   </tr>
@@ -128,21 +133,26 @@ export function IncomeExpensesDonut({
                           data-testid="breakdown-legend-row"
                           onClick={() => onSelect(slice.name)}
                           title={t("dashboard.clickToFilter")}
-                          className="flex items-center gap-2 w-full text-start hover:text-[var(--primary)] transition-colors"
+                          className="flex items-center gap-2 w-full text-start hover:text-[var(--primary-text)] transition-colors"
                         >
                           <span
                             className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: colorOf(slice.name) }}
+                            style={{ background: seriesFill(slice.name, colorOf) }}
                           />
                           <span className="min-w-0 truncate" dir="auto">
-                            {slice.name}
+                            {seriesLabel(slice.name)}
                           </span>
+                          {parseOriginKey(slice.name) && (
+                            <span className="shrink-0 text-2xs text-[var(--text-muted)]" dir="auto">
+                              {t("dashboard.splitNowTagged", { tag: parseOriginKey(slice.name)?.child })}
+                            </span>
+                          )}
                         </button>
                       </td>
-                      <td className="text-center px-2 py-2 whitespace-nowrap tabular-nums">
+                      <td className="text-right px-2 py-2 whitespace-nowrap tabular-nums">
                         {formatCurrency(slice.value)}
                       </td>
-                      <td className="text-center px-2 py-2 whitespace-nowrap tabular-nums text-[var(--text-muted)]">
+                      <td className="text-right px-2 py-2 whitespace-nowrap tabular-nums text-[var(--text-muted)]">
                         {total !== 0 ? ((slice.value / total) * 100).toFixed(1) : "0.0"}%
                       </td>
                     </tr>
@@ -153,10 +163,10 @@ export function IncomeExpensesDonut({
                     <td className="sticky bottom-0 z-10 bg-[var(--surface)] text-start px-2 py-2 whitespace-nowrap shadow-[inset_0_2px_0_var(--surface-light)]">
                       {t("dashboard.breakdownTotal")}
                     </td>
-                    <td className="sticky bottom-0 z-10 bg-[var(--surface)] text-center px-2 py-2 whitespace-nowrap tabular-nums shadow-[inset_0_2px_0_var(--surface-light)]">
+                    <td className="sticky bottom-0 z-10 bg-[var(--surface)] text-right px-2 py-2 whitespace-nowrap tabular-nums shadow-[inset_0_2px_0_var(--surface-light)]">
                       {formatCurrency(total)}
                     </td>
-                    <td className="sticky bottom-0 z-10 bg-[var(--surface)] text-center px-2 py-2 whitespace-nowrap tabular-nums text-[var(--text-muted)] shadow-[inset_0_2px_0_var(--surface-light)]">
+                    <td className="sticky bottom-0 z-10 bg-[var(--surface)] text-right px-2 py-2 whitespace-nowrap tabular-nums text-[var(--text-muted)] shadow-[inset_0_2px_0_var(--surface-light)]">
                       100.0%
                     </td>
                   </tr>

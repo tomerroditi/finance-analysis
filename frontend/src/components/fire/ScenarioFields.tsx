@@ -32,11 +32,14 @@ interface Props {
   /** Swap a row with its neighbour; only reorderable sections offer it. */
   onMoveRow?: (section: SectionSpec, row: number, to: number) => void;
   links?: TrackedLinks;
+  /** Show only the section's title (and its row count); the page owns which are open. */
+  collapsed?: boolean;
+  onToggle?: (key: string) => void;
 }
 
 const inputClass =
   "w-full px-2.5 py-1.5 text-sm rounded-lg bg-[var(--surface)] border " +
-  "border-[var(--surface-light)] text-[var(--text-primary)] " +
+  "border-[var(--surface-light)] text-[var(--text)] " +
   "focus:outline-none focus:ring-1 focus:ring-[var(--primary)]";
 
 function LinkMark({ name, links }: { name: string; links?: TrackedLinks }) {
@@ -104,7 +107,7 @@ function Field({ field, name, suffix, fields, onChange, links }: {
           checked={value === "on"}
           onChange={(e) => onChange(name, e.target.checked ? "on" : "")}
         />
-        <label htmlFor={id} className="text-sm text-[var(--text-primary)] cursor-pointer">
+        <label htmlFor={id} className="text-sm text-[var(--text)] cursor-pointer">
           {label}
         </label>
         <Help field={field} name={name} />
@@ -134,7 +137,7 @@ function Field({ field, name, suffix, fields, onChange, links }: {
         <input
           id={id}
           className={inputClass}
-          type={field.kind === "number" ? "number" : field.kind}
+          type={field.kind}
           value={value}
           min={field.min}
           max={field.max}
@@ -156,7 +159,7 @@ function RowSource({ source, links }: { source: string; links?: TrackedLinks }) 
     : links.sourceLabels[source] ?? t("fire.plan.linkedRow");
   return (
     <span
-      className="inline-flex items-center gap-1 text-[10px] text-sky-400 min-w-0"
+      className="inline-flex items-center gap-1 text-2xs text-sky-400 min-w-0"
       title={t("fire.plan.linkedRow")}
     >
       <Link2 className="shrink-0 w-3 h-3" />
@@ -173,7 +176,7 @@ function sectionHintKey(section: SectionSpec, fields: Record<string, string>): s
 }
 
 const rowButtonClass =
-  "shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors " +
+  "shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors " +
   "disabled:opacity-30 disabled:hover:text-[var(--text-muted)]";
 
 export function ScenarioSection({
@@ -184,6 +187,8 @@ export function ScenarioSection({
   onRemoveRow,
   onMoveRow,
   links,
+  collapsed = false,
+  onToggle,
 }: Props) {
   const { t } = useTranslation();
   if (section.visibleWhen && !holds(section.visibleWhen, fields)) return null;
@@ -197,18 +202,32 @@ export function ScenarioSection({
       className="space-y-3 p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]"
       data-testid={`fire-section-${section.key}`}
     >
-      <div>
-        <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 text-start"
+        aria-expanded={!collapsed}
+        data-testid={`fire-toggle-${section.key}`}
+        onClick={() => onToggle?.(section.key)}
+      >
+        <h3 className="type-label text-[var(--text-muted)]">
           {t(section.titleKey)}
         </h3>
-        {hintKey && (
-          <p className="text-xs text-[var(--text-muted)] mt-1" data-testid={`fire-hint-${section.key}`}>
-            {t(hintKey)}
-          </p>
-        )}
-      </div>
+        <span className="flex shrink-0 items-center gap-2 text-xs text-[var(--text-muted)]">
+          {collapsed && repeatable && (
+            <span dir="ltr" className="rounded-full bg-[var(--surface-light)] px-2 py-0.5 tabular-nums">
+              {rowCount}
+            </span>
+          )}
+          {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+        </span>
+      </button>
+      {!collapsed && hintKey && (
+        <p className="text-xs text-[var(--text-muted)]" data-testid={`fire-hint-${section.key}`}>
+          {t(hintKey)}
+        </p>
+      )}
 
-      {!repeatable && (
+      {!collapsed && !repeatable && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {section.fields
             .filter((field) => field.kind !== "hidden" && isFieldVisible(field, fields))
@@ -226,7 +245,7 @@ export function ScenarioSection({
         </div>
       )}
 
-      {repeatable && (
+      {!collapsed && repeatable && (
         <div className="space-y-3">
           {Array.from({ length: rowCount }, (_, index) => index + 1).map((row) => (
             <div
@@ -235,7 +254,7 @@ export function ScenarioSection({
               data-testid={`fire-row-${section.key}-${row}`}
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="flex items-center gap-2 min-w-0 text-[10px] text-[var(--text-muted)]">
+                <span className="flex items-center gap-2 min-w-0 text-2xs text-[var(--text-muted)]">
                   #{row}
                   {section.sourceField && (
                     <RowSource source={fields[`${section.sourceField}${row}`] ?? ""} links={links} />
@@ -297,7 +316,7 @@ export function ScenarioSection({
           ))}
           <button
             type="button"
-            className="flex items-center gap-2 px-4 py-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--surface-light)] rounded-lg transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 text-sm text-[var(--text-muted)] hover:text-[var(--text)] border border-[var(--surface-light)] rounded-lg transition-colors disabled:opacity-50"
             disabled={rowCount >= repeatable.max}
             onClick={() => onAddRow(section)}
           >

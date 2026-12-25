@@ -123,7 +123,8 @@ def _portfolio(payload: dict, index: int) -> Portfolio:
         monthly_deposit_cap=_num(payload, f"portfolio_deposit{index}", None),
         goal=_req(payload, f"portfolio_goal{index}"),
         annual_return_pct=_req(payload, f"portfolioInterest{index}", 5.0),
-        annual_fee_pct=_req(payload, f"portfolioFee{index}", 0.1),
+        # A fee left blank is no fee on the reference; only a missing one is its 0.1% default.
+        annual_fee_pct=_num(payload, f"portfolioFee{index}", 0.1) or 0.0,
         profit_fraction_pct=_req(payload, f"portfolioProfitFraction{index}"),
         lot_method=_choice(
             LotMethod,
@@ -161,6 +162,18 @@ def _pension(
         work_start_year=int(_num(payload, f"work_start_year{suffix}", None) or 0)
         or None,
     )
+
+
+def is_runnable(payload: dict) -> bool:
+    """Whether a form names every date of birth the calculator counts months from.
+
+    The person's is always needed, and the partner's once a partner is on the
+    plan. Tracked data carries neither, so a plan without them asks for setup
+    rather than being solved.
+    """
+    if not payload.get("dateOfBirth"):
+        return False
+    return not payload.get("pensionTake_2") or bool(payload.get("dateOfBirth_2"))
 
 
 def plan_from_reference(payload: dict) -> Plan:

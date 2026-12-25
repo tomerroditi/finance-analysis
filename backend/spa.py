@@ -8,6 +8,9 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.runtime import bundle_root, source_root
 
+# No file in a frontend build has one of these in its name.
+_UNSERVABLE_CHARS = ("\\", ":", "\0")
+
 
 def resolve_frontend_dist() -> Path:
     """Locate the production frontend build.
@@ -76,8 +79,13 @@ def mount_frontend(app: FastAPI) -> None:
             return JSONResponse(status_code=404, content={"detail": detail})
 
         index_html = dist / "index.html"
-        requested = request.url.path.lstrip("/")
-        if not requested:
+        # Not ``request.url.path``: Starlette re-escapes a backslash there, which
+        # would hide it from the check below.
+        requested = request.scope["path"].lstrip("/")
+        # Checked on the text, before any file-system call: on Windows, merely
+        # resolving "\\server\share" goes looking for that server on the
+        # network, and a NUL makes the lookup itself fail.
+        if not requested or any(char in requested for char in _UNSERVABLE_CHARS):
             return FileResponse(index_html)
 
         candidate = (dist / requested).resolve()

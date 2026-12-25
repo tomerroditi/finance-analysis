@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../test-utils";
+import { Modal } from "./Modal";
 import { MultiSelect } from "./MultiSelect";
 
 /**
@@ -32,6 +33,32 @@ async function openDropdown() {
   await userEvent.click(screen.getAllByRole("button")[0]);
   return screen.getByRole("listbox").parentElement as HTMLElement;
 }
+
+describe("MultiSelect clear button", () => {
+  it("is a button of its own, reached and pressed by keyboard", async () => {
+    const { onChange } = render({ selected: ["Venue"] });
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    expect(clear.parentElement?.closest("button")).toBeNull();
+
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(clear).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(onChange).toHaveBeenCalledWith([]);
+    // Clearing does not open the list.
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("clears without closing an open list", async () => {
+    const { onChange } = render({ selected: ["Venue"] });
+    await openDropdown();
+    await userEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+  });
+});
 
 describe("MultiSelect select-all", () => {
   it("is absent unless the caller asks for it", async () => {
@@ -101,6 +128,29 @@ describe("MultiSelect select-all", () => {
     await userEvent.click(screen.getByTestId("multiselect-select-all"));
 
     expect(onChange).toHaveBeenCalledWith(["Venue"]);
+  });
+});
+
+describe("MultiSelect in a dialog", () => {
+  it("Escape puts away the panel and leaves the dialog open", async () => {
+    const onClose = vi.fn();
+    renderWithProviders(
+      <Modal isOpen onClose={onClose} title="Edit envelope">
+        <MultiSelect options={TAGS} selected={[]} onChange={vi.fn()} placeholder="Pick tags" />
+      </Modal>,
+    );
+    const trigger = screen.getByRole("button", { name: "Pick tags" });
+    await userEvent.click(trigger);
+    const search = within(screen.getByTestId("multiselect-panel")).getByPlaceholderText(/search/i);
+    await waitFor(() => expect(search).toHaveFocus());
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("multiselect-panel")).toBeNull();
+    expect(trigger).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

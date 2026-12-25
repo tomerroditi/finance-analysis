@@ -125,7 +125,7 @@ it came from a DB column or user input, add `dir="auto"`.
 | `pl-*` / `pr-*` | `ps-*` / `pe-*` |
 | `ml-*` / `mr-*` | `ms-*` / `me-*` |
 | `border-l` / `border-r` | `border-s` / `border-e` |
-| `text-left` / `text-right` | `text-start` / `text-end` |
+| `text-left` / `text-right` | `text-start` / `text-end` (numbers in a table keep `text-right`) |
 | `rounded-l-*` / `rounded-r-*` | `rounded-s-*` / `rounded-e-*` |
 
 Logical properties auto-flip in RTL — no conditional classes needed.

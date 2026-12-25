@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import select
 
 import backend.services.tagging_service as ts
+from backend.models.budget import BudgetRule
 from backend.models.category import Category
 
 
@@ -117,7 +118,7 @@ class TestTaggingRoutes:
         assert "Delivery" in get_resp.json()["Food"]
 
     def test_delete_tag(self, test_client, db_session):
-        """DELETE /api/tagging/tags/{category}/{name} removes tag and untags rows."""
+        """DELETE /api/tagging/tags removes tag and untags rows."""
         from backend.models.transaction import BankTransaction
 
         db_session.add(
@@ -135,7 +136,9 @@ class TestTaggingRoutes:
         )
         db_session.commit()
 
-        response = test_client.delete("/api/tagging/tags/Food/Groceries")
+        response = test_client.delete(
+            "/api/tagging/tags", params={"category": "Food", "name": "Groceries"}
+        )
         assert response.status_code == 200
         assert response.json()["status"] == "success"
         # Verify the tag was removed
@@ -343,7 +346,9 @@ class TestTaggingRoutesRejections:
 
     def test_delete_unknown_tag_is_404(self, test_client):
         """Deleting a tag the category does not have is 404, category untouched."""
-        response = test_client.delete("/api/tagging/tags/Food/DoesNotExist")
+        response = test_client.delete(
+            "/api/tagging/tags", params={"category": "Food", "name": "DoesNotExist"}
+        )
         assert response.status_code == 404
         assert "not found" in response.json()["detail"]
         assert test_client.get("/api/tagging/categories").json()["Food"] == [
@@ -410,6 +415,42 @@ class TestTaggingRoutesRejections:
         assert response.status_code == 400
         assert "itself" in response.json()["detail"]
 
+    def test_delete_or_relocate_a_liability_tag_is_400(self, test_client, db_session):
+        """A tag a liability tracks can be neither deleted nor moved."""
+        from backend.repositories.liabilities_repository import (
+            LiabilitiesRepository,
+        )
+
+        test_client.post(
+            "/api/tagging/tags", json={"category": "Liabilities", "name": "Car Loan"}
+        )
+        LiabilitiesRepository(db_session).create_liability(
+            name="Car",
+            tag="Car Loan",
+            principal_amount=80_000,
+            interest_rate=5.0,
+            term_months=60,
+            start_date="2024-01-01",
+        )
+
+        deleted = test_client.delete(
+            "/api/tagging/tags", params={"category": "Liabilities", "name": "Car Loan"}
+        )
+        moved = test_client.post(
+            "/api/tagging/tags/relocate",
+            json={
+                "old_category": "Liabilities",
+                "new_category": "Housing",
+                "tag": "Car Loan",
+            },
+        )
+
+        assert deleted.status_code == 400
+        assert moved.status_code == 400
+        assert "'Car'" in deleted.json()["detail"]
+        listing = test_client.get("/api/tagging/categories").json()
+        assert "Car Loan" in listing["Liabilities"]
+
 
 class TestRenameRoutes:
     """PUT /categories/{name} and PUT /tags/{category}/{name}."""
@@ -439,7 +480,10 @@ class TestRenameRoutes:
 
     def test_rename_tag_cascades_to_listing(self, test_client):
         """A renamed tag is replaced in place in its category's tag list."""
-        response = test_client.put("/api/tagging/tags/Food/Groceries", json={"new_name": "supermarket"})
+        response = test_client.put(
+            "/api/tagging/tags",
+            json={"category": "Food", "name": "Groceries", "new_name": "supermarket"},
+        )
         assert response.status_code == 200
         assert test_client.get("/api/tagging/categories").json()["Food"] == ["Supermarket", "Restaurants"]
 
@@ -454,9 +498,99 @@ class TestRenameRoutes:
     )
     def test_rename_tag_rejections_are_400(self, test_client, category, old, new):
         """Missing tag, missing category, collision and blank name are all 400."""
-        response = test_client.put(f"/api/tagging/tags/{category}/{old}", json={"new_name": new})
+        response = test_client.put(
+            "/api/tagging/tags",
+            json={"category": category, "name": old, "new_name": new},
+        )
         assert response.status_code == 400
         assert "Cannot rename tag" in response.json()["detail"]
+
+
+class TestNamesWithSlashes:
+    """A slash in a name is part of the name, not of the route."""
+
+    def test_category_with_a_slash_can_be_renamed_and_deleted(self, test_client):
+        """``Gas/water`` answers to its own encoded name on every category route."""
+        test_client.post("/api/tagging/categories", json={"name": "Gas/water", "tags": []})
+
+        icon = test_client.put(
+            "/api/tagging/icons/Gas%2Fwater", params={"icon": "drop"}
+        )
+        renamed = test_client.put(
+            "/api/tagging/categories/Gas%2Fwater", json={"new_name": "Heat/water"}
+        )
+        deleted = test_client.delete("/api/tagging/categories/Heat%2Fwater")
+
+        assert [r.status_code for r in (icon, renamed, deleted)] == [200, 200, 200]
+        assert "Heat/water" not in test_client.get("/api/tagging/categories").json()
+
+    def test_tag_with_a_slash_can_be_renamed_and_deleted(self, test_client):
+        """A tag and its category may both carry a slash without being confused."""
+        test_client.post(
+            "/api/tagging/categories", json={"name": "Gas/water", "tags": ["In/out"]}
+        )
+
+        renamed = test_client.put(
+            "/api/tagging/tags",
+            json={"category": "Gas/water", "name": "In/out", "new_name": "Up/down"},
+        )
+        assert renamed.status_code == 200
+        assert test_client.get("/api/tagging/categories").json()["Gas/water"] == [
+            "Up/down"
+        ]
+
+        deleted = test_client.delete(
+            "/api/tagging/tags", params={"category": "Gas/water", "name": "Up/down"}
+        )
+        assert deleted.status_code == 200
+        assert test_client.get("/api/tagging/categories").json()["Gas/water"] == []
+
+
+class TestDeletingTakesBudgetRulesAlong:
+    """A budget rule never outlives the category or tag it budgets."""
+
+    @staticmethod
+    def _rule(db_session, category: str, tags: str, period_type: str) -> int:
+        """Store one rule and return its id."""
+        rule = BudgetRule(
+            name=f"{category} {tags}",
+            amount=100.0,
+            category=category,
+            tags=tags,
+            year=None if period_type == "project" else 2026,
+            month=3 if period_type == "monthly" else None,
+            period_type=period_type,
+        )
+        db_session.add(rule)
+        db_session.commit()
+        return rule.id
+
+    def test_deleting_a_category_deletes_its_rules_of_every_kind(
+        self, test_client, db_session
+    ):
+        """Monthly, yearly and project rules on the category go; others stay."""
+        for kind in ("monthly", "yearly", "project"):
+            self._rule(db_session, "Food", "all_tags", kind)
+        kept = self._rule(db_session, "Transport", "Gas", "monthly")
+
+        assert test_client.delete("/api/tagging/categories/Food").status_code == 200
+
+        db_session.expire_all()
+        assert db_session.execute(select(BudgetRule.id)).scalars().all() == [kept]
+
+    def test_deleting_a_tag_drops_it_from_its_rules(self, test_client, db_session):
+        """A rule on that tag alone goes; one with other tags keeps those."""
+        self._rule(db_session, "Food", "Groceries", "monthly")
+        shared = self._rule(db_session, "Food", "Groceries;Restaurants", "monthly")
+
+        response = test_client.delete(
+            "/api/tagging/tags", params={"category": "Food", "name": "Groceries"}
+        )
+
+        assert response.status_code == 200
+        db_session.expire_all()
+        rules = db_session.execute(select(BudgetRule.id, BudgetRule.tags)).all()
+        assert [tuple(r) for r in rules] == [(shared, "Restaurants")]
 
 
 class TestCreditCardTagDiscovery:

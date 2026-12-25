@@ -9,7 +9,6 @@ from backend.services.analysis import AnalysisService
 from backend.services.cash_flow_basis import (
     REFUNDS_SOURCE_LABEL,
     date_cards_by_billing,
-    refund_mask,
 )
 from backend.services.pending_refunds_service import PendingRefundsService
 from tests.backend.unit.services.savings_goal_helpers import create_project
@@ -131,25 +130,12 @@ class TestDateCardsByBilling:
         assert date_cards_by_billing(df, _TODAY)["date"].tolist() == ["2026-10-20"]
 
 
-class TestRefundMask:
-    """A refund is money back on spending, whatever source it came from."""
-
-    def test_positive_spending_categories_are_refunds(self):
-        """Income, loans, investments and transfers are never refunds."""
-        df = pd.DataFrame({
-            "category": ["Food", None, "Salary", "Liabilities", "Ignore", "Food"],
-            "amount": [50.0, 20.0, 9000.0, 1000.0, 300.0, -50.0],
-        })
-
-        assert refund_mask(df).tolist() == [True, True, False, False, False, False]
-
-
 def _month(rows: list[dict], month: str) -> dict | None:
     """The row for ``month``."""
     return next((r for r in rows if r["month"] == month), None)
 
 
-def _bank(db, id_: str, d: str, amount: float, category: str) -> BankTransaction:
+def _bank(db, id_: str, d: str, amount: float, category: str | None) -> BankTransaction:
     """Insert one bank row."""
     txn = BankTransaction(
         id=id_, date=d, provider="leumi", account_name="Checking",
@@ -223,6 +209,28 @@ class TestIncomeAndExpensesOnTheCashFlowBasis:
         )
 
         assert _month(income, "2024-02")["sources"] == {REFUNDS_SOURCE_LABEL: 200.0}
+
+    def test_only_money_back_on_spending_is_a_refund(self, db_session):
+        """Income and loans keep their own source; a transfer is no income."""
+        for id_, amount, category in (
+            ("shop", 50.0, "Food"),
+            ("unknown", 20.0, None),
+            ("pay", 9000.0, "Salary"),
+            ("loan", 1000.0, "Liabilities"),
+            ("move", 300.0, "Ignore"),
+            ("fund", 400.0, "Investments"),
+        ):
+            _bank(db_session, id_, "2024-03-14", amount, category)
+
+        income = AnalysisService(db_session).get_income_by_source_over_time(
+            basis="cash_flow"
+        )
+
+        assert _month(income, "2024-03")["sources"] == {
+            REFUNDS_SOURCE_LABEL: 70.0,
+            "Salary": 9000.0,
+            "Loans": 1000.0,
+        }
 
     def test_the_projects_switch_takes_a_project_s_refunds_too(self, db_session):
         """Leaving a project out leaves out the money it got back."""

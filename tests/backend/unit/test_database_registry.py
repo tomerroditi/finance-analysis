@@ -65,68 +65,20 @@ class TestEngineRegistry:
             config.reset_demo_mode(token)
         assert real_engine is not demo_engine
 
-    def test_session_factory_bound_to_registered_engine_after_normal_call(
-        self, tmp_path
-    ):
-        """Verify the ordinary, non-concurrent case: right after a plain
-        ``get_session_factory`` call, the factory's bound engine is the
-        engine registered for that path.
-
-        This covers the single-threaded happy path only. It does NOT
-        exercise the concurrent desync race the production fix (resolving
-        the engine and the factory under one ``_registry_lock`` acquisition
-        in ``_get_engine_locked``) protects against — a single-threaded test
-        cannot race anything. See
-        ``test_registry_engine_and_factory_never_disagree_under_concurrency``
-        for the concurrent invariant check.
-        """
-        path = str(tmp_path / "a.db")
-        factory = database.get_session_factory(path)
-        with database._registry_lock:
-            assert factory.kw["bind"] is database._engines.get(path)
-
     def test_registry_engine_and_factory_never_disagree_under_concurrency(
         self, tmp_path
     ):
-        """Verify _engines and _session_factories never disagree for any
-        path while the registry is under concurrent read/reset load.
+        """An engine and the factory for the same path are never out of step.
 
-        This checks the registry's internal consistency rather than the
-        freshness of any single returned value. A factory fetched by
-        ``get_session_factory`` at time T is bound to whatever engine was
-        current at T; a concurrent reset can legitimately rotate the
-        registry immediately afterwards, so asserting that a *previously
-        returned* factory still matches the *current* registry is asserting
-        something no correct concurrent design can guarantee (that was the
-        flaw in the two tests this one replaces — they raced their own
-        assertions against the registry rather than testing it).
+        ``get_session_factory`` writes both under one ``_registry_lock``
+        acquisition, so a checker holding that lock must always find the
+        factory bound to the registered engine, while other threads fetch and
+        reset them. Only the registry is checked: a factory returned earlier
+        may rightly belong to an engine a reset has since replaced.
 
-        The real invariant the production fix guarantees is that the engine
-        and factory for a path are always written together, under one
-        ``_registry_lock`` acquisition (``_get_engine_locked`` called from
-        inside ``get_session_factory``'s own lock scope) — so the two dicts
-        can never disagree for a path present in both. A checker thread
-        verifies exactly that: while holding ``_registry_lock``, for every
-        path present in both ``_engines`` and ``_session_factories``, the
-        factory's bound engine must be identical to the registered engine.
-        Holding the lock across reading both dicts closes the only window
-        that could make this racy, so the check itself is race-free.
-
-        Worker threads hammer ``get_session_factory``/``get_engine`` for two
-        paths while other threads reset the registry (targeted and full) in
-        a tight loop; all loops use bounded iteration counts rather than
-        sleeps. The race window this targets (the gap between
-        ``get_session_factory`` releasing the lock inside its call to
-        ``get_engine`` and re-acquiring it for the factory logic, in the
-        pre-fix two-acquisition implementation) is only a couple of Python
-        bytecodes wide, so the test temporarily shortens the interpreter's
-        GIL switch interval (``sys.setswitchinterval``) to make the OS
-        scheduler far more likely to preempt a thread inside that gap. This
-        only changes how often threads are given a chance to interleave —
-        it does not add any sleep/timing dependency to the assertions
-        themselves, and the invariant checked is timing-independent: it must
-        hold under the default interval too, just less reliably observably
-        broken pre-fix within a bounded number of iterations.
+        The gap this guards (two separate acquisitions) is a few bytecodes
+        wide, so the interpreter's switch interval is shortened to make a
+        thread likely to be preempted inside it.
         """
         paths = [str(tmp_path / "a.db"), str(tmp_path / "b.db")]
         iterations = 300

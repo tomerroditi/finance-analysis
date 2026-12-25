@@ -12,13 +12,5 @@ Modules:
 """
 
 from backend.services.investments.core import InvestmentsService
-from backend.services.investments.insurance_sync import InsuranceSyncMixin
-from backend.services.investments.snapshots import SnapshotsMixin
-from backend.services.investments.valuation import ValuationMixin
 
-__all__ = [
-    "InsuranceSyncMixin",
-    "InvestmentsService",
-    "SnapshotsMixin",
-    "ValuationMixin",
-]
+__all__ = ["InvestmentsService"]

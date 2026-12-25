@@ -1,5 +1,5 @@
 /**
- * Household-level figures for the pension-savings page's KPI strip.
+ * Household-level figures for the pension-savings page's headline and folds.
  *
  * Pure so the page stays free of arithmetic and the rules are testable:
  * deposits are windowed (the clearing house only reports a few months, so an
@@ -34,6 +34,8 @@ export interface PensionKpis {
   costsThisYear: number;
   riskCost: number;
   managementFee: number;
+  /** Deductions in the statements we could not name, so the costs may be understated. */
+  unclassified: number;
   /** Balance-weighted management fee on savings (%); `null` when no fund reports one. */
   feeOnSavingsPct: number | null;
   /** Balance-weighted management fee on deposits (%); `null` when no fund reports one. */
@@ -51,7 +53,7 @@ function weightedPct(
   return rated.reduce((s, a) => s + (pick(a) ?? 0) * Math.max(a.balance ?? 0, 0), 0) / weight;
 }
 
-/** Compute the KPI strip's figures from the funds and their deposit rows. */
+/** Compute the page's figures from the funds and their deposit rows. */
 export function computePensionKpis(
   accounts: InsuranceAccount[],
   deposits: PensionDeposit[],
@@ -69,10 +71,12 @@ export function computePensionKpis(
 
   let riskCost = 0;
   let managementFee = 0;
+  let unclassified = 0;
   for (const account of accounts) {
     const statement = classifyStatement(account.insurance_costs);
     riskCost += statement.riskCost;
     managementFee += statement.managementFee;
+    unclassified += statement.unclassified;
   }
 
   const balanceDates = accounts.map((a) => a.balance_date).filter((d): d is string => !!d).sort();
@@ -87,7 +91,21 @@ export function computePensionKpis(
     costsThisYear: riskCost + managementFee,
     riskCost,
     managementFee,
+    unclassified,
     feeOnSavingsPct: weightedPct(accounts, (a) => a.commission_savings_pct),
     feeOnDepositsPct: weightedPct(accounts, (a) => a.commission_deposits_pct),
   };
+}
+
+/** Money paid in per calendar month (`YYYY-MM`), oldest first. */
+export function depositsByMonth(deposits: PensionDeposit[]): { month: string; amount: number }[] {
+  const months = new Map<string, number>();
+  for (const { date, amount } of deposits) {
+    if (amount <= 0) continue;
+    const month = date.substring(0, 7);
+    months.set(month, (months.get(month) ?? 0) + amount);
+  }
+  return [...months]
+    .map(([month, amount]) => ({ month, amount }))
+    .sort((a, b) => a.month.localeCompare(b.month));
 }

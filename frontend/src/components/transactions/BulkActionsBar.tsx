@@ -1,8 +1,11 @@
+import type { Dispatch, SetStateAction } from "react";
 import { CheckCircle2, Eraser, Trash2, X } from "lucide-react";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useTranslation } from "react-i18next";
 import type { Transaction } from "../../types/transaction";
 import { RuleQuickAction } from "./RuleQuickAction";
+import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 export interface BulkEditData {
   date: string;
@@ -16,7 +19,7 @@ export interface BulkEditData {
 interface BulkActionsBarProps {
   selectedCount: number;
   bulkEditData: BulkEditData;
-  onBulkEditDataChange: (data: BulkEditData) => void;
+  onBulkEditDataChange: Dispatch<SetStateAction<BulkEditData>>;
   amountType: "expense" | "income";
   onAmountTypeChange: (type: "expense" | "income") => void;
   allSelectedAreManual: boolean;
@@ -57,13 +60,13 @@ export function BulkActionsBar({
   const { t } = useTranslation();
 
   return (
-    <div className="fixed bottom-4 md:bottom-8 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 bg-[var(--surface)] backdrop-blur-xl border-2 border-[var(--primary)] rounded-2xl shadow-[0_0_40px_rgba(0,0,0,0.5)] flex animate-in fade-in slide-in-from-bottom-4 duration-300 z-40 max-h-[60vh] overflow-hidden">
+    <div data-testid="bulk-actions-bar" className="fixed bottom-[4.5rem] md:bottom-8 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 bg-[var(--surface)] backdrop-blur-xl border-2 border-[var(--primary)] rounded-2xl shadow-[0_0_40px_rgba(0,0,0,0.5)] flex animate-in fade-in slide-in-from-bottom-4 duration-300 z-40 max-h-[60vh] overflow-hidden">
       {/* The bar clips; the row inside scrolls when the actions wrap past
           60vh. A scroll container paints its scrollbar over its own rounded
           border, so the radius has to live on a non-scrolling parent. */}
       <div className="grow min-w-0 px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center gap-3 md:gap-6 overflow-y-auto">
       <div className="flex items-center gap-2">
-        <div className="w-8 h-8 rounded-full bg-[var(--primary)] flex items-center justify-center text-sm font-bold shadow-lg shadow-[var(--primary)]/20">
+        <div className="w-8 h-8 rounded-full bg-[var(--primary-solid)] text-white flex items-center justify-center text-sm font-bold shadow-lg shadow-[var(--primary)]/20">
           {selectedCount}
         </div>
         <span className="text-sm font-medium">{t("transactions.bulk.selected")}</span>
@@ -73,7 +76,7 @@ export function BulkActionsBar({
         {/* Details group - only for manual transactions */}
         {allSelectedAreManual && (
           <>
-            <span className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider">{t("transactions.bulk.details")}</span>
+            <span className="type-label text-[var(--text-muted)]">{t("transactions.bulk.details")}</span>
             <input
               type="date"
               value={bulkEditData.date}
@@ -92,14 +95,14 @@ export function BulkActionsBar({
               <button
                 type="button"
                 onClick={() => onAmountTypeChange("expense")}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "expense" ? "bg-red-500/20 text-red-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "expense" ? "bg-red-500/20 text-red-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
               >
                 {t("transactions.bulk.expense")}
               </button>
               <button
                 type="button"
                 onClick={() => onAmountTypeChange("income")}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "income" ? "bg-emerald-500/20 text-emerald-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "income" ? "bg-emerald-500/20 text-emerald-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
               >
                 {t("transactions.bulk.income")}
               </button>
@@ -129,7 +132,7 @@ export function BulkActionsBar({
           </>
         )}
         {/* Tags group - always visible */}
-        <span className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider">{t("transactions.bulk.tags")}</span>
+        <span className="type-label text-[var(--text-muted)]">{t("transactions.bulk.tags")}</span>
         <div className="w-40">
           <SelectDropdown
             options={categories ? Object.keys(categories).map((cat) => ({ label: cat, value: cat })) : []}
@@ -139,7 +142,8 @@ export function BulkActionsBar({
             size="sm"
             onCreateNew={async (name) => {
               const formatted = await onCreateCategory(name);
-              onBulkEditDataChange({ ...bulkEditData, category: formatted, tag: "" });
+              // The other fields can change while the name is saved.
+              onBulkEditDataChange((data) => ({ ...data, category: formatted, tag: "" }));
             }}
           />
         </div>
@@ -155,8 +159,11 @@ export function BulkActionsBar({
             placeholder={t("common.tag")}
             size="sm"
             onCreateNew={async (name) => {
-              const formatted = await onCreateTag(bulkEditData.category, name);
-              onBulkEditDataChange({ ...bulkEditData, tag: formatted });
+              const { category } = bulkEditData;
+              const formatted = await onCreateTag(category, name);
+              onBulkEditDataChange((data) =>
+                data.category === category ? { ...data, tag: formatted } : data,
+              );
             }}
           />
         </div>
@@ -169,14 +176,14 @@ export function BulkActionsBar({
           variant="bar"
         />
         {/* Actions */}
-        <button
+        <PendingButton
+          pending={isApplying}
           className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-50"
           onClick={onApply}
-          disabled={isApplying}
           title={t("tooltips.applyChanges")}
-        >
-          <CheckCircle2 size={20} />
-        </button>
+          icon={<CheckCircle2 size={20} />}
+          spinnerSize={20}
+        />
         <button
           className="p-1.5 rounded-lg bg-[var(--surface-light)]/40 hover:bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
           onClick={onClearCategoryTag}
@@ -185,15 +192,6 @@ export function BulkActionsBar({
         >
           <Eraser size={20} />
         </button>
-        {showDelete && (
-          <button
-            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-all"
-            onClick={onBulkDelete}
-            title={t("tooltips.deleteSelected")}
-          >
-            <Trash2 size={18} />
-          </button>
-        )}
         <button
           className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--text-muted)]"
           onClick={onClearSelection}
@@ -201,6 +199,18 @@ export function BulkActionsBar({
         >
           <X size={20} />
         </button>
+        {showDelete && (
+          <>
+            <ActionDivider />
+            <button
+              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-all"
+              onClick={onBulkDelete}
+              title={t("tooltips.deleteSelected")}
+            >
+              <Trash2 size={18} />
+            </button>
+          </>
+        )}
       </div>
       </div>
     </div>

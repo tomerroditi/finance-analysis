@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "finance-analysis"
-version = "1.108.0"
+version = "2.34.6"
 description = ""
 authors = ["Author Name <tomerroditi1@gmail.com>"]
 readme = "README.md"
@@ -8,10 +8,10 @@ license = "MIT"
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.13"
-pandas = "==3.0.5"
-numpy = "==2.5.2"
-PyYAML = "==6.0.3"
-SQLAlchemy = "==2.0.52"
+pandas = "==3.1.2"
+numpy = "==2.5.5"
+PyYAML = "==6.0.5"
+SQLAlchemy = "==2.1.10"
 keyring = ">=24.0.0"
 # At-rest encryption of credential fields (backend/utils/crypto.py). Already
 # a transitive dep of keyring on Linux; pinned explicitly so Windows/macOS
@@ -24,18 +24,20 @@ python-dotenv = "^1.0.0"
 alembic = "^1.14.0"
 # Scraper dependencies
 playwright = "^1.57.0"
-httpx = "^0.28.0"
+httpx = ">=0.28,<0.30"
 # Israeli bank holidays, which push a card's billing day to the next
 # business day (backend/services/card_billing.py).
 holidays = "==0.106"
+curl-cffi = "^0.17.0"
+pywebpush = "^2.5.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.0.3"
-Faker = "==40.37.0"
+Faker = "==40.83.0"
 commitizen = "^4.4.1"
 playwright = "^1.57.0"
 requests = "^2.32.5"
-ruff = ">=0.9,<0.17"
+ruff = ">=0.9,<0.18"
 pytest-cov = "^7.0.0"
 pytest-xdist = "^3.8.0"
 # Schemathesis fuzzes the FastAPI OpenAPI schema at /openapi.json — runs in
@@ -65,7 +67,13 @@ markers = ["sensitive: marks tests that pulls sensitive data from the internet"]
 # `-n auto --dist loadgroup`: pytest-xdist runs one worker per core; a module
 # that shares an expensive fixture pins itself to one worker with
 # `pytest.mark.xdist_group`. Pass `-n0` to debug serially (pdb, print).
-addopts = "--cov=backend --cov-report=term-missing -n auto --dist loadgroup"
+addopts = "--cov=backend --cov-report=term-missing -n auto --dist loadgroup --max-worker-restart=0"
+# A test that hangs prints where every thread is stuck and ends its process
+# after two minutes, instead of holding the run until someone kills it. Under
+# xdist only that worker goes: the run carries on and names the test, and
+# `--max-worker-restart=0` keeps a new worker from running it again.
+faulthandler_timeout = 120
+faulthandler_exit_on_timeout = true
 
 [tool.coverage.run]
 # sys.monitoring (PEP 669) instead of the default settrace tracer: same line
@@ -130,17 +138,16 @@ version_provider = "poetry"
 version_files = [
     "pyproject.toml:tool.poetry.version",
     "frontend/package.json:\"version\"",
-    # The lockfile carries the app version twice (top level and the root
-    # `packages[""]` entry). Bumping package.json without it left the lockfile
-    # frozen at 1.52.1, so every fresh `npm install` produced a spurious 2-line
-    # diff. Both lines are rewritten here because commitizen substitutes the
-    # *current* version string on every line matching the pattern — see
-    # tests/backend/unit/test_version_files_consistency.py, which guards the
-    # one hazard that comes with it: a dependency pinned at the same version
-    # would be rewritten too.
-    "frontend/package-lock.json:\"version\"",
     "build/installer_script.nsi:^!define APP_VERSION \".*\"$",
 ]
+# The lockfile carries the app version twice (top level and the root
+# `packages[""]` entry), but it cannot go in version_files: commitizen rewrites
+# every line matching a pattern, and the root entry's "version" line looks just
+# like every dependency's — at 2.0.0 eight dependencies shared the app version.
+# The hook rewrites only the two app fields; `cz bump` commits with -a, so the
+# edit lands in the bump commit. Guarded by
+# tests/backend/unit/test_version_files_consistency.py.
+pre_bump_hooks = ["python build/bump_lockfile_version.py"]
 update_changelog_on_bump = true
 bump_message = "bump: version $current_version → $new_version [skip ci]"
 

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { createListeners } from "../utils/listeners";
 
 /**
  * Dashboard layout preferences (card order + which cards are hidden),
@@ -31,7 +32,6 @@ export const DASHBOARD_CARDS = [
   { id: "heatmap", labelKey: "dashboard.cards.heatmap", size: "half" },
   { id: "income_expenses", labelKey: "dashboard.cards.incomeExpenses", size: "full" },
   { id: "net_worth", labelKey: "dashboard.cards.netWorth", size: "full" },
-  { id: "cash_flow", labelKey: "dashboard.cards.cashFlow", size: "full", defaultHidden: true },
   // Appended last so the default half-card row pairings above it stay intact.
   { id: "refunds", labelKey: "dashboard.cards.refunds", size: "half" },
   { id: "retirement", labelKey: "dashboard.cards.retirement", size: "full", defaultHidden: true },
@@ -90,10 +90,18 @@ interface StoredLayout {
   hidden?: string[];
 }
 
-const listeners = new Set<() => void>();
+const { subscribe, notify } = createListeners();
 // Cached, referentially-stable snapshot for useSyncExternalStore. Recomputed
 // only on write (or first read), never per-render.
 let cache: DashboardLayout | null = null;
+
+// Another tab changed the layout: the next change here has to start from that
+// one, or it would write this tab's older copy back over it.
+window.addEventListener("storage", ({ key }) => {
+  if (key !== null && key !== STORAGE_KEY) return;
+  cache = null;
+  notify();
+});
 
 export function normalize(raw: StoredLayout): DashboardLayout {
   const version = typeof raw.v === "number" ? raw.v : 0;
@@ -114,8 +122,9 @@ export function normalize(raw: StoredLayout): DashboardLayout {
   // cards (rest hidden); a hidden charts card hides all four.
   if (version < 3) {
     const NEW_VISIBLE = ["income_expenses", "net_worth"] as DashboardCardId[];
-    // "category" was a card once and is named here so a pre-v3 layout still
-    // migrates the same way; it is filtered out below as an unknown id.
+    // "cash_flow" and "category" were cards once and are named here so a
+    // pre-v3 layout still migrates the same way; both are filtered out below
+    // as unknown ids.
     const NEW_HIDDEN = ["cash_flow", "category"];
     const chartsIdx = rawOrder.indexOf("charts");
     if (chartsIdx !== -1) {
@@ -167,7 +176,8 @@ export function normalize(raw: StoredLayout): DashboardLayout {
   return { order, hidden };
 }
 
-function read(): DashboardLayout {
+/** The stored layout; exported for the route prefetch, which runs outside React. */
+export function readDashboardLayout(): DashboardLayout {
   if (cache) return cache;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -188,14 +198,15 @@ function write(next: DashboardLayout) {
   } catch {
     // ignore (private mode / quota)
   }
-  listeners.forEach((l) => l());
+  notify();
 }
 
-function subscribe(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
-  };
+/**
+ * Whether a layout shows a card that reads the whole transaction history
+ * (the recent feed and the spending heatmap) — the dashboard's largest read.
+ */
+export function needsTransactionList(layout: DashboardLayout): boolean {
+  return layout.order.includes("recent") || layout.order.includes("heatmap");
 }
 
 /**
@@ -206,14 +217,14 @@ function subscribe(cb: () => void): () => void {
  * cards — beta or opt-in — hidden).
  */
 export function useDashboardLayout() {
-  const layout = useSyncExternalStore(subscribe, read, () => DEFAULT_LAYOUT);
+  const layout = useSyncExternalStore(subscribe, readDashboardLayout, () => DEFAULT_LAYOUT);
 
   const setOrder = useCallback((order: DashboardCardId[]) => {
-    write({ ...read(), order });
+    write({ ...readDashboardLayout(), order });
   }, []);
 
   const toggleHidden = useCallback((id: DashboardCardId) => {
-    const cur = read();
+    const cur = readDashboardLayout();
     if (cur.hidden.includes(id)) {
       write({
         order: [...cur.order.filter((x) => x !== id), id],

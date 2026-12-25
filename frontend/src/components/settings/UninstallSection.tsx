@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { uninstallApi } from "../../services/api";
 import { useVersionInfo } from "../../hooks/useVersionInfo";
+import { PendingButton } from "../common/PendingButton";
 
 /**
  * Settings → Advanced → Uninstall (macOS only).
@@ -25,6 +26,8 @@ export function UninstallSection() {
   const uninstallMutation = useMutation({
     mutationFn: (wipe: boolean) =>
       uninstallApi.uninstall(wipe).then((res) => res.data),
+    // The backend is about to exit: refetching anything would only fail.
+    onMutate: () => ({ refresh: { only: [] } }),
     onSuccess: () => {
       notify.success(t("uninstall.running"));
       // Backend will exit shortly; close the popup window after a moment.
@@ -59,9 +62,9 @@ export function UninstallSection() {
 
   return (
     <div>
-      <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+      <p className="type-label text-[var(--text-muted)] mb-2 block">
         {t("uninstall.sectionTitle")}
-      </label>
+      </p>
       <p className="text-xs text-[var(--text-muted)] mb-3" dir="auto">
         {t("uninstall.sectionBlurb")}
       </p>
@@ -83,15 +86,16 @@ export function UninstallSection() {
         </span>
       </label>
 
-      <button
+      <PendingButton
+        pending={uninstallMutation.isPending}
         type="button"
         onClick={handleClick}
-        disabled={uninstallMutation.isPending}
         className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--danger)]/15 text-[var(--danger)] hover:bg-[var(--danger)]/25 transition-colors disabled:opacity-50"
+        icon={<Trash2 size={12} />}
+        spinnerSize={12}
       >
-        <Trash2 size={12} />
         {t("uninstall.openButton")}
-      </button>
+      </PendingButton>
     </div>
   );
 }

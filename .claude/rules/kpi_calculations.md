@@ -1,6 +1,7 @@
 ---
 paths:
   - "backend/services/analysis/**/*.py"
+  - "backend/services/transaction_views.py"
   - "backend/services/investments/**/*.py"
   - "backend/services/bank_balance_service.py"
   - "backend/services/cash_balance_service.py"
@@ -10,6 +11,18 @@ paths:
 # KPI Calculations - Financial Analysis Logic
 
 How we calculate financial KPIs across the dashboard. Every analytics method must follow these rules.
+
+**Where the rules live:** `backend/services/transaction_views.py`. Ask
+`TransactionViews(db)` for the **bank view** (what the accounts did — card
+statements as one bank debit) or the **spending view** (purchases one by one,
+the `Credit Cards` bill left out); each comes classified into income /
+expenses / investments, refund-netted, with insurance and prior-wealth rows
+left out. Don't re-filter `repo.get_table()` by category or source in a new
+method — a second copy of these rules is how the cards drifted apart. Terms:
+`CONTEXT.md`. A refund is netted only against a purchase the view keeps: a
+card purchase refunded to the bank stays money back on the bank view, where
+the statement that paid it is counted in full. `Ignore` (a transfer between
+the household's own accounts) is in neither view.
 
 ## Core Concepts
 
@@ -67,17 +80,15 @@ Causes: timing differences, pending transactions, fees, foreign currency roundin
 
 | Method | Strategy | How |
 |--------|----------|-----|
-| `get_income_investments_and_expenses()` | Keep bank view, drop CC items | Filter `source != "credit_card_transactions"` |
+| `get_overview()` | Bank view | `views.bank(exclude_pending_refunds=False).totals()` |
 | `get_net_balance_over_time()` | Keep bank view, drop CC items | `exclude_services=["credit_card_transactions"]` |
 | `get_net_worth_over_time()` | Keep bank view, drop CC items | `exclude_services=["credit_card_transactions"]` |
-| `get_income_by_source_over_time()` | Keep bank view, drop CC items | Filter `source != "credit_card_transactions"` |
+| `get_income_by_source[_over_time]()` | Bank view | `views.bank().income` |
 | `get_expenses_by_category()` | Uses itemized CC view | Filter out non-expense categories (`INVESTMENTS_CATEGORY`, `LIABILITIES_CATEGORY`, `IncomeCategories`, `CREDIT_CARDS`) |
-| `get_sankey_data()` | Hybrid — uses both to calculate gap | Calculates CC gap, then filters out `Credit Cards` category |
 
 **Rule of thumb:**
 - For **aggregate totals** (income, expenses, balances): use bank transactions only, exclude CC source.
 - For **category breakdowns** (pie charts, per-category): use itemized CC transactions, exclude the "Credit Cards" bank category.
-- For **flow diagrams** (Sankey): use both to detect the CC gap, then filter.
 - For **anything the user can filter by category**: itemized, always — see below.
 
 ### A filterable total cannot use the bank view
@@ -107,6 +118,14 @@ composition (the two breakdown tabs) of the same money. They therefore read
   per month (`toLedger` in `incomeExpensesScope.ts`), and every KPI folds
   those ledger rows. Nothing in the card can disagree with anything else,
   because there is only one number.
+- The third KPI card, **Net**, folds `income - |expenses|` per period — the
+  Totals ledger's own Net column — through the same averages (3/6/12 months),
+  yearly totals and all-scope per-month figure as the other two.
+- **The KPI cards carry no trend chip.** One used to compare the headline to
+  the 12-month average; it named neither the window nor the basis (a phone has
+  no hover for the title), so a net's "↓ 22K ₪" read as a second net figure,
+  and one windfall month in the average turned an ordinary quarter into a
+  collapse. The windows under the headline are the comparison.
 - Two switches move all of it at once: **projects** (`exclude_projects`) and
   **loans** (`exclude_liabilities`, which drops loan payments from the expense
   side *and* loan receipts from the income side — dropping only the payments
@@ -115,8 +134,16 @@ composition (the two breakdown tabs) of the same money. They therefore read
   left on it belong to the Liabilities page, which derives them from the loan's
   own terms (`liabilities_service`'s amortisation schedule) rather than from a
   debit.
-- **Every chip is an exclusion, and every one starts off** — pending refunds
-  included too. The card opens on everything the household actually did, and
+- **Refunds are one three-way select** (`refunds=` on both breakdown
+  endpoints, `RefundMode` in `backend/constants/refunds.py`), and it opens on
+  `linked`: a refund linked to its purchase in the app cancels that purchase in
+  the purchase's month. `none` counts each side in its own month (the view's
+  `net_refunds=False`); `pending` also takes off what a purchase still awaits
+  back. Only in-app links and expectations are acted on — a positive row in an
+  expense category that no link names is money back in the month it arrived,
+  under every option. The endpoints default to `pending` for other callers
+  (the insights strip); the card always sends its choice.
+- **Every chip is an exclusion, and every one starts off.** The card opens on everything the household actually did, and
   each chip takes something out of that; they share one accent colour, so
   nothing coloured means nothing is being left out. A chip phrased the other
   way round ("include projects") sat in the same grey as its neighbours while
@@ -137,16 +164,17 @@ month it was bought.
 
 **Two bases, one Settings toggle.** Both series take `basis`
 (`backend/services/cash_flow_basis.py`). `net_cost` (default) is everything
-above: purchases on the day made, matched refunds netted into the purchase.
+above: purchases on the day made, refunds as the refund select says.
 `cash_flow` re-dates card rows to the day the card charged the bank
 (`billing_date`; old rows are estimated per card from `card_billing.BillingSchedule` — the card's billing day nearest that month, pushed past weekends and Israeli holidays), drops a
 charge still to come, and moves every refund (a positive row in a spending
 category, card ones included) out of the expense breakdown and into income as
-a `Refunds` source, at full price on both sides; the projects chip then drops
+a `Refunds` source, at full price on both sides (`TransactionViews.cash_flow`); the projects chip then drops
 a project's refunds from income too (`exclude_projects` on the income
 endpoint). Neither basis ever counts the bank-side bill. The card hides the
-pending-refunds chip on cash flow — nothing is awaiting a refund in money that
-already moved.
+refund select on cash flow — every refund is income where it landed, so there is
+nothing to choose. The Data Sources page shows each card's billing day, next bill
+and paying account from the same schedule (`GET /card-billing/`).
 
 **A category can come out negative.** An unmatched refund nets against the
 category it lands in, so a month can end in credit. Anything that draws a
@@ -187,6 +215,14 @@ was used.
 Mixing them reported last month's card bill as this month's spending. Keep
 each column in its own basis.
 
+**The trajectory is anchored on the balance, not on income and expenses.**
+`daily` starts from `current_bank_balance` less every *bank* row of the month,
+so today's point is the balance and the last one is `projected_end_balance`.
+The opening point must come from the same rows the days add back: it used to be
+derived from income less expenses, which leave out investment deposits and
+`Ignore` transfers, and the line ended off by exactly those. Cash and manual
+investment rows never touch the account and are in neither.
+
 Confirmed recurring charges come **out** of the daily trend
 (`avg_monthly_expenses - committed_monthly`) and are added back at their due
 dates as `committed_remaining` — a bill lands once, on its day, not smeared
@@ -199,10 +235,11 @@ left on the calendar. Accounts are scraped on their own schedule, so a card
 current to the 23rd beside a bank current to the 5th is **two different holes**
 in the month.
 
-`_account_sync_edges` reads `ScrapingHistoryService.get_last_scrape_dates()` and
+`RunningMonth.read` (`backend/services/running_month.py`) reads
+`ScrapingHistoryService.get_last_scrape_dates()` and
 keys it by `(provider, account_name)` — the pair the scraper writes into both
 the credential row and every transaction it produces, so the join is exact.
-`_project_per_account` then splits the household baseline by each account's
+`RunningMonth.project` then splits the household baseline by each account's
 share of the last 6 complete months and projects each slice over its own
 unsynced days. Shares sum to 1, so equal freshness collapses back exactly to
 `baseline / days_in_month * unobserved_days`.
@@ -225,12 +262,55 @@ Exclusions, matching the budget's freshness badge (`useBudgetFreshness`):
 drives the card's "data through" caption and the cutoff for which committed
 charges are still due, not the projection itself.
 
+**One still-due window for every surface.** A confirmed charge or an income
+stream is still owed when `observed_through <= expected <= month_end`
+(`running_month.still_due`, both ends inclusive; `today` when nothing is
+scraped). The forecast's `committed_remaining`, the budget Overview's
+`charges_due` and `get_income_due_remaining` all read it, so on a week-old
+scrape the two cards hold back the same bills. A sighted charge has already
+rolled its next expected date forward, so any date in the window is unseen —
+including one before today on a stale sync. Every median baseline ("typical
+month") is `running_month.typical`: the median of the last `TREND_MONTHS` (6)
+complete months; the retirement plan reads 12 for spending. That includes
+the forecast's `avg_monthly_expenses` (and so every insight floor scaled by
+it); it used to be a zero-filled 3-month mean, which one lumpy month moved by a third of its size.
+`get_monthly_expenses` still returns `avg_3/6/12_months` for its route.
+
 **Do not collapse this back to one household-wide window.** The intermediate
 version did, and corrected for the skew by subtracting what the fresher
 accounts had already reported inside the shared window — which let one big card
 purchase swallow the whole month's expectation, including the stale bank's
 direct debits that nothing had reported at all. Pinned by
 `test_a_fresh_account_s_spending_does_not_cancel_a_stale_one_s_gap`.
+
+## Budget figures: one claim ledger
+
+Every budget number — the Monthly, Yearly and Project tabs, the trend, the
+Overview and the large-charge insight — is a sum over one frame,
+`BudgetService.get_claims()` (`backend/services/budget/ledger.py`). Each expense
+row gets:
+
+- **One budget month** (`budget_year` / `budget_month`): its
+  `budget_month_overrides` row, else its date — for every pool, yearly
+  included, so a purchase moved into January counts in January's year.
+- **One owner** (`claim_kind` / `claim_rule_id`): a project category first
+  (whatever the tag), then a yearly rule of the budget year, then a monthly
+  rule of the budget month, else `other`. Within a kind the most specific rule
+  claims first — fewer tags beat more, all-tags takes the leftovers. Total
+  Budget never claims; it caps the monthly pool (`monthly` + `other`).
+
+Consequences the views rely on:
+
+| Rule | Why |
+|------|-----|
+| Pools are disjoint and sum to everything spent | `other` belongs to the monthly pool even in a month with no rules, so `total_out` never drops unbudgeted spend |
+| Amounts are net, lists are gross | Pools net matched refunds and the still-expected part of open pending refunds; `ledger.transaction_records` restores gross amounts for the rows shown under them |
+| A split parent never sits beside its slices | The ledger is built from the split-merged frame |
+| The Overview never writes | It reads `effective_total_budget` — what auto-fill *would* copy into an empty current/future month — instead of calling `get_monthly_analysis`, which persists the copy |
+
+Add a new budget figure by filtering the ledger (`in_budget_month`, `of_kind`,
+`of_rule`, `spent`), never by re-matching rules against transactions — a second
+matcher is how the Overview and the tabs used to disagree.
 
 ## Prior Wealth
 
@@ -241,7 +321,7 @@ Prior wealth represents money that existed **before the system started tracking 
 | Source | Stored In | Calculation | When Set |
 |--------|-----------|-------------|----------|
 | **Bank prior wealth** | `bank_balances.prior_wealth_amount` | `balance - sum(all bank txns for account)` | Re-derived on every scrape from the balance the bank reports (`BankBalanceService.apply_scraped_balance`; the sum of the credential's checking accounts, savings deposits excluded), or when the user enters one by hand. Banks reporting none (Union, Yahav) keep the stored prior wealth and re-add transactions. The gap the bank's figure closed is kept as `last_drift` and shown on the account card — a non-zero drift means a transaction is missing, duplicated or mis-dated |
-| **Investment prior wealth** | `investments.prior_wealth_amount` | `-(sum of manual_investment_transactions)` | Auto-recalculated when manually inserted investment transactions change |
+| **Investment prior wealth** | `investments.prior_wealth_amount` | `-(sum of manual_investment_transactions)` | Auto-recalculated when manually inserted investment transactions change, and when the investment is created — its transactions may predate it |
 | **Cash prior wealth** | `cash_balances.prior_wealth_amount` | Calculated when user enters current balance via API (`POST /api/cash-balances`). Auto-recalculates after transaction changes via service integration. |
 
 ### Why Investment Prior Wealth Lives in Bank Balance
@@ -259,10 +339,11 @@ net_worth = bank_balance + investment_value
 
 The anchor point (1 month before earliest data) shows all prior wealth as `bank_balance` with `investment_value = 0`, representing the state before any tracked transactions.
 
-### Prior Wealth in Overview & Sankey
+### Prior Wealth in the Overview
 
-- **Overview `total_income`**: Adds `bank_prior_wealth + investment_prior_wealth` (all investments) to transaction-based income. Represents "total resources available" (starting capital + earned income).
-- **Sankey "Prior Wealth" source node**: Sums all three sources — transaction-tagged prior wealth + bank prior wealth + investment prior wealth.
+The overview reads `AnalysisService.get_total_prior_wealth()`: bank + investment + cash prior wealth, plus the bank and cash rows tagged `Prior Wealth` (`TransactionViews.tagged_prior_wealth`). The tagged rows are added back because the stored bank and cash figures are derived net of every transaction in the account, those rows included, and no view counts them as income.
+
+- **Overview `total_income`**: transaction income + total prior wealth. Represents "total resources available" (starting capital + earned income).
 
 ### Cash Prior Wealth Calculation
 
@@ -295,16 +376,16 @@ Known structural residual: **net cash position** from cash transactions. Cash in
 
 ### `get_overview()`
 - **Purpose:** Dashboard stat cards (Total Income, Total Expenses, Total Bank Balance, Total Investments)
-- **CC handling:** Excludes CC source in `get_income_investments_and_expenses()`
+- **Basis:** the bank view with pending refunds kept (a purchase awaiting its refund did leave the account)
 - **Expenses:** Excludes non-expense categories, but negative Liabilities (debt payments) are included as expenses
-- **Prior wealth:** All investment prior wealth (open + closed) added to income
+- **Prior wealth:** `get_total_prior_wealth()` (all investments, open + closed) added to income
 - **Investments:** Transaction-based total: `-sum(all investment transactions)` — money directed to investments, not reflecting profit/loss
 - **Bank balance:** Displayed from `bankBalancesApi` (frontend), not computed in overview API
 - **Formula:** `net_balance_change = income (+ prior_wealth) - expenses`
 
 ### `get_income_expenses_over_time()`
 - **Purpose:** Monthly income vs expenses bar chart
-- **CC handling:** Excludes CC source in `get_income_investments_and_expenses()`
+- **Basis:** the bank view
 - **Expenses:** Includes negative Liabilities (debt payments) as expenses
 - **Prior wealth:** Not included (monthly view shows transaction-based activity only)
 
@@ -324,14 +405,8 @@ Known structural residual: **net cash position** from cash transactions. Cash in
 - **CC handling:** `exclude_services=["credit_card_transactions"]`
 - **Cash isolation:** Cash transactions are split out of the bank-side cumulative — `bank_balance` is reconstructed from bank + manual-investment transactions only. Cash sits exclusively in the `cash` line. (Before this split, cash spending leaked into `bank_balance` and net worth missed the cash entirely.)
 - **Prior wealth:** Bank/investment prior wealth seeds `bank_balance`; investment movements shift value between the bank and investment lines via the inv_prior offset. Cash prior wealth seeds `cash`.
-- **Investments:** snapshot-resolved per investment per month-end via `InvestmentsService.get_total_values_at_dates` (snapshot-first, transaction-based fallback when no snapshot exists). Closed investments naturally contribute 0 after their auto-created close snapshot, and their historical pre-close value before. Market gains/losses recorded as snapshots flow through into both `investment_value` and `net_worth`. **This includes scraped Keren Hishtalmut policies** — `InsuranceSyncMixin` auto-creates a `type='hishtalmut'` investment with scraped snapshots per policy, so scraped KH is part of `investment_value`/`net_worth` even though the analysis layer never reads `insurance_accounts` directly.
+- **Investments:** snapshot-resolved per investment per month-end via `InvestmentsService.get_total_values_at_dates` (snapshot-first, transaction-based fallback when no snapshot exists). Closed investments contribute 0 from their derived closing date on, and their historical pre-close value before. Market gains/losses recorded as snapshots flow through into both `investment_value` and `net_worth`. **This includes scraped Keren Hishtalmut policies** — `InsuranceSyncMixin` auto-creates a `type='hishtalmut'` investment with scraped snapshots per policy, so scraped KH is part of `investment_value`/`net_worth` even though the analysis layer never reads `insurance_accounts` directly.
 - **Formula:** `net_worth = bank_balance + investment_value + cash` for each month. See "Why Investment Prior Wealth Lives in Bank Balance" above for the bank↔investment offset.
-
-### `get_sankey_data()`
-- **Purpose:** Cash flow diagram (sources → Total Income → destinations)
-- **CC handling:** Calculates CC gap, filters out `Credit Cards` category, adds gap as "Unknown" destination
-- **Prior wealth:** Shown as dedicated "Prior Wealth" source node (all three sources combined)
-- **Balance nodes:** "Wealth Growth" (income > expenses) or "Wealth Deficit" (expenses > income)
 
 ### `get_income_by_source_over_time()`
 - **Purpose:** Stacked bar chart of income broken down by source
@@ -360,15 +435,18 @@ Balance snapshots (`investment_balance_snapshots` table) store timestamped marke
 - When no snapshots: daily transaction-based cumulative balance
 
 **Snapshot sources:**
-- `manual` — user-entered via UI
+- `manual` — user-entered via UI, or any snapshot the user edited: an edit makes the row theirs, so the next recalculation or sync leaves it alone
 - `calculated` — auto-generated for fixed-rate investments (daily compounding)
 - `scraped` — reserved for future scraping integration
+- `closed` — never stored: the derived closing zero `get_balance_snapshots` appends for a closed investment (`id: null`, read-only in the UI)
 
-**Fixed-rate auto-calculation:** For investments with `interest_rate_type = "fixed"`, the system generates monthly snapshots using daily compounding: `daily_rate = (1 + annual_rate)^(1/365) - 1`. Manual/scraped snapshots are never overwritten (protected dates).
+**Fixed-rate auto-calculation:** For investments with `interest_rate_type = "fixed"`, the system generates monthly snapshots using daily compounding: `daily_rate = (1 + annual_rate)^(1/365) - 1`. Manual/scraped snapshots are never overwritten. A run replaces the previous one in a single commit (`InvestmentSnapshotsRepository.replace_snapshots_from_source`).
 
-**Closing an investment:** Automatically creates a balance snapshot of 0 (`source="closed"`) on the **last transaction date** for that investment (closed = no remaining value), never before a later snapshot. The close date itself is user-selectable and editable after closing via the `closed_date` field on the `InvestmentUpdate` schema.
+**Closing an investment:** stores nothing but the flag and `closed_date` (user-selectable, editable later via `InvestmentUpdate`). The zero is derived on every read by `ValuationTimeline` (`backend/services/investments/timeline.py`), the one valuation path every reader shares: it sits on the **last transaction date** (the closure date when there are none), pushed forward to the newest snapshot if one is later, and replaces any snapshot on that date. Reopening removes it, because nothing was written.
 
-**The closing zero follows later transactions.** Snapshots are carried forward over the transactions after them, so a withdrawal dated past the zero — the transfer settling a sale days later, a scraped row re-dated, a row tagged onto the investment after it closed — would value the closed fund below zero. `InvestmentsService.realign_closing_snapshots()` moves every `closed` zero back onto its current last transaction, and each write path that can change an investment's transactions calls it: `TransactionsService` create/update/delete, legacy tag update, bulk tag, split/revert, account-data deletion, and `TaggingRulesService.apply_rules`/`apply_rule_by_id` (which every scrape runs). A new write path that can add, re-date or retag transactions must call `TransactionsService.realign_closed_investments()` too. Closes written before the `closed` source existed were stored as `manual`; migration `d4e6f8a0b2c4` relabels a closed investment's final zero so it follows along.
+**The closing zero follows later transactions — for free.** Snapshots are carried forward over the transactions after them, so a zero stored on a fixed date let a withdrawal dated past it (a sale's settlement, a re-dated scraped row, a row tagged onto the fund after it closed) value the closed fund below zero, and every write path had to realign it. Because the zero is now computed from the transactions themselves, it always sits on the last one; no write path calls anything. Migration `b2d4f6a8c0e1` deleted the stored `closed` rows the old scheme wrote.
+
+**A sync closes an emptied study fund, and only ever undoes its own closing.** `InsuranceSyncMixin._follow_policy_balance` closes the investment when the clearing house explicitly reports the policy inactive and empty, dated by the first zero of the run its snapshots end on, so a fund already at zero but still open closes on its next sync with the right date. `investments.sync_closure` tells the closures apart: `closed` (the sync did it; a later report with money reopens it), `declined` (the user reopened it by hand; repeats of the empty report leave it open until the policy holds money again), `NULL` (everything else, a closure by hand included, which no sync touches). It writes no closing snapshot: the zero on the report's date is the provider's own balance, and the derived zero lands on the same date.
 
 ### Key Metrics (`calculate_profit_loss`)
 ```
@@ -378,16 +456,30 @@ net_invested      = total_deposits - total_withdrawals
 current_balance   = (snapshot_balance - sum(amounts after snapshot)) OR -(sum of all amounts)  [0 if closed]
 profit_loss       = current_balance - net_invested  [withdrawals - deposits if closed]
 roi               = (final_value / total_deposits - 1) * 100
+cagr              = ((final_value / total_deposits) ^ (1 / years) - 1) * 100  [None if held under 365 days]
 ```
 
 Where `final_value = current_balance + total_withdrawals` (open) or `total_withdrawals` (closed).
+
+A return is annualised only once it was earned over a full year
+(`MIN_CAGR_DAYS`), as performance-reporting standards have it: compounding a
+few weeks' gain over a year gives a figure nobody earned, and it once ran to
+twenty-odd digits. Render `None` as "—", never as 0%.
+
+## Loan payments
+
+A loan's payments are its tagged transactions plus the ones the user **recorded** (`liability_transactions`): added by hand, or filled in from the plan (`LiabilitiesService.add_payments`, one all-or-nothing write; `analysis.missing_payments` is what the fill offers, nothing once the loan is paid off).
+
+- **A recorded payment is a record on the loan only.** Nothing outside `LiabilitiesService` reads the table: no balance, budget, spending, income, forecast, debt-payments chart or net-worth asset. The retirement plan carries the loan's remaining balance, so that follows.
+- **Never counted twice.** `backend/services/liability_payments.py` pairs dates one to one, nearest first, when they are at most 15 days apart or in the same month. A scheduled payment is missing when nothing pairs with it. A recorded payment gives way when a real one pairs with it: whatever the real amount when it stands for a scheduled payment (`payment_number` >= 1), only within 10% when it is on top of the plan (`payment_number` 0). It stays stored as `superseded`, and counts again if the real one is untagged.
+- **A payment added by hand takes the unpaid scheduled payment near its date**, else it is on top of the plan; a changed date is matched afresh.
+- **Recorded payments can pay a loan off by themselves**, like tagged ones: the user confirmed each, and the state is derived, so removing one reopens it. A loan with a provider-reported balance never closes this way.
 
 ## Resolved Misalignments
 
 All previously identified code misalignments have been fixed:
 - `get_expenses_by_category()` now excludes `Credit Cards` category alongside other non-expense categories
-- `get_income_investments_and_expenses()` now filters non-expense categories from expenses, with negative Liabilities overriding back into expenses
 - Overview and net worth chart both use transaction-based investment totals (`-sum(all inv txns)`), not portfolio value
-- Ignore category is part of `NON_EXPENSE_CATEGORIES` (excluded from category breakdowns like the expense pie), but gets no special treatment in the income/expense masks used by aggregate totals
+- `Ignore` is left out of both views; the bank view used to count it as an expense (the complement rule), which booked a one-sided transfer as spending
 - `"Salay"` typo in `PROTECTED_CATEGORIES` corrected to `"Salary"`
 - `NonExpensesCategories` enum removed; non-expense categories now built from individual constants (`INVESTMENTS_CATEGORY`, `LIABILITIES_CATEGORY`) and `IncomeCategories` enum

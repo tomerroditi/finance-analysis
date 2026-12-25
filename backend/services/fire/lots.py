@@ -109,15 +109,15 @@ def opening_lots(
 def gross_for_net(lots: list[Lot], method: LotMethod, net: float, rate: float) -> float:
     """Smallest sale that nets `net` after a flat `rate` on the realised gain.
 
-    Below 60 the tax is a fixed share of the gain, so this inverse is closed
+    The tax withheld is a fixed share of the gain, so this inverse is closed
     form rather than a search: selling `t` out of a lot whose embedded gain
     fraction is `g` hands over `t * (1 - rate * g)`, so walk the lots in the
     method's own order, take each in full while it is not enough, and finish
     inside the one that covers the remainder.
 
-    Bisecting instead — which is what the progressive-rate case above 60 still
-    has to do — costs sixty passes over a pool that can hold nine hundred lots,
-    every month of the horizon, for the same answer to fifteen decimals.
+    Bisecting instead would cost sixty passes over a pool that can hold nine
+    hundred lots, every month of the horizon, for the same answer to fifteen
+    decimals.
 
     A pool too small to cover `net` returns more than it holds; the caller
     clamps to the balance and books the difference as a shortfall.

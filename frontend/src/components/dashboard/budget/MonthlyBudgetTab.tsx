@@ -6,12 +6,14 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { budgetApi } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
 import { formatMonthYear } from "../../../utils/dateFormatting";
 import { BudgetRuleGrid } from "./BudgetRuleGrid";
 import { normalizeAnalysis } from "./normalizeAnalysis";
 import { budgetLink } from "../../../utils/budgetNavigation";
 import { ForwardArrow } from "../../common/ForwardArrow";
+import { prefetchNeighbourMonths } from "../../budget/prefetchNeighbourMonths";
 
 interface MonthlyBudgetTabProps {
   year: number;
@@ -58,29 +60,26 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
     }
   };
 
-  // Prefetch the surrounding 11 months so navigation is instant.
-  useEffect(() => {
-    for (let i = 1; i <= 11; i++) {
-      const d = new Date(currentYear, currentMonth - 1 - i);
-      const prefetchYear = d.getFullYear();
-      const prefetchMonth = d.getMonth() + 1;
-      queryClient.prefetchQuery({
-        queryKey: qk.budget.analysis(prefetchYear, prefetchMonth, false),
-        queryFn: async () => {
-          const res = await budgetApi.getAnalysis(prefetchYear, prefetchMonth, false);
-          return res.data;
-        },
-      });
-    }
-  }, [qk, currentYear, currentMonth, queryClient]);
-
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, isPlaceholderData, refetch } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: async () => {
       const res = await budgetApi.getAnalysis(year, month, false);
       return res.data;
     },
   });
+
+  // The neighbours, once the month on screen has arrived — one at a time and
+  // never past the current month, as on the Budget page's Monthly tab.
+  // Prefetching eleven months at once on every mount put twelve heavy reads
+  // in front of the dashboard's own.
+  const viewedMonthReady = !!data && !isPlaceholderData;
+  useEffect(() => {
+    if (!viewedMonthReady) return;
+    return prefetchNeighbourMonths(queryClient, year, month, (y, m) => ({
+      queryKey: qk.budget.analysis(y, m, false),
+      queryFn: () => budgetApi.getAnalysis(y, m, false).then((res) => res.data),
+    }));
+  }, [viewedMonthReady, year, month, queryClient, qk]);
 
   const analysis = useMemo(
     () => (data?.rules ? normalizeAnalysis(data.rules) : undefined),
@@ -97,7 +96,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
         >
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center">
+        <p data-testid="dashboard-budget-month" className="text-sm font-semibold w-32 sm:w-36 text-center">
           {monthName}
         </p>
         <button
@@ -125,6 +124,15 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
     );
   }
 
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
   if (!analysis || analysis.rules.length === 0) {
     return (
       <div className="flex flex-1 flex-col min-h-0">
@@ -135,7 +143,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
           </p>
           <Link
             to={budgetLink("monthly", { year, month })}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.addRule")}
@@ -155,7 +163,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
       <div className="text-end">
         <Link
           to={budgetLink("monthly", { year, month })}
-          className="text-sm font-medium text-[var(--primary)] hover:underline"
+          className="text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
         </Link>

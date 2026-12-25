@@ -120,6 +120,25 @@ class TestFireCalculate:
         high = _calculate(test_client, pinned, decumulation_return_pct=4.0)
         assert high["months"][-1]["net_worth"] > low["months"][-1]["net_worth"]
 
+    @pytest.mark.parametrize(("born", "age", "retires"), [
+        ("1990-01-01", "45", (2035, 1)),
+        ("1990-01-01", "85", (2075, 1)),
+        ("1963-01-01", "60", (2023, 1)),
+    ])
+    def test_a_pinned_age_is_dated_wherever_it_falls(
+        self, test_client, born, age, retires
+    ):
+        """The retirement date is the birthday month, on the chart or off it.
+
+        An age past the age-81 horizon used to be a server error, and one
+        already behind today was dated by counting back from the chart's end.
+        """
+        body = _calculate(test_client, {
+            **BASELINE, "dateOfBirth": born,
+            "base_problem": "retire_at_age", "wanted_retire_age": age})
+        assert body["retire_age"] == pytest.approx(float(age))
+        assert (body["retire_year"], body["retire_month"]) == retires
+
     def test_a_person_past_the_horizon_gets_no_result(self, test_client):
         """The reference answers "no results" rather than an empty chart."""
         body = _calculate(test_client, {**BASELINE, "dateOfBirth": "1930-01-01"})
@@ -146,6 +165,16 @@ class TestFireCalculate:
             "/api/fire/calculate", json={"fields": {**BASELINE, **bad}})
         assert response.status_code in {400, 422}, response.text
         assert any(field in response.text for field in bad)
+
+    @pytest.mark.parametrize("missing", [
+        {"dateOfBirth": ""},
+        {"dateOfBirth_2": ""},
+    ], ids=["person", "partner"])
+    def test_a_missing_date_of_birth_asks_for_setup(self, test_client, missing):
+        """Without a date of birth to count months from, the answer is setup, not a 500."""
+        body = _calculate(test_client, {**EVERYTHING, **missing})
+        assert body["status"] == "needs_setup"
+        assert body["months"] == []
 
     def test_a_nonsense_row_count_means_no_rows(self, test_client):
         """How many rows the form had is a UI detail, not part of the plan."""
@@ -190,6 +219,16 @@ class TestPlanEndpoints:
         projection = test_client.get("/api/fire/plan/projection").json()
         assert projection["status"] in ("success", "goals_not_met")
         assert projection["months"]
+
+    def test_a_saved_plan_with_an_undated_partner_asks_for_setup(self, test_client) -> None:
+        """A partner on the plan needs a date of birth too, or the projection asks for setup."""
+        fields = {"dateOfBirth": "1990-01-01", "pensionTake_2": "on", "pensionName_2": "S"}
+        test_client.put("/api/fire/plan", json={"fields": fields, "linked": []})
+
+        response = test_client.get("/api/fire/plan/projection")
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "needs_setup"
 
     def test_reset_forgets_the_saved_plan(self, test_client) -> None:
         """Deleting the plan returns the derived one."""

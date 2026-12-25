@@ -1,5 +1,7 @@
 """Unit tests for CredentialsService functionality."""
 
+import sys
+
 import pytest
 from copy import deepcopy
 from unittest.mock import MagicMock
@@ -10,7 +12,12 @@ from backend.services.bank_balance_service import BankBalanceService
 from backend.services.pending_refunds_service import PendingRefundsService
 
 import backend.services.credentials_service as cs
-from backend.services.credentials_service import CredentialsService
+from backend.errors import ValidationException
+from backend.services.credentials_service import (
+    CredentialsService,
+    add_typed_credentials,
+    fields_to_ask,
+)
 
 
 SAMPLE_CREDENTIALS = {
@@ -53,7 +60,7 @@ def mock_repo(monkeypatch):
         {"service": "banks", "provider": "hapoalim", "account_name": "Main Account"},
     ]
     mock.list_account_statuses.return_value = [
-        {**a, "fields_readable": True, "has_password": True}
+        {**a, "fields_readable": True, "has_password": True, "storage_mode": "all"}
         for a in mock.list_accounts.return_value
     ]
     mock.save_credentials.return_value = None
@@ -68,15 +75,6 @@ def mock_repo(monkeypatch):
 
 class TestCredentialsService:
     """Tests for CredentialsService functionality."""
-
-    def test_load_credentials(self, mock_repo):
-        """Verify credentials loaded from DB with keyring passwords."""
-        service = CredentialsService(MagicMock())
-
-        cc_password = service.credentials["credit_cards"]["isracard"]["Account 1"]["password"]
-        bank_password = service.credentials["banks"]["hapoalim"]["Main Account"]["password"]
-        assert cc_password == "secret123"
-        assert bank_password == "secret123"
 
     def test_get_safe_credentials_no_passwords(self, mock_repo):
         """Verify safe credentials contain no password fields."""
@@ -121,6 +119,7 @@ class TestCredentialsService:
             "account_name": "Acc",
             "fields_readable": fields_readable,
             "has_password": has_password,
+            "storage_mode": "all",
         }]
 
         [account] = CredentialsService(MagicMock()).get_accounts_list()
@@ -155,16 +154,15 @@ class TestCredentialsService:
             "account_name": "Acc",
             "fields_readable": fields_readable,
             "has_password": has_password,
+            "storage_mode": "all",
         }]
 
         [account] = CredentialsService(MagicMock()).get_accounts_list()
 
         assert account["needs_reentry"] is False
 
-    def test_get_available_providers(self, monkeypatch):
-        """Verify providers filtered by test mode (production excludes test_ prefixed)."""
-        monkeypatch.setattr("backend.config.AppConfig.is_demo_mode", False)
-
+    def test_get_available_providers(self):
+        """Real providers are listed and the test-only ones are left out."""
         providers = CredentialsService.get_available_providers()
 
         assert "banks" in providers
@@ -247,49 +245,8 @@ class TestSaveCredentialsTypeGuards:
             "bad_service": "not_a_dict",
         })
         mock_repo.save_credentials.assert_called_once_with(
-            "banks", "hapoalim", "Good", {"user": "x", "pass": "y"}
+            "banks", "hapoalim", "Good", {"user": "x", "pass": "y"}, storage_mode=None
         )
-
-
-class TestGetScraperCredentials:
-    """Tests for get_scraper_credentials filtering."""
-
-    def test_filter_by_string_params(self, mock_repo):
-        """Verify filtering by single string service/provider/account."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials("banks", "hapoalim", "Main Account")
-
-        assert "banks" in result
-        assert "hapoalim" in result["banks"]
-        assert "Main Account" in result["banks"]["hapoalim"]
-
-    def test_filter_by_list_params(self, mock_repo):
-        """Verify filtering by list of services/providers/accounts."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials(
-            ["banks", "credit_cards"],
-            ["hapoalim", "isracard"],
-            ["Main Account", "Account 1"],
-        )
-
-        assert "banks" in result
-        assert "credit_cards" in result
-
-    @pytest.mark.parametrize(
-        "service_name, provider, account, expected",
-        [
-            ("insurance", "provider", "acct", {}),
-            ("banks", "leumi", "Main Account", {"banks": {}}),
-            ("banks", "hapoalim", "Missing", {"banks": {"hapoalim": {}}}),
-        ],
-        ids=["unknown-service", "unknown-provider", "unknown-account"],
-    )
-    def test_unknown_target_returns_empty_nesting(
-        self, mock_repo, service_name, provider, account, expected
-    ):
-        """Verify an unknown level yields the known outer keys with an empty dict below."""
-        service = CredentialsService(MagicMock())
-        assert service.get_scraper_credentials(service_name, provider, account) == expected
 
 
 class TestSeedDemoCredentials:
@@ -404,7 +361,7 @@ class TestMaskedCredentials:
         })
 
         mock_repo.save_credentials.assert_called_once_with(
-            "banks", "hapoalim", "Main Account", {"userCode": "new_code"}
+            "banks", "hapoalim", "Main Account", {"userCode": "new_code"}, storage_mode=None
         )
 
     def test_save_credentials_all_sentinel_skips_account(self, mock_repo):
@@ -437,6 +394,7 @@ class TestMaskedCredentials:
         mock_repo.save_credentials.assert_called_once_with(
             "banks", "hapoalim", "Main Account",
             {"userCode": "new_code", "password": "brand-new-secret"},
+            storage_mode=None,
         )
 
 
@@ -552,6 +510,61 @@ class TestRemoveData:
         assert PendingRefundsService(db_session).get_all_pending() == []
 
 
+class TestDeleteStopsTheRunningScrape:
+    """A scrape in flight must not write an account back after it is deleted."""
+
+    @pytest.mark.parametrize("delete_data", [False, True])
+    def test_scrape_is_aborted_before_anything_is_deleted(
+        self, db_session, monkeypatch, delete_data
+    ):
+        """Its rows and its refreshed token used to land after the delete."""
+        from backend.services.scraping_service import ScrapingService
+        from backend.services.transactions_service import TransactionsService
+
+        svc, _ = _seed_account(db_session, monkeypatch)
+        steps: list[str] = []
+        monkeypatch.setattr(
+            ScrapingService,
+            "abort_account_scrape",
+            lambda _self, *account: steps.append("abort " + "/".join(account)),
+        )
+        monkeypatch.setattr(
+            TransactionsService,
+            "delete_account_data",
+            lambda _self, *_account: steps.append("data") or {"transactions_deleted": 0},
+        )
+        monkeypatch.setattr(
+            svc.repository,
+            "delete_credentials",
+            lambda *_account: steps.append("credential"),
+        )
+
+        svc.delete_credential("banks", "hapoalim", "Main", delete_data=delete_data)
+
+        assert steps == [
+            "abort banks/hapoalim/Main",
+            *(["data"] if delete_data else []),
+            "credential",
+        ]
+
+    def test_delete_works_where_the_scraper_is_not_installed(
+        self, db_session, monkeypatch
+    ):
+        """The hosted demo has no Playwright, so its scraping module won't import."""
+        monkeypatch.setitem(sys.modules, "backend.services.scraping_service", None)
+        svc, _ = _seed_account(db_session, monkeypatch)
+        deleted: list[tuple[str, ...]] = []
+        monkeypatch.setattr(
+            svc.repository,
+            "delete_credentials",
+            lambda *account: deleted.append(account),
+        )
+
+        svc.delete_credential("banks", "hapoalim", "Main")
+
+        assert deleted == [("banks", "hapoalim", "Main")]
+
+
 class TestOneZeroPhoneValidation:
     """OneZero phone numbers are stored only in ``+9725XXXXXXXX`` form."""
 
@@ -584,3 +597,87 @@ class TestOneZeroPhoneValidation:
 
         saved_fields = mock_repo.save_credentials.call_args.args[3]
         assert saved_fields["phoneNumber"] == "050-1234567"
+
+
+class TestStorageMode:
+    """An account may leave its password, or every login detail, unsaved."""
+
+    @pytest.mark.parametrize(
+        ("provider", "mode", "expected"),
+        [
+            ("leumi", "all", []),
+            ("leumi", "no_password", [("password", True)]),
+            ("leumi", "nothing", [("username", True), ("password", True)]),
+            ("max", "nothing", [("username", True), ("password", True), ("id", False)]),
+            ("mislaka", "no_password", []),
+            ("mislaka", "nothing", [("id", True), ("phoneNumber", True)]),
+        ],
+    )
+    def test_fields_to_ask(self, provider, mode, expected):
+        """What a sync asks for is what the login takes and the mode leaves out."""
+        assert [(f["name"], f["required"]) for f in fields_to_ask(provider, mode)] == expected
+
+    def test_every_provider_can_save_nothing(self):
+        """Every offered provider has fields to ask for in both reduced modes."""
+        for service, providers in CredentialsService.get_available_providers().items():
+            for provider in providers:
+                asked = [f["name"] for f in fields_to_ask(provider, "nothing")]
+                assert asked, provider
+                if service != "insurances":
+                    assert "password" in asked, provider
+                    assert [f["name"] for f in fields_to_ask(provider, "no_password")] == [
+                        "password"
+                    ]
+
+    def test_typed_details_fill_only_what_is_not_saved(self):
+        """A saved field wins over a typed one; only the password is taken."""
+        creds = add_typed_credentials(
+            "leumi",
+            "no_password",
+            {"username": "saved", "password": ""},
+            {"username": "typed", "password": "pw", "extra": "x"},
+        )
+        assert creds == {"username": "saved", "password": "pw"}
+
+    def test_missing_required_detail_is_refused_by_name(self):
+        """A sync without a needed detail is refused; an optional one may be absent."""
+        with pytest.raises(ValidationException, match="password"):
+            add_typed_credentials("leumi", "no_password", {"username": "u"}, None)
+        creds = add_typed_credentials(
+            "max", "nothing", {}, {"username": "u", "password": "p", "id": ""}
+        )
+        assert creds == {"username": "u", "password": "p"}
+
+    def test_typed_phone_is_normalized(self):
+        """A phone typed for a sync gets the same form a saved one does."""
+        typed = {"email": "e", "password": "p", "phoneNumber": "050-1234567"}
+        creds = add_typed_credentials("onezero", "nothing", {}, typed)
+        assert creds["phoneNumber"] == "+972501234567"
+        with pytest.raises(ValidationException):
+            add_typed_credentials("onezero", "nothing", {}, {**typed, "phoneNumber": "1"})
+
+    def test_unsaved_password_is_not_a_missing_one(self, mock_repo):
+        """The account asks at each sync instead of wearing the re-entry badge."""
+        mock_repo.list_account_statuses.return_value = [{
+            "service": "banks",
+            "provider": "leumi",
+            "account_name": "Acc",
+            "fields_readable": True,
+            "has_password": False,
+            "storage_mode": "no_password",
+        }]
+        [account] = CredentialsService(MagicMock()).get_accounts_list()
+        assert account["needs_reentry"] is False
+        assert account["storage_mode"] == "no_password"
+        assert account["ask_at_sync"] == [{"name": "password", "required": True}]
+
+    def test_an_account_with_no_details_is_saved_only_when_asked(self, mock_repo):
+        """Blank details are skipped unless the account saves nothing by choice."""
+        service = CredentialsService(MagicMock())
+        tree = {"banks": {"onezero": {"Acc": {}}}}
+        service.save_credentials(tree, storage_mode="all")
+        mock_repo.save_credentials.assert_not_called()
+        service.save_credentials(tree, storage_mode="nothing")
+        mock_repo.save_credentials.assert_called_once_with(
+            "banks", "onezero", "Acc", {}, storage_mode="nothing"
+        )

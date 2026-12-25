@@ -1,21 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
-
-/**
- * Escape a string for safe use inside a RegExp constructor.
- */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * `page.request` is Playwright's own HTTP client for the page's context —
- * it does not run the app's JS, so the axios interceptor that attaches
- * `X-FAD-Demo` from localStorage never runs for it. Every direct backend
- * check below must therefore declare the header itself to read the same
- * database the UI (seeded via `enableDemoMode(page)`) is showing.
- */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+import { DEMO_HEADERS, enableDemoMode, escapeRegExp, navigateTo, resetDemoData } from "./helpers";
 
 interface BudgetRuleRecord {
   id: number;
@@ -36,10 +20,6 @@ function ruleRow(page: Page, name: string) {
 }
 
 test.describe("Yearly budget", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -77,7 +57,7 @@ test.describe("Yearly budget", () => {
     ]);
     expect(rulesRes.ok()).toBeTruthy();
     expect(categoriesRes.ok()).toBeTruthy();
-    expect(spendRes.ok()).toBeTruthy();
+    expect(spendRes.ok(), `${spendRes.status()} ${await spendRes.text()}`).toBeTruthy();
     const allRules: BudgetRuleRecord[] = await rulesRes.json();
     const categoriesMap: Record<string, string[]> = await categoriesRes.json();
 
@@ -147,7 +127,8 @@ test.describe("Yearly budget", () => {
       1,
     );
 
-    await page.getByRole("button", { name: /add yearly rule/i }).click();
+    // An empty year offers the same button again under "No yearly rules yet".
+    await page.getByRole("button", { name: /add yearly rule/i }).last().click();
     const addDialog = page.getByRole("dialog", { name: /add yearly rule/i });
     await expect(addDialog).toBeVisible();
 
@@ -283,7 +264,7 @@ test.describe("Yearly budget", () => {
     const disclosure = createdRow.locator("button[aria-expanded]").first();
     await expect(disclosure).toHaveAttribute("aria-expanded", "false");
 
-    const txRows = createdRow.locator('[data-testid^="transaction-row-"]');
+    const txRows = createdRow.getByTestId("recent-tx-row");
     // A negative assertion against a collapsed row: nothing here auto-waits,
     // so anchor on the disclosure state above before trusting the zero.
     await expect(txRows).toHaveCount(0);
@@ -292,11 +273,13 @@ test.describe("Yearly budget", () => {
     await expect(disclosure).toHaveAttribute("aria-expanded", "true");
     await expect(txRows.first()).toBeVisible({ timeout: 10_000 });
 
-    // The table paginates at 10 rows, so a busy rule shows its first page.
-    const TX_PAGE_SIZE = 10;
-    await expect(txRows).toHaveCount(
-      Math.min(createdEntry!.data.length, TX_PAGE_SIZE),
-    );
+    // The feed mounts rows in batches of 20 as it scrolls, so a busy rule
+    // shows at least its first batch and never more rows than it has.
+    const TX_BATCH_SIZE = 20;
+    await expect
+      .poll(() => txRows.count())
+      .toBeGreaterThanOrEqual(Math.min(createdEntry!.data.length, TX_BATCH_SIZE));
+    expect(await txRows.count()).toBeLessThanOrEqual(createdEntry!.data.length);
 
     // Collapsing takes them away again — the row is a disclosure, not a
     // one-way reveal.

@@ -160,16 +160,19 @@ def parse_amount(
     strip_symbols: tuple[str, ...] = (),
     default: float = float("nan"),
 ) -> float:
-    """Parse a formatted amount string into a float.
+    """Parse an amount cell, telling an unreadable one apart from a zero.
+
+    Reads a cell exactly as :func:`to_amount` does; the difference is the NaN
+    an unreadable one gives.
 
     Parameters
     ----------
     amount_str : str
-        Amount string, potentially containing thousands separators and
-        currency symbols.
+        Amount string, potentially containing thousands separators, bidi marks
+        and currency symbols.
     strip_symbols : tuple[str, ...]
-        Extra substrings (e.g. a currency symbol) to remove before parsing.
-        Commas are always removed.
+        Extra substrings to remove before parsing, beyond the separators,
+        marks and shekel sign that are always removed.
     default : float
         Value returned when the string cannot be parsed (default NaN).
 
@@ -178,13 +181,10 @@ def parse_amount(
     float
         Parsed numeric value, or ``default`` if unparseable.
     """
-    try:
-        cleaned = amount_str.replace(",", "")
-        for symbol in strip_symbols:
-            cleaned = cleaned.replace(symbol, "")
-        return float(cleaned)
-    except (ValueError, TypeError, AttributeError):
-        return default
+    cleaned = "" if amount_str is None else str(amount_str)
+    for symbol in strip_symbols:
+        cleaned = cleaned.replace(symbol, "")
+    return to_amount(cleaned, default=default)
 
 
 def credit_debit_amount(
@@ -342,24 +342,7 @@ def convert_credit_debit_rows(
 
 
 def filter_old_transactions(
-    transactions: list[Transaction],
-    start_date: date,
-    combine_installments: bool = False,
+    transactions: list[Transaction], start_date: date
 ) -> list[Transaction]:
     """Filter out transactions before start_date."""
-    result = []
-    for txn in transactions:
-        txn_date = parse_transaction_date(txn.date)
-        if not combine_installments:
-            if txn_date >= start_date:
-                result.append(txn)
-        else:
-            is_normal = txn.type == TransactionType.NORMAL
-            is_initial = (
-                txn.type == TransactionType.INSTALLMENTS
-                and txn.installments
-                and txn.installments.number == 1
-            )
-            if (is_normal or is_initial) and txn_date >= start_date:
-                result.append(txn)
-    return result
+    return [t for t in transactions if parse_transaction_date(t.date) >= start_date]

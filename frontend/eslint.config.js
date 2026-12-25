@@ -20,6 +20,15 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
+      // The `date-fns` index pulls in ~300 modules. The production bundle
+      // drops them, but every test file that reaches one import loads them all.
+      "no-restricted-imports": [
+        "error",
+        {
+          name: "date-fns",
+          message: 'Import the function itself, e.g. "date-fns/format".',
+        },
+      ],
       "@typescript-eslint/consistent-type-imports": [
         "error",
         {

@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from backend.constants.budget import ALL_TAGS
+from backend.constants.dates import MAX_YEAR, MIN_YEAR
 from backend.errors import EntityNotFoundException, ValidationException
 from backend.models.savings_goal import (
     ENTRY_CLOSE,
@@ -27,7 +28,20 @@ from backend.models.savings_goal import (
 from backend.repositories.split_transactions_repository import (
     SplitTransactionsRepository,
 )
+from backend.services.savings_goals.claims import rules_overlap
 from backend.services.savings_goals.common import ROUNDING_EPSILON, month_key, month_str
+
+
+def _check_year(year: int, field_name: str) -> None:
+    """Reject a year outside the calendar bounds.
+
+    The ledger replays every month from the earliest one a goal names, so one
+    mistyped year would stretch it over centuries.
+    """
+    if not MIN_YEAR <= year <= MAX_YEAR:
+        raise ValidationException(
+            f"{field_name} must be between {MIN_YEAR} and {MAX_YEAR}"
+        )
 
 
 class GoalCrudMixin:
@@ -55,8 +69,9 @@ class GoalCrudMixin:
         Raises
         ------
         ValidationException
-            If ``start_month`` is not a parseable ``YYYY-MM`` string, or its
-            saved-into rule claims income another goal already claims.
+            If ``start_month`` is not a ``YYYY-MM`` string between
+            ``MIN_YEAR`` and ``MAX_YEAR``, or its saved-into rule claims
+            income another goal already claims.
         """
         self._validate_income_claims(None, fields)
         fields.setdefault("priority", self.repo.next_priority())
@@ -95,8 +110,9 @@ class GoalCrudMixin:
         EntityNotFoundException
             If the goal does not exist.
         ValidationException
-            If ``start_month`` is not a parseable ``YYYY-MM`` string, or its
-            saved-into rule would claim income another goal already claims.
+            If ``start_month`` is not a ``YYYY-MM`` string between
+            ``MIN_YEAR`` and ``MAX_YEAR``, or its saved-into rule would claim
+            income another goal already claims.
         """
         if "start_month" in fields:
             self._validate_month(fields["start_month"], "start_month")
@@ -172,8 +188,13 @@ class GoalCrudMixin:
         ------
         EntityNotFoundException
             If the goal does not exist.
+        ValidationException
+            If the goal is already closed. Closing it again would move its
+            closing month forward, and its rules would claim the months between.
         """
         goal = self._require(goal_id)
+        if goal.status == GOAL_STATUS_CLOSED:
+            raise ValidationException(f"Savings goal {goal_id} is already closed")
         today = date.today()
         held = self._state_of(goal).available
         with self.repo.atomic():
@@ -209,10 +230,6 @@ class GoalCrudMixin:
             self.repo.delete_entries(goal_id, ENTRY_CLOSE)
             self.repo.update(goal_id, status=GOAL_STATUS_ACTIVE, closed_month=None)
         return self._after_write()
-
-    # ------------------------------------------------------------------
-    # Money in and out
-    # ------------------------------------------------------------------
 
     def add_entry(
         self,
@@ -265,6 +282,10 @@ class GoalCrudMixin:
     def delete_entry(self, entry_id: int) -> list[dict[str, Any]]:
         """Undo one entry.
 
+        Money put in can only be undone while the goal still holds it: once
+        some was taken out again, undoing the deposit alone would leave a goal
+        with no income of its own holding less than nothing.
+
         Parameters
         ----------
         entry_id : int
@@ -279,7 +300,23 @@ class GoalCrudMixin:
         ------
         EntityNotFoundException
             If the entry does not exist.
+        ValidationException
+            If the goal is closed, or its money was already taken out again.
         """
+        entry = self.repo.get_entry(entry_id)
+        if entry is None:
+            raise EntityNotFoundException(f"Savings goal entry {entry_id} not found")
+        goal = self._require(entry.goal_id)
+        if goal.status == GOAL_STATUS_CLOSED:
+            raise ValidationException("Reopen the goal to undo its entries")
+        if goal.id not in self._goals_owning_income():
+            before = self._state_of(goal).balance
+            after = self._compute_ledger(without_entry=entry_id).states[goal.id].balance
+            if after < min(before, 0.0) - ROUNDING_EPSILON:
+                raise ValidationException(
+                    f"{-after:,.2f} of this money was already taken out of "
+                    f"{goal.name!r}. Undo that withdrawal first."
+                )
         self.repo.delete_entry(entry_id)
         return self._after_write()
 
@@ -306,39 +343,12 @@ class GoalCrudMixin:
             for goal in self._goals_in_order():
                 if wanted is not None and goal.id not in wanted:
                     continue
-                amount = min(self._suggestion(goal), max(0.0, free_cash))
+                amount = min(self._plan_for(goal).suggested, max(0.0, free_cash))
                 if amount <= ROUNDING_EPSILON:
                     continue
                 self.repo.add_entry(goal.id, today, round(amount, 2), ENTRY_MANUAL)
                 free_cash -= amount
         return self._after_write()
-
-    def cover_plan(self) -> list[dict[str, Any]]:
-        """Return what covering a free-cash shortfall would take from each goal.
-
-        Lowest in the list gives first, and no goal gives more than it holds.
-
-        Returns
-        -------
-        list[dict]
-            ``{"goal_id", "name", "amount"}`` per goal giving money back;
-            empty when free cash is not negative.
-        """
-        shortfall = -self._free_cash_now()
-        plan: list[dict[str, Any]] = []
-        for goal in reversed(self._goals_in_order()):
-            if shortfall <= ROUNDING_EPSILON:
-                break
-            if goal.status == GOAL_STATUS_CLOSED:
-                continue
-            take = min(shortfall, self._state_of(goal).available)
-            if take <= ROUNDING_EPSILON:
-                continue
-            plan.append(
-                {"goal_id": goal.id, "name": goal.name, "amount": round(take, 2)}
-            )
-            shortfall -= take
-        return plan
 
     def cover(self) -> list[dict[str, Any]]:
         """Apply :meth:`cover_plan`: take the shortfall back from the goals.
@@ -355,10 +365,6 @@ class GoalCrudMixin:
                     step["goal_id"], today, -step["amount"], ENTRY_COVER
                 )
         return self._after_write()
-
-    # ------------------------------------------------------------------
-    # Transaction links
-    # ------------------------------------------------------------------
 
     def link_transaction(
         self,
@@ -541,29 +547,22 @@ class GoalCrudMixin:
             if goal is not None and other.id == goal.id:
                 continue
             other_claim = (other.contribution_category, other.contribution_tags)
-            if self._claims_overlap(claim, other_claim):
+            if rules_overlap(claim, other_claim):
                 raise ValidationException(
                     f"That income already feeds the goal {other.name!r}"
                 )
 
-    def _claims_overlap(
-        self, one: tuple[str | None, str | None], other: tuple[str | None, str | None]
-    ) -> bool:
-        """Whether two category/tag rules can match the same transaction."""
-        if not one[0] or one[0] != other[0]:
-            return False
-        tags, other_tags = self._split_tags(one[1]), self._split_tags(other[1])
-        if not tags or not other_tags or ALL_TAGS in tags or ALL_TAGS in other_tags:
-            return True
-        return bool(set(tags) & set(other_tags))
-
     @staticmethod
     def _validate_month(value: object, field_name: str) -> None:
-        """Reject a month string that does not parse."""
-        if value is not None and month_key(value) is None:
+        """Reject a month string that does not parse or lies outside the calendar bounds."""
+        if value is None:
+            return
+        key = month_key(value)
+        if key is None:
             raise ValidationException(
                 f"{field_name} must look like 'YYYY-MM', got {value!r}"
             )
+        _check_year(key[0], field_name)
 
     @staticmethod
     def _validate_date(value: str | None) -> str:
@@ -571,8 +570,10 @@ class GoalCrudMixin:
         if value is None:
             return date.today().isoformat()
         try:
-            return date.fromisoformat(str(value)[:10]).isoformat()
+            parsed = date.fromisoformat(str(value)[:10])
         except ValueError:
             raise ValidationException(
                 f"date must look like 'YYYY-MM-DD', got {value!r}"
             ) from None
+        _check_year(parsed.year, "date")
+        return parsed.isoformat()

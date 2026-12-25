@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import i18n from "../../i18n";
@@ -13,6 +13,12 @@ interface PeriodNavProps {
   todayTitle: string;
   /** Year labels are numerals only and need an explicit LTR run under RTL. */
   ltr?: boolean;
+  /**
+   * The label's fixed width from `md:` up. Below it the stepper fills what
+   * its row leaves — constant within the page, so the arrows still don't
+   * jump between months, and wide enough for the full month name whatever
+   * font the platform renders it in.
+   */
   widthClass?: string;
 }
 
@@ -42,15 +48,19 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
   onToday,
   todayTitle,
   ltr = false,
-  widthClass = "w-28 md:w-40",
+  widthClass = "md:w-40",
 }) => {
   const { t } = useTranslation();
   const isRtl = i18n.language === "he";
 
   return (
-    <div className="flex items-center gap-1 md:gap-2 min-w-0">
+    /* Below `md:` the stepper keeps room for the longest month name and lets
+       its neighbours (Closed, the freshness chip) wrap to the next line;
+       with `min-w-0` it gave them its room instead and shrank the month to
+       its first letter. */
+    <div className="flex flex-1 md:flex-none items-center gap-1 md:gap-2 md:min-w-0">
       <div
-        className={`flex items-center min-w-0 rounded-xl border border-[var(--surface-light)] bg-[var(--surface-light)]/30 ${BAR_CONTROL}`}
+        className={`flex flex-1 md:flex-none items-center min-w-[12.5rem] md:min-w-0 rounded-xl border border-[var(--surface-light)] bg-[var(--surface-light)]/30 ${BAR_CONTROL}`}
       >
         <button
           onClick={onPrev}
@@ -63,7 +73,7 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
           // Fixed width keeps the arrows from jumping between months, but it
           // must still be able to shrink: at a narrow width the whole nav
           // group is otherwise un-shrinkable and pushes the page sideways.
-          className={`px-1 text-center text-sm md:text-base font-semibold text-[var(--text-default)] select-none truncate max-w-full ${widthClass}`}
+          className={`type-card-title flex-1 md:flex-none min-w-0 px-1 text-center text-[var(--text-default)] select-none truncate max-w-full ${widthClass}`}
           {...(ltr ? { dir: "ltr" } : {})}
         >
           {label}
@@ -80,7 +90,7 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
         <button
           onClick={onToday}
           title={todayTitle}
-          className={`inline-flex items-center px-2.5 text-xs font-medium text-[var(--primary)] bg-[var(--primary)]/10 hover:bg-[var(--primary)]/20 rounded-lg transition-colors whitespace-nowrap ${BAR_CONTROL}`}
+          className={`inline-flex items-center px-2.5 text-xs font-medium text-[var(--primary-text)] bg-[var(--primary)]/10 hover:bg-[var(--primary)]/20 rounded-lg transition-colors whitespace-nowrap ${BAR_CONTROL}`}
         >
           {t("common.today")}
         </button>
@@ -149,13 +159,38 @@ export const BudgetCommandBar: React.FC<BudgetCommandBarProps> = ({
     if (delta !== 0) strip.scrollBy({ left: delta });
   }, []);
 
+  // A scrolling strip with its scrollbar hidden gives no sign that there is
+  // more of it: on a phone the last tab was simply cut off mid-word. A fade
+  // over the trailing edge says "this continues" for as long as it does.
+  // `Math.abs` because `scrollLeft` runs negative under RTL.
+  const [moreTabs, setMoreTabs] = useState(false);
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setMoreTabs(Math.abs(strip.scrollLeft) + strip.clientWidth < strip.scrollWidth - 4);
+    measure();
+    strip.addEventListener("scroll", measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    return () => {
+      strip.removeEventListener("scroll", measure);
+      observer.disconnect();
+    };
+  }, []);
+
   return (
     /* `flex-wrap` on the row layout as well as the column one: the bar packs
        tabs + period nav + actions onto a single line from `md:` up, and at the
        narrow end of that range (or while the sidebar margin animates after a
        resize) they don't fit. Without wrapping, the bar grows past `main` and
        scrolls the page sideways. */
-    <div className="bg-[var(--surface)] p-2 md:p-3 rounded-2xl shadow-sm border border-[var(--surface-light)] flex flex-col md:flex-row md:flex-wrap md:items-center gap-2 md:gap-3">
+    /* `md:items-start`, not `items-center`: every control is `BAR_CONTROL`
+       tall, so a one-line bar looks the same either way, but when the
+       controls wrap to a second line (a selected project's four actions) a
+       centred tab strip slid down to the middle of the taller bar — the tabs
+       moved every time the user switched to Projects. */
+    <div className="bg-[var(--surface)] p-2 md:p-3 rounded-2xl shadow-sm border border-[var(--surface-light)] flex flex-col md:flex-row md:flex-wrap md:items-start gap-2 md:gap-3">
       {/* `max-w-full` matters as much as the scroll container: with `md:w-auto`
           alone the strip is content-sized, so at a width where the labels don't
           fit (including mid-transition, while the sidebar margin animates) it
@@ -168,7 +203,7 @@ export const BudgetCommandBar: React.FC<BudgetCommandBarProps> = ({
           scroll container paints its scrollbar in its border box, where the
           corner radius does not clip it, so the strip's own scrollbar rode
           over its rounded corners. */}
-      <div className="w-full md:w-auto max-w-full min-w-0 bg-[var(--surface-light)]/40 rounded-xl overflow-hidden">
+      <div className="relative w-full md:w-auto max-w-full min-w-0 bg-[var(--surface-light)]/40 rounded-xl overflow-hidden">
         <div
           ref={tabStripRef}
           data-testid="budget-tab-strip"
@@ -176,6 +211,13 @@ export const BudgetCommandBar: React.FC<BudgetCommandBarProps> = ({
         >
           {tabs}
         </div>
+        {moreTabs && (
+          <span
+            aria-hidden
+            data-testid="budget-tab-strip-more"
+            className="pointer-events-none absolute inset-y-0 end-0 w-10 bg-gradient-to-l rtl:bg-gradient-to-r from-[var(--surface)] to-transparent"
+          />
+        )}
       </div>
 
       {/* `flex-wrap` is load-bearing: period nav + freshness chip + the primary

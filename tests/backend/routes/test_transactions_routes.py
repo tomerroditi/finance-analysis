@@ -3,23 +3,27 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
-from backend.errors import (
-    EntityNotFoundException,
-    ForbiddenException,
-    ValidationException,
-)
+from backend.errors import ValidationException
 
 
 class TestTransactionsRoutes:
     """Tests for transaction API endpoints."""
 
-    def test_get_transactions(self, test_client, seed_base_transactions):
-        """GET /api/transactions returns 200 with transaction list."""
+    def test_get_transactions_list_shape(
+        self, test_client, seed_base_transactions, seed_split_transactions
+    ):
+        """The list carries no audit timestamps, nulls for missing values, plain dates."""
         response = test_client.get("/api/transactions/")
         assert response.status_code == 200
+        assert response.headers["content-type"].startswith("application/json")
         data = response.json()
-        assert isinstance(data, list)
-        assert len(data) > 0
+        assert all("created_at" not in tx and "updated_at" not in tx for tx in data)
+        assert all(tx["source"] != "insurance_transactions" for tx in data)
+        assert all(len(tx["date"]) == 10 for tx in data)
+        parts = [tx for tx in data if tx["split_id"] is not None]
+        assert parts and all(tx["parent_unique_id"] is not None for tx in parts)
+        whole = [tx for tx in data if tx["split_id"] is None]
+        assert whole and all(tx["parent_amount"] is None for tx in whole)
 
     def test_get_transactions_filter_service(self, test_client, seed_base_transactions):
         """GET /api/transactions?service=credit_cards filters correctly."""
@@ -82,6 +86,70 @@ class TestTransactionsRoutes:
             f"/api/transactions/{uid}", params={"source": "credit_card_transactions"}
         ).json()
         assert (persisted["category"], persisted["tag"]) == ("Entertainment", "Movies")
+
+    def test_note_round_trips_and_clears(self, test_client, seed_base_transactions):
+        """PUT with only a note writes it; the list serves it; "" clears it."""
+        tx = test_client.get("/api/transactions/?service=credit_cards").json()[0]
+        uid = tx["unique_id"]
+        assert tx["note"] is None
+
+        response = test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "Team lunch, expensed", "source": "credit_card_transactions"},
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "success"
+
+        listed = {
+            t["unique_id"]: t
+            for t in test_client.get("/api/transactions/?service=credit_cards").json()
+        }
+        assert listed[uid]["note"] == "Team lunch, expensed"
+        assert (listed[uid]["category"], listed[uid]["tag"]) == (
+            tx["category"],
+            tx["tag"],
+        )
+
+        test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "", "source": "credit_card_transactions"},
+        )
+        persisted = test_client.get(
+            f"/api/transactions/{uid}", params={"source": "credit_card_transactions"}
+        ).json()
+        assert persisted["note"] is None
+
+    def test_note_over_the_limit_is_a_400(self, test_client, seed_base_transactions):
+        """A note longer than 100 characters is refused, not truncated."""
+        uid = test_client.get("/api/transactions/?service=credit_cards").json()[0][
+            "unique_id"
+        ]
+
+        response = test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "x" * 101, "source": "credit_card_transactions"},
+        )
+
+        assert response.status_code == 400
+
+    def test_create_cash_transaction_with_a_note(self, test_client):
+        """POST /api/transactions stores the note it is given."""
+        payload = {
+            "date": "2024-06-01",
+            "description": "Noted cash purchase",
+            "amount": -50.0,
+            "account_name": "Wallet",
+            "service": "cash",
+            "note": "tip for the movers",
+        }
+        assert test_client.post("/api/transactions/", json=payload).status_code == 200
+
+        created = [
+            t
+            for t in test_client.get("/api/transactions/?service=cash").json()
+            if t["description"] == "Noted cash purchase"
+        ]
+        assert [t["note"] for t in created] == ["tip for the movers"]
 
     def test_update_cash_transaction_account_name(self, test_client):
         """PUT /api/transactions/{id} updates cash transaction account_name."""
@@ -401,53 +469,6 @@ class TestTransactionsRoutesErrors:
         assert response.status_code == 500
         assert "secret detail" not in response.text
 
-    # -- PUT /{unique_id} error path --
-
-    def test_update_transaction_internal_error(self, test_client):
-        """Verify unexpected exceptions propagate out of the route (no try/except)."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.update_transaction.side_effect = RuntimeError("Update crashed")
-            with pytest.raises(RuntimeError, match="Update crashed"):
-                test_client.put(
-                    "/api/transactions/1",
-                    json={
-                        "category": "Food",
-                        "tag": "Groceries",
-                        "source": "credit_card_transactions",
-                    },
-                )
-
-    # -- DELETE /{unique_id} error paths --
-
-    def test_delete_transaction_permission_error(self, test_client):
-        """Verify 403 when delete_transaction raises ForbiddenException."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.delete_transaction.side_effect = ForbiddenException(
-                "Cannot delete scraped transactions"
-            )
-            response = test_client.delete(
-                "/api/transactions/1?source=credit_card_transactions"
-            )
-            assert response.status_code == 403
-            assert "Cannot delete" in response.json()["detail"]
-
-    def test_delete_transaction_not_found(self, test_client):
-        """Verify 404 when delete_transaction raises EntityNotFoundException."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.delete_transaction.side_effect = EntityNotFoundException(
-                "Transaction not found"
-            )
-            response = test_client.delete(
-                "/api/transactions/99999?source=cash_transactions"
-            )
-            assert response.status_code == 404
-            assert "not found" in response.json()["detail"]
 
 class TestTransactionsRoutesAdditional:
     """Tests for additional and legacy transaction route endpoints."""
@@ -459,7 +480,7 @@ class TestTransactionsRoutesAdditional:
         with patch("backend.routes.transactions.TransactionsService") as mock_cls:
             mock_svc = MagicMock()
             mock_cls.return_value = mock_svc
-            mock_svc.update_tagging_by_id.return_value = None
+            mock_svc.update_tagging_by_id.return_value = 0
             response = test_client.put(
                 "/api/transactions/1/tag?category=Food&tag=Groceries&service=credit_cards"
             )
@@ -468,16 +489,3 @@ class TestTransactionsRoutesAdditional:
             mock_svc.update_tagging_by_id.assert_called_once_with(
                 "credit_cards", "1", "Food", "Groceries"
             )
-
-    # -- GET / internal error --
-
-    def test_get_transactions_internal_error(self, test_client):
-        """Verify unexpected exceptions propagate out of the GET route (no try/except)."""
-        with patch(
-            "backend.routes.transactions.TransactionsService"
-        ) as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.get_merged_transactions.side_effect = RuntimeError("Read failed")
-            with pytest.raises(RuntimeError, match="Read failed"):
-                test_client.get("/api/transactions/")

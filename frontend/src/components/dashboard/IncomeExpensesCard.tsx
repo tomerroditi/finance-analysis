@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { TrendingUp, TrendingDown, ArrowUp, ArrowDown, Minus, ChevronDown, ChevronUp } from "lucide-react";
-import { analyticsApi } from "../../services/api";
+import { TrendingUp, TrendingDown, Scale, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { analyticsApi, type RefundMode } from "../../services/api";
+import { SelectDropdown } from "../common/SelectDropdown";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useMoneyBasis } from "../../hooks/useMoneyBasis";
 import { InfoTooltip } from "../common/InfoTooltip";
+import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
 import { useTranslation } from "react-i18next";
 import { formatCurrency, formatChange } from "../../utils/numberFormatting";
 import { CHART_COLORS, isTouchDevice } from "../../utils/chartStyle";
@@ -13,6 +15,7 @@ import {
   allTimeKpi,
   barCap,
   formatPeriodLabel,
+  meterShare,
   sliceWindow,
   splitPeriod,
   toAllComposition,
@@ -30,10 +33,25 @@ import {
 } from "./incomeExpensesScope";
 import { IncomeExpensesDonut } from "./IncomeExpensesDonut";
 import { IncomeExpensesFocus } from "./IncomeExpensesFocus";
+import { LoadError } from "../common/LoadError";
+import { LoadingSpinner } from "../common/LoadingSpinner";
+import {
+  byOriginalTag,
+  hasOrigins,
+  mergeOrigins,
+  originsOf,
+  parseOriginKey,
+  seriesFill,
+  seriesLabel,
+  toOriginRows,
+  withOriginColors,
+  withOriginSeries,
+} from "./splitOrigins";
 
 const INCOME_COLOR = "#10b981";
 const EXPENSE_COLOR = "#f43f5e";
 const EXPENSE_LIGHT = "#fda4af";
+const NET_COLOR = "#38bdf8";
 
 /** Warm→cool palette for the expense-category composition bars. */
 const CATEGORY_COLORS = [
@@ -102,18 +120,30 @@ const DEFAULT_VISIBLE_PERIODS = 12;
 const LEDGER_COLUMNS = "max-content 1fr 1fr max-content";
 
 /**
- * What one KPI summary card shows: a headline figure with its caption, up to
- * two secondary figures, and the baseline its trend chip measures against.
+ * What one KPI summary card shows: a headline figure with its caption, and up
+ * to two secondary figures.
  * Both scopes fill the same shape — monthly with rolling averages, yearly
  * with per-year totals.
  */
 type KpiSummary = {
-  primary: number;
+  /** `null` while the figure is not known: its read is out, or failed. */
+  primary: number | null;
   primaryLabel: string;
-  stats: { label: string; value: number }[];
-  trendBaseline: number;
-  trendTitle: string;
+  stats: { label: string; value: number | null }[];
 };
+
+/** The same card with every figure blanked: a read not in hand is not a zero. */
+function unread(summary: KpiSummary): KpiSummary {
+  return {
+    ...summary,
+    primary: null,
+    stats: summary.stats.map((stat) => ({ ...stat, value: null })),
+  };
+}
+
+function formatKpi(value: number | null): string {
+  return value === null ? "—" : formatCurrency(value);
+}
 
 /**
  * Every series name across a set of breakdown rows, in the order their
@@ -144,15 +174,30 @@ function windowed<T extends { month: string }>(rows: T[], all: boolean, range: R
   return all ? sliceWindow(rows, range) : rows;
 }
 
-/** Mean of one ledger field over a slice of periods (0 when empty). */
-function avgOf(rows: LedgerRow[], field: "income" | "expenses"): number {
-  if (rows.length === 0) return 0;
-  return rows.reduce((total, row) => total + row[field], 0) / rows.length;
+/** A figure the KPI cards fold: either ledger field, or the net between them. */
+type KpiField = "income" | "expenses" | "net";
+
+/**
+ * A period's net, as the Totals ledger's Net column states it — so the Net
+ * KPI and the column it averages cannot disagree about a month.
+ */
+function netOf(row: LedgerRow): number {
+  return row.income - Math.abs(row.expenses);
 }
 
-/** One ledger field as the `{month, value}` series the KPI folds want. */
-function seriesOf(rows: LedgerRow[], field: "income" | "expenses") {
-  return rows.map((row) => ({ month: row.month, value: row[field] }));
+function valueOf(row: LedgerRow, field: KpiField): number {
+  return field === "net" ? netOf(row) : row[field];
+}
+
+/** Mean of one KPI field over a slice of periods (0 when empty). */
+function avgOf(rows: LedgerRow[], field: KpiField): number {
+  if (rows.length === 0) return 0;
+  return rows.reduce((total, row) => total + valueOf(row, field), 0) / rows.length;
+}
+
+/** One KPI field as the `{month, value}` series the KPI folds want. */
+function seriesOf(rows: LedgerRow[], field: KpiField) {
+  return rows.map((row) => ({ month: row.month, value: valueOf(row, field) }));
 }
 
 /**
@@ -205,7 +250,13 @@ export function IncomeExpensesCard() {
   // of that. Phrasing one of them the other way round (an "include projects"
   // switch) made the row unreadable — three chips in the same grey, two of
   // them meaning "off, so included" and one meaning "off, so excluded".
-  const [excludePendingRefunds, setExcludePendingRefunds] = useState(false);
+  // Refunds are the one three-way setting, and it opens netted: a refund the
+  // user linked to its purchase is that purchase costing less, not income.
+  // Only links made in the app are acted on — an unlinked refund lowers its
+  // category in the month it arrived under every option.
+  const [refundMode, setRefundMode] = useState<RefundMode>("linked");
+  const refundTone =
+    refundMode === "none" ? "" : "!bg-[var(--primary)]/10 !border-[var(--primary)]/20";
   const [excludeProjects, setExcludeProjects] = useState(false);
   // Loan payments are money that left the account, so they count until this
   // is switched on, which takes the envelope view — loan principal as a
@@ -215,12 +266,15 @@ export function IncomeExpensesCard() {
   // It moves the loan's flows and nothing else — what a loan costs and what
   // is left on it are the Liabilities page's, from the loan's own terms.
   const [excludeLoans, setExcludeLoans] = useState(false);
-  // Set in Settings, shared with the yearly savings figure. On the cash-flow
-  // basis nothing is waiting to be refunded — money is counted as it moved —
-  // so the pending-refunds chip has nothing to act on and is not offered.
+  // Set in Settings. On the cash-flow basis every refund is income on the day
+  // it arrived, so there is nothing for the refund select to choose between
+  // and it is not offered.
   const { basis } = useMoneyBasis();
   const cashFlow = basis === "cash_flow";
-  const pendingRefundsExcluded = !cashFlow && excludePendingRefunds;
+  // Draws money a split moved onto another tag back under the tag its parent
+  // carries, hatched in the colour of the tag it carries now. Display only:
+  // every total stays what it was.
+  const [byOrigin, setByOrigin] = useState(false);
 
   // Both series come from the same itemized classification, filtered the same
   // way, so every view in this card is one number summed three ways. The card
@@ -229,9 +283,14 @@ export function IncomeExpensesCard() {
   // different all-time totals on one screen, and left the projects chip
   // filtering a series whose credit-card rows have no category to filter on.
   // See `.claude/rules/kpi_calculations.md` → "The Income & Expenses card".
-  const { data: expensesByCategoryOverTime } = useQuery({
+  const {
+    data: expensesByCategoryOverTime,
+    isPending: isExpensesLoading,
+    isLoadingError: expensesFailed,
+    refetch: refetchExpenses,
+  } = useQuery({
     queryKey: qk.analytics.expensesByCategoryOverTime(
-      pendingRefundsExcluded,
+      refundMode,
       excludeProjects,
       excludeLoans,
       basis,
@@ -239,7 +298,7 @@ export function IncomeExpensesCard() {
     queryFn: async () =>
       (
         await analyticsApi.getExpensesByCategoryOverTime(
-          pendingRefundsExcluded,
+          refundMode,
           excludeProjects,
           excludeLoans,
           basis,
@@ -252,19 +311,25 @@ export function IncomeExpensesCard() {
     // dropped — the reader loses their place for the length of a refetch.
     placeholderData: keepPreviousData,
   });
-  const { data: incomeBySourceData } = useQuery({
+  const {
+    data: incomeBySourceData,
+    isPending: isIncomeLoading,
+    isLoadingError: incomeFailed,
+    refetch: refetchIncome,
+  } = useQuery({
+    // Only cash flow has a project's refunds on the income side.
     queryKey: qk.analytics.incomeBySourceOverTime(
-      pendingRefundsExcluded,
+      refundMode,
       excludeLoans,
-      excludeProjects,
+      cashFlow && excludeProjects,
       basis,
     ),
     queryFn: async () =>
       (
         await analyticsApi.getIncomeBySourceOverTime(
-          pendingRefundsExcluded,
+          refundMode,
           excludeLoans,
-          excludeProjects,
+          cashFlow && excludeProjects,
           basis,
         )
       ).data,
@@ -301,6 +366,24 @@ export function IncomeExpensesCard() {
     return yearly ? toYearlyComposition(rows) : rows;
   }, [yearly, all, range, rawCategoryRows]);
 
+  // What splits carried between tags, folded to the same periods as the rows
+  // above so a year or the whole window reports its origins the same way.
+  const rawSourceOrigins = useMemo(() => toOriginRows(incomeBySourceData ?? []), [incomeBySourceData]);
+  const rawCategoryOrigins = useMemo(
+    () => toOriginRows(expensesByCategoryOverTime ?? []),
+    [expensesByCategoryOverTime],
+  );
+  const sourceOrigins = useMemo(() => {
+    const rows = windowed(rawSourceOrigins, all, range);
+    if (all) return toAllComposition(rows);
+    return yearly ? toYearlyComposition(rows) : rows;
+  }, [yearly, all, range, rawSourceOrigins]);
+  const categoryOrigins = useMemo(() => {
+    const rows = windowed(rawCategoryOrigins, all, range);
+    if (all) return toAllComposition(rows);
+    return yearly ? toYearlyComposition(rows) : rows;
+  }, [yearly, all, range, rawCategoryOrigins]);
+
   // Series order — and with it every series' colour — is derived from the
   // whole monthly history, never from the rows on screen. Derived per view it
   // would be derived from a *different* set each time: a window that drops a
@@ -308,8 +391,14 @@ export function IncomeExpensesCard() {
   // same category changed hue between the scope toggle's three positions.
   const sourceSeries = useMemo(() => seriesOrder(rawSourceRows, false), [rawSourceRows]);
   const categorySeries = useMemo(() => seriesOrder(rawCategoryRows, true), [rawCategoryRows]);
-  const sourceColorOf = useMemo(() => colorLookup(sourceSeries, CHART_COLORS), [sourceSeries]);
-  const categoryColorOf = useMemo(() => colorLookup(categorySeries, CATEGORY_COLORS), [categorySeries]);
+  const sourceColorOf = useMemo(
+    () => withOriginColors(colorLookup(sourceSeries, CHART_COLORS)),
+    [sourceSeries],
+  );
+  const categoryColorOf = useMemo(
+    () => withOriginColors(colorLookup(categorySeries, CATEGORY_COLORS)),
+    [categorySeries],
+  );
 
   // Every KPI folds the very rows the ledger draws, so no scope can disagree
   // with another — or with the tab below it — about a month, a year or a
@@ -319,6 +408,7 @@ export function IncomeExpensesCard() {
     () => yearlyKpi(seriesOf(rawLedgerRows, "expenses")),
     [rawLedgerRows],
   );
+  const yearlyNet = useMemo(() => yearlyKpi(seriesOf(rawLedgerRows, "net")), [rawLedgerRows]);
 
   const monthlySummary = (avg3: number, avg6: number, avg12: number): KpiSummary => ({
     primary: avg3,
@@ -327,8 +417,6 @@ export function IncomeExpensesCard() {
       { label: t("dashboard.mo6"), value: avg6 },
       { label: t("dashboard.mo12"), value: avg12 },
     ],
-    trendBaseline: avg12,
-    trendTitle: t("dashboard.avgTrendTitle"),
   });
 
   const yearlySummary = (kpi: YearlyKpi | null): KpiSummary => ({
@@ -339,8 +427,6 @@ export function IncomeExpensesCard() {
         : kpi.latest.year
       : t("dashboard.scopeYearly"),
     stats: (kpi?.earlier ?? []).map((y) => ({ label: y.year, value: y.value })),
-    trendBaseline: kpi?.baseline ?? 0,
-    trendTitle: kpi?.partial ? t("dashboard.yearTrendTitleYtd") : t("dashboard.yearTrendTitle"),
   });
 
   // The all-scope KPI is the window's own total. Its secondary figure is the
@@ -351,10 +437,6 @@ export function IncomeExpensesCard() {
     primary: kpi.total,
     primaryLabel: t(RANGE_LABEL_KEYS[range]),
     stats: [{ label: t("dashboard.perMonthAvg"), value: kpi.perMonth }],
-    // No like-for-like baseline exists for an all-time total — there is no
-    // earlier "all time" to compare it against — so the trend chip stays off.
-    trendBaseline: 0,
-    trendTitle: "",
   });
 
   const allIncome = useMemo(
@@ -365,8 +447,12 @@ export function IncomeExpensesCard() {
     () => allTimeKpi(seriesOf(windowed(rawLedgerRows, all, range), "expenses")),
     [rawLedgerRows, all, range],
   );
+  const allNet = useMemo(
+    () => allTimeKpi(seriesOf(windowed(rawLedgerRows, all, range), "net")),
+    [rawLedgerRows, all, range],
+  );
 
-  const rollingSummary = (field: "income" | "expenses") =>
+  const rollingSummary = (field: KpiField) =>
     monthlySummary(
       avgOf(rawLedgerRows.slice(-3), field),
       avgOf(rawLedgerRows.slice(-6), field),
@@ -382,6 +468,7 @@ export function IncomeExpensesCard() {
     : yearly
       ? yearlySummary(yearlyExpenses)
       : rollingSummary("expenses");
+  const netSummary = all ? allSummary(allNet) : yearly ? yearlySummary(yearlyNet) : rollingSummary("net");
 
   // Whichever view is on screen scrolls inside this box, and the box keeps
   // its offset when the view is swapped. Reaching a legend row means
@@ -393,6 +480,11 @@ export function IncomeExpensesCard() {
     viewportRef.current?.scrollTo({ top: 0 });
   }, [focus, incomeView, scope, range]);
 
+  // The Totals view needs both reads; each breakdown needs its own.
+  const viewFailed =
+    (incomeView !== "by_category" && incomeFailed) ||
+    (incomeView !== "by_source" && expensesFailed);
+
   // The periods the pager walks, whichever tab is open.
   const activeRows =
     incomeView === "overview" ? ledgerRows : incomeView === "by_source" ? sourceRows : categoryRows;
@@ -403,22 +495,25 @@ export function IncomeExpensesCard() {
    * scope, and a composition row per period otherwise.
    */
   const breakdown = (
-    rows: CompositionRow[],
-    series: string[],
+    plainRows: CompositionRow[],
+    plainSeries: string[],
+    origins: CompositionRow[],
+    rawOrigins: CompositionRow[],
     colorOf: (name: string) => string,
     seriesHeading: string,
     emptyMessage: string,
   ) => {
-    if (rows.length === 0) return <p className="text-[var(--text-muted)] text-sm">{emptyMessage}</p>;
+    if (plainRows.length === 0) return <p className="text-[var(--text-muted)] text-sm">{emptyMessage}</p>;
+    const rows = byOrigin ? byOriginalTag(plainRows, origins) : plainRows;
+    const series = byOrigin ? withOriginSeries(plainSeries, rawOrigins) : plainSeries;
     if (focus) {
       return (
         <IncomeExpensesFocus
-          rows={rows}
+          rows={byOrigin ? mergeOrigins(rows) : rows}
           series={focus}
           color={colorOf(focus)}
           scope={scope}
           limit={visiblePeriods}
-          allLabel={t("dashboard.scopeAll")}
           onClear={clearFocus}
         />
       );
@@ -429,7 +524,7 @@ export function IncomeExpensesCard() {
           values={rows[0].values}
           colorOf={colorOf}
           seriesHeading={seriesHeading}
-          onSelect={focusOverTime}
+          onSelect={(name) => focusOverTime(seriesLabel(name))}
         />
       );
     }
@@ -437,9 +532,10 @@ export function IncomeExpensesCard() {
       <CompositionView
         rows={rows}
         series={series}
+        origins={origins}
         colorOf={colorOf}
         limit={visiblePeriods}
-        onSelect={setFocus}
+        onSelect={(name) => setFocus(seriesLabel(name))}
       />
     );
   };
@@ -447,8 +543,8 @@ export function IncomeExpensesCard() {
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] overflow-hidden flex flex-col">
       <div className="px-3 md:px-6 pt-4 md:pt-5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <h2 className="text-sm md:text-base font-bold">{t("dashboard.incomeAndExpenses")}</h2>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h2 className="type-card-title">{t("dashboard.incomeAndExpenses")}</h2>
           <span data-testid="income-expenses-basis-info" className="inline-flex">
             <InfoTooltip
               text={`${t(`basis.explain.${basis}`)} ${t("basis.changeInSettings")}`}
@@ -462,7 +558,16 @@ export function IncomeExpensesCard() {
       </div>
       <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 min-h-[400px] md:h-[600px] overflow-y-auto flex flex-col">
         <div className="flex flex-col flex-1 min-h-0">
-          <KpiCards income={incomeSummary} expenses={expenseSummary} />
+          <KpiCards
+            income={incomeBySourceData ? incomeSummary : unread(incomeSummary)}
+            expenses={expensesByCategoryOverTime ? expenseSummary : unread(expenseSummary)}
+            net={incomeBySourceData && expensesByCategoryOverTime ? netSummary : unread(netSummary)}
+          />
+          {!cashFlow && (
+            <p data-testid="card-refund-note" className="text-xs text-[var(--text-muted)] -mt-1 mb-3">
+              {t("dashboard.cardRefundNote")}
+            </p>
+          )}
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-3">
             {/* One line, scrolled rather than wrapped: the chips are a set to
@@ -470,13 +575,26 @@ export function IncomeExpensesCard() {
                 own on a phone, where it read as a heading for the tabs under
                 it rather than as one more filter. */}
             <div className="flex min-w-0 gap-2 overflow-x-auto scrollbar-auto-hide">
+              {/* The select and its explanation are one control: the info
+                  button is the select's end segment, sharing its border and
+                  tint, so it reads as part of the refund setting rather than
+                  one more chip in the row. */}
               {!cashFlow && (
-                <FilterChip
-                  active={excludePendingRefunds}
-                  onToggle={() => setExcludePendingRefunds(!excludePendingRefunds)}
-                  activeLabel={t("dashboard.pendingRefundsExcluded")}
-                  inactiveLabel={t("dashboard.pendingRefundsIncluded")}
-                />
+                <div className="shrink-0 flex">
+                  <div data-testid="refund-mode">
+                    <SelectDropdown
+                      size="sm"
+                      value={refundMode}
+                      onChange={(next) => setRefundMode(next as RefundMode)}
+                      options={REFUND_MODES.map((mode) => ({
+                        value: mode,
+                        label: t(`dashboard.refundMode.${mode}`),
+                      }))}
+                      triggerClassName={`whitespace-nowrap !text-xs font-medium !rounded-e-none ${refundTone}`}
+                    />
+                  </div>
+                  <RefundModeInfo mode={refundMode} tone={refundTone} />
+                </div>
               )}
               <FilterChip
                 active={excludeProjects}
@@ -503,9 +621,9 @@ export function IncomeExpensesCard() {
                   <button
                     key={key}
                     onClick={() => setIncomeView(key)}
-                    className={`px-2 md:px-3 py-1.5 rounded-lg text-xs md:text-sm font-bold transition-all whitespace-nowrap ${
+                    className={`px-2 md:px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                       incomeView === key
-                        ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                        ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                         : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
                     }`}
                   >
@@ -519,7 +637,36 @@ export function IncomeExpensesCard() {
 
           {all && <RangeChips range={range} onChange={setRange} />}
 
+          {((incomeView === "by_source" && hasOrigins(rawSourceOrigins)) ||
+            (incomeView === "by_category" && hasOrigins(rawCategoryOrigins))) && (
+            <div className="mb-3">
+              <FilterChip
+                active={byOrigin}
+                onToggle={() => setByOrigin(!byOrigin)}
+                activeLabel={t("dashboard.byOriginalTag")}
+                inactiveLabel={t("dashboard.byOriginalTag")}
+                title={t("dashboard.byOriginalTagTitle")}
+                testId="original-tag-toggle"
+              />
+            </div>
+          )}
+
           <div ref={viewportRef} className="flex-1 min-h-0 overflow-y-auto">
+            {(incomeView === "by_source"
+              ? isIncomeLoading
+              : incomeView === "by_category"
+                ? isExpensesLoading
+                : isIncomeLoading || isExpensesLoading) ? (
+              <LoadingSpinner />
+            ) : viewFailed ? (
+              <LoadError
+                onRetry={() => {
+                  if (incomeFailed) void refetchIncome();
+                  if (expensesFailed) void refetchExpenses();
+                }}
+              />
+            ) : (
+              <>
             {incomeView === "overview" && (
               <LedgerView rows={ledgerRows} scope={scope} limit={visiblePeriods} />
             )}
@@ -527,6 +674,8 @@ export function IncomeExpensesCard() {
               breakdown(
                 sourceRows,
                 sourceSeries,
+                sourceOrigins,
+                rawSourceOrigins,
                 sourceColorOf,
                 t("dashboard.breakdownSource"),
                 `📭 ${t("dashboard.noIncomeSourceData")}`,
@@ -535,17 +684,23 @@ export function IncomeExpensesCard() {
               breakdown(
                 categoryRows,
                 categorySeries,
+                categoryOrigins,
+                rawCategoryOrigins,
                 categoryColorOf,
                 t("dashboard.breakdownCategory"),
                 t("common.noData"),
               )}
-            <PeriodPager
-              total={activeRows.length}
-              visible={Math.min(activeRows.length, visiblePeriods)}
-              scope={scope}
-              onShowMore={showMore}
-              onShowLess={showLess}
-            />
+              </>
+            )}
+            {!viewFailed && (
+              <PeriodPager
+                total={activeRows.length}
+                visible={Math.min(activeRows.length, visiblePeriods)}
+                scope={scope}
+                onShowMore={showMore}
+                onShowLess={showLess}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -570,9 +725,9 @@ function ScopeToggle({ scope, onChange }: { scope: Scope; onChange: (next: Scope
           key={key}
           onClick={() => onChange(key)}
           aria-pressed={scope === key}
-          className={`px-2.5 py-1 rounded-md text-[11px] md:text-xs font-bold whitespace-nowrap transition-all ${
+          className={`px-2 md:px-2.5 py-1 rounded-md text-2xs md:text-xs font-bold whitespace-nowrap transition-all ${
             scope === key
-              ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+              ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
               : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
           }`}
         >
@@ -580,6 +735,103 @@ function ScopeToggle({ scope, onChange }: { scope: Scope; onChange: (next: Scope
         </button>
       ))}
     </div>
+  );
+}
+
+const REFUND_MODES: RefundMode[] = ["none", "linked", "pending"];
+
+/**
+ * What each refund setting does, next to the select that picks one.
+ *
+ * The three option labels are too short to say what they change, and the old
+ * explanation lived in a hover `title` a phone never shows. The panel lists
+ * every mode with the current one marked, so a reader can compare them
+ * without trying each. It is portalled because the chip row scrolls
+ * sideways, and a scroll container clips anything hanging out of it.
+ */
+function RefundModeInfo({ mode, tone }: { mode: RefundMode; tone: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelStyle = useAnchoredPanel(buttonRef, open, { maxHeight: 360, minWidth: 300 });
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!panelRef.current?.contains(target) && !buttonRef.current?.contains(target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        data-testid="refund-mode-info"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-label={t("dashboard.refundInfo.title")}
+        className={`-ms-px flex items-center px-2 rounded-e-lg border border-[var(--surface-light)] bg-[var(--surface-base)] transition-colors hover:border-[var(--primary)] ${tone} ${
+          open ? "text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
+        }`}
+      >
+        <Info size={14} />
+      </button>
+      {open &&
+        createPortal(
+            <div
+              ref={panelRef}
+              role="dialog"
+              data-testid="refund-mode-info-panel"
+              aria-label={t("dashboard.refundInfo.title")}
+              style={panelStyle}
+              className="fixed z-50 flex flex-col overflow-hidden rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-xl"
+            >
+              <div className="min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2 text-xs">
+                <p className="font-bold text-[var(--text-default)]">{t("dashboard.refundInfo.title")}</p>
+                {REFUND_MODES.map((option) => (
+                  <div
+                    key={option}
+                    data-testid="refund-mode-info-row"
+                    aria-current={option === mode ? "true" : undefined}
+                    className={`rounded-lg border px-2.5 py-2 ${
+                      option === mode
+                        ? "border-[var(--primary)]/30 bg-[var(--primary)]/10"
+                        : "border-[var(--surface-light)]"
+                    }`}
+                  >
+                    <p className="flex items-center justify-between gap-2 font-semibold text-[var(--text-default)]">
+                      {t(`dashboard.refundMode.${option}`)}
+                      {option === mode && (
+                        <span className="type-label text-[var(--primary-text)]">
+                          {t("dashboard.refundInfo.current")}
+                        </span>
+                      )}
+                    </p>
+                    <p className="mt-0.5 leading-snug text-[var(--text-muted)]">
+                      {t(`dashboard.refundInfo.${option}`)}
+                    </p>
+                  </div>
+                ))}
+                <p className="leading-snug text-[var(--text-muted)]">{t("dashboard.refundInfo.unlinked")}</p>
+              </div>
+            </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -599,6 +851,7 @@ function FilterChip({
   activeLabel,
   inactiveLabel,
   title,
+  testId,
 }: {
   active: boolean;
   onToggle: () => void;
@@ -607,16 +860,18 @@ function FilterChip({
   /** Shown while everything is counted. */
   inactiveLabel: string;
   title?: string;
+  testId?: string;
 }) {
   return (
     <button
       type="button"
+      data-testid={testId}
       onClick={onToggle}
       aria-pressed={active}
       title={title}
       className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${
         active
-          ? "bg-[var(--primary)]/10 border-[var(--primary)]/20 text-[var(--primary)]"
+          ? "bg-[var(--primary)]/10 border-[var(--primary)]/20 text-[var(--primary-text)]"
           : "bg-[var(--surface-light)] border-[var(--surface-light)] text-[var(--text-muted)]"
       }`}
     >
@@ -652,7 +907,7 @@ function RangeChips({
             aria-pressed={range === key}
             className={`shrink-0 whitespace-nowrap px-2 md:px-3 py-1 rounded-lg text-xs font-bold transition-all ${
               range === key
-                ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
             }`}
           >
@@ -665,20 +920,30 @@ function RangeChips({
 }
 
 /**
- * The two KPI summary cards above the chart — one for income, one for expenses.
- * Compact and always side-by-side (one row at every width): the headline figure
- * leads (the 3-month average monthly, this year's total yearly), the other two
- * windows sit beneath, and a trend chip compares the headline to its baseline.
+ * The three KPI summary cards above the chart — income, expenses, and the net
+ * between them. Compact and always side-by-side (one row at every width): the headline figure
+ * leads (the 3-month average monthly, this year's total yearly) and the other
+ * two windows sit beneath for comparison.
  */
-function KpiCards({ income, expenses }: { income: KpiSummary; expenses: KpiSummary }) {
+function KpiCards({ income, expenses, net }: { income: KpiSummary; expenses: KpiSummary; net: KpiSummary }) {
   const { t } = useTranslation();
   return (
-    <div className="grid grid-cols-2 gap-2 md:gap-3 mb-3">
+    <div className="grid grid-cols-3 gap-1.5 md:gap-3 mb-3">
       <KpiCard label={t("dashboard.income")} kind="income" data={income} color={INCOME_COLOR} />
       <KpiCard label={t("dashboard.expenses")} kind="expense" data={expenses} color={EXPENSE_COLOR} />
+      <KpiCard label={t("dashboard.kpiNet")} kind="net" data={net} color={NET_COLOR} />
     </div>
   );
 }
+
+type KpiKind = "income" | "expense" | "net";
+
+/** RGB triplet each KPI card tints its gradient and icon badge with. */
+const KPI_TINTS: Record<KpiKind, string> = {
+  income: "16,185,129",
+  expense: "244,63,94",
+  net: "56,189,248",
+};
 
 function KpiCard({
   label,
@@ -687,92 +952,55 @@ function KpiCard({
   color,
 }: {
   label: string;
-  kind: "income" | "expense";
+  kind: KpiKind;
   data: KpiSummary;
   color: string;
 }) {
-  const Icon = kind === "income" ? TrendingUp : TrendingDown;
-  const gradient =
-    kind === "income"
-      ? "linear-gradient(160deg, rgba(16,185,129,0.14), transparent 62%)"
-      : "linear-gradient(160deg, rgba(244,63,94,0.14), transparent 62%)";
+  const Icon = kind === "income" ? TrendingUp : kind === "expense" ? TrendingDown : Scale;
+  const tint = KPI_TINTS[kind];
+  const gradient = `linear-gradient(160deg, rgba(${tint},0.14), transparent 62%)`;
   return (
     <div
       data-testid={`kpi-${kind}`}
       className="rounded-xl border border-[var(--surface-light)] p-2.5 md:p-3.5"
       style={{ background: gradient }}
     >
-      <div className="flex items-center gap-1.5 mb-2">
+      {/* Wraps rather than truncating: three cards share a phone's row. */}
+      <div className="flex flex-wrap items-center gap-1.5 mb-2">
         <div
           className="p-1 rounded-md flex-none"
-          style={{ background: kind === "income" ? "rgba(16,185,129,0.16)" : "rgba(244,63,94,0.16)", color }}
+          style={{ background: `rgba(${tint},0.16)`, color }}
         >
           <Icon size={13} />
         </div>
-        <span className="text-[11px] md:text-xs font-bold text-[var(--text-muted)] truncate">{label}</span>
-        <div className="flex-1" />
-        {/* An all-time total has no earlier all-time to measure against, and a
-            0% chip beside it would read as "flat" rather than "not asked". */}
-        {data.trendBaseline !== 0 && (
-          <TrendChip value={data.primary} baseline={data.trendBaseline} kind={kind} title={data.trendTitle} />
-        )}
+        <span className="text-2xs md:text-xs font-bold text-[var(--text-muted)] whitespace-nowrap">
+          {label}
+        </span>
       </div>
       <div
         data-testid="kpi-primary"
-        className="text-lg md:text-2xl font-extrabold tabular-nums leading-none"
+        className="type-stat md:type-figure tabular-nums leading-none"
       >
-        {formatCurrency(data.primary)}
+        {kind === "net" && data.primary !== null ? (
+          <span className={data.primary < 0 ? "text-rose-400" : "text-emerald-400"}>
+            {formatCurrency(data.primary)}
+          </span>
+        ) : (
+          formatKpi(data.primary)
+        )}
       </div>
-      <div className="text-[10px] text-slate-500 mt-1">{data.primaryLabel}</div>
+      <div className="text-2xs text-slate-500 mt-1">{data.primaryLabel}</div>
       {data.stats.length > 0 && (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-2 pt-2 border-t border-[var(--surface-light)]">
           {data.stats.map((stat) => (
             <div key={stat.label} className="flex items-baseline gap-1.5">
-              <span className="text-[10px] text-slate-500 font-semibold">{stat.label}</span>
-              <span className="text-[11px] md:text-xs font-bold tabular-nums">{formatCurrency(stat.value)}</span>
+              <span className="text-2xs text-slate-500 font-semibold">{stat.label}</span>
+              <span className="text-xs font-bold tabular-nums">{formatKpi(stat.value)}</span>
             </div>
           ))}
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * Trend pill comparing a recent average to a baseline. "Good" is direction-aware:
- * rising income is good, falling expenses is good — both render green.
- */
-function TrendChip({
-  value,
-  baseline,
-  kind,
-  title,
-}: {
-  value: number;
-  baseline: number;
-  kind: "income" | "expense";
-  title: string;
-}) {
-  const d = baseline ? ((value - baseline) / baseline) * 100 : 0;
-  const up = d >= 0.5;
-  const down = d <= -0.5;
-  const good = kind === "expense" ? down : up;
-  const bad = kind === "expense" ? up : down;
-  const Icon = up ? ArrowUp : down ? ArrowDown : Minus;
-  const cls = good
-    ? "text-emerald-400 bg-emerald-500/15"
-    : bad
-      ? "text-rose-400 bg-rose-500/15"
-      : "text-slate-400 bg-[var(--surface-light)]";
-  return (
-    <span
-      title={title}
-      dir="ltr"
-      className={`inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${cls}`}
-    >
-      <Icon size={11} strokeWidth={2.5} />
-      {Math.abs(d).toFixed(1)}%
-    </span>
   );
 }
 
@@ -820,7 +1048,7 @@ function LedgerView({
   return (
     <div className="min-w-[300px]">
       <div className="grid gap-x-1" style={{ gridTemplateColumns: `${LEDGER_COLUMNS}` }}>
-        <div className="col-span-4 grid grid-cols-subgrid px-1 pb-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="type-label col-span-4 grid grid-cols-subgrid px-1 pb-2 text-[var(--text-muted)]">
           <div>
             {scope === "yearly"
               ? t("dashboard.ledgerYear")
@@ -851,7 +1079,7 @@ function LedgerView({
               <LedgerBar value={d.expenses} kind="expense" cap={expenseCap} color={expenseColor} />
               {/* The ₪ lives in the column heading — see LEDGER_COLUMNS. */}
               <div
-                className="text-xs font-extrabold text-end whitespace-nowrap tabular-nums"
+                className="text-xs font-bold text-end whitespace-nowrap tabular-nums"
                 style={{ color: net >= 0 ? INCOME_COLOR : EXPENSE_COLOR }}
               >
                 {formatChange(net, { compact: false, currency: false })}
@@ -947,7 +1175,7 @@ function LedgerBar({
           />
         )}
         <span
-          className="relative text-[11px] font-bold px-2 whitespace-nowrap tabular-nums"
+          className="relative text-2xs font-bold px-2 whitespace-nowrap tabular-nums"
           style={{ color: barColor }}
         >
           {formatCurrency(abs)}
@@ -987,6 +1215,7 @@ function LedgerBar({
 function CompositionView({
   rows,
   series,
+  origins,
   colorOf,
   limit,
   onSelect,
@@ -994,6 +1223,8 @@ function CompositionView({
   rows: CompositionRow[];
   /** Series names in colour order, shared with the donut and focus views. */
   series: string[];
+  /** Per period, what splits carried between tags (see `splitOrigins`). */
+  origins: CompositionRow[];
   colorOf: (name: string) => string;
   limit: number;
   /** Filter the tab down to one series. */
@@ -1004,14 +1235,32 @@ function CompositionView({
   // is gone, so it has to be instant. Portalled to <body> because the bar clips
   // its children (`overflow-hidden`) and the card may sit in a scroll container.
   const [tip, setTip] = useState<Tip | null>(null);
+  const originsByPeriod = useMemo(() => new Map(origins.map((row) => [row.month, row])), [origins]);
+
+  /**
+   * Where a slice's money came from when a split put it there: under its
+   * current tag, the parent tags it was split from; drawn back under its
+   * parent (hatched), the tag it carries now.
+   */
+  const splitLines = (period: string, name: string): string[] => {
+    const origin = parseOriginKey(name);
+    if (origin) return [t("dashboard.splitNowTagged", { tag: origin.child })];
+    return originsOf(originsByPeriod.get(period), name).map((o) =>
+      t("dashboard.splitFrom", { parent: o.parent, amount: formatCurrency(o.amount) }),
+    );
+  };
+
   const showTip = (
     e: ReactMouseEvent,
+    period: string,
     name: string,
     val: number,
     pct: number,
     color: string,
     pinned = false,
-  ) =>
+  ) => {
+    const label = seriesLabel(name);
+    const lines = splitLines(period, name);
     setTip({
       x: Math.min(Math.max(e.clientX, 90), window.innerWidth - 90),
       // Above the cursor, unless the row sits so close to the top of the
@@ -1019,11 +1268,13 @@ function CompositionView({
       y: e.clientY < 56 ? e.clientY + 20 : e.clientY - 12,
       below: e.clientY < 56,
       name,
-      text: `${name}: ${formatCurrency(val)} (${Math.round(pct)}%)`,
+      text: `${label}: ${formatCurrency(val)} (${Math.round(pct)}%)`,
+      lines: lines.length > 0 ? lines : undefined,
       color,
       pinned,
       filterable: true,
     });
+  };
 
   /** The credit line's readout: every series the period left in credit. */
   const showCreditTip = (e: ReactMouseEvent, credits: { name: string; value: number }[], pinned = false) =>
@@ -1063,12 +1314,13 @@ function CompositionView({
    */
   const onSegmentClick = (
     e: ReactMouseEvent,
+    period: string,
     name: string,
     val: number,
     pct: number,
     color: string,
   ) => {
-    if (isTouchDevice) showTip(e, name, val, pct, color, true);
+    if (isTouchDevice) showTip(e, period, name, val, pct, color, true);
     else onSelect(name);
   };
 
@@ -1101,24 +1353,26 @@ function CompositionView({
                 if (val <= 0) return null;
                 const pct = (val / gross) * 100;
                 const segColor = colorOf(name);
+                const hatched = parseOriginKey(name) !== null;
                 return (
                   <button
                     key={name}
                     type="button"
                     data-testid="composition-segment"
-                    aria-label={`${name}: ${formatCurrency(val)} (${Math.round(pct)}%)`}
+                    data-hatched={hatched ? "true" : undefined}
+                    aria-label={`${seriesLabel(name)}: ${formatCurrency(val)} (${Math.round(pct)}%)`}
                     className="h-full"
-                    style={{ width: `${pct}%`, background: segColor }}
-                    onClick={(e) => onSegmentClick(e, name, val, pct, segColor)}
-                    onMouseEnter={(e) => showTip(e, name, val, pct, segColor)}
-                    onMouseMove={(e) => showTip(e, name, val, pct, segColor)}
+                    style={{ width: `${pct}%`, background: seriesFill(name, colorOf) }}
+                    onClick={(e) => onSegmentClick(e, d.month, name, val, pct, segColor)}
+                    onMouseEnter={(e) => showTip(e, d.month, name, val, pct, segColor)}
+                    onMouseMove={(e) => showTip(e, d.month, name, val, pct, segColor)}
                     onMouseLeave={hideTip}
                   />
                 );
               })}
             </div>
             <div className="text-end">
-              <div className="text-xs font-extrabold whitespace-nowrap tabular-nums">{formatCurrency(total)}</div>
+              <div className="text-xs font-bold whitespace-nowrap tabular-nums">{formatCurrency(total)}</div>
               {credits.length > 0 && (
                 <button
                   type="button"
@@ -1126,7 +1380,7 @@ function CompositionView({
                   aria-label={`${t("dashboard.creditNetted", { amount: formatCurrency(credit) })} — ${credits
                     .map((c) => `${c.name}: ${formatCurrency(c.value)}`)
                     .join(", ")}`}
-                  className="block ms-auto text-[10px] font-semibold whitespace-nowrap tabular-nums text-[var(--success)] underline decoration-dotted underline-offset-2"
+                  className="block ms-auto text-2xs font-semibold whitespace-nowrap tabular-nums text-[var(--success)] underline decoration-dotted underline-offset-2"
                   onClick={(e) => {
                     if (isTouchDevice) showCreditTip(e, credits, true);
                   }}
@@ -1142,9 +1396,10 @@ function CompositionView({
                 title={total > meterCap ? t("dashboard.barAboveScale") : undefined}
               >
                 <div
+                  data-testid="composition-meter"
                   className="h-full rounded-sm"
                   style={{
-                    width: `${Math.min((total / meterCap) * 100, 100)}%`,
+                    width: `${meterShare(total, meterCap)}%`,
                     background:
                       total > meterCap ? OVER_SCALE_HATCH : "var(--text-muted)",
                   }}
@@ -1219,7 +1474,7 @@ function SegmentTooltip({
       )}
       <div
         data-testid="composition-tooltip"
-        className={`fixed z-50 whitespace-nowrap rounded-lg border border-white/10 bg-[var(--surface-light)] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xl ${
+        className={`fixed z-50 whitespace-nowrap rounded-lg border border-white/10 bg-[var(--surface-light)] px-2.5 py-1.5 text-2xs font-semibold text-white shadow-xl ${
           tip.pinned ? "" : "pointer-events-none"
         }`}
         style={{
@@ -1245,14 +1500,14 @@ function SegmentTooltip({
             type="button"
             data-testid="composition-tooltip-filter"
             onClick={onFilter}
-            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-[11px] font-bold text-[var(--primary)]"
+            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-2xs font-bold text-[var(--primary-text)]"
           >
             {t("dashboard.filterToSeries")}
           </button>
         ) : (
           /* Nothing about a coloured band says it can be clicked, and the
              readout naming it is already under the cursor. */
-          <span className="block text-[10px] font-medium text-[var(--text-muted)]">{hint}</span>
+          <span className="block text-2xs font-medium text-[var(--text-muted)]">{hint}</span>
         )}
       </div>
     </>,
@@ -1286,7 +1541,7 @@ function PeriodPager({
       {hasMore && (
         <button
           onClick={onShowMore}
-          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary)] hover:underline"
+          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary-text)] hover:underline"
         >
           <ChevronDown size={14} />
           {t(scope === "yearly" ? "dashboard.showEarlierYears" : "dashboard.showEarlierMonths", {

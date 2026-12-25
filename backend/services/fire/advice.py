@@ -22,6 +22,7 @@ from datetime import date
 from enum import Enum
 
 from backend.services.fire.models import (
+    BaseProblem,
     Plan,
     Portfolio,
     PortfolioDesignation,
@@ -140,13 +141,25 @@ def apply(plan: Plan, recommendation: Recommendation) -> Plan:
 def advise(
     plan: Plan, baseline: SolveResult, today: date | None = None
 ) -> Recommendation | None:
-    """Run the optimiser: propose, re-solve, and report whether it helped."""
+    """Run the optimiser: propose, re-solve, and report whether it helped.
+
+    A plan that searches for its retirement month is helped when that month
+    comes sooner. Every other plan names its retirement age, so no month can
+    move: it is helped when a plan that missed a goal now meets them all.
+    """
     recommendation = propose(plan, baseline)
     if recommendation is None:
         return None
 
     improved = solve(apply(plan, recommendation), today)
     recommendation.improved = improved
+
+    if plan.base_problem != BaseProblem.RETIRE_ASAP:
+        works_now = improved.succeeded and not baseline.succeeded
+        recommendation.outcome = (
+            AdviceOutcome.IMPROVED if works_now else AdviceOutcome.NOT_BENEFICIAL
+        )
+        return recommendation
 
     if improved.retire_index is None:
         recommendation.outcome = AdviceOutcome.NOT_BENEFICIAL

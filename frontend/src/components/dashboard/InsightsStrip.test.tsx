@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { InsightsStrip } from "./InsightsStrip";
+import { createMutationCache } from "../../queryInvalidation";
 import { analyticsApi, testingApi, type Insight } from "../../services/api";
 import { DemoModeProvider } from "../../context/DemoModeContext";
 
@@ -90,6 +91,7 @@ describe("InsightsStrip", () => {
     it("drops the recurring cards while the subscriptions panel is visible", async () => {
       hiddenCards = [];
       await renderStrip([
+        makeInsight(),
         makeInsight({
           code: "recurringToReview",
           key: "recurringToReview:2026-09",
@@ -98,9 +100,8 @@ describe("InsightsStrip", () => {
         }),
       ]);
 
-      await waitFor(() => {
-        expect(screen.queryByTestId("insight-card")).toBeNull();
-      });
+      await screen.findByText(/Food/);
+      expect(screen.getAllByTestId("insight-card")).toHaveLength(1);
     });
   });
 
@@ -165,6 +166,44 @@ describe("InsightsStrip", () => {
       });
     });
 
+    it("refreshes the strip alone after a dismissal", async () => {
+      hiddenCards = ["forecast", "recurring"];
+      vi.spyOn(analyticsApi, "dismissInsight").mockResolvedValue({
+        data: { key: "categorySpike:Food:2026-09", dismissed: true },
+      } as Awaited<ReturnType<typeof analyticsApi.dismissInsight>>);
+      const getInsights = vi.spyOn(analyticsApi, "getInsights").mockResolvedValue({
+        data: [makeInsight()],
+      } as Awaited<ReturnType<typeof analyticsApi.getInsights>>);
+      vi.spyOn(testingApi, "getDemoModeStatus").mockResolvedValue({
+        data: { demo_mode: false, forced: false },
+      } as Awaited<ReturnType<typeof testingApi.getDemoModeStatus>>);
+
+      // Wired as the app wires it, with another dashboard read on screen.
+      const client: QueryClient = new QueryClient({
+        mutationCache: createMutationCache(() => client, 5),
+        defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+      });
+      let forecastFetches = 0;
+      const forecast = new QueryObserver(client, {
+        queryKey: ["analytics", "cash-flow-forecast", false],
+        queryFn: async () => ++forecastFetches,
+      });
+      const stop = forecast.subscribe(() => {});
+      render(
+        <QueryClientProvider client={client}>
+          <DemoModeProvider>
+            <InsightsStrip />
+          </DemoModeProvider>
+        </QueryClientProvider>,
+      );
+
+      fireEvent.click(await screen.findByTestId("insight-dismiss"));
+      await waitFor(() => expect(getInsights).toHaveBeenCalledTimes(2));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(forecastFetches).toBe(1);
+      stop();
+    });
+
     it("puts the card back on undo without waiting for the refetch", async () => {
       // The insights recompute takes seconds on a real database. Undo used to
       // hide its own button and leave the strip empty until that refetch
@@ -196,20 +235,36 @@ describe("InsightsStrip", () => {
       expect(screen.queryByTestId("insight-undo")).toBeNull();
     });
 
+    it("holds undo while a dismissal is being saved", async () => {
+      // Undo knew only of the saved dismissals, so clicked early it brought
+      // back the card dismissed before the last one.
+      hiddenCards = ["forecast", "recurring"];
+      const food = makeInsight();
+      const transport = makeInsight({ key: "categorySpike:Transport:2026-09" });
+      await renderStrip([food, transport]);
+      const saved = { data: { key: food.key, dismissed: true } } as Awaited<
+        ReturnType<typeof analyticsApi.dismissInsight>
+      >;
+      let save!: (value: typeof saved) => void;
+      vi.spyOn(analyticsApi, "dismissInsight")
+        .mockResolvedValueOnce(saved)
+        .mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
+      vi.mocked(analyticsApi.getInsights).mockReturnValue(
+        new Promise(() => {}) as ReturnType<typeof analyticsApi.getInsights>,
+      );
+
+      fireEvent.click((await screen.findAllByTestId("insight-dismiss"))[0]);
+      const undo = await screen.findByTestId("insight-undo");
+      await waitFor(() => expect(undo).toBeEnabled());
+      fireEvent.click(await screen.findByTestId("insight-dismiss"));
+      await waitFor(() => expect(undo).toBeDisabled());
+
+      save(saved);
+      await waitFor(() => expect(undo).toBeEnabled());
+    });
+
     it("undoes each of several dismissals, most recent first", async () => {
       hiddenCards = ["forecast", "recurring"];
-      vi.spyOn(analyticsApi, "dismissInsight").mockImplementation(
-        async (key: string) =>
-          ({ data: { key, dismissed: true } }) as Awaited<
-            ReturnType<typeof analyticsApi.dismissInsight>
-          >,
-      );
-      const restore = vi.spyOn(analyticsApi, "restoreInsight").mockImplementation(
-        async (key: string) =>
-          ({ data: { key, dismissed: false } }) as Awaited<
-            ReturnType<typeof analyticsApi.restoreInsight>
-          >,
-      );
       const food = makeInsight();
       const transport = makeInsight({
         key: "categorySpike:Transport:2026-09",
@@ -219,13 +274,13 @@ describe("InsightsStrip", () => {
 
       // Every refetch reflects only what is still dismissed on the "server".
       const dismissed = new Set<string>();
-      vi.mocked(analyticsApi.dismissInsight).mockImplementation(async (key: string) => {
+      vi.spyOn(analyticsApi, "dismissInsight").mockImplementation(async (key: string) => {
         dismissed.add(key);
         return { data: { key, dismissed: true } } as Awaited<
           ReturnType<typeof analyticsApi.dismissInsight>
         >;
       });
-      restore.mockImplementation(async (key: string) => {
+      const restore = vi.spyOn(analyticsApi, "restoreInsight").mockImplementation(async (key: string) => {
         dismissed.delete(key);
         return { data: { key, dismissed: false } } as Awaited<
           ReturnType<typeof analyticsApi.restoreInsight>
@@ -242,6 +297,7 @@ describe("InsightsStrip", () => {
       await waitFor(() => expect(screen.getAllByTestId("insight-card")).toHaveLength(1));
       fireEvent.click(await screen.findByTestId("insight-dismiss"));
       await waitFor(() => expect(screen.queryByTestId("insight-card")).toBeNull());
+      await waitFor(() => expect(screen.getByTestId("insight-undo")).toBeEnabled());
 
       fireEvent.click(await screen.findByTestId("insight-undo"));
       await waitFor(() => {

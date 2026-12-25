@@ -234,15 +234,11 @@ Use the same `queryKey` array for the same data everywhere. The shared hooks enf
 - `["cashBalances"]` → `useCashBalances()`
 - `["taggingRules"]` → `useTaggingRules()`
 
-### Always Invalidate on Mutation Success
-Every `useMutation` that changes server data MUST have an `onSuccess` that invalidates related queries:
-```tsx
-const mutation = useMutation({
-  mutationFn: (data) => api.update(data),
-  onSuccess: () => queryClient.invalidateQueries({ queryKey: ["relatedData"] }),
-});
-```
-Missing `onSuccess` invalidation = UI doesn't refresh after the mutation.
+### Writes refresh through their plan, not `onSuccess`
+A `useMutation` does not invalidate on its own: the app-wide mutation cache
+sweeps after every write along the `RefreshPlan` its `onMutate` returns
+(`frontend_writes.md`). Feedback on click, spinners for writes
+that wait, and failure toasts: `frontend_writes.md`.
 
 ### But don't fan out — narrow keys + setQueryData patches
 The flip side: `queryClient.invalidateQueries()` with no args
@@ -277,6 +273,15 @@ transactions.map((tx) => (
   <Row key={`${tx.source}_${tx.unique_id ?? tx.id ?? `${tx.date}-${tx.amount}`}`} />
 ))
 ```
+
+## The Back Button
+
+Back (Android's gesture, the browser's button) walks what the user did. Every
+overlay calls `useBackToClose` beside `useScrollLock`; never seed `useState`
+from `searchParams` (a same-page link and Back change the URL without
+remounting); a link that opens a dialog runs once per history entry;
+drill-downs push, tab switches and redirects replace. Full rules and the bugs
+behind them: `frontend_navigation.md`.
 
 ## Modal Stacking
 
@@ -321,7 +326,7 @@ hand-rolling a panel.
 
 Both shapes are enforced by `frontend/src/roundedScrollContainers.test.ts`
 (a source scan, runs in `npm test`), with the behavioural half in
-`e2e/dashboard-layout.spec.ts`.
+`e2e/transactions.spec.ts` (the row-actions menu).
 
 ## Dialogs Scroll Themselves, Never the Page
 
@@ -416,6 +421,40 @@ rules. The behavioural half is the phone test in
 `e2e/budget-savings-goal.spec.ts`, which opens a picker and shrinks the
 viewport as a keyboard would — Playwright has no on-screen keyboard.
 
+## Number Boxes Keep What Was Typed
+
+A form that holds a **number** in its state must not feed it straight back
+into `<input type="number">`. `Number("")` is `0`, so an emptied box stores
+`0`, and React writes that `0` back into it: typing 300 gives "0300", and a
+freshly added row that starts at `0` can never be typed into cleanly. It
+shipped in the split dialog, the project budget, the refund link amount, the
+investment rates and the alert threshold together.
+
+```tsx
+// WRONG — clearing the box puts a "0" in it that the next digits land beside
+<input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} />
+<input type="number" value={rate} onChange={(e) => setRate(parseFloat(e.target.value) || 0)} />
+
+// CORRECT — the box keeps its own text; the form still gets a number
+<NumberInput value={amount} onValueChange={setAmount} />
+```
+
+`components/common/NumberInput.tsx` keeps what was typed as text for as long
+as it still reads as the form's number (so "0.05" and a half-typed "12." are
+not rewritten under the cursor), shows zero as an empty box over a grey "0",
+follows a value set from outside (a "fill" button, a reset), and tidies the
+text on blur. `allowNegative={false}` is for a box that holds a size: a typed
+or pasted minus is dropped.
+
+A raw `type="number"` input is still fine when its state is the **text**
+(`setAmount(e.target.value)`, parsed at submit), or when an empty box maps to
+something that is not a number (`parseAmountInput` → `""`, a filter's `null`).
+
+Enforced by `frontend/src/numberInputs.test.ts` (a source scan, runs in
+`npm test`); behaviour in `components/common/NumberInput.test.tsx` and
+`e2e/split-transaction-stable-keys.spec.ts`, which types into an emptied box
+key by key — `fill()` replaces the box's content and cannot see this bug.
+
 ## Capped Scroll Regions Swallow the Page's Scroll
 
 A height cap turns an element into a scroll container, and a scroll container
@@ -454,16 +493,176 @@ Two things stay exempt, and the scan knows both:
 what happens once the inner scroller is exhausted, not whether the gesture was
 taken in the first place.
 
+A capped list that fills a phone's screen leaves nowhere to scroll the page
+from. Put `<PageScrollEdges />` (`components/common/PageScrollEdges.tsx`)
+beside the scroll region, inside a `relative isolate` wrapper: on touch phones
+the outer 60px of each side of the screen scrolls the page, the middle scrolls
+the list, and taps pass through to the row. The transactions feed uses it.
+The strips must stay *outside* the scroller — inside it they would scroll it.
+
+A long list also gets `<ScrollToTopButton />` (`components/common/ScrollToTopButton.tsx`)
+as the **last child inside** what scrolls: the feed passes its `scrollerRef`,
+the Transactions page leaves it out and scrolls the page. It is sticky, so at
+the end it settles under the last row instead of covering it.
+
 Enforced by `frontend/src/cappedScrollRegions.test.ts` (a source scan, runs in
 `npm test`), with the behavioural half in `e2e/savings-goals.spec.ts`.
 
-## TransactionsTable Consumer Updates
+## Cards Fill Their Row
 
-When modifying `TransactionsTable.tsx` props or behavior, **always update all consumers**:
-1. `frontend/src/pages/Transactions.tsx`
-2. `frontend/src/components/budget/TransactionCollapsibleList.tsx`
+A card, panel or control strip that sits in a page's column of cards spans the
+column's full width (`w-full`), like the cards above and below it. Never park a
+small box at one end of an otherwise empty row: the empty part reads as a
+missing card or a layout bug, and on a phone it pushes the box into a corner
+away from the thumb.
 
-These components pass different prop configurations and may break silently.
+```tsx
+// WRONG — a self-sized box at the end of the row; the rest of it is empty
+<div className="flex justify-end gap-2">
+  <span>{t("budget.sort.label")}</span>
+  <div className="rounded-lg border …">{options}</div>
+</div>
+
+// CORRECT — the card spans the row; its label sits inside it and the
+// options share what is left
+<div className="w-full flex items-center gap-2 rounded-xl border … p-1 ps-3">
+  <span className="shrink-0">{t("budget.sort.label")}</span>
+  <div className="flex flex-1 gap-1">{options /* each flex-1 */}</div>
+</div>
+```
+
+- **Labels go inside the card they describe**, not beside it as loose text on
+  the page background.
+- **Fill the width with the content**, not with a void: let segmented options,
+  stats or columns `flex-1` across the card, or push a secondary item to the
+  far end (`justify-between`) so the card reads as one full row.
+- **Side-by-side cards share the row** (`flex-1` / a grid), and when one is
+  absent the other takes the whole row — `MonthlyBudgetView`'s goals/projects
+  pair does this. Don't leave a half-width card next to empty space.
+- Exempt: a lone primary action in a toolbar that is itself a full-width card
+  (e.g. Add Rule at the end of `BudgetCommandBar`); the bar fills the row, the
+  button inside it does not have to.
+
+Reference: `components/budget/RuleSortControl.tsx`.
+
+## Desktop Layout
+
+The rules above are mostly about phones; these are the desktop mistakes that
+shipped together in one round (PR #446). Check a page at 1440px and 1920px, not
+only at phone width (`testing.md` → "Desktop screenshot sweep").
+
+- **Pages fill the content column.** No `container`, `mx-auto` or
+  `max-w-*xl` box around a page's root: the Budget page sat in `max-w-7xl` and
+  left wide empty margins no other page had. `src/pageWidth.test.ts` enforces it.
+- **Cap a list only where nothing around it already does.** The dashboard caps
+  every card at `--dash-card-h` and scrolls the card itself from `lg:` up, so a
+  list capped *inside* such a card (the recurring card's 220px review list)
+  became a sliver of scroll in an otherwise empty card. Scope an inner cap to
+  the breakpoints where its container does not scroll (`max-lg:max-h-…`).
+- **Size a chart to its card, not in fixed pixels.** A card in a grid row
+  stretches to its neighbour's height; a fixed 96px chart in it leaves the rest
+  empty. Give the chart a responsive height (`h-44 md:h-52` around a
+  `ResponsiveContainer`), or measure the box and draw the chart absolutely
+  inside it so the chart never feeds back into the height it is given.
+- **A toolbar that can wrap anchors its controls to the top** (`items-start`).
+  With `items-center`, a second line of actions (a selected project's buttons)
+  drops the tab strip to the middle of the taller bar, so the tabs move every
+  time the user switches tab. Give a picker in a toolbar a fixed width rather
+  than `flex-auto`, which pushes its neighbours onto a line of their own.
+- **One-time events are toasts; standing states are inline.** "This month's
+  rules were copied" happened once: announce it with `useNotify()` once per
+  event (`useRulesCopiedToast`), never as a banner fed from a cached or
+  persisted response that repeats it on every visit. A standing state (a
+  category conflict) is one inline line saying the whole thing, with its
+  dismiss button always visible — never a collapsed chip that has to be
+  expanded before it can be dismissed.
+- **An action belongs to the section it acts on** — "Add Liability" on the
+  Active Liabilities heading, as on Investments — not alone in an empty row
+  above the page (see "Cards Fill Their Row").
+
+## Loading Is Not Empty
+
+A query that has not answered yet has no data, and code that reads "no data"
+as "nothing exists" tells the user they have no projects, no backups, no net
+worth — for as long as the request takes. The usual culprit is a defaulted
+destructure feeding an empty-state branch:
+
+```tsx
+// WRONG — `[]` while loading, so "No projects found" flashes on every load
+const { data: projects = [] } = useQuery({ ... });
+{projects.length === 0 && <EmptyState title={t("budget.noProjectsFound")} />}
+
+// CORRECT — three states: loading, empty, data
+const { data: projects = [], isPending } = useQuery({ ... });
+{isPending ? (
+  <LoadingSpinner />
+) : projects.length === 0 ? (
+  <EmptyState title={t("budget.noProjectsFound")} />
+) : (
+  <ProjectList projects={projects} />
+)}
+```
+
+- **Every empty state is gated on the query that feeds it** being settled.
+  Not on a sibling query — a page-level `isLoading` covering one request does
+  not cover a card's own request running beside it (the budget trend, the
+  refund sources rail and the portfolio balance chart all shipped that way).
+- **Show `<LoadingSpinner />`** (`components/common/LoadingSpinner.tsx`;
+  `size="inline"` for a row or a card section) in the region the empty state
+  would occupy. A page that already renders a `Skeleton` layout while loading
+  keeps it — include every query its empty state depends on in that gate.
+  A short inline warning (e.g. "no categories available" under a picker) may
+  simply be hidden while loading instead.
+- **`isPending`, not `isFetching`.** `isPending` is "no data yet"; `isFetching`
+  is also true on every background refetch, which would replace content the
+  user is reading with a spinner.
+- **Keys that change with a filter** (a toggle, a chip) start a new query with
+  no data. Use `placeholderData: keepPreviousData` there so the old content
+  stays up — `isPending` is then true only on the very first load.
+- **A disabled query is `isPending` forever.** Pair the check with the same
+  condition that enables it (`selectedProject && isDetailsLoading`), or the
+  spinner never goes away.
+- **Placeholders and labels too:** a picker's "No projects" placeholder is an
+  empty state; show `t("common.loading")` while its options load.
+
+Behavioural guard: `e2e/loading-states.spec.ts` holds the API response with
+`page.route` and asserts the spinner is up and the empty message is not. A new
+view whose empty state could flash should add a case there.
+
+### Failed is not empty either
+
+A query that failed has no data as well, and it is no longer `isPending`. The
+same branch then tells the user there is nothing there, a total reads as zero,
+or a card spins forever. The goals, refunds, net worth, wealth and retirement
+cards, the investment, liability and insurance lists and both analysis dialogs
+all did one of the three.
+
+```tsx
+const { data, isPending, isLoadingError, refetch } = useQuery({ ... });
+{isPending ? (
+  <LoadingSpinner />
+) : isLoadingError ? (
+  <LoadError onRetry={refetch} />
+) : …}
+```
+
+- **`<LoadError>`** (`components/common/LoadError.tsx`; `size="inline"` for a
+  row or a card section) says the data could not be loaded and asks again.
+- **`isLoadingError`, not `isError`.** `isError` is also true when a
+  background refetch failed over data that is still on screen; replacing that
+  with an error hides good data.
+- **A figure whose source failed is "—"**, never a zero worked out from the
+  parts that did load.
+
+Guards: `components/dashboard/failedReads.test.tsx`, the page tests, and the
+failed-read case in `e2e/loading-states.spec.ts`.
+
+## Transaction List Consumers
+
+`TransactionsTable.tsx` serves the Transactions page only. `RecentTransactionsFeed`
+(`components/dashboard/RecentTransactionsSection.tsx`) serves both the dashboard
+card and, embedded, every budget pool (`budget/TransactionCollapsibleList.tsx`) —
+a change to it shows up in both places, so check both.
 
 ## Provider/Service Name Maps
 

@@ -13,7 +13,6 @@ from backend.constants.budget import (
     MONTH,
     NAME,
     PERIOD_MONTHLY,
-    PERIOD_PROJECT,
     PERIOD_TYPE,
     PERIOD_YEARLY,
     TAGS,
@@ -21,10 +20,8 @@ from backend.constants.budget import (
     YEAR,
 )
 from backend.constants.tables import TransactionsTableFields
-from backend.errors import ValidationException
+from backend.services.budget import ledger
 from backend.services.budget.core import BudgetService, _auto_fill_lock
-from backend.services.budget.yearly import YearlyBudgetService
-from backend.services.pending_refunds_service import restore_gross_amounts
 
 # Auto-fill copies the newest month's rules into every empty month up to the
 # one being viewed. Past this many months of gap the target is almost
@@ -104,6 +101,7 @@ class MonthlyBudgetService(BudgetService):
             conflict_period_type=PERIOD_YEARLY,
             target_year=year,
             target_month=month,
+            kind=PERIOD_MONTHLY,
             total_budget_passthrough=True,
         )
 
@@ -145,8 +143,16 @@ class MonthlyBudgetService(BudgetService):
         source month and duplicate rules. The passed-in ``budget_rules`` is a
         snapshot taken before the lock, so we re-read it fresh inside the lock
         to observe rules a request that won the race already committed.
+
+        With no earlier month to copy from there is nothing to fill, so it
+        returns before taking the lock. The re-read starts with a
+        ``rollback()``, and every rollback discards the cross-request
+        ``data_cache`` — a household without monthly rules used to throw the
+        whole cache away on every visit to its current month.
         """
         self._auto_fill_skipped = []
+        if self._auto_fill_source(current_year, current_month, budget_rules) is None:
+            return None
         with _auto_fill_lock:
             # Drop this session's read snapshot and re-read committed state so a
             # request that lost the race sees the month already filled.
@@ -171,26 +177,10 @@ class MonthlyBudgetService(BudgetService):
         Must be called while holding ``_auto_fill_lock`` with a freshly-read
         ``budget_rules``. See :meth:`auto_fill_empty_months`.
         """
-        monthly_rules = budget_rules.dropna(subset=[YEAR, MONTH])
-        if monthly_rules.empty:
+        source = self._auto_fill_source(current_year, current_month, budget_rules)
+        if source is None:
             return None
-
-        before_current = monthly_rules[
-            (monthly_rules[YEAR] < current_year)
-            | (
-                (monthly_rules[YEAR] == current_year)
-                & (monthly_rules[MONTH] < current_month)
-            )
-        ]
-        if before_current.empty:
-            return None
-
-        before_current = before_current.copy()
-        before_current["_sort"] = before_current[YEAR] * 12 + before_current[MONTH]
-        max_sort = before_current["_sort"].max()
-        source_row = before_current[before_current["_sort"] == max_sort].iloc[0]
-        source_year = int(source_row[YEAR])
-        source_month = int(source_row[MONTH])
+        source_year, source_month = source
 
         source_rules = self.get_month_rules(source_year, source_month, budget_rules)
 
@@ -219,6 +209,7 @@ class MonthlyBudgetService(BudgetService):
                         conflict_period_type=PERIOD_YEARLY,
                         target_year=y,
                         target_month=m,
+                        kind=PERIOD_MONTHLY,
                         total_budget_passthrough=True,
                     )
                 )
@@ -229,6 +220,85 @@ class MonthlyBudgetService(BudgetService):
         self._auto_fill_skipped = skipped
         source_month_name = calendar.month_name[source_month]
         return f"{source_month_name} {source_year}"
+
+    @staticmethod
+    def _auto_fill_source(
+        year: int, month: int, budget_rules: pd.DataFrame
+    ) -> tuple[int, int] | None:
+        """Return the latest month before ``year``/``month`` that has monthly rules.
+
+        Parameters
+        ----------
+        year, month : int
+            The month auto-fill would fill.
+        budget_rules : pd.DataFrame
+            Every budget rule.
+
+        Returns
+        -------
+        tuple[int, int] or None
+            ``(year, month)`` of the month auto-fill copies from, or ``None``
+            when no earlier month has rules.
+        """
+        if budget_rules.empty:
+            return None
+        monthly_rules = budget_rules.dropna(subset=[YEAR, MONTH])
+        before = monthly_rules[
+            (monthly_rules[YEAR] < year)
+            | ((monthly_rules[YEAR] == year) & (monthly_rules[MONTH] < month))
+        ]
+        if before.empty:
+            return None
+        latest = before.loc[(before[YEAR] * 12 + before[MONTH]).idxmax()]
+        return int(latest[YEAR]), int(latest[MONTH])
+
+    def effective_total_budget(
+        self, year: int, month: int, budget_rules: pd.DataFrame | None = None
+    ) -> float:
+        """Return the month's Total Budget, or the one auto-fill would give it.
+
+        Read-only: a month with rules answers with its own Total Budget rule
+        (``0.0`` without one). An empty current or future month answers with
+        the Total Budget of the latest earlier month that has rules — exactly
+        what :meth:`auto_fill_empty_months` would copy in — without writing
+        it. An empty past month has no budget, as auto-fill never touches the
+        past.
+
+        Parameters
+        ----------
+        year : int
+            Calendar year.
+        month : int
+            Calendar month (1–12).
+        budget_rules : pd.DataFrame, optional
+            All monthly rules; read here when omitted.
+
+        Returns
+        -------
+        float
+            The month's total budget.
+        """
+        if budget_rules is None:
+            budget_rules = self.get_all_rules()
+        rules = (
+            budget_rules.dropna(subset=[YEAR, MONTH])
+            if not budget_rules.empty
+            else budget_rules
+        )
+        if rules.empty:
+            return 0.0
+        month_rules = rules[(rules[YEAR] == year) & (rules[MONTH] == month)]
+        if month_rules.empty:
+            today = date.today()
+            if (year, month) < (today.year, today.month):
+                return 0.0
+            earlier = rules[rules[YEAR] * 12 + rules[MONTH] < year * 12 + month]
+            if earlier.empty:
+                return 0.0
+            latest = (earlier[YEAR] * 12 + earlier[MONTH]).max()
+            month_rules = earlier[earlier[YEAR] * 12 + earlier[MONTH] == latest]
+        total = month_rules[month_rules[CATEGORY] == TOTAL_BUDGET]
+        return float(total.iloc[0][AMOUNT] or 0.0) if not total.empty else 0.0
 
     def get_month_rules(
         self, year: int, month: int, budget_rules: pd.DataFrame | None = None
@@ -262,13 +332,11 @@ class MonthlyBudgetService(BudgetService):
         amount: float,
         category: str,
         tags: str | list[str],
-        month: int | None = None,
-        year: int | None = None,
+        month: int,
+        year: int,
     ) -> None:
         """
-        Create a budget rule with input validation and tag normalization.
-
-        Validates via ``validate_rule_inputs`` before persisting.
+        Create a monthly budget rule; see :func:`~backend.services.budget.rules.rule_error`.
 
         Parameters
         ----------
@@ -277,124 +345,21 @@ class MonthlyBudgetService(BudgetService):
         amount : float
             Budget limit amount.
         category : str
-            Category the rule applies to.
+            Category the rule applies to, or ``"Total Budget"`` for the
+            month's cap.
         tags : str or list[str]
             Tags the rule covers (string or list; stored as semicolon-separated).
-        month : int or None, optional
-            Calendar month (1–12). ``None`` for project budgets.
-        year : int or None, optional
-            Calendar year. ``None`` for project budgets.
+        month : int
+            Calendar month (1–12).
+        year : int
+            Calendar year.
 
         Raises
         ------
         ValidationException
-            If validation fails (invalid inputs or budget cap exceeded), or if
-            any tag is already claimed by a yearly rule for the same ``year``.
+            If the rule fails validation.
         """
-        name = str(name).strip()
-        parsed_tags = self._parse_tags(tags)
-        if category != TOTAL_BUDGET and self.is_category_project_owned(category):
-            raise ValidationException(
-                f"The '{category}' category belongs to a project budget. "
-                f"A monthly rule can't target a project category."
-            )
-        if category != TOTAL_BUDGET and year is not None:
-            conflicts = self.find_conflicting_tags(
-                category, parsed_tags, year, PERIOD_YEARLY
-            )
-            if conflicts:
-                joined = ", ".join(conflicts)
-                raise ValidationException(
-                    f"{joined} is already used by your yearly budget for {year}. "
-                    f"A tag can't be in both for the same year."
-                )
-
-        budget_rules = self.get_all_rules()
-        is_valid, msg = self.validate_rule_inputs(
-            budget_rules, name, category, parsed_tags, amount, year, month, None
-        )
-        if not is_valid:
-            raise ValidationException(msg)
-
-        self.add_rule(name, amount, category, tags, month, year)
-
-    def update_rule(self, id_: int, **fields: Any) -> None:
-        """Update a monthly rule, guarding edits that would claim a yearly-owned tag.
-
-        The ``PUT /budget/rules/{id}`` route is shared between monthly and
-        project rules (both are edited through the same ``rule_id``), so this
-        loads the target row through the base, unfiltered
-        ``BudgetService.get_all_rules`` — ``self.get_all_rules()`` here would
-        be pre-filtered to ``period_type == "monthly"`` and silently miss a
-        project rule's id.
-
-        Runs the monthly-vs-yearly conflict check when the row being edited
-        is itself a monthly rule (non-null ``year``) outside the
-        ``Total Budget`` category — mirroring the guard in
-        :meth:`create_rule`. Also guards the opposite case: this route is
-        the same one project rules are edited through (``year`` is
-        ``NaN`` for a project row), so a category change on a project rule
-        that targets a category already claimed by a monthly/yearly budget
-        is rejected too — otherwise the invariant "a category is never both
-        project-owned and budget-used" could be broken via this shared
-        endpoint alone. Edits that never touch ``category``/``tags`` fall
-        straight through to the base update as a no-op.
-
-        Parameters
-        ----------
-        id_ : int
-            ID of the budget rule to update.
-        **fields
-            Fields to update; see ``BudgetService.update_rule``.
-
-        Raises
-        ------
-        ValidationException
-            If the edit would claim a tag already owned by a yearly rule for
-            the same year, or (for a project rule) would move it onto a
-            category already used by a monthly or yearly budget.
-        """
-        all_rules = BudgetService.get_all_rules(self)
-        if not all_rules.empty:
-            row = all_rules.loc[all_rules[ID] == id_]
-            if not row.empty:
-                row = row.iloc[0]
-                year = row[YEAR]
-                category = fields.get(CATEGORY, row[CATEGORY])
-                if pd.notnull(year) and category != TOTAL_BUDGET:
-                    if self.is_category_project_owned(category):
-                        raise ValidationException(
-                            f"The '{category}' category belongs to a project "
-                            f"budget. A monthly rule can't target a project category."
-                        )
-                    tags = fields.get(TAGS, row[TAGS])
-                    parsed_tags = (
-                        tags.split(";") if isinstance(tags, str) else list(tags)
-                    )
-                    conflicts = self.find_conflicting_tags(
-                        category,
-                        parsed_tags,
-                        int(year),
-                        PERIOD_YEARLY,
-                        exclude_rule_id=id_,
-                    )
-                    if conflicts:
-                        joined = ", ".join(conflicts)
-                        raise ValidationException(
-                            f"{joined} is already used by your yearly budget for "
-                            f"{int(year)}. A tag can't be in both for the same year."
-                        )
-                elif (
-                    pd.isnull(year) and CATEGORY in fields and category != row[CATEGORY]
-                ):
-                    if self.category_used_by_monthly_or_yearly(category):
-                        raise ValidationException(
-                            f"The '{category}' category is already used by a "
-                            f"monthly or yearly budget and can't be assigned to a "
-                            f"project rule."
-                        )
-
-        BudgetService.update_rule(self, id_, **fields)
+        self.rules.create(PERIOD_MONTHLY, name, amount, category, tags, year, month)
 
     def get_budget_trend(
         self,
@@ -414,10 +379,11 @@ class MonthlyBudgetService(BudgetService):
         which is long enough for the Overview to keep showing a closed project
         after it has been reopened.
 
-        Deliberately built on ``get_monthly_budget_view`` rather than
-        ``get_monthly_analysis``: the sparkline needs only rule totals, while
-        the analysis additionally assembles project spending, savings-goal
-        allocations and pending refunds (12 months: ~0.5 s vs ~1.7 s).
+        Deliberately built on rule totals (:meth:`_month_totals`) rather than
+        ``get_monthly_analysis`` or even the full rule view: the sparkline
+        needs only each rule's spend, while the view also lists every claimed
+        transaction and the analysis additionally assembles project spending,
+        savings-goal allocations and pending refunds.
 
         **Read-only, and therefore not a drop-in for the analysis endpoint.**
         ``get_monthly_analysis`` auto-fills an empty current/future month by
@@ -444,11 +410,14 @@ class MonthlyBudgetService(BudgetService):
         -------
         list[dict]
             One entry per month, oldest first, each with ``year``, ``month``,
-            ``budget`` (the "Total Budget" row's configured cap), ``actual``
-            (that row's spend, sign-normalised), ``rules`` mapping each rule
+            ``budget`` (the "Total Budget" row's configured cap, 0 without
+            one), ``actual`` (that row's spend, sign-normalised; without one,
+            what the month's monthly pool spent), ``rules`` mapping each rule
             name to its spend and ``limits`` mapping each rule name to the
             cap it carried that month.
         """
+        claims = ledger.of_kind(self.get_claims(), *ledger.MONTHLY_POOL)
+        budget_rules = self.get_all_rules()
         series: list[dict[str, Any]] = []
         for offset in range(months - 1, -1, -1):
             # Month arithmetic through a zero-based absolute index, so
@@ -457,10 +426,7 @@ class MonthlyBudgetService(BudgetService):
             point_year, point_month = divmod(absolute, 12)
             point_month += 1
             view = (
-                self.get_monthly_budget_view(
-                    point_year, point_month, include_split_parents
-                )
-                or []
+                self._month_totals(claims, budget_rules, point_year, point_month) or []
             )
 
             # The "Total Budget" row is the source of truth for the headline
@@ -469,7 +435,7 @@ class MonthlyBudgetService(BudgetService):
             # headroom no rule claims) and the actual (it drops the
             # "Other Expenses" catch-all).
             total = next(
-                (item for item in view if item["rule"][NAME] == TOTAL_BUDGET),
+                (item for item in view if item["rule"][CATEGORY] == TOTAL_BUDGET),
                 None,
             )
 
@@ -492,12 +458,25 @@ class MonthlyBudgetService(BudgetService):
                 item["rule"][NAME]: item["rule"].get(AMOUNT) or 0 for item in view
             }
 
+            # A month with no Total Budget still spent money: report what its
+            # monthly pool cost against a zero budget, so the history reaches
+            # back past the first month anyone set a budget.
+            actual = (
+                max(total.get("current_amount") or 0, 0)
+                if total
+                else max(
+                    ledger.spent(
+                        ledger.in_budget_month(claims, point_year, point_month)
+                    ),
+                    0,
+                )
+            )
             series.append(
                 {
                     "year": point_year,
                     "month": point_month,
                     "budget": (total or {}).get("rule", {}).get(AMOUNT) or 0,
-                    "actual": abs((total or {}).get("current_amount") or 0),
+                    "actual": actual,
                     "rules": rules,
                     "limits": limits,
                 }
@@ -538,6 +517,14 @@ class MonthlyBudgetService(BudgetService):
             - ``skipped_yearly_conflicts`` – tag names dropped from an
               auto-fill copy because they are claimed by a yearly rule for
               this year.
+            - ``uncategorized_count`` / ``uncategorized_amount`` – how many
+              rows of the month's monthly pool carry no category, and their
+              gross absolute total (``0`` without a Total Budget rule).
+
+            The Total Budget entry's ``data`` is empty whenever another entry
+            exists: every pool row is already listed under the rule that
+            claimed it or under Other Expenses, so the client builds the
+            month's list as their union rather than receiving it twice.
         """
         copied_from = None
         today = date.today()
@@ -552,6 +539,7 @@ class MonthlyBudgetService(BudgetService):
                 copied_from = self.auto_fill_empty_months(year, month, budget_rules)
 
         view = self.get_monthly_budget_view(year, month, include_split_parents)
+        uncategorized_count, uncategorized_amount = _strip_total_budget_rows(view)
         project_summary = self.get_monthly_project_spending_summary(
             year, month, include_split_parents
         )
@@ -564,10 +552,7 @@ class MonthlyBudgetService(BudgetService):
 
         savings_goals = SavingsGoalService(self.db).get_month(year, month)
 
-        pending_refunds = self.pending_refunds_service.get_all_pending(status="pending")
-        budget_adjustment = self.pending_refunds_service.get_budget_adjustment(
-            year, month
-        )
+        open_refunds = self.pending_refunds_service.get_open()
 
         skipped_yearly = sorted(set(getattr(self, "_auto_fill_skipped", [])))
 
@@ -575,117 +560,15 @@ class MonthlyBudgetService(BudgetService):
             "rules": view or [],
             "project_spending": project_summary,
             "pending_refunds": {
-                "items": pending_refunds,
-                "total_expected": budget_adjustment,
+                "items": open_refunds,
+                "total_expected": sum(r["remaining"] for r in open_refunds),
             },
             "savings_goals": savings_goals,
             "copied_from": copied_from,
             "skipped_yearly_conflicts": skipped_yearly,
+            "uncategorized_count": uncategorized_count,
+            "uncategorized_amount": uncategorized_amount,
         }
-
-    def _apply_month_overrides(self, expenses: pd.DataFrame) -> pd.DataFrame:
-        """
-        Add ``budget_year``/``budget_month`` columns honoring month overrides.
-
-        By default a transaction is bucketed into the month of its real
-        ``date``. Transactions (or splits) with an active budget month override
-        are bucketed into the override's month instead, so they leave their
-        natural month and appear in the target month of the monthly budget.
-
-        Parameters
-        ----------
-        expenses : pd.DataFrame
-            Filtered expense transactions with a parsed ``date`` column.
-
-        Returns
-        -------
-        pd.DataFrame
-            Copy of ``expenses`` with ``budget_year`` and ``budget_month``
-            integer columns added.
-        """
-        expenses = expenses.copy()
-        dates = pd.to_datetime(expenses[TransactionsTableFields.DATE.value])
-        budget_year = dates.dt.year
-        budget_month = dates.dt.month
-
-        overrides = self.month_override_service.get_override_map()
-
-        tx_map = overrides["transaction"]
-        if tx_map:
-            # Key by (source table, unique_id): unique_id is a per-table
-            # auto-increment, so the bare integer collides across tables.
-            keys = pd.Series(
-                list(
-                    zip(
-                        expenses[TransactionsTableFields.SOURCE.value],
-                        expenses[TransactionsTableFields.UNIQUE_ID.value],
-                        strict=True,
-                    )
-                ),
-                index=expenses.index,
-            )
-            budget_year = keys.map({k: v[0] for k, v in tx_map.items()}).fillna(
-                budget_year
-            )
-            budget_month = keys.map({k: v[1] for k, v in tx_map.items()}).fillna(
-                budget_month
-            )
-
-        split_map = overrides["split"]
-        if split_map and TransactionsTableFields.SPLIT_ID.value in expenses.columns:
-            sid = expenses[TransactionsTableFields.SPLIT_ID.value]
-            budget_year = sid.map({k: v[0] for k, v in split_map.items()}).fillna(
-                budget_year
-            )
-            budget_month = sid.map({k: v[1] for k, v in split_map.items()}).fillna(
-                budget_month
-            )
-
-        expenses["budget_year"] = budget_year.astype(int)
-        expenses["budget_month"] = budget_month.astype(int)
-        return expenses
-
-    def _exclude_yearly_claimed(
-        self, month_data: pd.DataFrame, year: int
-    ) -> pd.DataFrame:
-        """Drop transactions whose (category, tag) is owned by a yearly rule for ``year``.
-
-        Yearly-managed tags are mutually exclusive with monthly rules, so their
-        spend must not leak into the monthly view's per-rule matching or the
-        synthetic "Other Expenses" remainder.
-        """
-        if month_data.empty:
-            return month_data
-        yearly_rules = YearlyBudgetService(self.db).get_year_rules(year)
-        if yearly_rules.empty:
-            return month_data
-        cat_col = TransactionsTableFields.CATEGORY.value
-        tag_col = TransactionsTableFields.TAG.value
-        mask = pd.Series(False, index=month_data.index)
-        for _, rule in yearly_rules.iterrows():
-            in_cat = month_data[cat_col] == rule[CATEGORY]
-            if self._is_all_tags(rule[TAGS]):
-                mask |= in_cat
-            else:
-                mask |= in_cat & month_data[tag_col].isin(rule[TAGS])
-        return month_data.loc[~mask]
-
-    @classmethod
-    def _claim_order(cls, rules: pd.DataFrame) -> list[int]:
-        """Return positions of ``rules`` in the order they claim transactions.
-
-        The most specific rule claims first: a rule naming fewer tags beats one
-        naming more, and ``all_tags`` goes last so it covers only what no sibling
-        tag rule claimed — the category-level counterpart of "Other Expenses".
-        Ties keep the rules' own order.
-        """
-
-        def priority(position: int) -> tuple[bool, int, int]:
-            """Sort key: all-tags last, then fewer tags first, then position."""
-            tags = rules.iloc[position][TAGS]
-            return cls._is_all_tags(tags), len(tags), position
-
-        return sorted(range(len(rules)), key=priority)
 
     def get_monthly_budget_view(
         self, year: int, month: int, include_split_parents: bool = False
@@ -693,11 +576,12 @@ class MonthlyBudgetService(BudgetService):
         """
         Compute budget rule usage view for a given month.
 
-        Matches transactions to budget rules and calculates actual spend per rule.
-        Each transaction counts toward exactly one rule — the most specific one
-        that matches (see ``_claim_order``) — so a category's ``all_tags`` rule
-        reports only the spend its sibling tag rules leave unclaimed.
-        Project-category transactions and pending-refund transactions are excluded.
+        Reads the claim ledger (:meth:`get_claims`): each transaction counts
+        toward exactly one rule — the most specific one that matches (see
+        :func:`ledger.claim_order`) — so a category's ``all_tags`` rule reports
+        only the spend its sibling tag rules leave unclaimed. Rows are bucketed
+        by budget month, and project- and yearly-owned rows are not in the
+        monthly pool.
         If spend remains after all rules are matched, an ``"Other Expenses"`` entry
         is appended using the unallocated portion of the total budget.
 
@@ -723,78 +607,58 @@ class MonthlyBudgetService(BudgetService):
             - ``allow_edit`` – whether the rule amount can be changed.
             - ``allow_delete`` – whether the rule can be deleted.
         """
-        budget_rules = self.get_all_rules()
-        expenses = self.get_filtered_expenses(
-            exclude_pending_refunds=True,
-            include_split_parents=include_split_parents,
-            # Envelopes report what a month cost, net of refunds matched to
-            # their purchase — the same definition the dashboard now uses.
-            net_refunds=True,
-        )
+        return self._month_view(self.get_claims(), self.get_all_rules(), year, month)
 
-        if not expenses.empty:
-            expenses = self._apply_month_overrides(expenses)
-            month_data = expenses.loc[
-                (expenses["budget_year"] == year) & (expenses["budget_month"] == month)
-            ]
-            month_data = self._exclude_yearly_claimed(month_data, year)
-        else:
-            month_data = expenses
+    @staticmethod
+    def _month_view(
+        claims: pd.DataFrame, budget_rules: pd.DataFrame, year: int, month: int
+    ) -> list[dict[str, Any]] | None:
+        """Build one month's rule view from the claim ledger.
 
+        The Total Budget row carries the month's whole monthly pool — every row
+        a monthly rule claimed plus every row none did — so it always agrees
+        with the Overview's ``monthly_spent``.
+        """
+        if budget_rules.empty:
+            return None
         rules = budget_rules[
             (budget_rules[YEAR] == year) & (budget_rules[MONTH] == month)
         ]
         if rules.empty:
             return None
 
+        pool = ledger.of_kind(
+            ledger.in_budget_month(claims, year, month), *ledger.MONTHLY_POOL
+        )
         view = []
 
         total_rule = rules[rules[CATEGORY] == TOTAL_BUDGET]
         if not total_rule.empty:
-            total = month_data[TransactionsTableFields.AMOUNT.value].sum() * -1
             view.append(
                 {
                     "rule": total_rule.iloc[0].to_dict(),
-                    "current_amount": total,
-                    "data": restore_gross_amounts(month_data).to_dict(orient="records"),
+                    "current_amount": ledger.spent(pool),
+                    "data": ledger.transaction_records(pool),
                     "allow_edit": True,
                     "allow_delete": False,
                 }
             )
             rules = rules.loc[~rules.index.isin(total_rule.index)]
-        remaining_data = month_data.copy()
-        claimed: dict[int, pd.DataFrame] = {}
-        for position in self._claim_order(rules):
-            rule = rules.iloc[position]
-            tags = rule[TAGS]
-            cat_data = remaining_data[
-                remaining_data[TransactionsTableFields.CATEGORY.value] == rule[CATEGORY]
-            ]
-            if not self._is_all_tags(tags):
-                cat_data = cat_data[
-                    cat_data[TransactionsTableFields.TAG.value].isin(tags)
-                ]
-            claimed[position] = cat_data
-            remaining_data = remaining_data.loc[
-                ~remaining_data.index.isin(cat_data.index)
-            ]
 
-        for position in range(len(rules)):
-            cat_data = claimed[position]
+        for _, rule in rules.iterrows():
+            claimed = ledger.of_rule(pool, rule[ID])
             view.append(
                 {
-                    "rule": rules.iloc[position].to_dict(),
-                    "current_amount": cat_data[
-                        TransactionsTableFields.AMOUNT.value
-                    ].sum()
-                    * -1,
-                    "data": restore_gross_amounts(cat_data).to_dict(orient="records"),
+                    "rule": rule.to_dict(),
+                    "current_amount": ledger.spent(claimed),
+                    "data": ledger.transaction_records(claimed),
                     "allow_edit": True,
                     "allow_delete": True,
                 }
             )
 
-        if not remaining_data.empty and not rules.empty and not total_rule.empty:
+        unclaimed = ledger.of_kind(pool, ledger.KIND_OTHER)
+        if not unclaimed.empty and not rules.empty and not total_rule.empty:
             total_alloc = rules[AMOUNT].sum()
             # When per-category rules sum to more than the total budget, the
             # remainder is negative — surface it as 0 (no headroom) rather than
@@ -810,19 +674,97 @@ class MonthlyBudgetService(BudgetService):
                         TAGS: "Other Expenses",
                         ID: f"{year}{month}_Other_Expenses",
                     },
-                    "current_amount": remaining_data[
-                        TransactionsTableFields.AMOUNT.value
-                    ].sum()
-                    * -1,
-                    "data": restore_gross_amounts(remaining_data).to_dict(
-                        orient="records"
-                    ),
+                    "current_amount": ledger.spent(unclaimed),
+                    "data": ledger.transaction_records(unclaimed),
                     "allow_edit": False,
                     "allow_delete": False,
                 }
             )
 
         return view
+
+    @staticmethod
+    def _month_totals(
+        claims: pd.DataFrame, budget_rules: pd.DataFrame, year: int, month: int
+    ) -> list[dict[str, Any]] | None:
+        """Return :meth:`_month_view`'s entries without their transaction lists.
+
+        The trend and the alerts read only each rule's spend, and listing every
+        claimed row (``ledger.transaction_records``) was most of what building
+        the full view cost them. Every entry carries the same ``rule``,
+        ``current_amount``, ``allow_edit`` and ``allow_delete`` as the view's,
+        summed over the same rows in the same order, so the figures are
+        identical to the last bit.
+
+        Parameters
+        ----------
+        claims : pd.DataFrame
+            The claim ledger, or any slice of it that still holds every
+            monthly-pool row (the trend narrows it to the pool once).
+        budget_rules : pd.DataFrame
+            Every budget rule.
+        year, month : int
+            The budget month.
+
+        Returns
+        -------
+        list[dict] or None
+            ``None`` when the month has no rules, else one entry per rule,
+            Total Budget first and ``"Other Expenses"`` last when present.
+        """
+        if budget_rules.empty:
+            return None
+        rules = budget_rules[
+            (budget_rules[YEAR] == year) & (budget_rules[MONTH] == month)
+        ]
+        if rules.empty:
+            return None
+
+        pool = ledger.of_kind(
+            ledger.in_budget_month(claims, year, month), *ledger.MONTHLY_POOL
+        )
+        totals: list[dict[str, Any]] = []
+        total_rule = rules[rules[CATEGORY] == TOTAL_BUDGET]
+        if not total_rule.empty:
+            totals.append(
+                {
+                    "rule": total_rule.iloc[0].to_dict(),
+                    "current_amount": ledger.spent(pool),
+                    "allow_edit": True,
+                    "allow_delete": False,
+                }
+            )
+            rules = rules.loc[~rules.index.isin(total_rule.index)]
+
+        for _, rule in rules.iterrows():
+            totals.append(
+                {
+                    "rule": rule.to_dict(),
+                    "current_amount": ledger.spent(ledger.of_rule(pool, rule[ID])),
+                    "allow_edit": True,
+                    "allow_delete": True,
+                }
+            )
+
+        unclaimed = ledger.of_kind(pool, ledger.KIND_OTHER)
+        if not unclaimed.empty and not rules.empty and not total_rule.empty:
+            totals.append(
+                {
+                    "rule": {
+                        NAME: "Other Expenses",
+                        AMOUNT: max(
+                            total_rule.iloc[0][AMOUNT] - rules[AMOUNT].sum(), 0.0
+                        ),
+                        CATEGORY: "Other Expenses",
+                        TAGS: "Other Expenses",
+                        ID: f"{year}{month}_Other_Expenses",
+                    },
+                    "current_amount": ledger.spent(unclaimed),
+                    "allow_edit": False,
+                    "allow_delete": False,
+                }
+            )
+        return totals
 
     def get_monthly_project_transactions(
         self, year: int, month: int, include_split_parents: bool = False
@@ -845,32 +787,10 @@ class MonthlyBudgetService(BudgetService):
             Filtered transactions DataFrame, or ``None`` if there are no project
             categories or no matching transactions for the month.
         """
-        budget_rules = self.budget_repository.read_all()
-        all_data = self.transactions_service.get_data_for_analysis(
-            include_split_parents
+        rows = ledger.of_kind(
+            ledger.in_budget_month(self.get_claims(), year, month), ledger.KIND_PROJECT
         )
-
-        if all_data.empty:
-            return None
-
-        expenses = self._expense_rows(all_data)
-
-        # Keyed on the explicit discriminator, not on null year/month — a
-        # yearly rule also has a null month.
-        project_categories = budget_rules.loc[
-            budget_rules[PERIOD_TYPE] == PERIOD_PROJECT, CATEGORY
-        ].unique()
-
-        if len(project_categories) == 0:
-            return None
-
-        project_transactions = expenses.loc[
-            (expenses[TransactionsTableFields.DATE.value].dt.year == year)
-            & (expenses[TransactionsTableFields.DATE.value].dt.month == month)
-            & expenses[TransactionsTableFields.CATEGORY.value].isin(project_categories)
-        ]
-
-        return project_transactions if not project_transactions.empty else None
+        return rows if not rows.empty else None
 
     def get_monthly_project_spending_summary(
         self, year: int, month: int, include_split_parents: bool = False
@@ -903,26 +823,17 @@ class MonthlyBudgetService(BudgetService):
         if project_txns is None or project_txns.empty:
             return {"projects": []}
 
-        cat_col = TransactionsTableFields.CATEGORY.value
-        amount_col = TransactionsTableFields.AMOUNT.value
-
-        projects_summary = []
-        for project_name, group in project_txns.groupby(cat_col):
-            # Handle NaNs for JSON serialization
-            group_processed = group.where(pd.notnull(group), None)
-            total_spent = group_processed[amount_col].sum() * -1
-            projects_summary.append(
-                {
-                    "category": str(project_name),
-                    "spent": float(total_spent),
-                    "transactions": group_processed.to_dict(orient="records"),
-                }
+        projects_summary = [
+            {
+                "category": str(project_name),
+                "spent": ledger.spent(group),
+                "transactions": ledger.transaction_records(group),
+            }
+            for project_name, group in project_txns.groupby(
+                TransactionsTableFields.CATEGORY.value
             )
-
-        return {
-            "projects": projects_summary,
-            "total_spent": float(project_txns[amount_col].sum() * -1),
-        }
+        ]
+        return {"projects": projects_summary, "total_spent": ledger.spent(project_txns)}
 
     def get_current_month_alerts(
         self, warning_threshold: float = 0.8
@@ -982,7 +893,7 @@ class MonthlyBudgetService(BudgetService):
             ``severity`` (``"warning"`` or ``"critical"``). Empty list when
             no rules are tripped or no rules exist for the month.
         """
-        view = self.get_monthly_budget_view(year, month)
+        view = self._month_totals(self.get_claims(), self.get_all_rules(), year, month)
         if view is None:
             return []
 
@@ -1018,3 +929,46 @@ class MonthlyBudgetService(BudgetService):
 
         alerts.sort(key=lambda a: a["percentage"], reverse=True)
         return alerts
+
+
+def _strip_total_budget_rows(view: list[dict[str, Any]] | None) -> tuple[int, float]:
+    """Empty the Total Budget entry's row list when the other entries list them.
+
+    The Total Budget entry carries the whole monthly pool, and every row of it
+    is also under the rule that claimed it or under Other Expenses — which the
+    view emits whenever a Total Budget and at least one other rule exist. Sent
+    twice, the pool was about half of every analysis response. A month with
+    only a Total Budget rule keeps its rows, since nothing else lists them.
+
+    Parameters
+    ----------
+    view : list[dict] or None
+        The month's rule view (:meth:`MonthlyBudgetService.get_monthly_budget_view`),
+        changed in place.
+
+    Returns
+    -------
+    tuple[int, float]
+        The pool's uncategorized row count and the sum of their absolute gross
+        amounts, read before the rows are dropped; ``(0, 0.0)`` when the month
+        has no Total Budget entry.
+    """
+    total = next(
+        (entry for entry in view or [] if entry["rule"].get(CATEGORY) == TOTAL_BUDGET),
+        None,
+    )
+    if total is None:
+        return 0, 0.0
+    amount_field = TransactionsTableFields.AMOUNT.value
+    uncategorized = [
+        row
+        for row in total["data"]
+        if not row.get(TransactionsTableFields.CATEGORY.value)
+        or pd.isna(row.get(TransactionsTableFields.CATEGORY.value))
+    ]
+    uncategorized_amount = float(
+        sum(abs(row.get(amount_field) or 0.0) for row in uncategorized)
+    )
+    if len(view or []) > 1:
+        total["data"] = []
+    return len(uncategorized), uncategorized_amount

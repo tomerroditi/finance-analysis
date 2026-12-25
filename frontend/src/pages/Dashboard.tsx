@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { useScrollToDashboardCard } from "../hooks/useScrollToDashboardCard";
 import { useQuery } from "@tanstack/react-query";
+import { useCategoryIcons } from "../hooks/useCategories";
 import { DollarSign } from "lucide-react";
 import {
   analyticsApi,
@@ -8,7 +9,6 @@ import {
   bankBalancesApi,
   investmentsApi,
   transactionsApi,
-  taggingApi,
   scrapingApi,
   type BankBalance,
 } from "../services/api";
@@ -16,24 +16,32 @@ import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceMo
 import { BudgetSection } from "../components/dashboard/BudgetSection";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { CashFlowForecastSection } from "../components/dashboard/CashFlowForecastCard";
+import { NeedsYouSection } from "../components/dashboard/NeedsYouSection";
 import { InsightsStrip } from "../components/dashboard/InsightsStrip";
 import { RecurringSection } from "../components/dashboard/RecurringSection";
 import { GoalsSection } from "../components/dashboard/GoalsSection";
 import { SpendingHeatmap } from "../components/dashboard/SpendingHeatmap";
 import { IncomeExpensesCard } from "../components/dashboard/IncomeExpensesCard";
 import { NetWorthCard } from "../components/dashboard/NetWorthCard";
-import { CashFlowCard } from "../components/dashboard/CashFlowCard";
 import { RefundsCard } from "../components/dashboard/RefundsCard";
 import { EarlyRetirementCard } from "../components/dashboard/EarlyRetirementCard";
+import { LoadError } from "../components/common/LoadError";
 import { Skeleton } from "../components/common/Skeleton";
 import { DeferUntilVisible } from "../components/common/DeferUntilVisible";
-import { EmptyState } from "../components/common/EmptyState";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
+import { ConnectAccountsEmptyState } from "../components/common/ConnectAccountsEmptyState";
 import { useTranslation } from "react-i18next";
 import { formatCurrency, formatChange, formatPercentChange } from "../utils/numberFormatting";
 import { formatMonthCompact } from "../utils/dateFormatting";
-import { useDashboardLayout, cardSize, type DashboardCardId } from "../hooks/useDashboardLayout";
+import { isScrapedToday } from "../utils/lastScrapes";
+import {
+  useDashboardLayout,
+  cardSize,
+  needsTransactionList,
+  type DashboardCardId,
+} from "../hooks/useDashboardLayout";
 import { useQueryKeys } from "../hooks/useQueryKeys";
+import { useOnboardingStatus } from "../hooks/useOnboardingStatus";
+import { useFirstLoadSettled } from "../hooks/useFirstLoadSettled";
 
 
 /* How many leading cards render eagerly on first paint. The rest defer until
@@ -42,16 +50,12 @@ import { useQueryKeys } from "../hooks/useQueryKeys";
  * skeleton while the heavier chart cards below load lazily. */
 const EAGER_CARD_COUNT = 4;
 
-/* ------------------------------------------------------------------ */
-/*  Helper sub-components (extracted to avoid creating during render)  */
-/* ------------------------------------------------------------------ */
-
 function MomBadge({ mom }: { mom: { delta: number; percent: number | null } | null }) {
   if (!mom) return null;
   const { delta, percent } = mom;
   const color = delta >= 0 ? "text-emerald-400" : "text-rose-400";
   return (
-    <span dir="ltr" className={`shrink-0 whitespace-nowrap text-[10px] font-semibold ${color}`}>
+    <span dir="ltr" className={`shrink-0 whitespace-nowrap text-2xs font-semibold ${color}`}>
       {formatChange(delta)} {percent !== null && `(${formatPercentChange(percent)})`}
     </span>
   );
@@ -75,7 +79,7 @@ function KpiHeader({
     <div className="flex items-baseline justify-between gap-2 sm:block">
       <p className="min-w-0 truncate text-xs text-[var(--text-muted)]">{label}</p>
       <div className="flex min-w-0 items-baseline gap-1.5 sm:block">
-        <p dir="ltr" className="min-w-0 truncate text-base font-bold sm:mt-0.5 sm:text-lg">
+        <p dir="ltr" className="type-stat min-w-0 truncate sm:mt-0.5">
           {value}
         </p>
         <MomBadge mom={mom} />
@@ -120,48 +124,46 @@ function MonthlyChangeList({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Section 1 — Financial Health Header (pinned, not customizable)    */
-/* ------------------------------------------------------------------ */
-
 function FinancialHealthHeader({
   netWorthData,
   cashBalances,
-  bankBalances,
-  portfolioAllocation,
-  lastScrapes,
   isLoading,
 }: {
   netWorthData:
     | { month: string; bank_balance: number; investment_value: number; cash: number; net_worth: number }[]
     | undefined;
   cashBalances: { account_name: string; balance: number }[] | undefined;
-  bankBalances: BankBalance[] | undefined;
-  portfolioAllocation: { name: string; balance: number }[] | undefined;
-  lastScrapes:
-    | { service: string; provider: string; account_name: string; last_scrape_date: string | null }[]
-    | undefined;
   isLoading: boolean;
 }) {
   const { t } = useTranslation();
+  const qk = useQueryKeys();
   const [expanded, setExpanded] = useState(false);
+
+  // The per-account breakdowns only show once the header is expanded, so
+  // their reads wait for it rather than joining every dashboard load.
+  const { data: bankBalances } = useQuery<BankBalance[]>({
+    queryKey: qk.balances.bank(),
+    queryFn: () => bankBalancesApi.getAll().then((res) => res.data),
+    enabled: expanded,
+  });
+
+  const { data: lastScrapes } = useQuery<
+    { service: string; provider: string; account_name: string; last_scrape_date: string | null }[]
+  >({
+    queryKey: qk.scraping.lastScrapes(),
+    queryFn: () => scrapingApi.getLastScrapes().then((res) => res.data),
+    enabled: expanded,
+  });
+
+  const { data: portfolioData } = useQuery<{ allocation?: { name: string; balance: number }[] }>({
+    queryKey: qk.investments.portfolio(),
+    queryFn: () => investmentsApi.getPortfolioAnalysis().then((res) => res.data),
+    enabled: expanded,
+  });
+  const portfolioAllocation = portfolioData?.allocation;
   const [balanceModalAccount, setBalanceModalAccount] = useState<
     { provider: string; account_name: string; balance: number } | null
   >(null);
-
-  const isScrapedToday = (provider: string, accountName: string): boolean => {
-    const scrape = lastScrapes?.find(
-      (s) => s.provider === provider && s.account_name === accountName,
-    );
-    if (!scrape?.last_scrape_date) return false;
-    const d = new Date(scrape.last_scrape_date);
-    const now = new Date();
-    return (
-      d.getFullYear() === now.getFullYear() &&
-      d.getMonth() === now.getMonth() &&
-      d.getDate() === now.getDate()
-    );
-  };
 
   const latestNetWorth = netWorthData?.length ? netWorthData[netWorthData.length - 1] : null;
   const previousNetWorth =
@@ -201,7 +203,7 @@ function FinancialHealthHeader({
           .reverse()
       : [];
 
-  const totalCash = cashBalances?.reduce((sum, c) => sum + c.balance, 0) ?? 0;
+  const totalCash = cashBalances?.reduce((sum, c) => sum + c.balance, 0);
   const openInvestments = portfolioAllocation?.filter((i) => i.balance > 0);
 
   if (isLoading) {
@@ -243,7 +245,7 @@ function FinancialHealthHeader({
         {expanded && bankBalances && bankBalances.length > 0 && (
           <div className="mt-2 pt-2 border-t border-[var(--surface-light)] space-y-1">
             {bankBalances.map((b) => {
-              const canUpdate = isScrapedToday(b.provider, b.account_name);
+              const canUpdate = isScrapedToday(lastScrapes, b.provider, b.account_name);
               return (
                 <div
                   key={`${b.provider}|${b.account_name}`}
@@ -311,8 +313,8 @@ function FinancialHealthHeader({
       <div data-testid="kpi-card" className="bg-[var(--surface)] rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 border border-[var(--surface-light)] overflow-hidden">
         <KpiHeader
           label={t("dashboard.cashBalance")}
-          value={formatCurrency(totalCash)}
-          mom={cashMom}
+          value={totalCash === undefined ? "--" : formatCurrency(totalCash)}
+          mom={totalCash === undefined ? null : cashMom}
         />
         {expanded && cashBalances && cashBalances.length > 0 && (
           <BreakdownList
@@ -330,7 +332,11 @@ function FinancialHealthHeader({
       currentBalance={balanceModalAccount?.balance ?? null}
       isScrapedToday={
         balanceModalAccount
-          ? isScrapedToday(balanceModalAccount.provider, balanceModalAccount.account_name)
+          ? isScrapedToday(
+              lastScrapes,
+              balanceModalAccount.provider,
+              balanceModalAccount.account_name,
+            )
           : false
       }
     />
@@ -338,15 +344,14 @@ function FinancialHealthHeader({
   );
 }
 
-/* ================================================================== */
-/*  Main Dashboard Component                                          */
-/* ================================================================== */
-
 export function Dashboard() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const { layout } = useDashboardLayout();
+  // A `?card=` link shows its card first for this visit — see the hook.
+  const focusedCard = useScrollToDashboardCard();
+  const cardOrder = focusedCard
+    ? [focusedCard, ...layout.order.filter((id) => id !== focusedCard)]
+    : layout.order;
   const qk = useQueryKeys();
 
   // ---- Queries used by the page shell + the customizable cards ----
@@ -356,22 +361,7 @@ export function Dashboard() {
     queryFn: () => cashBalancesApi.getAll().then((res) => res.data),
   });
 
-  const { data: bankBalances } = useQuery({
-    queryKey: qk.balances.bank(),
-    queryFn: () => bankBalancesApi.getAll().then((res) => res.data),
-  });
-
-  const { data: lastScrapes } = useQuery({
-    queryKey: qk.scraping.lastScrapes(),
-    queryFn: () => scrapingApi.getLastScrapes().then((res) => res.data),
-  });
-
-  const { data: portfolioData } = useQuery({
-    queryKey: qk.investments.portfolio(),
-    queryFn: () => investmentsApi.getPortfolioAnalysis().then((res) => res.data),
-  });
-
-  const { data: netWorthData, isLoading: netWorthLoading } = useQuery({
+  const { data: netWorthData, isPending: netWorthLoading } = useQuery({
     queryKey: qk.analytics.netWorthOverTime(),
     queryFn: async () => {
       const res = await analyticsApi.getNetWorthOverTime();
@@ -379,62 +369,48 @@ export function Dashboard() {
     },
   });
 
-  const { data: allTransactions, isLoading: transactionsLoading } = useQuery({
+  // The whole history, for the two cards that read it — downloaded only when
+  // one of them is on the dashboard.
+  const {
+    data: allTransactions,
+    isPending: transactionsLoading,
+    isLoadingError: transactionsFailed,
+    refetch: refetchTransactions,
+  } = useQuery({
     queryKey: qk.transactions.list(undefined, false),
     queryFn: async () => {
       const res = await transactionsApi.getAll(undefined, false);
       return res.data;
     },
+    enabled: needsTransactionList(layout),
   });
 
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: async () => {
-      const res = await taggingApi.getIcons();
-      return res.data;
-    },
-  });
+  const { data: onboardingStatus } = useOnboardingStatus();
+  const firstLoadSettled = useFirstLoadSettled();
+
+  const { data: categoryIcons } = useCategoryIcons();
 
   // ---- Render ----
 
-  const isDbEmpty =
-    !transactionsLoading && (allTransactions?.length ?? 0) === 0;
+  const isDbEmpty = onboardingStatus?.has_transactions === false;
 
   if (isDbEmpty) {
     return (
-      <EmptyState
+      <ConnectAccountsEmptyState
         title={t("emptyStates.dashboard.title")}
         description={t("emptyStates.dashboard.description")}
-        steps={[
-          {
-            title: t("emptyStates.connectStep.title"),
-            description: t("emptyStates.connectStep.description"),
-          },
-          {
-            title: t("emptyStates.scrapeStep.title"),
-            description: t("emptyStates.scrapeStep.description"),
-          },
-          {
-            title: t("emptyStates.analyseStep.title"),
-            description: t("emptyStates.analyseStep.description"),
-          },
-        ]}
-        cta={{
-          label: t("emptyStates.connectAccounts"),
-          onClick: () => navigate("/data-sources"),
-        }}
-        secondary={{
-          label: t("emptyStates.tryDemoMode"),
-          onClick: () => setShowDemoConfirm(true),
-        }}
-        footer={
-          showDemoConfirm ? (
-            <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-          ) : undefined
-        }
       />
     );
   }
+
+  // Stands in for the two cards drawn from the transaction list when it did
+  // not load.
+  const transactionsError = (title: string) => (
+    <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
+      <p className="type-card-title">{title}</p>
+      <LoadError onRetry={refetchTransactions} />
+    </div>
+  );
 
   // Each customizable card maps its id to a renderer. The page renders only the
   // cards in `layout.order` (hidden ones are excluded), in stored order.
@@ -442,34 +418,41 @@ export function Dashboard() {
     forecast: () => <CashFlowForecastSection />,
     insights: () => <InsightsStrip />,
     budget: () => <BudgetSection categoryIcons={categoryIcons} />,
-    recent: () => (
-      <RecentTransactionsFeed
-        transactions={allTransactions}
-        categoryIcons={categoryIcons}
-        isLoading={transactionsLoading}
-      />
-    ),
+    recent: () =>
+      transactionsFailed ? (
+        transactionsError(t("dashboard.recentTransactions"))
+      ) : (
+        <RecentTransactionsFeed
+          transactions={allTransactions}
+          categoryIcons={categoryIcons}
+          isLoading={transactionsLoading}
+        />
+      ),
     recurring: () => <RecurringSection />,
     goals: () => <GoalsSection />,
-    heatmap: () => <SpendingHeatmap transactions={allTransactions} size={cardSize("heatmap")} />,
+    heatmap: () =>
+      transactionsFailed ? (
+        transactionsError(t("dashboard.heatmap.title"))
+      ) : (
+        <SpendingHeatmap transactions={allTransactions} size={cardSize("heatmap")} />
+      ),
     income_expenses: () => <IncomeExpensesCard />,
     net_worth: () => <NetWorthCard />,
-    cash_flow: () => <CashFlowCard />,
     refunds: () => <RefundsCard />,
     retirement: () => <EarlyRetirementCard />,
   };
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500">
+    <div className="space-y-1.5">
       {/* Pinned: Financial Health Header (KPI cards) */}
       <FinancialHealthHeader
         netWorthData={netWorthData}
         cashBalances={cashBalances}
-        bankBalances={bankBalances}
-        portfolioAllocation={portfolioData?.allocation}
-        lastScrapes={lastScrapes}
         isLoading={netWorthLoading}
       />
+
+      {/* Pinned: everything waiting on a decision */}
+      <NeedsYouSection />
 
       {/* Customizable region: 2-column grid on wide screens (>=lg). Full-size
           cards span both columns; half-size cards take one. Native
@@ -488,12 +471,13 @@ export function Dashboard() {
           taller card (still capped). On mobile the grid is a single column with
           natural, uncapped heights. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 [--dash-card-h:39rem]">
-        {layout.order.map((id, index) => (
+        {cardOrder.map((id, index) => (
           <div
             key={id}
             data-card-id={id}
             data-card-size={cardSize(id)}
-            className={`min-w-0 [&>*]:h-full [&>*]:overflow-y-auto ${
+            data-focused={id === focusedCard || undefined}
+            className={`min-w-0 scroll-mt-16 md:scroll-mt-4 data-[focused]:[&>*]:ring-2 data-[focused]:[&>*]:ring-inset data-[focused]:[&>*]:ring-[var(--primary)]/60 [&>*]:h-full [&>*]:overflow-y-auto ${
               id !== "recent" ? "lg:[&>*]:max-h-[var(--dash-card-h)]" : ""
             } ${cardSize(id) === "full" ? "lg:col-span-2" : ""}`}
           >
@@ -501,9 +485,13 @@ export function Dashboard() {
                 the rest wait until scrolled near, so their analytics requests
                 don't compete with the header + top cards on first paint. The
                 placeholder reserves the card's capped height so lower cards
-                stay below the fold and the layout doesn't jump on mount. */}
+                stay below the fold and the layout doesn't jump on mount, and
+                the watch starts only once the first reads are in — before
+                that the cards above are short skeletons, and everything
+                looked near. */}
             <DeferUntilVisible
               eager={index < EAGER_CARD_COUNT}
+              armed={firstLoadSettled}
               reserveClassName={cardSize(id) === "full" ? "min-h-[39rem]" : "min-h-[20rem]"}
             >
               {cardRenderers[id]()}

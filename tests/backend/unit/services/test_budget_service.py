@@ -9,6 +9,7 @@ from backend.constants.budget import (
     IS_CLOSED,
     MONTH,
     NAME,
+    PERIOD_PROJECT,
     TAGS,
     TOTAL_BUDGET,
     YEAR,
@@ -20,7 +21,9 @@ from backend.services.budget import (
     MonthlyBudgetService,
     ProjectBudgetService,
     YearlyBudgetService,
+    ledger,
 )
+from backend.services.budget.rules import rule_error
 
 
 @pytest.fixture(autouse=True)
@@ -53,13 +56,14 @@ class TestBudgetServiceBase:
     def test_add_rule_converts_tags_list(self, db_session):
         """Verify tags list is joined with semicolons before storage."""
         service = BudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name="Test Rule",
             amount=100.0,
             category="Food",
             tags=["Groceries", "Restaurants"],
             month=1,
             year=2024,
+            kind="monthly",
         )
 
         # Read raw from repository (tags stored as string)
@@ -117,10 +121,10 @@ class TestBudgetServiceBase:
             **overrides,
         }
 
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=service.get_all_rules(), **inputs
+        msg = rule_error(
+            rules=service.get_all_rules(), kind="monthly", **inputs
         )
-        assert valid is False
+        assert msg is not None
         assert expected in msg.lower()
 
     def test_validate_rule_without_total_budget_fails_gracefully(self, db_session):
@@ -128,8 +132,8 @@ class TestBudgetServiceBase:
         message instead of raising IndexError when no Total Budget rule exists."""
         service = BudgetService(db_session)
 
-        valid, msg = service.validate_rule_inputs(
-            service.get_all_rules(),
+        msg = rule_error(
+            service.get_all_rules(), kind="monthly",
             name="Food",
             category="Food",
             tags=["Groceries"],
@@ -138,7 +142,7 @@ class TestBudgetServiceBase:
             month=6,
             id_=None,
         )
-        assert valid is False
+        assert msg is not None
         assert "Total Budget" in msg
 
     def test_validate_rule_inputs_exceeds_total(self, db_session):
@@ -146,29 +150,31 @@ class TestBudgetServiceBase:
         service = BudgetService(db_session)
 
         # Create a Total Budget rule with category="Total Budget"
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=1000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=6,
             year=2024,
+            kind="monthly",
         )
         # Create an existing rule using 800 of the budget
-        service.add_rule(
+        service.rules.insert(
             name="Existing",
             amount=800.0,
             category="Food",
             tags=["Groceries"],
             month=6,
             year=2024,
+            kind="monthly",
         )
 
         rules = service.get_all_rules()
 
         # Try to add another rule for 300, which would exceed 1000 total
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="monthly",
             name="Over Budget",
             category="Transport",
             tags=["Gas"],
@@ -177,7 +183,7 @@ class TestBudgetServiceBase:
             month=6,
             id_=None,
         )
-        assert valid is False
+        assert msg is not None
         assert "exceeded" in msg.lower()
 
 
@@ -223,21 +229,23 @@ class TestMonthlyBudgetService:
         service = MonthlyBudgetService(db_session)
 
         # Set up Total Budget with proper category for validation to work
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food",
             amount=2000.0,
             category="Food",
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
 
         # Valid rule should succeed (within budget)
@@ -298,10 +306,10 @@ class TestMonthlyBudgetService:
         """Verify budget view computes current_amount per rule and for the total."""
         service = MonthlyBudgetService(db_session)
 
-        service.add_rule(TOTAL_BUDGET, 10000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2024)
-        service.add_rule("Food", 2000.0, "Food", [ALL_TAGS], 1, 2024)
-        service.add_rule("Transport", 500.0, "Transport", [ALL_TAGS], 1, 2024)
-        service.add_rule("Entertainment", 300.0, "Entertainment", [ALL_TAGS], 1, 2024)
+        service.rules.insert(TOTAL_BUDGET, 10000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2024, kind="monthly")
+        service.rules.insert("Food", 2000.0, "Food", [ALL_TAGS], 1, 2024, kind="monthly")
+        service.rules.insert("Transport", 500.0, "Transport", [ALL_TAGS], 1, 2024, kind="monthly")
+        service.rules.insert("Entertainment", 300.0, "Entertainment", [ALL_TAGS], 1, 2024, kind="monthly")
 
         view = service.get_monthly_budget_view(2024, 1)
         assert view is not None
@@ -336,21 +344,23 @@ class TestMonthlyBudgetService:
         service = MonthlyBudgetService(db_session)
 
         # Create Total Budget + Food rule only; other categories will become "Other Expenses"
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food",
             amount=2000.0,
             category="Food",
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
 
         view = service.get_monthly_budget_view(2024, 1)
@@ -376,21 +386,23 @@ class TestMonthlyBudgetService:
 
         # Total Budget is 1000 but Food alone is allocated 5000 — the user
         # has over-allocated. Other Expenses should not get a negative budget.
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=1000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food",
             amount=5000.0,
             category="Food",
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
 
         view = service.get_monthly_budget_view(2024, 1)
@@ -404,21 +416,23 @@ class TestMonthlyBudgetService:
         """Verify full analysis includes rules, project spending, pending refunds."""
         service = MonthlyBudgetService(db_session)
 
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food",
             amount=2000.0,
             category="Food",
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
 
         analysis = service.get_monthly_analysis(2024, 1)
@@ -429,6 +443,47 @@ class TestMonthlyBudgetService:
         assert len(analysis["rules"]) == 3  # Total Budget + Food + Other Expenses
         assert analysis["pending_refunds"]["items"] == []
         assert analysis["pending_refunds"]["total_expected"] == 0.0
+
+    def test_partly_returned_refunds_are_listed_beside_the_total(self, db_session):
+        """Verify every open refund is listed and the total is what they still owe."""
+        from backend.models.transaction import BankTransaction
+        from backend.services.pending_refunds_service import PendingRefundsService
+
+        def bank_row(name: str, amount: float) -> int:
+            """Store one bank transaction and return its unique_id."""
+            row = BankTransaction(
+                id=name, date="2024-01-10", amount=amount, description=name,
+                account_name="Main", provider="hapoalim", account_number="1",
+                source="bank_transactions", type="normal", status="completed",
+            )
+            db_session.add(row)
+            db_session.commit()
+            return row.unique_id
+
+        refunds = PendingRefundsService(db_session)
+        for name, returned in [("open", 0), ("partly", 300), ("back", 500), ("shut", 100)]:
+            pending = refunds.mark_as_pending_refund(
+                source_type="transaction", source_id=bank_row(name, -500.0),
+                source_table="banks", expected_amount=500.0,
+            )
+            if returned:
+                refunds.link_refund(
+                    pending_refund_id=pending["id"],
+                    refund_transaction_id=bank_row(f"{name}-money", float(returned)),
+                    refund_source="banks", amount=float(returned),
+                )
+            if name == "shut":
+                refunds.close_pending_refund(pending["id"])
+
+        section = MonthlyBudgetService(db_session).get_monthly_analysis(2024, 1)[
+            "pending_refunds"
+        ]
+
+        assert {r["description"]: r["remaining"] for r in section["items"]} == {
+            "open": 500.0,
+            "partly": 200.0,
+        }
+        assert section["total_expected"] == 700.0
 
     def test_delete_rules_by_month(self, db_session, seed_budget_rules):
         """Verify all rules for a month are deleted."""
@@ -449,21 +504,23 @@ class TestMonthlyBudgetServiceAlerts:
     """Tests for MonthlyBudgetService.get_alerts (in-app budget alerts)."""
 
     def _seed_food_only(self, service, food_amount: float) -> None:
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food",
             amount=food_amount,
             category="Food",
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
 
     def test_get_current_month_alerts_reports_todays_month(self, db_session):
@@ -520,9 +577,9 @@ class TestMonthlyBudgetServiceAlerts:
         unmatched spend — only the genuinely tripped Food rule may surface.
         """
         service = MonthlyBudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 1000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2024)
+        service.rules.insert(TOTAL_BUDGET, 1000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2024, kind="monthly")
         # Food spend 245 / 100 = 245% -> critical
-        service.add_rule("Food", 100.0, "Food", [ALL_TAGS], 1, 2024)
+        service.rules.insert("Food", 100.0, "Food", [ALL_TAGS], 1, 2024, kind="monthly")
 
         view = service.get_monthly_budget_view(2024, 1)
         other = next(v for v in view if v["rule"][NAME] == "Other Expenses")
@@ -537,31 +594,34 @@ class TestMonthlyBudgetServiceAlerts:
     ):
         """Verify alerts are returned sorted by severity (most over first)."""
         service = MonthlyBudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
         # Food: 245 / 250 = 98% (warning)
-        service.add_rule(
+        service.rules.insert(
             name="Food",
             amount=250.0,
             category="Food",
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
         # Home: 3000 / 1500 = 200% (critical)
-        service.add_rule(
+        service.rules.insert(
             name="Home",
             amount=1500.0,
             category="Home",
             tags=[ALL_TAGS],
             month=1,
             year=2024,
+            kind="monthly",
         )
         alerts = service.get_alerts(2024, 1)
         assert len(alerts) == 2
@@ -604,13 +664,14 @@ class TestProjectBudgetService:
             service.budget_repository.delete(int(rule_id))
 
         # Create a specific rule for "Venue"
-        service.add_rule(
+        service.rules.insert(
             name="Venue Rule",
             amount=5000.0,
             category=project_name,
             tags=["Venue"],
             month=None,
             year=None,
+            kind="project",
         )
 
         # Mock transactions_service.get_data_for_analysis to return controlled test data
@@ -644,7 +705,7 @@ class TestProjectBudgetService:
         )
 
         service.transactions_service.get_data_for_analysis = (
-            lambda include_split_parents: test_transactions
+            lambda include_split_parents=False: test_transactions
         )
 
         view_result = service.get_project_budget_view(project_name)
@@ -661,12 +722,12 @@ class TestProjectBudgetService:
         # 4. "Random" Rule (synthetic)
 
         # Find Venue rule
-        venue_rule = next(
-            (r for r in rules_view if r["rule"][NAME] == "Venue Rule"), None
-        )
-        assert venue_rule is not None
-        assert venue_rule["current_amount"] == 1000.0
-        assert len(venue_rule["data"]) == 1
+        # create_project already minted a "Venue" rule, so two rules name the
+        # tag; the row belongs to exactly one of them, never both.
+        venue_rules = [r for r in rules_view if r["rule"][TAGS] == ["Venue"]]
+        assert len(venue_rules) == 2
+        assert sum(r["current_amount"] for r in venue_rules) == 1000.0
+        assert sum(len(r["data"]) for r in venue_rules) == 1
 
         # Find "Other" tag rule (which should now be auto-created and real)
         other_tag_rule = next(
@@ -780,7 +841,7 @@ class TestProjectBudgetService:
             ]
         )
         service.transactions_service.get_data_for_analysis = (
-            lambda include_split_parents: wedding_txns
+            lambda include_split_parents=False: wedding_txns
         )
 
         service.delete_project("Wedding")
@@ -839,8 +900,8 @@ class TestBudgetServiceValidation:
         silently become two tags on the next read.
         """
         service = BudgetService(db_session)
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=service.get_all_rules(),
+        msg = rule_error(
+            rules=service.get_all_rules(), kind="monthly",
             name="New Rule",
             category="Food",
             tags=tags,
@@ -849,15 +910,15 @@ class TestBudgetServiceValidation:
             month=1,
             id_=None,
         )
-        assert valid is False
+        assert msg is not None
         assert expected in msg.lower()
 
     def test_validate_whitespace_only_name_rejected(self, db_session, seed_budget_rules):
         """Verify a name made only of whitespace is treated as empty, before any
         duplicate-name lookup (a blank name must never be reported as a duplicate)."""
         service = BudgetService(db_session)
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=service.get_all_rules(),
+        msg = rule_error(
+            rules=service.get_all_rules(), kind="monthly",
             name="   ",
             category="Food",
             tags=["Groceries"],
@@ -866,7 +927,7 @@ class TestBudgetServiceValidation:
             month=1,
             id_=None,
         )
-        assert valid is False
+        assert msg is not None
         assert msg == "Please enter a name"
 
     def test_validate_specific_tag_under_all_tags_rule_allowed(self, db_session):
@@ -879,11 +940,11 @@ class TestBudgetServiceValidation:
         than a reason to refuse the rule.
         """
         service = BudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 10000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2024)
-        service.add_rule("Food All", 500.0, "Food", [ALL_TAGS], 3, 2024)
+        service.rules.insert(TOTAL_BUDGET, 10000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2024, kind="monthly")
+        service.rules.insert("Food All", 500.0, "Food", [ALL_TAGS], 3, 2024, kind="monthly")
 
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=service.get_all_rules(),
+        msg = rule_error(
+            rules=service.get_all_rules(), kind="monthly",
             name="Food Groceries",
             category="Food",
             tags=["Groceries"],
@@ -892,8 +953,8 @@ class TestBudgetServiceValidation:
             month=3,
             id_=None,
         )
-        assert valid is True
-        assert msg == ""
+        assert msg is None
+        assert msg is None
 
     def test_validate_update_same_values_returns_true(self, db_session, seed_budget_rules):
         """Verify updating a rule with identical values returns True (no-op)."""
@@ -903,8 +964,8 @@ class TestBudgetServiceValidation:
         food_rule = rules.loc[rules[NAME] == "Food"].iloc[0]
         rule_id = int(food_rule[ID])
 
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="monthly",
             name=food_rule[NAME],
             category=food_rule[CATEGORY],
             tags=food_rule[TAGS],
@@ -913,8 +974,8 @@ class TestBudgetServiceValidation:
             month=1,
             id_=rule_id,
         )
-        assert valid is True
-        assert msg == ""
+        assert msg is None
+        assert msg is None
 
     def test_validate_create_project_total_rule_no_id(self, db_session):
         """Verify creating a project total rule (id_=None, no month/year) doesn't crash.
@@ -926,8 +987,8 @@ class TestBudgetServiceValidation:
         service = BudgetService(db_session)
         rules = service.get_all_rules()
 
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="project",
             name=TOTAL_BUDGET,
             category="Renovation",
             tags=[ALL_TAGS],
@@ -936,26 +997,27 @@ class TestBudgetServiceValidation:
             month=None,
             id_=None,
         )
-        assert valid is True
-        assert msg == ""
+        assert msg is None
+        assert msg is None
 
     def test_validate_create_project_tag_rule_no_id(self, db_session):
         """Verify creating a project tag sub-rule (id_=None) validates against the project total."""
         service = BudgetService(db_session)
 
         # An existing project total rule (month/year NULL).
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=5000.0,
             category="Renovation",
             tags=[ALL_TAGS],
             month=None,
             year=None,
+            kind="project",
         )
 
         rules = service.get_all_rules()
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="project",
             name="Renovation Materials",
             category="Renovation",
             tags=["Materials"],
@@ -964,8 +1026,8 @@ class TestBudgetServiceValidation:
             month=None,
             id_=None,
         )
-        assert valid is True
-        assert msg == ""
+        assert msg is None
+        assert msg is None
 
 
 class TestMonthlyBudgetServiceExtended:
@@ -976,21 +1038,23 @@ class TestMonthlyBudgetServiceExtended:
         service = MonthlyBudgetService(db_session)
 
         # Create rules for December 2023
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=8000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=12,
             year=2023,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food",
             amount=2000.0,
             category="Food",
             tags=[ALL_TAGS],
             month=12,
             year=2023,
+            kind="monthly",
         )
 
         all_rules = service.get_all_rules()
@@ -1183,13 +1247,14 @@ class TestProjectClosedState:
         service.create_project("Wedding", 50000.0)
         service.set_project_closed("Wedding", True)
 
-        service.add_rule(
+        service.rules.insert(
             name="Flowers",
             amount=0,
             category="Wedding",
             tags=["Flowers"],
             month=None,
             year=None,
+            kind="project",
         )
 
         assert "Wedding" in service.get_closed_projects_names()
@@ -1203,8 +1268,8 @@ class TestAutoFillEmptyMonths:
         service = MonthlyBudgetService(db_session)
 
         # Create rules for January 2026
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026, kind="monthly")
 
         budget_rules = service.get_all_rules()
         result = service.auto_fill_empty_months(2026, 3, budget_rules)
@@ -1232,7 +1297,7 @@ class TestAutoFillEmptyMonths:
         """Verify no-op when the current month already has rules."""
         service = MonthlyBudgetService(db_session)
 
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2026, kind="monthly")
 
         budget_rules = service.get_all_rules()
         result = service.auto_fill_empty_months(2026, 3, budget_rules)
@@ -1243,9 +1308,9 @@ class TestAutoFillEmptyMonths:
         service = MonthlyBudgetService(db_session)
 
         # Jan has 2 rules, Feb has 1 custom rule, Mar is empty
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026)
-        service.add_rule(TOTAL_BUDGET, 9000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026, kind="monthly")
+        service.rules.insert(TOTAL_BUDGET, 9000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026, kind="monthly")
 
         budget_rules = service.get_all_rules()
         result = service.auto_fill_empty_months(2026, 3, budget_rules)
@@ -1266,8 +1331,8 @@ class TestAutoFillEmptyMonths:
         """Verify filling across year boundary (Dec -> Jan)."""
         service = MonthlyBudgetService(db_session)
 
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 11, 2025)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 11, 2025)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 11, 2025, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 11, 2025, kind="monthly")
 
         budget_rules = service.get_all_rules()
         result = service.auto_fill_empty_months(2026, 2, budget_rules)
@@ -1287,7 +1352,7 @@ class TestAutoFillEmptyMonths:
         service = MonthlyBudgetService(db_session)
 
         # Only rules in a future month (Dec 2026), none before current (Mar 2026)
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 12, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 12, 2026, kind="monthly")
 
         budget_rules = service.get_all_rules()
         result = service.auto_fill_empty_months(2026, 3, budget_rules)
@@ -1304,8 +1369,8 @@ class TestAutoFillEmptyMonths:
         rather than copy the source month again and duplicate every rule.
         """
         service = MonthlyBudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026, kind="monthly")
 
         # Snapshot taken before any fill — what a racing request would hold.
         stale_snapshot = service.get_all_rules()
@@ -1329,8 +1394,8 @@ class TestAutoFillEmptyMonths:
         ``MAX_AUTO_FILL_GAP_MONTHS`` only the requested month is filled.
         """
         service = MonthlyBudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 1, 2026, kind="monthly")
 
         result = service.auto_fill_empty_months(2030, 1, service.get_all_rules())
 
@@ -1344,7 +1409,7 @@ class TestAutoFillEmptyMonths:
     def test_gap_at_cap_still_fills_contiguously(self, db_session):
         """Verify a gap of exactly the cap keeps the contiguous fill behaviour."""
         service = MonthlyBudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 1, 2026, kind="monthly")
 
         result = service.auto_fill_empty_months(2027, 1, service.get_all_rules())
 
@@ -1539,18 +1604,19 @@ class TestValidateProjectRuleNameUniqueness:
     def test_duplicate_project_rule_name_rejected(self, db_session):
         """Verify validation rejects duplicate names among project rules."""
         service = BudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name="Venue",
             amount=5000.0,
             category="Wedding",
             tags=["Venue"],
             month=None,
             year=None,
+            kind="project",
         )
         rules = service.get_all_rules()
 
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="project",
             name="Venue",
             category="Wedding",
             tags=["Venue"],
@@ -1559,27 +1625,29 @@ class TestValidateProjectRuleNameUniqueness:
             month=None,
             id_=None,
         )
-        assert valid is False
+        assert msg is not None
         assert "already exists" in msg.lower()
 
     def test_duplicate_project_rule_name_allowed_for_same_id(self, db_session):
         """Verify updating a project rule with same name passes uniqueness check."""
         service = BudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=50000.0,
             category="Wedding",
             tags=[ALL_TAGS],
             month=None,
             year=None,
+            kind="project",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Venue",
             amount=5000.0,
             category="Wedding",
             tags=["Venue"],
             month=None,
             year=None,
+            kind="project",
         )
         rules = service.get_all_rules()
         venue_id = int(
@@ -1588,8 +1656,8 @@ class TestValidateProjectRuleNameUniqueness:
             ].iloc[0][ID]
         )
 
-        valid, _msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="project",
             name="Venue",
             category="Wedding",
             tags=["Venue"],
@@ -1598,17 +1666,17 @@ class TestValidateProjectRuleNameUniqueness:
             month=None,
             id_=venue_id,
         )
-        assert valid is True
+        assert msg is None
 
     def test_same_rule_name_allowed_across_projects(self, db_session):
         """Verify a name only has to be unique within its own project."""
         service = BudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 50000.0, "Wedding", [ALL_TAGS], None, None)
-        service.add_rule(TOTAL_BUDGET, 25000.0, "Renovation", [ALL_TAGS], None, None)
-        service.add_rule("Deposit", 500.0, "Wedding", ["Venue"], None, None)
+        service.rules.insert(TOTAL_BUDGET, 50000.0, "Wedding", [ALL_TAGS], None, None, kind="project")
+        service.rules.insert(TOTAL_BUDGET, 25000.0, "Renovation", [ALL_TAGS], None, None, kind="project")
+        service.rules.insert("Deposit", 500.0, "Wedding", ["Venue"], None, None, kind="project")
 
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=service.get_all_rules(),
+        msg = rule_error(
+            rules=service.get_all_rules(), kind="project",
             name="Deposit",
             category="Renovation",
             tags=["Materials"],
@@ -1617,7 +1685,7 @@ class TestValidateProjectRuleNameUniqueness:
             month=None,
             id_=None,
         )
-        assert (valid, msg) == (True, "")
+        assert msg is None
 
 
 class TestValidateProjectBudgetHierarchy:
@@ -1626,29 +1694,32 @@ class TestValidateProjectBudgetHierarchy:
     def test_project_total_budget_below_tag_rules_sum_rejected(self, db_session):
         """Verify project total budget cannot be set below sum of tag rules."""
         service = BudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category="Wedding",
             tags=[ALL_TAGS],
             month=None,
             year=None,
+            kind="project",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Venue",
             amount=5000.0,
             category="Wedding",
             tags=["Venue"],
             month=None,
             year=None,
+            kind="project",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Catering",
             amount=4000.0,
             category="Wedding",
             tags=["Catering"],
             month=None,
             year=None,
+            kind="project",
         )
         rules = service.get_all_rules()
         total_id = int(
@@ -1660,8 +1731,8 @@ class TestValidateProjectBudgetHierarchy:
         )
 
         # Try to set total to 5000, below sum of 9000
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="project",
             name=TOTAL_BUDGET,
             category="Wedding",
             tags=[ALL_TAGS],
@@ -1670,27 +1741,29 @@ class TestValidateProjectBudgetHierarchy:
             month=None,
             id_=total_id,
         )
-        assert valid is False
+        assert msg is not None
         assert "greater" in msg.lower()
 
     def test_project_tag_rule_exceeds_total_rejected(self, db_session):
         """Verify project tag rule that would exceed total budget is rejected."""
         service = BudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category="Wedding",
             tags=[ALL_TAGS],
             month=None,
             year=None,
+            kind="project",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Venue",
             amount=6000.0,
             category="Wedding",
             tags=["Venue"],
             month=None,
             year=None,
+            kind="project",
         )
         rules = service.get_all_rules()
         venue_id = int(
@@ -1700,8 +1773,8 @@ class TestValidateProjectBudgetHierarchy:
         )
 
         # Try to update Venue to 11000, exceeding total of 10000
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="project",
             name="Venue",
             category="Wedding",
             tags=["Venue"],
@@ -1710,7 +1783,7 @@ class TestValidateProjectBudgetHierarchy:
             month=None,
             id_=venue_id,
         )
-        assert valid is False
+        assert msg is not None
         assert "exceeded" in msg.lower()
 
 
@@ -1720,26 +1793,28 @@ class TestValidateMonthlyBudgetHierarchyAndCap:
     def test_monthly_all_tags_rejected_when_category_has_rules(self, db_session):
         """Verify ALL_TAGS rejected when other rules exist for same monthly category."""
         service = BudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=8,
             year=2024,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food Groceries",
             amount=500.0,
             category="Food",
             tags=["Groceries"],
             month=8,
             year=2024,
+            kind="monthly",
         )
         rules = service.get_all_rules()
 
-        valid, msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="monthly",
             name="Food All",
             category="Food",
             tags=[ALL_TAGS],
@@ -1748,27 +1823,41 @@ class TestValidateMonthlyBudgetHierarchyAndCap:
             month=8,
             id_=None,
         )
-        assert valid is False
+        assert msg is not None
         assert ALL_TAGS in msg
+
+    def test_amounts_that_add_up_to_the_cap_fit_under_it(self, db_session):
+        """0.1 and 0.2 fill a cap of 0.3, though as floats they come to a hair more."""
+        service = BudgetService(db_session)
+        service.rules.create(
+            "monthly", TOTAL_BUDGET, 0.3, TOTAL_BUDGET, [ALL_TAGS], year=2024, month=8
+        )
+        service.rules.create("monthly", "A", 0.1, "Food", ["Groceries"], year=2024, month=8)
+
+        service.rules.create("monthly", "B", 0.2, "Transport", ["Gas"], year=2024, month=8)
+
+        assert len(service.get_all_rules()) == 3
 
     def test_monthly_all_tags_allowed_when_updating_self(self, db_session):
         """Verify ALL_TAGS rule can update itself without triggering the mixing check."""
         service = BudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET,
             amount=10000.0,
             category=TOTAL_BUDGET,
             tags=[ALL_TAGS],
             month=8,
             year=2024,
+            kind="monthly",
         )
-        service.add_rule(
+        service.rules.insert(
             name="Food All",
             amount=500.0,
             category="Food",
             tags=[ALL_TAGS],
             month=8,
             year=2024,
+            kind="monthly",
         )
         rules = service.get_all_rules()
         food_id = int(
@@ -1780,8 +1869,8 @@ class TestValidateMonthlyBudgetHierarchyAndCap:
         )
 
         # Updating existing ALL_TAGS rule should pass (only that rule for Food)
-        valid, _msg = BudgetService.validate_rule_inputs(
-            budget_rules=rules,
+        msg = rule_error(
+            rules=rules, kind="monthly",
             name="Food All",
             category="Food",
             tags=[ALL_TAGS],
@@ -1790,7 +1879,82 @@ class TestValidateMonthlyBudgetHierarchyAndCap:
             month=8,
             id_=food_id,
         )
-        assert valid is True
+        assert msg is None
+
+
+class TestMonthlyAnalysisTotalBudgetRows:
+    """The analysis response lists each pool row once, under its own rule."""
+
+    @staticmethod
+    def _rules(service: MonthlyBudgetService, *, with_food: bool = True) -> None:
+        """Insert a January 2024 Total Budget, and a Food rule unless told not to."""
+        service.rules.insert(
+            name=TOTAL_BUDGET, amount=10000.0, category=TOTAL_BUDGET,
+            tags=[ALL_TAGS], month=1, year=2024, kind="monthly",
+        )
+        if with_food:
+            service.rules.insert(
+                name="Food", amount=2000.0, category="Food",
+                tags=[ALL_TAGS], month=1, year=2024, kind="monthly",
+            )
+
+    def test_total_budget_data_is_empty_when_other_rules_list_the_pool(
+        self, db_session, seed_base_transactions, seed_untagged_transactions
+    ):
+        """Total Budget sends no rows; the other entries hold every pool row once."""
+        service = MonthlyBudgetService(db_session)
+        self._rules(service)
+        full = service.get_monthly_budget_view(2024, 1)
+        pool = {(r["source"], r["unique_id"]) for r in full[0]["data"]}
+
+        analysis = service.get_monthly_analysis(2024, 1)
+
+        total = next(e for e in analysis["rules"] if e["rule"][NAME] == TOTAL_BUDGET)
+        assert total["data"] == []
+        assert total["current_amount"] == full[0]["current_amount"]
+        listed = [
+            (r["source"], r["unique_id"])
+            for e in analysis["rules"]
+            if e is not total
+            for r in e["data"]
+        ]
+        assert len(listed) == len(set(listed))
+        assert set(listed) == pool
+
+    def test_total_only_month_keeps_its_rows(self, db_session, seed_untagged_transactions):
+        """With nothing else to list them, the Total Budget keeps the pool's rows."""
+        service = MonthlyBudgetService(db_session)
+        self._rules(service, with_food=False)
+
+        analysis = service.get_monthly_analysis(2024, 1)
+
+        assert len(analysis["rules"]) == 1
+        assert len(analysis["rules"][0]["data"]) == 3
+
+    def test_uncategorized_fields_count_the_pool_rows_without_a_category(
+        self, db_session, seed_base_transactions, seed_untagged_transactions
+    ):
+        """Count and gross absolute sum of the month's uncategorized pool rows."""
+        service = MonthlyBudgetService(db_session)
+        self._rules(service)
+        pool = service.get_monthly_budget_view(2024, 1)[0]["data"]
+        expected = [r for r in pool if pd.isna(r.get("category")) or not r.get("category")]
+
+        analysis = service.get_monthly_analysis(2024, 1)
+
+        assert analysis["uncategorized_count"] == len(expected) >= 3
+        assert analysis["uncategorized_amount"] == pytest.approx(
+            sum(abs(r["amount"]) for r in expected)
+        )
+
+    def test_uncategorized_fields_are_zero_without_a_total_budget(
+        self, db_session, seed_untagged_transactions
+    ):
+        """A month with no rules reports nothing uncategorized, as before."""
+        analysis = MonthlyBudgetService(db_session).get_monthly_analysis(2024, 1)
+
+        assert analysis["uncategorized_count"] == 0
+        assert analysis["uncategorized_amount"] == 0.0
 
 
 class TestGetMonthlyAnalysisAutoFill:
@@ -1806,8 +1970,8 @@ class TestGetMonthlyAnalysisAutoFill:
         service = MonthlyBudgetService(db_session)
 
         # Create rules for a past month
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 2, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 2, 2026, kind="monthly")
 
         # Patch date.today() to return March 2026 (the current month for the test)
         fake_today = date_cls(2026, 3, 15)
@@ -1831,8 +1995,8 @@ class TestGetMonthlyAnalysisAutoFill:
         from unittest.mock import patch
 
         service = MonthlyBudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 2, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 2, 2026, kind="monthly")
 
         fake_today = date_cls(2026, 3, 15)
         with patch("backend.services.budget.monthly.date") as mock_date:
@@ -1855,7 +2019,7 @@ class TestGetMonthlyAnalysisAutoFill:
         from unittest.mock import patch
 
         service = MonthlyBudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2026, kind="monthly")
 
         fake_today = date_cls(2026, 3, 15)
         with patch("backend.services.budget.monthly.date") as mock_date:
@@ -1911,8 +2075,8 @@ class TestGetMonthlyBudgetViewNoRulesExit:
             )
         db_session.commit()
         service = MonthlyBudgetService(db_session)
-        service.add_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2026)
-        service.add_rule("Food", 500.0, "Food", ["Groceries"], 3, 2026)
+        service.rules.insert(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2026, kind="monthly")
+        service.rules.insert("Food", 500.0, "Food", ["Groceries"], 3, 2026, kind="monthly")
 
         view = service.get_monthly_budget_view(2026, 3)
         by_name = {e["rule"][NAME]: e for e in view}
@@ -2007,7 +2171,7 @@ class TestGetProjectBudgetViewConstruction:
             ]
         )
         service.transactions_service.get_data_for_analysis = (
-            lambda include_split_parents: test_transactions
+            lambda include_split_parents=False: test_transactions
         )
 
         view = service.get_project_budget_view("Wedding")
@@ -2046,7 +2210,7 @@ class TestGetProjectBudgetViewConstruction:
             ]
         )
         service.transactions_service.get_data_for_analysis = (
-            lambda include_split_parents: test_transactions
+            lambda include_split_parents=False: test_transactions
         )
 
         view = service.get_project_budget_view("Wedding")
@@ -2071,7 +2235,7 @@ class TestGetProjectBudgetViewConstruction:
             ]
         )
         service.transactions_service.get_data_for_analysis = (
-            lambda include_split_parents: test_transactions
+            lambda include_split_parents=False: test_transactions
         )
 
         view = service.get_project_budget_view("Wedding")
@@ -2091,7 +2255,7 @@ class TestPeriodTypeDiscriminator:
     def test_monthly_filters_on_period_type(self, db_session):
         """get_all_rules keys on period_type == 'monthly'."""
         svc = MonthlyBudgetService(db_session)
-        svc.add_rule("M", 10.0, "Food", ["Groceries"], month=5, year=2026)
+        svc.rules.insert("M", 10.0, "Food", ["Groceries"], month=5, year=2026, kind="monthly")
         # A yearly-typed row written directly must be excluded.
         svc.budget_repository.add("Y", 20.0, "Travel", "Hotels", None, 2026, period_type="yearly")
         names = list(svc.get_all_rules()["name"])
@@ -2100,7 +2264,7 @@ class TestPeriodTypeDiscriminator:
     def test_yearly_filters_on_period_type(self, db_session):
         """get_all_rules keys on period_type == 'yearly'."""
         svc = YearlyBudgetService(db_session)
-        svc.add_rule("Y", 20.0, "Travel", ["Hotels"], month=None, year=2026, period_type="yearly")
+        svc.rules.insert("Y", 20.0, "Travel", ["Hotels"], month=None, year=2026, kind="yearly")
         # A monthly-typed row written directly must be excluded.
         svc.budget_repository.add("M", 10.0, "Food", "Groceries", 5, 2026, period_type="monthly")
         names = list(svc.get_all_rules()["name"])
@@ -2197,7 +2361,7 @@ class TestMonthlyYearlyIntegration:
         surfaces once it's copied forward into 2026.
         """
         service = MonthlyBudgetService(db_session)
-        service.add_rule("Travel M", 1000.0, "Travel", ["Hotels", "Flights"], month=12, year=2025)
+        service.rules.insert("Travel M", 1000.0, "Travel", ["Hotels", "Flights"], month=12, year=2025, kind="monthly")
         YearlyBudgetService(db_session).create_rule("Vacations", 20000.0, "Travel", ["Hotels"], 2026)
 
         all_rules = service.get_all_rules()
@@ -2214,7 +2378,7 @@ class TestMonthlyYearlyIntegration:
         empty) and the message reports the rules actually created, not the
         source month's count."""
         service = MonthlyBudgetService(db_session)
-        service.add_rule("Travel M", 1000.0, "Travel", ["Hotels"], month=12, year=2025)
+        service.rules.insert("Travel M", 1000.0, "Travel", ["Hotels"], month=12, year=2025, kind="monthly")
         YearlyBudgetService(db_session).create_rule("Vacations", 20000.0, "Travel", ["Hotels"], 2026)
 
         all_rules = service.get_all_rules()
@@ -2228,7 +2392,7 @@ class TestMonthlyYearlyIntegration:
     def test_auto_fill_skips_yearly_conflicting_tag_and_reports_it(self, db_session):
         """auto_fill_empty_months strips yearly-conflicting tags and records the skip."""
         service = MonthlyBudgetService(db_session)
-        service.add_rule("Travel M", 1000.0, "Travel", ["Hotels", "Flights"], month=12, year=2025)
+        service.rules.insert("Travel M", 1000.0, "Travel", ["Hotels", "Flights"], month=12, year=2025, kind="monthly")
         YearlyBudgetService(db_session).create_rule("Vacations", 20000.0, "Travel", ["Hotels"], 2026)
 
         all_rules = service.get_all_rules()
@@ -2248,7 +2412,7 @@ class TestMonthlyYearlyIntegration:
         from unittest.mock import patch
 
         service = MonthlyBudgetService(db_session)
-        service.add_rule("Travel M", 1000.0, "Travel", ["Hotels", "Flights"], month=12, year=2025)
+        service.rules.insert("Travel M", 1000.0, "Travel", ["Hotels", "Flights"], month=12, year=2025, kind="monthly")
         YearlyBudgetService(db_session).create_rule("Vacations", 20000.0, "Travel", ["Hotels"], 2026)
 
         fake_today = date_cls(2026, 1, 15)
@@ -2264,9 +2428,10 @@ class TestMonthlyYearlyIntegration:
     ):
         """Existing behavior: no yearly rules means an empty skip list, not a missing key."""
         service = MonthlyBudgetService(db_session)
-        service.add_rule(
+        service.rules.insert(
             name=TOTAL_BUDGET, amount=10000.0, category=TOTAL_BUDGET,
             tags=[ALL_TAGS], month=1, year=2024,
+            kind="monthly",
         )
         analysis = service.get_monthly_analysis(2024, 1)
         assert analysis["skipped_yearly_conflicts"] == []
@@ -2380,7 +2545,7 @@ class TestMonthlySkippedYearlyConflictsDedup:
             "Vacations", 20000.0, "Travel", ["Hotels"], 2026
         )
         service = MonthlyBudgetService(db_session)
-        service.add_rule("Travel M", 1000.0, "Travel", ["Hotels"], month=8, year=2026)
+        service.rules.insert("Travel M", 1000.0, "Travel", ["Hotels"], month=8, year=2026, kind="monthly")
 
         fake_today = date_cls(2026, 10, 15)
         with patch("backend.services.budget.monthly.date") as mock_date:
@@ -2575,8 +2740,8 @@ class TestMonthlyBudgetViewOverlappingRules:
 
     @staticmethod
     def _add(service, name, amount, category, tags):
-        service.add_rule(
-            name=name, amount=amount, category=category, tags=tags, month=1, year=2024
+        service.rules.insert(
+            name=name, amount=amount, category=category, tags=tags, month=1, year=2024, kind="monthly"
         )
 
     @staticmethod
@@ -2768,6 +2933,75 @@ class TestMonthlyBudgetTrend:
             "limits": {},
         }
 
+    def test_a_renamed_total_budget_still_heads_the_month(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """The headline pair is the Total Budget rule's, whatever it is called."""
+        service = MonthlyBudgetService(db_session)
+        [before] = service.get_budget_trend(2024, 1, months=1)
+        rules = service.get_month_rules(2024, 1)
+        total_id = int(rules.loc[rules[CATEGORY] == TOTAL_BUDGET, ID].iloc[0])
+
+        service.update_rule(total_id, name="Everything")
+
+        [after] = service.get_budget_trend(2024, 1, months=1)
+        assert after["budget"] == before["budget"] > 0
+        assert after["actual"] == before["actual"]
+
+    def test_a_month_refunded_past_its_spending_spent_nothing(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """More money back than out plots as zero, not as that much spending."""
+        from backend.models.transaction import BankTransaction
+
+        db_session.add(
+            BankTransaction(
+                id="refund-past-spending",
+                date="2024-01-20",
+                provider="hapoalim",
+                account_name="Main Account",
+                description="Returned furniture",
+                amount=5000.0,
+                category="Food",
+                tag="Groceries",
+                source="bank_transactions",
+                type="normal",
+                status="completed",
+            )
+        )
+        db_session.commit()
+        service = MonthlyBudgetService(db_session)
+
+        [point] = service.get_budget_trend(2024, 1, months=1)
+
+        total = next(
+            item
+            for item in service.get_monthly_analysis(2024, 1)["rules"]
+            if item["rule"][CATEGORY] == TOTAL_BUDGET
+        )
+        assert total["current_amount"] < 0
+        assert point["actual"] == 0
+
+    def test_a_month_without_rules_reports_what_it_spent(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """A month with spending but no budget plots that spend against zero.
+
+        The month strip reaches back through the history this way rather than
+        starting at the first month anyone set a budget. The figure is the
+        month's monthly pool, the same rows a Total Budget would have claimed.
+        """
+        service = MonthlyBudgetService(db_session)
+
+        [point] = service.get_budget_trend(2024, 2, months=1)
+
+        pool = ledger.of_kind(service.get_claims(), *ledger.MONTHLY_POOL)
+        expected = ledger.spent(ledger.in_budget_month(pool, 2024, 2))
+        assert point["budget"] == 0
+        assert point["rules"] == {}
+        assert expected > 0
+        assert point["actual"] == pytest.approx(expected)
+
     def test_reports_the_limit_each_rule_carried_that_month(
         self, db_session, seed_budget_rules, seed_base_transactions
     ):
@@ -2779,8 +3013,8 @@ class TestMonthlyBudgetTrend:
         """
         service = MonthlyBudgetService(db_session)
         # February tightens Food and raises the overall cap.
-        service.add_rule(TOTAL_BUDGET, 12000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2024)
-        service.add_rule("Food", 1500.0, "Food", [ALL_TAGS], 2, 2024)
+        service.rules.insert(TOTAL_BUDGET, 12000.0, TOTAL_BUDGET, [ALL_TAGS], 2, 2024, kind="monthly")
+        service.rules.insert("Food", 1500.0, "Food", [ALL_TAGS], 2, 2024, kind="monthly")
 
         january, february = service.get_budget_trend(2024, 2, months=2)
 
@@ -2912,6 +3146,43 @@ class TestMonthlyBudgetRefundNetting:
         # The total still nets, so the two deliberately disagree.
         assert envelope["current_amount"] == 700.0
 
+    def test_a_netted_row_names_what_it_counts_for(self, db_session):
+        """A refund from another month leaves the purchase's row explaining the total.
+
+        The charge is listed gross but carries ``net_amount``; an untouched row
+        carries ``None``. Dates go out as plain ``YYYY-MM-DD`` so the edit
+        dialog's date input and the edit endpoint both accept them.
+        """
+        from backend.services.pending_refunds_service import PendingRefundsService
+
+        self._rules(db_session)
+        tv = self._seed(db_session, "tv", "2026-01-10", "Electronics", None, -1000.0)
+        self._seed(db_session, "cable", "2026-01-12", "Electronics", None, -50.0)
+        refund = self._seed(db_session, "tv-refund", "2026-03-14", "Electronics", None, 300.0)
+
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund(
+            source_type="transaction", source_id=tv,
+            source_table="banks", expected_amount=300.0,
+        )
+        service.link_refund(
+            pending_refund_id=pending["id"], refund_transaction_id=refund,
+            refund_source="banks", amount=300.0,
+        )
+
+        rows = self._envelope(
+            MonthlyBudgetService(db_session).get_monthly_budget_view(2026, 1),
+            "Electronics",
+        )["data"]
+        by_id = {r["id"]: r for r in rows}
+
+        assert by_id["tv"]["net_amount"] == -700.0
+        assert by_id["cable"]["net_amount"] is None
+        assert sorted(r[TransactionsTableFields.DATE.value] for r in rows) == [
+            "2026-01-10",
+            "2026-01-12",
+        ]
+
     def test_an_open_expectation_still_leaves_the_envelope(self, db_session):
         """Nothing matched yet means the money is expected back, so it is not spend."""
         from backend.services.pending_refunds_service import PendingRefundsService
@@ -2994,3 +3265,144 @@ class TestProjectBudgetRefundNetting:
         assert all(GROSS_AMOUNT_COLUMN not in r for r in rows)
         # The total nets even though the rows do not.
         assert self._total(view) == 7500.0
+        # Each row also says what it counts for: the charge less its refund,
+        # and the refund absorbed into it.
+        assert {r["id"]: r["net_amount"] for r in rows} == {
+            "venue": -7500.0,
+            "venue-refund": 0.0,
+        }
+
+
+class TestBudgetRuleStoreKinds:
+    """Every rule write is validated by the kind of rule it touches."""
+
+    def test_second_monthly_total_budget_rejected(self, db_session):
+        """A month already holding a Total Budget rule can't take a second one."""
+        service = MonthlyBudgetService(db_session)
+        service.create_rule(TOTAL_BUDGET, 5000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2024)
+
+        with pytest.raises(ValidationException, match="already has a Total Budget"):
+            service.create_rule("Total 2", 6000.0, TOTAL_BUDGET, [ALL_TAGS], 3, 2024)
+
+    def test_update_yearly_rule_through_base_service_uses_yearly_rules(
+        self, db_session
+    ):
+        """A yearly id edited through the kind-less update is checked as yearly."""
+        YearlyBudgetService(db_session).create_rule(
+            "Vacations", 1000.0, "Travel", ["Hotels"], 2026
+        )
+        rule_id = int(YearlyBudgetService(db_session).get_year_rules(2026).iloc[0][ID])
+
+        with pytest.raises(ValidationException, match="positive"):
+            BudgetService(db_session).update_rule(rule_id, amount=-5.0)
+
+    def test_project_tag_rule_created_through_project_service(self, db_session):
+        """A project tag rule is accepted under the project's total budget."""
+        service = ProjectBudgetService(db_session)
+        service.create_project("Wedding", 10000.0)
+
+        service.create_rule("Flowers", 500.0, "Wedding", ["Flowers"])
+
+        rules = service.rules.of_kind(PERIOD_PROJECT)
+        assert "Flowers" in set(rules[NAME])
+
+    def test_zero_amount_project_tag_rule_can_be_renamed(self, db_session):
+        """The zero-amount tag rules a new project mints stay editable."""
+        service = ProjectBudgetService(db_session)
+        service.create_project("Wedding", 10000.0)
+        rules = service.rules.of_kind(PERIOD_PROJECT)
+        venue_id = int(rules.loc[rules[NAME] == "Venue"].iloc[0][ID])
+
+        service.update_rule(venue_id, name="The Venue")
+
+        assert service.rules.get(venue_id)[NAME] == "The Venue"
+
+    def test_project_tag_rule_edited_to_all_tags_rejected(self, db_session):
+        """A tag rule can't become a second all-tags anchor of its project."""
+        service = ProjectBudgetService(db_session)
+        service.create_project("Wedding", 10000.0)
+        rules = service.rules.of_kind(PERIOD_PROJECT)
+        venue_id = int(rules.loc[rules[NAME] == "Venue"].iloc[0][ID])
+
+        with pytest.raises(ValidationException, match="already has a total budget"):
+            service.update_rule(venue_id, tags=[ALL_TAGS], amount=100.0)
+
+    def test_create_project_with_zero_total_rejected(self, db_session):
+        """A project needs a positive total budget, and nothing is written without one."""
+        service = ProjectBudgetService(db_session)
+
+        with pytest.raises(ValidationException, match="positive"):
+            service.create_project("Wedding", 0)
+        assert service.rules.of_kind(PERIOD_PROJECT).empty
+
+
+class TestClaimsCache:
+    """The claim ledger is built once per write, not once per budget read.
+
+    A Budget page opens the month, its neighbours, the trend, the alerts and
+    the overview together, and each used to rebuild the ledger over the whole
+    history. A file-backed database is required: in-memory ones are never
+    cached (they have no file identity to version against).
+    """
+
+    @pytest.fixture
+    def file_session(self, tmp_path):
+        """A session on an empty, fully migrated database file."""
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from backend.models import Base
+        from backend.utils import data_cache
+
+        engine = create_engine(f"sqlite:///{tmp_path / 'claims.db'}")
+        Base.metadata.create_all(engine)
+        session = sessionmaker(bind=engine)()
+        data_cache.clear()
+        try:
+            yield session
+        finally:
+            session.close()
+            engine.dispose()
+            data_cache.clear()
+
+    @staticmethod
+    def _counting(session, monkeypatch):
+        """Count ledger builds across every service on ``session``."""
+        calls: list[int] = []
+        original = BudgetService._compute_claims
+
+        def spy(self):
+            calls.append(1)
+            return original(self)
+
+        monkeypatch.setattr(BudgetService, "_compute_claims", spy)
+        return calls
+
+    def test_reads_share_one_build(self, file_session, monkeypatch):
+        """Separate services — separate requests — reuse the first build."""
+        calls = self._counting(file_session, monkeypatch)
+
+        BudgetService(file_session).get_claims()
+        MonthlyBudgetService(file_session).get_claims()
+
+        assert len(calls) == 1
+
+    def test_a_commit_rebuilds_it(self, file_session, monkeypatch):
+        """Any write may move a row between pools, so it discards the ledger."""
+        from sqlalchemy import text
+
+        calls = self._counting(file_session, monkeypatch)
+        BudgetService(file_session).get_claims()
+
+        file_session.execute(text("CREATE TABLE touched (id INTEGER)"))
+        file_session.commit()
+        BudgetService(file_session).get_claims()
+
+        assert len(calls) == 2
+
+    def test_callers_get_their_own_copy(self, file_session):
+        """A caller changing its frame must not change what the next one reads."""
+        first = BudgetService(file_session).get_claims()
+        first["scribble"] = 1
+
+        assert "scribble" not in BudgetService(file_session).get_claims().columns

@@ -7,11 +7,12 @@ import {
   type SavingsGoal,
   type SavingsGoalInput,
 } from "../../services/api";
-import { qkPrefix } from "../../services/queryKeys";
+import { savingsGoalPlan } from "../budget/budgetPlans";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { Modal } from "../common/Modal";
 import { GoalAutoLinkField } from "./GoalAutoLinkField";
 import { joinRuleTags, splitRuleTags } from "../../utils/goalRuleTags";
+import { PendingButton } from "../common/PendingButton";
 
 const FIELD =
   "w-full bg-[var(--surface-light)] border border-[var(--surface-light)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--primary)]";
@@ -58,9 +59,11 @@ export function GoalEditorModal({
       goal
         ? await savingsGoalsApi.update(goal.id, payload)
         : await savingsGoalsApi.create(payload),
+    // The reply is the goal list; free cash, the month and the budget month
+    // its rules claim into refresh after, along the plan.
+    onMutate: () => ({ refresh: savingsGoalPlan() }),
     onSuccess: (res) => {
       queryClient.setQueryData(qk.savingsGoals.all(), res.data);
-      queryClient.invalidateQueries({ queryKey: qkPrefix.savingsGoals });
       onClose();
     },
   });
@@ -136,7 +139,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.monthlyHint")}
             </p>
           </div>
@@ -155,7 +158,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.initialHint")}
             </p>
           </div>
@@ -174,7 +177,7 @@ export function GoalEditorModal({
               className={FIELD}
               dir="ltr"
             />
-            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+            <p className="text-2xs text-[var(--text-muted)] mt-1">
               {t("dashboard.goals.startMonthHint")}
             </p>
           </div>
@@ -219,14 +222,15 @@ export function GoalEditorModal({
           >
             {t("common.cancel")}
           </button>
-          <button
+          <PendingButton
+            pending={save.isPending}
             type="button"
             onClick={handleSubmit}
-            disabled={!canSave || save.isPending}
-            className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary)] text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
+            disabled={!canSave}
+            className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary-solid)] text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
           >
             {t("common.save")}
-          </button>
+          </PendingButton>
         </div>
       </div>
     </Modal>

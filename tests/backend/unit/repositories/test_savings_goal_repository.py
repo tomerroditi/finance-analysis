@@ -239,6 +239,77 @@ class TestLinks:
             is None
         )
 
+    def test_delete_links_for_sources_matches_type_id_and_table(self, repo):
+        """Only links on the named rows go, under any spelling of their table."""
+        goal = repo.add(name="A", target_amount=100)
+        for source_type, source_id, table in (
+            ("transaction", 7, "bank_transactions"),
+            ("transaction", 8, "banks"),
+            ("transaction", 9, "bank_transactions"),
+            ("transaction", 7, "credit_card_transactions"),
+            ("split", 7, "bank_transactions"),
+        ):
+            repo.upsert_link(goal.id, source_type, source_id, table, LINK_CONTRIBUTION)
+
+        repo.delete_links_for_sources(
+            "transaction", [7, 8], ["bank_transactions", "banks"]
+        )
+
+        left = repo.get_links()
+        assert sorted(
+            zip(
+                left["source_type"],
+                left["source_id"],
+                left["source_table"],
+                strict=True,
+            )
+        ) == [
+            ("split", 7, "bank_transactions"),
+            ("transaction", 7, "credit_card_transactions"),
+            ("transaction", 9, "bank_transactions"),
+        ]
+
+    def test_delete_links_for_sources_without_ids_deletes_nothing(self, repo):
+        """An empty id list is a no-op, not "every link"."""
+        goal = repo.add(name="A", target_amount=100)
+        repo.upsert_link(
+            goal.id, "transaction", 7, "bank_transactions", LINK_CONTRIBUTION
+        )
+
+        repo.delete_links_for_sources("transaction", [], ["bank_transactions"])
+
+        assert len(repo.get_links()) == 1
+
+    def test_delete_links_for_sources_takes_more_ids_than_one_statement(self, repo):
+        """An id past the first chunk is deleted too."""
+        goal = repo.add(name="A", target_amount=100)
+        repo.upsert_link(
+            goal.id, "transaction", 1200, "bank_transactions", LINK_CONTRIBUTION
+        )
+
+        repo.delete_links_for_sources(
+            "transaction", list(range(1, 1201)), ["bank_transactions"]
+        )
+
+        assert repo.get_links().empty
+
+    def test_delete_links_for_sources_can_leave_the_commit_to_the_caller(
+        self, repo, db_session
+    ):
+        """With ``commit=False`` the caller's rollback brings the link back."""
+        goal = repo.add(name="A", target_amount=100)
+        repo.upsert_link(
+            goal.id, "transaction", 7, "bank_transactions", LINK_CONTRIBUTION
+        )
+
+        repo.delete_links_for_sources(
+            "transaction", [7], ["bank_transactions"], commit=False
+        )
+        assert repo.get_links().empty
+
+        db_session.rollback()
+        assert len(repo.get_links()) == 1
+
     def test_delete_link_missing_raises_not_found(self, repo):
         """Deleting an unknown link id raises for the service to translate."""
         with pytest.raises(EntityNotFoundException):

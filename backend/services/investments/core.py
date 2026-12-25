@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from backend.constants.providers import Services
 from backend.errors import EntityAlreadyExistsException, ValidationException
+from backend.models.investment import SYNC_DECLINED
 from backend.repositories.insurance_account_repository import InsuranceAccountRepository
 from backend.repositories.investment_snapshots_repository import (
     InvestmentSnapshotsRepository,
@@ -24,7 +25,7 @@ from backend.repositories.investments_repository import InvestmentsRepository
 from backend.repositories.transactions import TransactionsRepository
 from backend.services.investments.insurance_sync import InsuranceSyncMixin
 from backend.services.investments.snapshots import SnapshotsMixin
-from backend.services.investments.valuation import CLOSED_SOURCE, ValuationMixin
+from backend.services.investments.valuation import ValuationMixin
 
 
 class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
@@ -229,6 +230,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         """
         Create a new investment record.
 
+        Its manual transactions may predate it — the tag comes first, the
+        investment later — so the prior wealth they imply is stored here
+        rather than waiting for the next edit of one of them.
+
         Parameters
         ----------
         **kwargs
@@ -247,7 +252,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             raise EntityAlreadyExistsException(
                 f"An investment tagged '{tag}' in category '{category}' already exists"
             )
-        self.investments_repo.create_investment(**kwargs)
+        investment_id = self.investments_repo.create_investment(**kwargs)
+        self.recalculate_prior_wealth(investment_id)
+        if kwargs.get("interest_rate_type") == "prime_linked":
+            self.calculate_fixed_rate_snapshots(investment_id)
 
     def update_investment(self, investment_id: int, **updates: Any) -> None:
         """
@@ -257,6 +265,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         a ``name`` change is also persisted to ``insurance_accounts.custom_name``
         so the rename survives subsequent scrapes and stays consistent with the
         Insurances page.
+
+        A prime-linked investment's calculated balances follow its rate terms:
+        they are worked out again when the terms change, and dropped when it
+        stops following prime.
 
         Parameters
         ----------
@@ -283,7 +295,19 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
                     "its type is owned by the scraped policy."
                 )
 
+        before = self.investments_repo.get_by_id(investment_id).iloc[0]
         self.investments_repo.update_investment(investment_id, **updates)
+
+        if (
+            updates.keys() & {"interest_rate_type", "rate_spread"}
+            and "prime_linked"
+            in (before["interest_rate_type"], updates.get("interest_rate_type"))
+            and not before["is_closed"]
+        ):
+            self.snapshots_repo.replace_snapshots_from_source(
+                investment_id, "calculated", {}
+            )
+            self.calculate_fixed_rate_snapshots(investment_id)
 
         if "name" in updates:
             row = self.investments_repo.get_by_id(investment_id)
@@ -297,13 +321,9 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         """
         Mark an investment as closed.
 
-        Automatically creates a balance snapshot of 0 (``source="closed"``)
-        since a closed investment has no remaining value. The snapshot is
-        placed on the last transaction date (or the closure date when there
-        are no transactions), pushed forward to the newest existing snapshot
-        date if one is later — otherwise a later snapshot would keep
-        valuing the closed holding in net worth. A snapshot already on that
-        date is overwritten by the zero.
+        Nothing else is written: valuation derives the closed holding's zero
+        from its transactions on every read (see ``ValuationTimeline``), so
+        transactions that land later move the zero with them.
 
         Parameters
         ----------
@@ -323,95 +343,14 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         if inv["is_closed"]:
             raise ValidationException(f"Investment {investment_id} is already closed")
         self.investments_repo.close_investment(investment_id, closed_date)
-        zero_date = self._closing_snapshot_date(
-            investment_id, inv["category"], inv["tag"], closed_date
-        )
-        self.create_balance_snapshot(
-            investment_id, zero_date, 0.0, source=CLOSED_SOURCE
-        )
-
-    def realign_closing_snapshots(self) -> None:
-        """Move every closed investment's zero snapshot onto where it belongs now.
-
-        Closing pins the zero to the last transaction that exists at that
-        moment. A transaction that lands later — the transfer settling a sale
-        days after it, a scraped row re-dated, a row tagged onto the investment
-        after it closed — would otherwise sit past the zero and be carried
-        forward, valuing the closed holding below zero in net worth. Every
-        write path that can change an investment's transactions calls this, so
-        the zero follows them in both directions. Only snapshots written by
-        closing (``source="closed"``) move; nothing else is touched.
-        """
-        investments = self.investments_repo.get_all_investments(include_closed=True)
-        if investments.empty:
-            return
-        for _, inv in investments[investments["is_closed"].astype(bool)].iterrows():
-            investment_id = int(inv["id"])
-            snapshots = self.snapshots_repo.get_snapshots_for_investment(investment_id)
-            if snapshots.empty:
-                continue
-            closing_dates = snapshots.loc[
-                snapshots["source"] == CLOSED_SOURCE, "date"
-            ].tolist()
-            if not closing_dates:
-                continue
-            zero_date = self._closing_snapshot_date(
-                investment_id, inv["category"], inv["tag"], inv["closed_date"]
-            )
-            if closing_dates == [zero_date]:
-                continue
-            self.snapshots_repo.delete_snapshots_for_investment(
-                investment_id, source=CLOSED_SOURCE
-            )
-            self.create_balance_snapshot(
-                investment_id, zero_date, 0.0, source=CLOSED_SOURCE
-            )
-
-    def _closing_snapshot_date(
-        self, investment_id: int, category: str, tag: str, closed_date: str
-    ) -> str:
-        """Return the date the zero written by closing belongs on.
-
-        The last transaction date (the closure date when there are none),
-        pushed forward to the newest other snapshot if one is later —
-        otherwise that snapshot would keep valuing the closed holding.
-
-        Parameters
-        ----------
-        investment_id : int
-            ID of the closed investment.
-        category : str
-            Investment category.
-        tag : str
-            Investment tag.
-        closed_date : str
-            Closure date in ``YYYY-MM-DD`` format.
-
-        Returns
-        -------
-        str
-            The zero snapshot's date in ``YYYY-MM-DD`` format.
-        """
-        txns = self._get_all_transactions_for_investment(
-            category, tag, investment_id=investment_id
-        )
-        if not txns.empty:
-            zero_date = pd.to_datetime(txns["date"]).max().strftime("%Y-%m-%d")
-        else:
-            zero_date = closed_date
-        snapshots = self.snapshots_repo.get_snapshots_for_investment(investment_id)
-        if not snapshots.empty:
-            others = snapshots[snapshots["source"] != CLOSED_SOURCE]
-            if not others.empty:
-                zero_date = max(zero_date, str(others["date"].max()))
-        return zero_date
 
     def reopen_investment(self, investment_id: int) -> None:
         """
         Reopen a previously closed investment.
 
-        Drops the zero-balance snapshot that closing wrote, so the balance
-        resolves from the remaining snapshots and transactions again.
+        Its balance resolves from its snapshots and transactions again, since
+        the closing zero only exists while it is closed. A sync will not close
+        it again until its policy holds money (see ``InsuranceSyncMixin``).
 
         Parameters
         ----------
@@ -423,10 +362,7 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         EntityNotFoundException
             If no investment with ``investment_id`` exists.
         """
-        self.investments_repo.reopen_investment(investment_id)
-        self.snapshots_repo.delete_snapshots_for_investment(
-            investment_id, source=CLOSED_SOURCE
-        )
+        self.investments_repo.reopen_investment(investment_id, SYNC_DECLINED)
 
     def delete_investment(self, investment_id: int) -> None:
         """
@@ -494,23 +430,16 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             return
         self.recalculate_prior_wealth(int(inv_df.iloc[0]["id"]))
 
-    def get_total_prior_wealth(self, include_closed: bool = True) -> float:
+    def get_total_prior_wealth(self) -> float:
         """
-        Sum prior_wealth_amount across investments.
-
-        Parameters
-        ----------
-        include_closed : bool, optional
-            When ``True`` (default), includes closed investments.
-            Use ``False`` for overview identity calculations where closed
-            investment capital is already reflected in bank balances.
+        Sum prior_wealth_amount across investments, closed ones included.
 
         Returns
         -------
         float
-            Total prior wealth across selected investments.
+            Total prior wealth across all investments.
         """
-        df = self.investments_repo.get_all_investments(include_closed=include_closed)
+        df = self.investments_repo.get_all_investments(include_closed=True)
         if df.empty:
             return 0.0
         return float(df["prior_wealth_amount"].sum())

@@ -19,12 +19,12 @@ router = APIRouter()
 
 @router.get("/last-scrapes")
 def get_last_scrapes(db: Session = Depends(get_database)) -> list:
-    """Return the last successful scrape date for each configured account.
+    """Return each configured account's last successful and failed scrape.
 
     Returns
     -------
     list[dict]
-        Records with ``service``, ``provider``, ``account_name`` and
-        ``last_scrape_date``.
+        Records with ``service``, ``provider``, ``account_name``,
+        ``last_scrape_date`` and ``last_failed_date``.
     """
     return ScrapingHistoryService(db).get_last_scrape_dates()
