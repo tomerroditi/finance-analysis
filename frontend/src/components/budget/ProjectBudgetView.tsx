@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, Trash2, PenSquare } from "lucide-react";
 import { budgetApi, type ProjectStatus } from "../../services/api";
 import { ProjectModal } from "../modals/ProjectModal";
@@ -110,6 +110,13 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     queryFn: () =>
       budgetApi.getProjectDetails(selectedProject, includeSplitParents).then((res) => res.data),
     enabled: !!selectedProject,
+    // "Show split parents" is another read of the same project, so the page
+    // stays up while it loads; another project's figures never stand in.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryHash ===
+      hashKey(qk.budget.projectDetails(selectedProject, !includeSplitParents))
+        ? previous
+        : undefined,
   });
 
   // Every write refreshes along `projectPlan`: the project list and the

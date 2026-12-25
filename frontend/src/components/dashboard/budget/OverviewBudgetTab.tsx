@@ -196,14 +196,14 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
                   </span>
                   <span
                     dir="ltr"
-                    className={`shrink-0 text-xs font-mono font-bold ${ruleTextColor(percent)}`}
+                    className={`shrink-0 text-xs font-mono font-bold ${ruleTextColor(rule)}`}
                   >
                     {rule.budget > 0 ? `${percent}%` : "—"}
                   </span>
                 </span>
                 <span className="block h-1.5 my-1.5 rounded-full bg-[var(--surface-light)] overflow-hidden">
                   <span
-                    className={`block h-full rounded-full ${ruleColor(percent)}`}
+                    className={`block h-full rounded-full ${ruleColor(rule)}`}
                     style={{ width: `${Math.min(percent, 100)}%` }}
                   />
                 </span>
