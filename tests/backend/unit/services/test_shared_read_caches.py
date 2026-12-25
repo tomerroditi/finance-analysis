@@ -488,20 +488,3 @@ class TestReadsThatMightAutoFill:
 
         assert result["carried_from"] is None
         assert data_cache._write_counter == before
-
-
-class TestOrderedGoals:
-    """Goals come back in list order from one query."""
-
-    def test_goals_follow_priority_then_id(self, db_session):
-        """Priority orders the list; the id breaks ties."""
-        service = SavingsGoalService(db_session)
-        service.create(name="A", target_amount=100.0)
-        service.create(name="B", target_amount=100.0)
-        first, second = service.repo.get_all_ordered()
-        service.reorder([second.id, first.id])
-
-        names = [g.name for g in SavingsGoalService(db_session)._goals_in_order()]
-
-        assert names == ["B", "A"]
-

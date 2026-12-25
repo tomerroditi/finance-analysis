@@ -1,7 +1,6 @@
 """Tests for LiabilitiesService using real in-memory SQLite database."""
 
 from datetime import date
-from unittest.mock import patch
 
 import pandas as pd
 import pytest
