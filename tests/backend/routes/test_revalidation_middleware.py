@@ -222,3 +222,35 @@ class TestWhatIsRevalidated:
     def test_other_reads_carry_no_tag(self, client, url):
         """A path outside the opted-in routers goes through untouched."""
         assert "etag" not in client.get(url).headers
+
+    def test_no_revalidated_read_looks_past_the_database(self, client, monkeypatch):
+        """Asking every opted-in GET touches neither the keyring nor the network.
+
+        Either can change with no commit, and the tag would go on confirming
+        the old answer. Routes that name one record are left out: there is
+        nothing to name in an empty database.
+        """
+        _spend(client, "coffee")
+        touched = []
+        for target in (
+            "backend.utils.keyring_store.get_secret",
+            "httpx.get",
+            "httpx.AsyncClient.send",
+        ):
+            monkeypatch.setattr(
+                target, lambda *args, _target=target, **kwargs: touched.append(_target)
+            )
+        prefixes = tuple(f"{m.prefix}/" for m in ROUTERS if m.revalidates)
+        urls = [
+            path.replace("{year}", "2026").replace("{month}", "1")
+            for path, operations in app.openapi()["paths"].items()
+            if "get" in operations and path.startswith(prefixes)
+        ]
+        asked = [url for url in urls if "{" not in url]
+        assert len(asked) > 40
+        query = {"tag": "Loan", "year": 2026, "month": 1}
+
+        for url in asked:
+            # The few that require query parameters require one of these.
+            assert client.get(url, params=query).status_code == 200, url
+            assert touched == [], url
