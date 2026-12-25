@@ -17,7 +17,7 @@ class TestRunsSerially:
             ["tests/a/test_x.py::TestX", "tests/a/test_x.py", "tests/b/test_y.py"],
         ],
     )
-    def test_small_runs_are_serial(self, args: list[str]):
+    def test_small_runs_are_serial(self, args: list[str]) -> None:
         """Node ids of one file count as that one file."""
         assert runs_serially(args)
 
@@ -31,6 +31,6 @@ class TestRunsSerially:
             ["tests/backend/unit/fire/test_corpus_parity.py"],
         ],
     )
-    def test_larger_runs_keep_the_workers(self, args: list[str]):
+    def test_larger_runs_keep_the_workers(self, args: list[str]) -> None:
         """The whole suite, a directory, three files or the slow corpus stay parallel."""
         assert not runs_serially(args)
