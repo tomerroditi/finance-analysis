@@ -122,6 +122,16 @@ class TestTokenHelpers:
         assert auth.token_matches("secret", None) is False
         assert auth.token_matches("", "") is False
 
+    def test_session_cookie_belongs_to_one_token(self):
+        """Verify a cookie is accepted only for the token it was issued for."""
+        cookie = auth.remote_session_value("secret")
+        assert "secret" not in cookie
+        assert auth.remote_session_matches(cookie, "secret") is True
+        assert auth.remote_session_matches(cookie, "rotated") is False
+        assert auth.remote_session_matches("secret", "secret") is False
+        assert auth.remote_session_matches(None, "secret") is False
+        assert auth.remote_session_matches(cookie, None) is False
+
 
 class TestApiTokenStorage:
     """Tests for token resolution and creation."""

@@ -302,7 +302,7 @@ async def _fetch_accounts(
     """
     data_url = _get_accounts_url(services_url, month_date)
     logger.debug(
-        "Fetching accounts for %s from %s", month_date.strftime("%Y-%m"), data_url
+        "Fetching accounts for %s from %s", month_date.strftime("%Y-%m"), services_url
     )
 
     await random_delay(

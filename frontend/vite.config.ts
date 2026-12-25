@@ -76,7 +76,14 @@ export default defineConfig(({ mode }) => {
         workbox: {
           globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest,woff2}"],
           navigateFallback: "/index.html",
-          navigateFallbackDenylist: [/^\/api\//, /^\/docs/, /^\/openapi/],
+          // A `/?apiToken=` share link must reach the server, which swaps
+          // the token for a cookie; the cached shell would swallow it.
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/docs/,
+            /^\/openapi/,
+            /[?&]apiToken=/,
+          ],
           cleanupOutdatedCaches: true,
           // Push + notification-click handlers (public/push-sw.js): an
           // automatic sync that needs a one-time code asks for it by push,

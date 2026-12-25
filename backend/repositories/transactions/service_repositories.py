@@ -27,6 +27,7 @@ from backend.models.transaction import (
     SplitTransaction,
     TransactionBase,
 )
+from backend.utils.log_sanitize import scrub
 
 logger = logging.getLogger(__name__)
 
@@ -277,8 +278,8 @@ class ServiceRepository:
         except SQLAlchemyError:
             logger.exception(
                 "Account delete failed for %s/%s in %s",
-                provider,
-                account_name,
+                scrub(provider),
+                scrub(account_name),
                 self.model.__tablename__,
             )
             self.db.rollback()

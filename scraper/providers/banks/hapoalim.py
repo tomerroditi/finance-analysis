@@ -35,12 +35,10 @@ def _account_log_id(account_number: object) -> str:
     as well as the number itself — so nothing about the account needs to
     reach the log at all.
 
-    This deliberately departs from the last-4 masking used by
-    ``onezero._mask_phone``: the last four digits of a bank account are
-    themselves commonly used to identify it, and unlike a phone number
-    there is no operator flow here that needs a human-recognisable
-    fragment. Hashing is also the shape static analysis recognises as
-    sanitising, so the alert closes in code rather than by dismissal.
+    A digest rather than the last four digits: those are themselves
+    commonly used to identify a bank account. Hashing is also the shape
+    static analysis recognises as sanitising, so the alert closes in code
+    rather than by dismissal.
 
     Parameters
     ----------
