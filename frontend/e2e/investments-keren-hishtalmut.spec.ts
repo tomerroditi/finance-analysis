@@ -126,7 +126,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
       createdId = record.id;
 
       // Emptying the date and a fee in the edit form removes them.
-      await card.getByTitle("Edit").click();
+      await chooseCardAction(page, card, "Edit");
       await expect(modal).toBeVisible();
       await expect(modal.locator('input[type="date"]')).toHaveValue(LIQUIDITY_DATE);
       await modal.locator('input[type="date"]').fill("");
