@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, navigateTo, expectPageTitle } from "./helpers";
+import { chooseCardAction, enableDemoMode, expectPageTitle, navigateTo } from "./helpers";
 
 test.describe("Liabilities", () => {
   // Demo Mode lives in the browser context's localStorage, so it must be
@@ -75,7 +75,7 @@ test.describe("Liabilities", () => {
     await expect(analysis).toBeHidden();
 
     // --- a fixed loan can be switched to follow prime (not saved here) ---
-    await mortgage.getByTitle("Edit").click();
+    await chooseCardAction(page, mortgage, "Edit");
     const edit = page.getByRole("dialog", { name: "Edit liability" });
     await edit.getByRole("button", { name: "Fixed rate" }).click();
     await page.getByRole("option", { name: "Prime-linked" }).click();
@@ -90,7 +90,7 @@ test.describe("Liabilities", () => {
     const listed: { name: string; last_payment_date: string }[] = await (await loans).json();
     const today = new Date().toLocaleDateString("en-CA");
     const last = listed.find((l) => l.name === "Home Mortgage")!.last_payment_date;
-    await mortgage.getByTitle("Mark paid off").click();
+    await chooseCardAction(page, mortgage, "Mark paid off");
     await expect(
       page.getByRole("dialog", { name: "Mark paid off" }).locator('input[type="date"]'),
     ).toHaveValue(last < today ? last : today);

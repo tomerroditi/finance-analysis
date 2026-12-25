@@ -667,7 +667,7 @@ export function DataSources() {
               <div className="space-y-1.5">
                 {bankAccounts.length > 0 && (
                   <>
-                    <h3 className="type-label text-[var(--text-muted)] px-2 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 pt-3 mb-2">
                       {t("dataSources.bankAccounts")}
                     </h3>
                     {bankAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}

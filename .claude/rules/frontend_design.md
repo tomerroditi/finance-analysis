@@ -53,6 +53,10 @@ screen is not proof that a pattern is allowed.
 - **Delete sits apart from Edit and Save:** at the other end of the row, or
   last in it behind an `<ActionDivider />`. In a `RowActionsMenu` it is the last
   entry, with `ROW_MENU_ITEM_DELETE`.
+- **A card's actions carry their names:** one or two used often are
+  `CARD_ACTION` buttons with an icon and a word; the rest go in a
+  `<RowActionsMenu size="card">` as `<RowMenuItem>`s, Delete last with
+  `destructive`. Never a row of bare icons. Pass `busy` while a write waits.
 - **Prefill what the app already knows.**
 - **Keep the focus ring.** `outline-none` needs a visible replacement on the
   same element or its wrapper (`focus-visible:ring-2`, `focus-within:border-…`).

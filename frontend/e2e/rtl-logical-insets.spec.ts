@@ -162,6 +162,25 @@ test.describe("logical inset utilities", () => {
     expect(rtlWidths).not.toBeNull();
     expect(rtlWidths!.footer).toBeGreaterThan(rtlWidths!.aside - 4);
 
+    // --- A chart's scale stays beside its bars ---
+    // In RTL the numbers used to grow the wrong way, over the first bar.
+    await page.locator('aside a[href="/liabilities"]').click();
+    const payments = page.getByTestId("debt-payments");
+    await payments.scrollIntoViewIfNeeded();
+    const firstBar = payments.locator(".recharts-bar-rectangle").first();
+    await expect(firstBar).toBeVisible({ timeout: 30_000 });
+    await expect(payments.locator(".recharts-yAxis-tick-labels text").first()).toBeVisible();
+    const overlap = () =>
+      payments.evaluate((card) => {
+        const right = (el: Element) => el.getBoundingClientRect().right;
+        const scale = [...card.querySelectorAll(".recharts-yAxis-tick-labels text")].map(right);
+        const bars = [...card.querySelectorAll(".recharts-bar-rectangle")].map(
+          (el) => el.getBoundingClientRect().left,
+        );
+        return Math.max(...scale) - Math.min(...bars);
+      });
+    await expect.poll(overlap).toBeLessThanOrEqual(0);
+
     // --- Short viewport: the footer never overlaps the nav ---
     // The footer used to be absolutely pinned to the bottom of an h-screen
     // sidebar, so on a short window (a laptop at 125% scaling) it painted

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 const NAME = "E2E Unsaved";
 const DEMO = { "X-FAD-Demo": "1" };
@@ -79,7 +79,7 @@ test.describe("Accounts that do not save their whole login", () => {
     await expect(prompt).toHaveCount(0);
 
     // --- switch to saving nothing: the username goes too ---
-    await card.getByRole("button", { name: "Edit account" }).click();
+    await chooseCardAction(page, card, "Edit account");
     await expect(form.getByRole("radio", { name: /Don't save the password/ })).toBeChecked();
     await form.getByRole("radio", { name: /Don't save any login details/ }).check();
     await expect(form.getByLabel("Username")).toHaveCount(0);
@@ -95,7 +95,7 @@ test.describe("Accounts that do not save their whole login", () => {
     await prompt.getByRole("button", { name: "Cancel" }).click();
 
     // --- going back to saving everything needs every detail ---
-    await card.getByRole("button", { name: "Edit account" }).click();
+    await chooseCardAction(page, card, "Edit account");
     await form.getByRole("radio", { name: /Save everything/ }).check();
     const save = form.getByRole("button", { name: "Save changes" });
     await expect(save).toBeDisabled();
