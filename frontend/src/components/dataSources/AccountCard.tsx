@@ -240,15 +240,7 @@ export function AccountCard({
               </span>
             </div>
           )}
-          {acc.service === "credit_cards" && !!cardBilling?.cards.length && (
-        <ul className="mt-2 space-y-1" data-testid="card-billing">
-          {cardBilling.cards.map((card) => (
-            <CardBillingRow key={card.account_number} card={card} />
-          ))}
-        </ul>
-      )}
-
-      {scraper?.status === "waiting_for_2fa" && (
+          {scraper?.status === "waiting_for_2fa" && (
             <div className="flex items-center gap-1.5">
               <Smartphone size={14} className="text-amber-400 animate-pulse" />
               <span className="text-xs font-semibold text-amber-400">{t("dataSources.tfaRequired")}</span>
@@ -400,6 +392,14 @@ export function AccountCard({
             </span>
           </p>
         )}
+
+      {acc.service === "credit_cards" && !!cardBilling?.cards.length && (
+        <ul className="mt-2 space-y-1" data-testid="card-billing">
+          {cardBilling.cards.map((card) => (
+            <CardBillingRow key={card.account_number} card={card} />
+          ))}
+        </ul>
+      )}
 
       {scraper?.status === "waiting_for_2fa" && (
         <TfaCodeEntry
