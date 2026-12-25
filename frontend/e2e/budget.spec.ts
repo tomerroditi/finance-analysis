@@ -359,6 +359,8 @@ test.describe("Budget", () => {
     // --- The attention header counts exactly the rows listed under it ---
     const attention = page.getByTestId("overview-attention");
     await expect(attention).toBeVisible();
+    // The monthly rules join the list once the month's analysis is in.
+    await expect(attention.getByTestId("loading-spinner")).toHaveCount(0);
     const attentionRows = await attention.getByTestId("overview-attention-row").count();
     if (attentionRows > 0) {
       const counted = (await attention.getByTestId("overview-attention-summary").innerText())

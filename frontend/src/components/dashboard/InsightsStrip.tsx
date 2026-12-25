@@ -198,7 +198,10 @@ export function InsightsStrip() {
             type="button"
             data-testid="insight-undo"
             onClick={() => restore.mutate(lastDismissed)}
-            className="type-label ms-auto flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+            // A dismissal joins the stack only once it is saved; until then
+            // this would bring back the card dismissed before it.
+            disabled={dismiss.isPending}
+            className="type-label ms-auto flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors disabled:opacity-50"
           >
             <Undo2 size={12} />
             {t("dashboard.insights.undo")}

@@ -237,6 +237,40 @@ describe("the app-wide mutation cache", () => {
     stops.forEach((stop) => stop());
   });
 
+  it("refreshes a planned read whose screen opens while the first ones are out", async () => {
+    // Close a yearly rule on the Yearly tab and switch to the Overview at
+    // once: the Overview mounts on its cached list while the Yearly tab's
+    // refetch is still running.
+    const client = makeClient();
+    let served = "old";
+    const slowRead = async () => {
+      const asOf = served;
+      await flush(SWEEP_MS * 6);
+      return asOf;
+    };
+    const read = vi.fn(async () => served);
+    const watch = (key: string, queryFn: () => Promise<string>) =>
+      new QueryObserver(client, { queryKey: [key], queryFn }).subscribe(() => {});
+    const stopYearly = watch("yearly", slowRead);
+    const leaveOverview = watch("overview", read);
+    await vi.waitFor(() => expect(client.getQueryData(["yearly"])).toBe("old"));
+    leaveOverview();
+
+    await write(client, {
+      onMutate: () => ({ refresh: { first: [["yearly"], ["overview"]] } }),
+      mutationFn: async () => {
+        served = "new";
+      },
+    });
+    await flush(SWEEP_MS * 2);
+    const stopOverview = watch("overview", read);
+    expect(client.getQueryData(["overview"])).toBe("old");
+
+    await vi.waitFor(() => expect(client.getQueryData(["overview"])).toBe("new"));
+    stopYearly();
+    stopOverview();
+  });
+
   it("refreshes only what a write says it can reach", async () => {
     const client = makeClient();
     const fetched: string[] = [];

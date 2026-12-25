@@ -235,6 +235,34 @@ describe("InsightsStrip", () => {
       expect(screen.queryByTestId("insight-undo")).toBeNull();
     });
 
+    it("holds undo while a dismissal is being saved", async () => {
+      // Undo knew only of the saved dismissals, so clicked early it brought
+      // back the card dismissed before the last one.
+      hiddenCards = ["forecast", "recurring"];
+      const food = makeInsight();
+      const transport = makeInsight({ key: "categorySpike:Transport:2026-09" });
+      await renderStrip([food, transport]);
+      const saved = { data: { key: food.key, dismissed: true } } as Awaited<
+        ReturnType<typeof analyticsApi.dismissInsight>
+      >;
+      let save!: (value: typeof saved) => void;
+      vi.spyOn(analyticsApi, "dismissInsight")
+        .mockResolvedValueOnce(saved)
+        .mockReturnValueOnce(new Promise((resolve) => (save = resolve)));
+      vi.mocked(analyticsApi.getInsights).mockReturnValue(
+        new Promise(() => {}) as ReturnType<typeof analyticsApi.getInsights>,
+      );
+
+      fireEvent.click((await screen.findAllByTestId("insight-dismiss"))[0]);
+      const undo = await screen.findByTestId("insight-undo");
+      await waitFor(() => expect(undo).toBeEnabled());
+      fireEvent.click(await screen.findByTestId("insight-dismiss"));
+      await waitFor(() => expect(undo).toBeDisabled());
+
+      save(saved);
+      await waitFor(() => expect(undo).toBeEnabled());
+    });
+
     it("undoes each of several dismissals, most recent first", async () => {
       hiddenCards = ["forecast", "recurring"];
       const food = makeInsight();
@@ -269,6 +297,7 @@ describe("InsightsStrip", () => {
       await waitFor(() => expect(screen.getAllByTestId("insight-card")).toHaveLength(1));
       fireEvent.click(await screen.findByTestId("insight-dismiss"));
       await waitFor(() => expect(screen.queryByTestId("insight-card")).toBeNull());
+      await waitFor(() => expect(screen.getByTestId("insight-undo")).toBeEnabled());
 
       fireEvent.click(await screen.findByTestId("insight-undo"));
       await waitFor(() => {
