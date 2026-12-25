@@ -167,7 +167,7 @@ test.describe("Transactions", () => {
         return range.getBoundingClientRect().right;
       };
       const header = document.querySelector('th[aria-sort="descending"] span')!;
-      const cells = [...document.querySelectorAll("td.tabular-nums")].slice(0, 5);
+      const cells = [...document.querySelectorAll('[data-testid="tx-amount"]')].slice(0, 5);
       return {
         header: right(header),
         cells: cells.map((cell) => right(cell)),

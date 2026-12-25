@@ -172,7 +172,7 @@ export function EntryList({
         <button
           type="button"
           onClick={() => setShowAll((all) => !all)}
-          className="py-1.5 text-xs text-[var(--primary)] hover:opacity-80"
+          className="py-1.5 text-xs text-[var(--primary-text)] hover:opacity-80"
         >
           {showAll
             ? t("dashboard.goals.showFewerEntries")

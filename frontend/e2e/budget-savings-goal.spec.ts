@@ -199,7 +199,8 @@ test.describe("Paying for a budget out of a savings goal", () => {
     const linkEntry = page.getByRole("menuitem", { name: "Link to a savings goal" });
     const dialog = page.getByRole("dialog");
 
-    const expense = rows.filter({ has: page.locator("td.text-red-500") }).first();
+    const amount = page.getByTestId("tx-amount");
+    const expense = rows.filter({ has: amount.filter({ hasText: "-" }) }).first();
     await expense.getByRole("button", { name: "More actions" }).click();
     await linkEntry.click();
     await expect(dialog.getByRole("button", { name: "Paid from" }).first()).toBeVisible();
@@ -209,7 +210,7 @@ test.describe("Paying for a budget out of a savings goal", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("row-actions-menu")).toHaveCount(0);
 
-    const income = rows.filter({ has: page.locator("td.text-emerald-500") }).first();
+    const income = rows.filter({ has: amount.filter({ hasNotText: "-" }) }).first();
     await income.getByRole("button", { name: "More actions" }).click();
     await linkEntry.click();
     await expect(dialog.getByRole("button", { name: "Saved into" }).first()).toBeVisible();

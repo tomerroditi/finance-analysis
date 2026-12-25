@@ -1,3 +1,9 @@
+## v2.33.5 (2026-12-25)
+
+### Fix
+
+- **ui**: readable colours, aligned transactions table, one days-left count (#504)
+
 ## v2.33.4 (2026-12-25)
 
 ### Refactor

@@ -90,7 +90,7 @@ export const PeriodNav: React.FC<PeriodNavProps> = ({
         <button
           onClick={onToday}
           title={todayTitle}
-          className={`inline-flex items-center px-2.5 text-xs font-medium text-[var(--primary)] bg-[var(--primary)]/10 hover:bg-[var(--primary)]/20 rounded-lg transition-colors whitespace-nowrap ${BAR_CONTROL}`}
+          className={`inline-flex items-center px-2.5 text-xs font-medium text-[var(--primary-text)] bg-[var(--primary)]/10 hover:bg-[var(--primary)]/20 rounded-lg transition-colors whitespace-nowrap ${BAR_CONTROL}`}
         >
           {t("common.today")}
         </button>

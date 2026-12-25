@@ -191,7 +191,7 @@ export function Wealth() {
           <span className="block text-sm font-semibold">{t("sidebar.earlyRetirement")}</span>
           <span className="block truncate text-xs text-[var(--text-muted)]">{t("wealth.retirementHint")}</span>
         </span>
-        <ForwardArrow className="shrink-0 text-[var(--text-muted)] group-hover:text-[var(--primary)]" />
+        <ForwardArrow className="shrink-0 text-[var(--text-muted)] group-hover:text-[var(--primary-text)]" />
       </Link>
     </div>
   );

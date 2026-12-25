@@ -57,7 +57,7 @@ export function EarlyRetirementCard() {
         </div>
         <button
           onClick={() => navigate("/early-retirement")}
-          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
+          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary-text)] hover:opacity-80 transition-opacity"
         >
           {t("dashboard.retirementCard.viewPlan")}
           <ViewPlanChevron size={15} />

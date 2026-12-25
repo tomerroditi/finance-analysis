@@ -237,7 +237,7 @@ export function DashboardLayoutManager() {
                   type="button"
                   onClick={() => toggleHidden(id)}
                   aria-label={t("settings.dashboardShowCard")}
-                  className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--primary)] hover:bg-[var(--surface)] transition-colors"
+                  className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--primary-text)] hover:bg-[var(--surface)] transition-colors"
                 >
                   <Eye size={15} />
                 </button>

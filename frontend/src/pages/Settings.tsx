@@ -223,7 +223,7 @@ export function Settings() {
                 aria-pressed={i18n.language === code}
                 onClick={() => void i18n.changeLanguage(code)}
                 className={`relative z-10 flex-1 py-1.5 text-sm font-medium text-center rounded-md transition-colors ${
-                  i18n.language === code ? "text-white" : "text-[var(--text-muted)]"
+                  i18n.language === code ? "text-[var(--on-solid)]" : "text-[var(--text-muted)]"
                 }`}
               >
                 {name}

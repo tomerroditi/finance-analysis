@@ -284,7 +284,7 @@ const VARIANT_STYLES: Record<
   },
   info: {
     ring: "ring-1 ring-[var(--primary)]/40 border-s-4 border-[var(--primary)]",
-    iconClass: "text-[var(--primary)]",
+    iconClass: "text-[var(--primary-text)]",
     Icon: Info,
   },
 };

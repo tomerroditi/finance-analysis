@@ -137,7 +137,7 @@ function Field({ field, name, suffix, fields, onChange, links }: {
         <input
           id={id}
           className={inputClass}
-          type={field.kind === "number" ? "number" : field.kind}
+          type={field.kind}
           value={value}
           min={field.min}
           max={field.max}
