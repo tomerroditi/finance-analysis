@@ -30,7 +30,7 @@ test.describe("Income & Expenses on touch", () => {
     await expect(card).toBeVisible({ timeout: 45_000 });
     await card.scrollIntoViewIfNeeded();
     await expect(
-      card.getByRole("heading", { name: "Income & Expenses" }),
+      card.getByRole("heading", { name: "Income & expenses" }),
     ).toBeVisible({ timeout: 45_000 });
     return card;
   }
@@ -45,7 +45,7 @@ test.describe("Income & Expenses on touch", () => {
 
   test("a tap reads a slice; only the readout's button filters", async ({ page }) => {
     const card = await openCard(page);
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
 
     const segments = card
       .getByTestId("composition-row")
@@ -91,7 +91,7 @@ test.describe("Income & Expenses on touch", () => {
       }),
     );
     const card = await openCard(page);
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
 
     const credit = card.getByTestId("composition-credit");
     await expect(credit).toBeVisible({ timeout: 45_000 });
@@ -112,7 +112,7 @@ test.describe("Income & Expenses on touch", () => {
   }) => {
     const card = await openCard(page);
     await card.getByTestId("scope-toggle").getByRole("button", { name: "All time" }).tap();
-    await card.getByRole("button", { name: "Income Breakdown" }).tap();
+    await card.getByRole("button", { name: "Income breakdown" }).tap();
 
     await expect(card.getByTestId("donut-chart")).toBeVisible({ timeout: 45_000 });
 

@@ -340,7 +340,7 @@ class CredentialsRepository:
         if not os.path.exists(credentials_path):
             return
 
-        with open(credentials_path) as f:
+        with open(credentials_path, encoding="utf-8") as f:
             all_creds = yaml.safe_load(f) or {}
 
         for service, providers in all_creds.items():

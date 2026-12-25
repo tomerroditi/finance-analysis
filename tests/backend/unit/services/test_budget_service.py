@@ -444,6 +444,47 @@ class TestMonthlyBudgetService:
         assert analysis["pending_refunds"]["items"] == []
         assert analysis["pending_refunds"]["total_expected"] == 0.0
 
+    def test_partly_returned_refunds_are_listed_beside_the_total(self, db_session):
+        """Verify every open refund is listed and the total is what they still owe."""
+        from backend.models.transaction import BankTransaction
+        from backend.services.pending_refunds_service import PendingRefundsService
+
+        def bank_row(name: str, amount: float) -> int:
+            """Store one bank transaction and return its unique_id."""
+            row = BankTransaction(
+                id=name, date="2024-01-10", amount=amount, description=name,
+                account_name="Main", provider="hapoalim", account_number="1",
+                source="bank_transactions", type="normal", status="completed",
+            )
+            db_session.add(row)
+            db_session.commit()
+            return row.unique_id
+
+        refunds = PendingRefundsService(db_session)
+        for name, returned in [("open", 0), ("partly", 300), ("back", 500), ("shut", 100)]:
+            pending = refunds.mark_as_pending_refund(
+                source_type="transaction", source_id=bank_row(name, -500.0),
+                source_table="banks", expected_amount=500.0,
+            )
+            if returned:
+                refunds.link_refund(
+                    pending_refund_id=pending["id"],
+                    refund_transaction_id=bank_row(f"{name}-money", float(returned)),
+                    refund_source="banks", amount=float(returned),
+                )
+            if name == "shut":
+                refunds.close_pending_refund(pending["id"])
+
+        section = MonthlyBudgetService(db_session).get_monthly_analysis(2024, 1)[
+            "pending_refunds"
+        ]
+
+        assert {r["description"]: r["remaining"] for r in section["items"]} == {
+            "open": 500.0,
+            "partly": 200.0,
+        }
+        assert section["total_expected"] == 700.0
+
     def test_delete_rules_by_month(self, db_session, seed_budget_rules):
         """Verify all rules for a month are deleted."""
         service = MonthlyBudgetService(db_session)
@@ -1785,6 +1826,18 @@ class TestValidateMonthlyBudgetHierarchyAndCap:
         assert msg is not None
         assert ALL_TAGS in msg
 
+    def test_amounts_that_add_up_to_the_cap_fit_under_it(self, db_session):
+        """0.1 and 0.2 fill a cap of 0.3, though as floats they come to a hair more."""
+        service = BudgetService(db_session)
+        service.rules.create(
+            "monthly", TOTAL_BUDGET, 0.3, TOTAL_BUDGET, [ALL_TAGS], year=2024, month=8
+        )
+        service.rules.create("monthly", "A", 0.1, "Food", ["Groceries"], year=2024, month=8)
+
+        service.rules.create("monthly", "B", 0.2, "Transport", ["Gas"], year=2024, month=8)
+
+        assert len(service.get_all_rules()) == 3
+
     def test_monthly_all_tags_allowed_when_updating_self(self, db_session):
         """Verify ALL_TAGS rule can update itself without triggering the mixing check."""
         service = BudgetService(db_session)
@@ -2879,6 +2932,55 @@ class TestMonthlyBudgetTrend:
             "rules": {},
             "limits": {},
         }
+
+    def test_a_renamed_total_budget_still_heads_the_month(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """The headline pair is the Total Budget rule's, whatever it is called."""
+        service = MonthlyBudgetService(db_session)
+        [before] = service.get_budget_trend(2024, 1, months=1)
+        rules = service.get_month_rules(2024, 1)
+        total_id = int(rules.loc[rules[CATEGORY] == TOTAL_BUDGET, ID].iloc[0])
+
+        service.update_rule(total_id, name="Everything")
+
+        [after] = service.get_budget_trend(2024, 1, months=1)
+        assert after["budget"] == before["budget"] > 0
+        assert after["actual"] == before["actual"]
+
+    def test_a_month_refunded_past_its_spending_spent_nothing(
+        self, db_session, seed_budget_rules, seed_base_transactions
+    ):
+        """More money back than out plots as zero, not as that much spending."""
+        from backend.models.transaction import BankTransaction
+
+        db_session.add(
+            BankTransaction(
+                id="refund-past-spending",
+                date="2024-01-20",
+                provider="hapoalim",
+                account_name="Main Account",
+                description="Returned furniture",
+                amount=5000.0,
+                category="Food",
+                tag="Groceries",
+                source="bank_transactions",
+                type="normal",
+                status="completed",
+            )
+        )
+        db_session.commit()
+        service = MonthlyBudgetService(db_session)
+
+        [point] = service.get_budget_trend(2024, 1, months=1)
+
+        total = next(
+            item
+            for item in service.get_monthly_analysis(2024, 1)["rules"]
+            if item["rule"][CATEGORY] == TOTAL_BUDGET
+        )
+        assert total["current_amount"] < 0
+        assert point["actual"] == 0
 
     def test_a_month_without_rules_reports_what_it_spent(
         self, db_session, seed_budget_rules, seed_base_transactions

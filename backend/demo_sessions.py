@@ -130,20 +130,9 @@ def blob_pathname(session_id: str) -> str:
     return f"{BLOB_PREFIX}{session_id}.db"
 
 
-def _forget_database(db_path: str) -> None:
-    """Drop everything the process remembers about a replaced DB file.
-
-    The engine registry and every path-keyed cache it tracks (categories,
-    credentials) are forgotten together; a sandbox that was restored,
-    re-seeded or wiped must not be served from state belonging to the
-    previous file.
-    """
-    database.reset_engine_for(db_path)
-
-
 def _discard_local_copy(db_path: str) -> None:
     """Forget a sandbox's cached state and delete its DB file and sidecars."""
-    _forget_database(db_path)
+    database.reset_engine_for(db_path)
     for stale in [db_path, *sqlite_sidecar_paths(db_path)]:
         with contextlib.suppress(FileNotFoundError):
             os.remove(stale)
@@ -314,7 +303,7 @@ class DemoSessionStore:
         with open(tmp, "wb") as fh:
             fh.write(data)
         os.replace(tmp, path)
-        _forget_database(path)
+        database.reset_engine_for(path)
 
     def _seed(self, session_id: str, path: str) -> None:
         """Create a fresh sandbox at ``path`` from the template, or build one."""
@@ -322,7 +311,7 @@ class DemoSessionStore:
         template = self.template_path()
         if os.path.exists(template):
             shutil.copy2(template, path)
-            _forget_database(path)
+            database.reset_engine_for(path)
             return
         # No template (local dev / tests): build straight into the sandbox.
         # prepare_demo_database resolves its target through AppConfig, which
@@ -333,7 +322,7 @@ class DemoSessionStore:
             prepare_demo_database()
         finally:
             config.reset_demo_session(session_token)
-        _forget_database(path)
+        database.reset_engine_for(path)
 
     def persist(self, session_id: str) -> bool:
         """Upload the sandbox database to the backend.

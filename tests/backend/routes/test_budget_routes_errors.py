@@ -4,17 +4,12 @@ Covers validation errors, not-found scenarios, duplicate detection and
 sanitized 500s for budget rules and project budget endpoints.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from backend.constants.budget import TOTAL_BUDGET
-
-SAMPLE_CATEGORIES = {
-    "Food": ["Groceries", "Restaurants"],
-    "Wedding": ["Venue", "Catering"],
-    "Renovation": ["Materials", "Labor"],
-}
+from backend.models.category import Category
 
 
 class TestBudgetRuleValidationErrors:
@@ -317,14 +312,10 @@ class TestProjectBudgetErrors:
     """Tests for error paths on project budget endpoints."""
 
     def test_create_duplicate_project_returns_409(
-        self, test_client, seed_project_transactions, monkeypatch
+        self, test_client, seed_project_transactions
     ):
         """POST /api/budget/projects on an existing project's category is 409
         and leaves the existing rule set untouched."""
-        monkeypatch.setattr(
-            "backend.services.tagging_service._categories_cache",
-            {False: SAMPLE_CATEGORIES},
-        )
         before = test_client.get("/api/budget/rules").json()
 
         response = test_client.post(
@@ -334,13 +325,11 @@ class TestProjectBudgetErrors:
         assert "Wedding" in response.json()["detail"]
         assert test_client.get("/api/budget/rules").json() == before
 
-    def test_create_project_unknown_category_returns_400(self, test_client, monkeypatch):
+    def test_create_project_unknown_category_returns_400(self, test_client, db_session):
         """POST /api/budget/projects on a category that doesn't exist is 400,
         not a 500 from the tag lookup, and writes no rules."""
-        monkeypatch.setattr(
-            "backend.services.tagging_service._categories_cache",
-            {False: SAMPLE_CATEGORIES},
-        )
+        db_session.add(Category(name="Food", tags=["Groceries"]))
+        db_session.commit()
         response = test_client.post(
             "/api/budget/projects", json={"category": "Nope", "total_budget": 100.0}
         )
@@ -435,42 +424,25 @@ class TestProjectRoutesUnhandledErrors:
     ``Internal server error`` and the real message stays in the log.
     """
 
-    OPAQUE = {"detail": "Internal server error"}
-
-    def _mock_project_service(self, **side_effects):
-        mock_svc = MagicMock()
-        for method, exc in side_effects.items():
-            getattr(mock_svc, method).side_effect = exc
-        return mock_svc
-
-    def test_get_project_details_error_returns_opaque_500(self, test_client_no_raise):
-        """GET /api/budget/projects/{name} maps a RuntimeError to an opaque 500."""
+    @pytest.mark.parametrize(
+        "http_method, body, service_method",
+        [
+            ("GET", None, "get_project_budget_view"),
+            ("PUT", {"total_budget": 60000.0}, "update_project"),
+            ("DELETE", None, "delete_project"),
+        ],
+        ids=["get", "update", "delete"],
+    )
+    def test_service_error_returns_opaque_500(
+        self, test_client_no_raise, http_method, body, service_method
+    ):
+        """A RuntimeError from the service answers 500 without its message."""
         with patch("backend.routes.budget.ProjectBudgetService") as mock_cls:
-            mock_cls.return_value = self._mock_project_service(
-                get_project_budget_view=RuntimeError("secret /path/to/data.db")
+            getattr(mock_cls.return_value, service_method).side_effect = RuntimeError(
+                "secret /path/to/data.db"
             )
-            response = test_client_no_raise.get("/api/budget/projects/Wedding")
-        assert response.status_code == 500
-        assert response.json() == self.OPAQUE
-
-    def test_delete_project_error_returns_opaque_500(self, test_client_no_raise):
-        """DELETE /api/budget/projects/{name} maps a RuntimeError to an opaque 500."""
-        with patch("backend.routes.budget.ProjectBudgetService") as mock_cls:
-            mock_cls.return_value = self._mock_project_service(
-                delete_project=RuntimeError("secret /path/to/data.db")
-            )
-            response = test_client_no_raise.delete("/api/budget/projects/Wedding")
-        assert response.status_code == 500
-        assert response.json() == self.OPAQUE
-
-    def test_update_project_error_returns_opaque_500(self, test_client_no_raise):
-        """PUT /api/budget/projects/{name} maps a RuntimeError to an opaque 500."""
-        with patch("backend.routes.budget.ProjectBudgetService") as mock_cls:
-            mock_cls.return_value = self._mock_project_service(
-                update_project=RuntimeError("secret /path/to/data.db")
-            )
-            response = test_client_no_raise.put(
-                "/api/budget/projects/Wedding", json={"total_budget": 60000.0}
+            response = test_client_no_raise.request(
+                http_method, "/api/budget/projects/Wedding", json=body
             )
         assert response.status_code == 500
-        assert response.json() == self.OPAQUE
+        assert response.json() == {"detail": "Internal server error"}

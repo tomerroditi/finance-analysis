@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from backend.constants.providers import Services
 from backend.errors import EntityAlreadyExistsException, ValidationException
+from backend.models.investment import SYNC_DECLINED
 from backend.repositories.insurance_account_repository import InsuranceAccountRepository
 from backend.repositories.investment_snapshots_repository import (
     InvestmentSnapshotsRepository,
@@ -229,6 +230,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         """
         Create a new investment record.
 
+        Its manual transactions may predate it — the tag comes first, the
+        investment later — so the prior wealth they imply is stored here
+        rather than waiting for the next edit of one of them.
+
         Parameters
         ----------
         **kwargs
@@ -247,7 +252,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             raise EntityAlreadyExistsException(
                 f"An investment tagged '{tag}' in category '{category}' already exists"
             )
-        self.investments_repo.create_investment(**kwargs)
+        investment_id = self.investments_repo.create_investment(**kwargs)
+        self.recalculate_prior_wealth(investment_id)
+        if kwargs.get("interest_rate_type") == "prime_linked":
+            self.calculate_fixed_rate_snapshots(investment_id)
 
     def update_investment(self, investment_id: int, **updates: Any) -> None:
         """
@@ -257,6 +265,10 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         a ``name`` change is also persisted to ``insurance_accounts.custom_name``
         so the rename survives subsequent scrapes and stays consistent with the
         Insurances page.
+
+        A prime-linked investment's calculated balances follow its rate terms:
+        they are worked out again when the terms change, and dropped when it
+        stops following prime.
 
         Parameters
         ----------
@@ -283,7 +295,19 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
                     "its type is owned by the scraped policy."
                 )
 
+        before = self.investments_repo.get_by_id(investment_id).iloc[0]
         self.investments_repo.update_investment(investment_id, **updates)
+
+        if (
+            updates.keys() & {"interest_rate_type", "rate_spread"}
+            and "prime_linked"
+            in (before["interest_rate_type"], updates.get("interest_rate_type"))
+            and not before["is_closed"]
+        ):
+            self.snapshots_repo.replace_snapshots_from_source(
+                investment_id, "calculated", {}
+            )
+            self.calculate_fixed_rate_snapshots(investment_id)
 
         if "name" in updates:
             row = self.investments_repo.get_by_id(investment_id)
@@ -325,7 +349,8 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         Reopen a previously closed investment.
 
         Its balance resolves from its snapshots and transactions again, since
-        the closing zero only exists while it is closed.
+        the closing zero only exists while it is closed. A sync will not close
+        it again until its policy holds money (see ``InsuranceSyncMixin``).
 
         Parameters
         ----------
@@ -337,7 +362,7 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         EntityNotFoundException
             If no investment with ``investment_id`` exists.
         """
-        self.investments_repo.reopen_investment(investment_id)
+        self.investments_repo.reopen_investment(investment_id, SYNC_DECLINED)
 
     def delete_investment(self, investment_id: int) -> None:
         """
@@ -405,23 +430,16 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             return
         self.recalculate_prior_wealth(int(inv_df.iloc[0]["id"]))
 
-    def get_total_prior_wealth(self, include_closed: bool = True) -> float:
+    def get_total_prior_wealth(self) -> float:
         """
-        Sum prior_wealth_amount across investments.
-
-        Parameters
-        ----------
-        include_closed : bool, optional
-            When ``True`` (default), includes closed investments.
-            Use ``False`` for overview identity calculations where closed
-            investment capital is already reflected in bank balances.
+        Sum prior_wealth_amount across investments, closed ones included.
 
         Returns
         -------
         float
-            Total prior wealth across selected investments.
+            Total prior wealth across all investments.
         """
-        df = self.investments_repo.get_all_investments(include_closed=include_closed)
+        df = self.investments_repo.get_all_investments(include_closed=True)
         if df.empty:
             return 0.0
         return float(df["prior_wealth_amount"].sum())

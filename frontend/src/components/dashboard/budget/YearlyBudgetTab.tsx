@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { budgetApi, type YearlyAnalysis } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { YearlyRuleModal } from "../../modals/YearlyRuleModal";
 import { useConfirm, useNotify } from "../../../context/DialogContext";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
@@ -36,7 +37,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
     YearlyAnalysis["rules"][number]["rule"] | null
   >(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });
@@ -154,7 +155,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
         <p
-          className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center"
+          className="text-sm font-semibold w-32 sm:w-36 text-center"
           dir="ltr"
         >
           {year}
@@ -179,6 +180,15 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
     );
   }
 
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
   // Editing is reached from a row, so the modal only ever opens where rows
   // exist — but it is rendered beside both returns so a delete that empties
   // the year cannot unmount it mid-flight.
@@ -199,7 +209,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
           <p className="text-sm text-[var(--text-muted)] mb-3">{t("budget.yearly.empty")}</p>
           <Link
             to={budgetLink("yearly", { year })}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.yearly.addRule")}
@@ -227,7 +237,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
       <div className="text-end">
         <Link
           to={budgetLink("yearly", { year })}
-          className="text-sm font-medium text-[var(--primary)] hover:underline"
+          className="text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
         </Link>

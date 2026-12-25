@@ -81,7 +81,7 @@ test.describe("Dashboard bank-balance update chip", () => {
   test("per-account chips: stale is disabled; fresh opens the modal, saves, and keeps the card expanded", async ({
     page,
   }) => {
-    await page.getByText("Bank Balance", { exact: true }).click(); // expand KPI header
+    await page.getByText("Bank balance", { exact: true }).click(); // expand KPI header
     await expect(page.getByText("Fresh Checking")).toBeVisible();
     await expect(page.getByText("Stale Savings")).toBeVisible();
     const staleChip = page.getByRole("button", {
@@ -91,7 +91,7 @@ test.describe("Dashboard bank-balance update chip", () => {
     await expect(staleChip).toBeDisabled();
 
     await page
-      .getByRole("button", { name: /^Set Balance$/ })
+      .getByRole("button", { name: /^Set balance$/ })
       .first()
       .click();
 

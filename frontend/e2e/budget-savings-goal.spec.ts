@@ -161,7 +161,9 @@ test.describe("Paying for a budget out of a savings goal", () => {
       .getByTestId("goals-list")
       .getByText(goal.name, { exact: true })
       .locator("xpath=ancestor::div[contains(@class,'group')][1]");
-    await row.getByRole("button", { name: /^Edit$/i }).click();
+    await row.getByRole("button", { name: goal.name, exact: true }).click();
+    await row.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: /^Edit$/i }).click();
 
     // The editor is taller than a laptop screen. Scrolling over it must move
     // the form, never the dashboard behind it.
@@ -197,7 +199,8 @@ test.describe("Paying for a budget out of a savings goal", () => {
     const linkEntry = page.getByRole("menuitem", { name: "Link to a savings goal" });
     const dialog = page.getByRole("dialog");
 
-    const expense = rows.filter({ has: page.locator("td.text-red-500") }).first();
+    const amount = page.getByTestId("tx-amount");
+    const expense = rows.filter({ has: amount.filter({ hasText: "-" }) }).first();
     await expense.getByRole("button", { name: "More actions" }).click();
     await linkEntry.click();
     await expect(dialog.getByRole("button", { name: "Paid from" }).first()).toBeVisible();
@@ -207,7 +210,7 @@ test.describe("Paying for a budget out of a savings goal", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("row-actions-menu")).toHaveCount(0);
 
-    const income = rows.filter({ has: page.locator("td.text-emerald-500") }).first();
+    const income = rows.filter({ has: amount.filter({ hasNotText: "-" }) }).first();
     await income.getByRole("button", { name: "More actions" }).click();
     await linkEntry.click();
     await expect(dialog.getByRole("button", { name: "Saved into" }).first()).toBeVisible();
@@ -228,12 +231,12 @@ test.describe("Paying for a budget out of a savings goal", () => {
     );
     await page.goto("/");
 
-    const edit = page
-      .getByTestId("goals-list")
-      .getByRole("button", { name: /^Edit$/i })
-      .first();
-    await edit.scrollIntoViewIfNeeded();
-    await edit.click();
+    // A tap opens the goal's row; Edit is in the menu it reveals.
+    const row = page.getByTestId("goals-list").locator("> div.group").first();
+    await row.scrollIntoViewIfNeeded();
+    await row.getByRole("button").first().tap();
+    await row.getByRole("button", { name: "More actions" }).tap();
+    await page.getByRole("menuitem", { name: /^Edit$/i }).tap();
     const dialog = page.getByRole("dialog");
     const body = dialog.locator(":scope > div").last();
     await expect(body).toBeVisible();
@@ -274,10 +277,25 @@ test.describe("Paying for a budget out of a savings goal", () => {
     await save.getByRole("button").first().click();
     await page.getByRole("option", { name: tagged![0], exact: true }).click();
     await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    // Every frame counts: it used to be drawn once below the page, unplaced.
+    await page.evaluate(() => {
+      const bottoms: number[] = [];
+      Object.assign(window, { panelBottoms: bottoms });
+      const record = () => {
+        const drawn = document.querySelector('[data-testid="multiselect-panel"]');
+        if (drawn) bottoms.push(drawn.getBoundingClientRect().bottom);
+        if (bottoms.length < 5) requestAnimationFrame(record);
+      };
+      requestAnimationFrame(record);
+    });
     await save.getByRole("button").nth(1).click();
 
     const panel = page.getByTestId("multiselect-panel");
     await expect(panel).toBeVisible();
+    const panelBottoms = () =>
+      page.evaluate(() => (window as unknown as { panelBottoms: number[] }).panelBottoms);
+    await expect.poll(async () => (await panelBottoms()).length).toBe(5);
+    expect(Math.max(...(await panelBottoms()))).toBeLessThanOrEqual(700);
     const panelBox = (await panel.boundingBox())!;
     expect(panelBox.y).toBeGreaterThanOrEqual(0);
     expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(700);

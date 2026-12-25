@@ -17,9 +17,12 @@ import { ChartTooltip } from "../charts/ChartTooltip";
 import { ChartLegend } from "../charts/ChartLegend";
 import { DonutChart } from "../charts/DonutChart";
 import { formatDate, formatShortDate } from "../../utils/dateFormatting";
-import { formatCurrency } from "../../utils/numberFormatting";
+import { formatCurrency, formatPercentChange } from "../../utils/numberFormatting";
+import { rowsByDate, type BalancePoint } from "../../utils/seriesRows";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { LoadError } from "../common/LoadError";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { StatCard } from "./StatCard";
 
 interface AllocationItem {
   id: number;
@@ -28,11 +31,6 @@ interface AllocationItem {
   percentage: number;
   profit_loss?: number;
   roi?: number;
-}
-
-interface BalancePoint {
-  date: string;
-  balance: number;
 }
 
 interface BalanceSeries {
@@ -49,36 +47,6 @@ interface PortfolioAnalysis {
   allocation: AllocationItem[];
 }
 
-function StatCard({
-  title,
-  value,
-  icon: Icon,
-  color,
-}: {
-  title: string;
-  value: string | number;
-  icon: React.ComponentType<{ size: number }>;
-  color: string;
-}) {
-  return (
-    <div className="bg-[var(--surface)] rounded-xl p-3 md:p-5 border border-[var(--surface-light)] flex items-center justify-between gap-3 shadow-sm">
-      <div className="min-w-0 flex-1">
-        <p className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold">
-          {title}
-        </p>
-        <p className="text-xl font-black mt-1 text-white break-words" dir="ltr">{value}</p>
-      </div>
-      <div className={`p-3 rounded-xl shrink-0 ${color}`}>
-        <Icon size={20} />
-      </div>
-    </div>
-  );
-}
-
-const formatPercent = (val: number) =>
-  `${val >= 0 ? "+" : "-"}${Math.abs(val).toFixed(2)}%`;
-
-
 interface PortfolioOverviewProps {
   portfolioAnalysis: PortfolioAnalysis;
 }
@@ -88,7 +56,12 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
   const qk = useQueryKeys();
   const [chartIncludeClosed, setChartIncludeClosed] = useState(true);
 
-  const { data: balanceHistory, isPending: isHistoryLoading } = useQuery({
+  const {
+    data: balanceHistory,
+    isPending: isHistoryLoading,
+    isLoadingError: historyFailed,
+    refetch: refetchHistory,
+  } = useQuery({
     queryKey: qk.investments.balanceHistory(chartIncludeClosed),
     queryFn: () =>
       investmentsApi.getPortfolioBalanceHistory(chartIncludeClosed).then((res) => res.data),
@@ -113,28 +86,14 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
     );
   }, [series]);
 
-  // Unified rows keyed by date: one key per investment series + "__total",
-  // so every line renders on a single shared x-axis.
-  const balanceRows = useMemo(() => {
-    const byDate = new Map<string, Record<string, number | string>>();
-    const ensure = (date: string) => {
-      let row = byDate.get(date);
-      if (!row) {
-        row = { date };
-        byDate.set(date, row);
-      }
-      return row;
-    };
-    for (const s of series) {
-      for (const p of s.data) ensure(p.date)[String(s.id)] = p.balance;
-    }
-    for (const p of (balanceHistory?.total ?? []) as BalancePoint[]) {
-      ensure(p.date).__total = p.balance;
-    }
-    return [...byDate.values()].sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)),
-    );
-  }, [series, balanceHistory]);
+  const balanceRows = useMemo(
+    () =>
+      rowsByDate([
+        ...series.map((s) => ({ key: String(s.id), points: s.data })),
+        { key: "__total", points: (balanceHistory?.total ?? []) as BalancePoint[] },
+      ]),
+    [series, balanceHistory],
+  );
 
   return (
     <div className="space-y-1.5">
@@ -157,7 +116,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         />
         <StatCard
           title={t("investments.portfolioRoi")}
-          value={formatPercent(portfolioAnalysis.portfolio_roi)}
+          value={formatPercentChange(portfolioAnalysis.portfolio_roi, 2)}
           icon={Percent}
           color={
             portfolioAnalysis.portfolio_roi >= 0
@@ -171,7 +130,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         {/* Balance Over Time Chart */}
         <div className="lg:col-span-2 bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4">
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[var(--text-muted)]">
+            <h3 className="type-card-title">
               {t("investments.balanceOverTime")}
             </h3>
             <button
@@ -184,6 +143,8 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
           <div className="h-[300px]">
             {isHistoryLoading ? (
               <LoadingSpinner className="h-full" />
+            ) : historyFailed ? (
+              <LoadError onRetry={refetchHistory} className="h-full" />
             ) : series.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={balanceRows} margin={{ top: 8, bottom: 4, left: 0, right: 8 }}>
@@ -196,7 +157,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
                   <Tooltip
                     content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
                   />
-                  <Legend content={<ChartLegend fontSize={10} />} />
+                  <Legend content={<ChartLegend />} />
                   {series.map((s, i) => (
                     <Line
                       key={s.id}
@@ -212,7 +173,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
                   ))}
                   <Line
                     dataKey="__total"
-                    name="Total"
+                    name={t("common.total")}
                     type="monotone"
                     stroke="var(--text)"
                     strokeWidth={3}
@@ -233,17 +194,21 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         {/* Allocation Pie Chart */}
         {portfolioAnalysis.allocation.filter((d) => d.balance > 0).length > 0 && (
           <div className="bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[var(--text-muted)] mb-4">
+            <h3 className="type-card-title mb-4">
               {t("investments.portfolioAllocation")}
             </h3>
             <div className="h-[300px]">
               <DonutChart
                 data={portfolioAnalysis.allocation
                   .filter((d) => d.balance > 0)
-                  .map((d) => ({ name: d.name, value: d.balance }))}
+                  .map((d) => ({
+                    name: String(d.id),
+                    label: seriesLabels.get(d.id) ?? d.name,
+                    value: d.balance,
+                  }))}
                 sorted
                 showLegend
-                labelMode="percent"
+                showPercent
                 centerLabel={
                   <span className="text-base font-semibold text-[var(--text)]">
                     {formatCurrency(portfolioAnalysis.total_value)}

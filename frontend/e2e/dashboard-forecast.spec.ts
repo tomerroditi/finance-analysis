@@ -62,7 +62,7 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await page.waitForLoadState("domcontentloaded");
 
     // The "This Month" cash-flow forecast hero.
-    await expect(page.getByText("This Month").first()).toBeVisible({
+    await expect(page.getByText("This month").first()).toBeVisible({
       timeout: 45_000,
     });
     await expect(page.getByText(/Safe to spend/i).first()).toBeVisible();
@@ -107,8 +107,8 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
       timeout: 45_000,
     });
 
-    // The savings goals panel and spending calendar.
-    await expect(page.getByText(/Savings Goals/i).first()).toBeVisible({
+    // The net worth growth & goals panel and spending calendar.
+    await expect(page.getByText(/Cash goals/i).first()).toBeVisible({
       timeout: 45_000,
     });
     await page.locator('[data-card-id="heatmap"]').scrollIntoViewIfNeeded();
@@ -142,7 +142,7 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     await page.goto("/");
     await page.waitForLoadState("domcontentloaded");
 
-    await expect(page.getByText("This Month").first()).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText("This month").first()).toBeVisible({ timeout: 45_000 });
     await page.locator('[data-card-id="recurring"]').scrollIntoViewIfNeeded();
     await expect(
       page.getByText(/Subscriptions & Recurring/i).first(),

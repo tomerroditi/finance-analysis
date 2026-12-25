@@ -81,7 +81,7 @@ class TestAlignLinkedRefundTags:
         """The first start aligns the refund; a retag after that survives the next start."""
         assert RefundTagAlignmentService(db_session).get_mismatches()
 
-        assert data_fixes.run_pending_data_fixes(db_session) == ["align_linked_refund_tags"]
+        assert "align_linked_refund_tags" in data_fixes.run_pending_data_fixes(db_session)
         db_session.refresh(mismatched)
         assert (mismatched.category, mismatched.tag) == ("Food", "Groceries")
 

@@ -56,4 +56,10 @@ describe("service worker /api runtime cache", () => {
     // Demo responses must never land in a cache keyed only by URL.
     expect(CONFIG).toContain("X-FAD-Demo");
   });
+
+  it("lets a share link's token reach the server instead of the cached shell", () => {
+    const denylist = CONFIG.match(/navigateFallbackDenylist:\s*\[([\s\S]*?)\n\s*\],/);
+
+    expect(denylist?.[1]).toContain("[?&]apiToken=");
+  });
 });

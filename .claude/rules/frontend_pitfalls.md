@@ -237,7 +237,7 @@ Use the same `queryKey` array for the same data everywhere. The shared hooks enf
 ### Writes refresh through their plan, not `onSuccess`
 A `useMutation` does not invalidate on its own: the app-wide mutation cache
 sweeps after every write along the `RefreshPlan` its `onMutate` returns
-(CLAUDE.md → PWA / Offline Cache). Feedback on click, spinners for writes
+(`frontend_writes.md`). Feedback on click, spinners for writes
 that wait, and failure toasts: `frontend_writes.md`.
 
 ### But don't fan out — narrow keys + setQueryData patches
@@ -493,6 +493,18 @@ Two things stay exempt, and the scan knows both:
 what happens once the inner scroller is exhausted, not whether the gesture was
 taken in the first place.
 
+A capped list that fills a phone's screen leaves nowhere to scroll the page
+from. Put `<PageScrollEdges />` (`components/common/PageScrollEdges.tsx`)
+beside the scroll region, inside a `relative isolate` wrapper: on touch phones
+the outer 60px of each side of the screen scrolls the page, the middle scrolls
+the list, and taps pass through to the row. The transactions feed uses it.
+The strips must stay *outside* the scroller — inside it they would scroll it.
+
+A long list also gets `<ScrollToTopButton />` (`components/common/ScrollToTopButton.tsx`)
+as the **last child inside** what scrolls: the feed passes its `scrollerRef`,
+the Transactions page leaves it out and scrolls the page. It is sticky, so at
+the end it settles under the last row instead of covering it.
+
 Enforced by `frontend/src/cappedScrollRegions.test.ts` (a source scan, runs in
 `npm test`), with the behavioural half in `e2e/savings-goals.spec.ts`.
 
@@ -616,6 +628,34 @@ const { data: projects = [], isPending } = useQuery({ ... });
 Behavioural guard: `e2e/loading-states.spec.ts` holds the API response with
 `page.route` and asserts the spinner is up and the empty message is not. A new
 view whose empty state could flash should add a case there.
+
+### Failed is not empty either
+
+A query that failed has no data as well, and it is no longer `isPending`. The
+same branch then tells the user there is nothing there, a total reads as zero,
+or a card spins forever. The goals, refunds, net worth, wealth and retirement
+cards, the investment, liability and insurance lists and both analysis dialogs
+all did one of the three.
+
+```tsx
+const { data, isPending, isLoadingError, refetch } = useQuery({ ... });
+{isPending ? (
+  <LoadingSpinner />
+) : isLoadingError ? (
+  <LoadError onRetry={refetch} />
+) : …}
+```
+
+- **`<LoadError>`** (`components/common/LoadError.tsx`; `size="inline"` for a
+  row or a card section) says the data could not be loaded and asks again.
+- **`isLoadingError`, not `isError`.** `isError` is also true when a
+  background refetch failed over data that is still on screen; replacing that
+  with an error hides good data.
+- **A figure whose source failed is "—"**, never a zero worked out from the
+  parts that did load.
+
+Guards: `components/dashboard/failedReads.test.tsx`, the page tests, and the
+failed-read case in `e2e/loading-states.spec.ts`.
 
 ## Transaction List Consumers
 

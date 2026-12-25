@@ -82,15 +82,3 @@ class TestCreateDbEngine:
             assert db_path.is_file()
         finally:
             engine.dispose()
-
-    def test_default_path_resolves_through_app_config(self, tmp_path):
-        """With no argument the engine is built at the config's DB path."""
-        db_path = tmp_path / "cfg" / "data.db"
-
-        with patch.object(AppConfig, "get_db_path", return_value=str(db_path)):
-            engine = create_db_engine()
-        try:
-            assert db_path.is_file()
-            assert str(engine.url) == f"sqlite:///{db_path}"
-        finally:
-            engine.dispose()

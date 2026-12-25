@@ -30,6 +30,9 @@ export const CHART_COLORS = [
 /** Surface colour used to separate donut/pie segments (follows the theme's --surface). */
 export const CHART_SURFACE_COLOR = "var(--surface)";
 
+/** Size of every piece of text drawn in a chart — the type scale's `text-2xs`. */
+export const CHART_FONT_SIZE = 11;
+
 /** Muted tick-label colour (slate-500). */
 export const CHART_TICK_COLOR = "#64748b";
 
@@ -46,7 +49,7 @@ export const BAR_RADIUS: [number, number, number, number] = [6, 6, 0, 0];
 export const AXIS_DEFAULTS = {
   axisLine: false,
   tickLine: false,
-  tick: { fill: CHART_TICK_COLOR, fontSize: 11 },
+  tick: { fill: CHART_TICK_COLOR, fontSize: CHART_FONT_SIZE },
   // Breathing room between the plot area and tick labels, and auto-thinning
   // of dense tick sets (long date axes) — matches the Plotly-era spacing.
   tickMargin: 6,
@@ -68,14 +71,13 @@ export function hexToRgba(hex: string, alpha: number): string {
  */
 export function formatAxisNumber(value: number): string {
   const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
-  if (abs >= 1_000_000) {
-    return `${sign}${trimZero((abs / 1_000_000).toFixed(1))}M`;
-  }
-  if (abs >= 1_000) {
-    return `${sign}${trimZero((abs / 1_000).toFixed(1))}K`;
-  }
-  return `${sign}${Math.round(abs)}`;
+  // The unit is picked after rounding, so 999,960 is "1M" and not "1000K".
+  const whole = Math.round(abs);
+  const sign = value < 0 && whole > 0 ? "-" : "";
+  if (whole < 1_000) return `${sign}${whole}`;
+  const thousands = (abs / 1_000).toFixed(1);
+  if (Number(thousands) < 1_000) return `${sign}${trimZero(thousands)}K`;
+  return `${sign}${trimZero((abs / 1_000_000).toFixed(1))}M`;
 }
 
 function trimZero(s: string): string {

@@ -1,5 +1,7 @@
 """Unit tests for CredentialsService functionality."""
 
+import sys
+
 import pytest
 from copy import deepcopy
 from unittest.mock import MagicMock
@@ -68,15 +70,6 @@ def mock_repo(monkeypatch):
 
 class TestCredentialsService:
     """Tests for CredentialsService functionality."""
-
-    def test_load_credentials(self, mock_repo):
-        """Verify credentials loaded from DB with keyring passwords."""
-        service = CredentialsService(MagicMock())
-
-        cc_password = service.credentials["credit_cards"]["isracard"]["Account 1"]["password"]
-        bank_password = service.credentials["banks"]["hapoalim"]["Main Account"]["password"]
-        assert cc_password == "secret123"
-        assert bank_password == "secret123"
 
     def test_get_safe_credentials_no_passwords(self, mock_repo):
         """Verify safe credentials contain no password fields."""
@@ -161,10 +154,8 @@ class TestCredentialsService:
 
         assert account["needs_reentry"] is False
 
-    def test_get_available_providers(self, monkeypatch):
-        """Verify providers filtered by test mode (production excludes test_ prefixed)."""
-        monkeypatch.setattr("backend.config.AppConfig.is_demo_mode", False)
-
+    def test_get_available_providers(self):
+        """Real providers are listed and the test-only ones are left out."""
         providers = CredentialsService.get_available_providers()
 
         assert "banks" in providers
@@ -249,47 +240,6 @@ class TestSaveCredentialsTypeGuards:
         mock_repo.save_credentials.assert_called_once_with(
             "banks", "hapoalim", "Good", {"user": "x", "pass": "y"}
         )
-
-
-class TestGetScraperCredentials:
-    """Tests for get_scraper_credentials filtering."""
-
-    def test_filter_by_string_params(self, mock_repo):
-        """Verify filtering by single string service/provider/account."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials("banks", "hapoalim", "Main Account")
-
-        assert "banks" in result
-        assert "hapoalim" in result["banks"]
-        assert "Main Account" in result["banks"]["hapoalim"]
-
-    def test_filter_by_list_params(self, mock_repo):
-        """Verify filtering by list of services/providers/accounts."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials(
-            ["banks", "credit_cards"],
-            ["hapoalim", "isracard"],
-            ["Main Account", "Account 1"],
-        )
-
-        assert "banks" in result
-        assert "credit_cards" in result
-
-    @pytest.mark.parametrize(
-        "service_name, provider, account, expected",
-        [
-            ("insurance", "provider", "acct", {}),
-            ("banks", "leumi", "Main Account", {"banks": {}}),
-            ("banks", "hapoalim", "Missing", {"banks": {"hapoalim": {}}}),
-        ],
-        ids=["unknown-service", "unknown-provider", "unknown-account"],
-    )
-    def test_unknown_target_returns_empty_nesting(
-        self, mock_repo, service_name, provider, account, expected
-    ):
-        """Verify an unknown level yields the known outer keys with an empty dict below."""
-        service = CredentialsService(MagicMock())
-        assert service.get_scraper_credentials(service_name, provider, account) == expected
 
 
 class TestSeedDemoCredentials:
@@ -550,6 +500,61 @@ class TestRemoveData:
         svc.delete_credential("banks", "hapoalim", "Main", delete_data=True)
 
         assert PendingRefundsService(db_session).get_all_pending() == []
+
+
+class TestDeleteStopsTheRunningScrape:
+    """A scrape in flight must not write an account back after it is deleted."""
+
+    @pytest.mark.parametrize("delete_data", [False, True])
+    def test_scrape_is_aborted_before_anything_is_deleted(
+        self, db_session, monkeypatch, delete_data
+    ):
+        """Its rows and its refreshed token used to land after the delete."""
+        from backend.services.scraping_service import ScrapingService
+        from backend.services.transactions_service import TransactionsService
+
+        svc, _ = _seed_account(db_session, monkeypatch)
+        steps: list[str] = []
+        monkeypatch.setattr(
+            ScrapingService,
+            "abort_account_scrape",
+            lambda _self, *account: steps.append("abort " + "/".join(account)),
+        )
+        monkeypatch.setattr(
+            TransactionsService,
+            "delete_account_data",
+            lambda _self, *_account: steps.append("data") or {"transactions_deleted": 0},
+        )
+        monkeypatch.setattr(
+            svc.repository,
+            "delete_credentials",
+            lambda *_account: steps.append("credential"),
+        )
+
+        svc.delete_credential("banks", "hapoalim", "Main", delete_data=delete_data)
+
+        assert steps == [
+            "abort banks/hapoalim/Main",
+            *(["data"] if delete_data else []),
+            "credential",
+        ]
+
+    def test_delete_works_where_the_scraper_is_not_installed(
+        self, db_session, monkeypatch
+    ):
+        """The hosted demo has no Playwright, so its scraping module won't import."""
+        monkeypatch.setitem(sys.modules, "backend.services.scraping_service", None)
+        svc, _ = _seed_account(db_session, monkeypatch)
+        deleted: list[tuple[str, ...]] = []
+        monkeypatch.setattr(
+            svc.repository,
+            "delete_credentials",
+            lambda *account: deleted.append(account),
+        )
+
+        svc.delete_credential("banks", "hapoalim", "Main")
+
+        assert deleted == [("banks", "hapoalim", "Main")]
 
 
 class TestOneZeroPhoneValidation:

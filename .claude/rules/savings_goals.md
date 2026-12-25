@@ -4,7 +4,8 @@ paths:
   - "backend/routes/savings_goals.py"
   - "backend/models/savings_goal.py"
   - "frontend/src/components/dashboard/GoalsSection.tsx"
-  - "frontend/src/components/dashboard/YearlySavingsSection.tsx"
+  - "frontend/src/components/dashboard/goals/*"
+  - "frontend/src/components/dashboard/NetWorthGrowthSection.tsx"
   - "frontend/src/components/budget/SavingsGoalsBudgetSection.tsx"
   - "frontend/src/components/budget/BudgetGoalLink.tsx"
   - "frontend/src/components/dashboard/GoalAutoLinkField.tsx"
@@ -19,7 +20,7 @@ How the `backend/services/savings_goals/` package works. `SavingsGoalService`
 transactions), `ledger` (each goal's balance and free cash, month by month),
 `goals` (CRUD, money in and out, fund, cover, links), `read_models` (the goal
 list, free cash, timeline and the budget month view) and `yearly` (this
-year's savings against its target, below); `common` holds the month helpers
+year's net worth growth against its target, below); `common` holds the month helpers
 and `ROUNDING_EPSILON`. Read this before touching the service, the
 `savings-goals` routes, `GoalsSection.tsx`, or the goals block on the monthly
 budget view.
@@ -84,12 +85,29 @@ paid out of a goal like bank rows. Only **incoming** money can be a
 contribution link (`link_transaction` 400s on an outgoing one): setting money
 aside is an entry, never a link on a transfer.
 
+**A link follows its transaction.** Once a linked transaction is split, the
+link reaches every part of it, except a part with a link of its own (split
+links are applied last). A transaction that is purged takes its links with it
+(`SavingsGoalRepository.delete_links_for_sources`): ids are reused, so a link
+left behind would attach itself to a stranger.
+
+**A refund linked to a purchase the goal paid for comes off that purchase**,
+in the purchase's month (`InputsMixin._refunds_no_goal_claims`) — a goal does
+not go on paying for something that was returned. The exception is a refund some goal already claims, by a link or
+a rule: it counts there as it arrives, and netting it as well would hand the
+money back twice.
+
 ## Free cash
 
 `liquid` at a month's end = bank + cash prior wealth + every bank and cash
 transaction up to then (`_opening_liquid` + `context["liquid"]`); free cash
 = liquid − Σ `available`. It can go **negative** — goals hold more than there
 is — and the card shows it red with the shortfall.
+
+"Every" includes the rows tagged `Prior Wealth`. They are not income, so no goal
+can claim them, but an account's stored prior wealth is derived net of all its
+transactions, those included: dropping them from `liquid` too loses that money
+altogether.
 
 Nothing covers a shortfall on its own. `cover_plan()` proposes taking it back
 from the goals **lowest in the list first**, each giving at most what it
@@ -126,19 +144,40 @@ never touches the past.
   entry and stops its rules after that month; **reopening** deletes the
   `close` entries, restoring exactly that money. Money cannot move into or
   out of a closed goal.
+- **Undoing an entry** is refused where it would leave a state no user action
+  can reach: on a closed goal (its `close` entry handed back exactly what the
+  entries added up to — reopen first), and on a goal without income of its own
+  when part of that deposit was already taken out again (undo the withdrawal
+  first). Otherwise the goal would hold less than nothing.
+- **Start months and entry dates are bounded** to `MIN_YEAR`–`MAX_YEAR`
+  (`backend/constants/dates.py`). The ledger replays every month from the
+  earliest one a goal names, so a mistyped year (1026) turned each read into
+  tens of seconds.
 - **Deleting** a goal drops its entries and links: what it held is free cash
   again.
 
 ## Where the numbers surface
 
-- **Dashboard** (`GoalsSection.tsx`) — "This year" savings on top
-  (`YearlySavingsSection`), then the goals in list order with their balance,
-  progress, add/take-out, a "Fund ₪X" chip when there is a suggestion, and
-  an expandable entry list with undo; then the free-cash row (red with a
-  "Cover it" button when negative, which confirms the plan first). The goal
-  editor is `GoalEditorModal.tsx`. The goal list **scrolls in place** past
-  ~26rem only once the cap hides about a row (`useScrollCap`;
-  `frontend_pitfalls.md` → "Capped Scroll Regions").
+- **Dashboard** (`GoalsSection.tsx`, its parts in `dashboard/goals/`) — net
+  worth growth on top (`NetWorthGrowthSection`), then "Cash goals": bank and
+  cash as one split bar, in goals beside free cash (`CashSplit`; red with a
+  "Cover it" button when short, which confirms the plan first), then the goals
+  in list order. **A closed row shows only progress** — name, bar, balance /
+  target, one status phrase — and its "Fund ₪X" button when there is a
+  suggestion. "Achieved" and "Closed" sit at the end of the balance's own
+  line, never on a line of their own. The bar of a goal that has paid for
+  something is two pieces, the spent one hatched over a tint of the goal's
+  color; they join as the cash and growth bars' pieces do (each
+  `rounded-full`, `gap-0.5`), never with a flat cut. Tapping it (`GoalRow`; one open at a time) reveals Add money,
+  Take out, the entries with undo, and a labelled "More actions" menu with
+  Edit, Move up / down, Close and Delete. A new occasional action goes in that
+  menu, not on the row. "Fund all" appears from two suggestions up; one has
+  its own button. Goals with nothing left to do (`isFinished`: closed, or
+  filled and spent) fold into one "N finished goals" line at the end — a
+  filled goal still holding its money stays in the list, since that money is
+  waiting to be spent. The goal editor is `GoalEditorModal.tsx`. The goal list
+  **scrolls in place** past ~26rem only once the cap hides about a row
+  (`useScrollCap`; `frontend_pitfalls.md` → "Capped Scroll Regions").
 - **Month by month** (`GoalsHistoryPanel.tsx`, rows from `goalHistoryRows.ts`) — from `GET
   /savings-goals/timeline?months=N` (`0` = all; `total_months` says whether
   "All" adds anything). Collapsed by default and fetched only when opened.
@@ -159,52 +198,65 @@ The ledger is computed per request (`_ledger_cache`, dropped by every write
 through `_invalidate`) and nothing derived is persisted, so there is no
 "ensure"/"rebuild" step and no read path ever writes.
 
-## This year's savings: measured, not earmarked
+## Net worth growth: this year against its target
 
-The top of the dashboard card (`YearlySavingsSection.tsx`) answers a
-different question from the goals: how much did each year *save*, against a
-target set for it? `yearly.py` (`YearlySavingsMixin`) computes it straight
-from the transaction context — never from what the goals hold — so putting
-money into a goal or taking it out never changes it; only what a goal claims
-as its own money does.
+The top of the dashboard card (`NetWorthGrowthSection.tsx`) answers: how much
+did net worth grow this year, against a target set for it, and how much of
+that is left once the goals are paid for? `GET /savings-goals/yearly`
+(`yearly.py`, `YearlyGrowthMixin`). It replaced a separate "savings" measure
+(income minus spending) that was a second figure for nearly the same thing and
+never matched the Net Worth card beside it.
 
-A month saved its income minus its spending, **on the Income & Expenses
-card's basis** (`_compute_context` in `inputs.py`): card purchases count in
-the month they were made and the bank-side `Credit Cards` bill counts nowhere;
-`Ignore` rows (money moved between the household's own accounts, including to
-an untracked one) are neither income nor spending; a refund matched to its
-purchase (`refund_links`) comes off the purchase's month. Without goal income
-the yearly figure and the card's yearly net are the same number — when they
-were not (bills dated by payment, transfers counted as spending) the two sat
-on one dashboard ₪66k apart for the same year.
+**Growth** is `AnalysisService.get_net_worth_growth_by_year`
+(`analysis/net_worth.py`), read off the Net Worth card's own monthly series so
+the two can never disagree: net worth at the year's end (now, for the running
+year) less the end of the year before; the first year starts from the prior
+wealth anchor. Debt is not subtracted, as on that card. It splits into
+`investment_growth` (change in investment value less the net money moved in)
+and `put_aside` (the rest). Moving money into an investment therefore changes
+neither the total nor `put_aside`.
 
-- `surplus` (which already took investing out) **plus `invested`** — the net
-  money moved into investments that no goal link claims. Investing is saving;
-  a withdrawal is neutral until it is spent, and a spent withdrawal is
-  spending, so a month or a whole year can be negative (red text, empty bar).
-  Gains and losses on investments never appear.
-- Loans as the rest of the app counts them: a receipt is income, a repayment
-  spending.
-- **A goal with income of its own** (a saved-into rule or any income link —
-  the same `claims.goals_owning_income` fact the ledger uses): its income is
-  the goal's money, not the year's savings, and the bills it pays with that income are not the year's
-  spending. Only the part of its bills beyond the income received so far
-  (cumulative, per goal) is spending, counted in the month it crosses.
-- **Any other goal:** its utilizations are spending in the month they
-  happen — the money was saved before and is being spent now.
+**What the goals hold of it** — `in_goals`, drawn as the blue end of the bar,
+with `left_after_goals = growth − in_goals` named under it:
+
+- Money in a goal is still in the bank, so it is part of growth, but it is
+  waiting to be spent.
+- **What a goal already spent is not subtracted again.** A bill its spending
+  rule or a link pays has left the bank, so growth is already lower by it;
+  only what the goal still holds counts.
+- **Money put in in earlier years is not this year's growth.** A goal counts
+  for `min(available, saved now − saved at the end of last December)`, so its
+  bills use the older money first.
+
+Putting money into a goal or taking it out moves `in_goals` and
+`left_after_goals`, never growth.
+
+Under the bar the section shows one thing per line: the target's status, then
+`left_after_goals` and `in_goals` as two columns, a label over its figure. The
+`put_aside` / `investment_growth` split is a second breakdown of the same
+number, so it waits behind the title's info button; don't put it back beside
+them.
+
+**Figures on the card are short** (`formatShortCurrency`: 46.5K, 1.25M) with
+the exact amount in `title`; an open goal row shows its own to the shekel. The
+year's growth headline, "Fund" buttons, entries and confirmations stay exact:
+they are the number the card is about, or money being moved.
 
 Targets are one per calendar year (`yearly_savings_targets`, `year` primary
 key; `PUT /savings-goals/yearly/{year}/target` with `null` clears it, a
 non-positive amount is a 400). `pace` exists only for the current year with a
 target: `expected_by_today = target × elapsed days / days in year`, `ahead_by`
 is negative when behind, and `needed_per_month` spreads what is left over the
-months left **including the current one**.
+months left **including the current one**. The card says one thing about it:
+"X to go" on pace (or in the last month), "Behind pace · needs X/mo", or
+"Target reached".
 
-The response carries every year from the first month on record to today (plus
-any year with a target), each with its months (the card names the last three years; it no longer
-draws this year's months as bars). Its query key
-(`qk.savingsGoals.yearly()`) sits under the savings-goals prefix, so every
-goal write refreshes it.
+The response carries every year from the first on record to today (plus any
+past year with a target); the card draws the last four as small bars. Its
+query key (`qk.savingsGoals.yearly()`) sits under the savings-goals prefix, so
+every goal write refreshes it — and because growth includes investment value,
+`investmentPlan` refreshes it too while still skipping the other goal reads
+(`GOALS_EXCEPT_GROWTH`).
 
 ## Gotchas
 
@@ -229,4 +281,7 @@ goal write refreshes it.
   (goal, month) allocation became a `migrated` entry dated the 1st, an
   opening balance an entry at the start month. It reads the persisted
   `savings_goal_allocations`, so a goal's history is exactly what the old
-  card last stored.
+  card last stored. The earlier "restate the ledger" migrations no longer
+  empty that table: nothing recomputes it any more, so an upgrade crossing
+  both in one start would lose the goals' money
+  (`test_savings_goals_skipped_versions.py`).

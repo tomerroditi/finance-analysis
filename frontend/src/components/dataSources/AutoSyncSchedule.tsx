@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock } from "lucide-react";
@@ -27,10 +27,10 @@ export function AutoSyncChip({ schedule, onEdit }: AutoSyncChipProps) {
       onClick={onEdit}
       data-testid="auto-sync-chip"
       title={t("dataSources.autoSync.edit")}
-      className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors ${
+      className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-2xs font-semibold transition-colors ${
         off
           ? "border-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--text)]"
-          : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20"
+          : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary-text)] hover:bg-[var(--primary)]/20"
       }`}
     >
       <CalendarClock size={12} />
@@ -51,6 +51,7 @@ interface SyncScheduleModalProps {
 /** Pick how often one account syncs by itself, and from what hour. */
 export function SyncScheduleModal({ schedule, onClose }: SyncScheduleModalProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const qk = useQueryKeys();
   const queryClient = useQueryClient();
   const [intervalDays, setIntervalDays] = useState<number | null>(null);
@@ -117,10 +118,11 @@ export function SyncScheduleModal({ schedule, onClose }: SyncScheduleModalProps)
             · {humanizeProvider(schedule.provider)}
           </p>
           <div>
-            <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 block">
+            <label id={`${fieldId}-frequency-label`} htmlFor={`${fieldId}-frequency`} className="type-label text-[var(--text-muted)] mb-1.5 block">
               {t("dataSources.autoSync.frequency")}
             </label>
             <SelectDropdown
+              id={`${fieldId}-frequency`}
               options={intervalOptions}
               value={String(currentInterval)}
               onChange={(v) => setIntervalDays(Number(v))}
@@ -128,10 +130,11 @@ export function SyncScheduleModal({ schedule, onClose }: SyncScheduleModalProps)
           </div>
           {currentInterval > 0 && (
             <div>
-              <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 block">
+              <label id={`${fieldId}-not-before-label`} htmlFor={`${fieldId}-not-before`} className="type-label text-[var(--text-muted)] mb-1.5 block">
                 {t("dataSources.autoSync.notBefore")}
               </label>
               <SelectDropdown
+                id={`${fieldId}-not-before`}
                 options={hourOptions}
                 value={String(currentHour)}
                 onChange={(v) => setHour(Number(v))}
@@ -155,7 +158,7 @@ export function SyncScheduleModal({ schedule, onClose }: SyncScheduleModalProps)
             <PendingButton
               pending={save.isPending}
               onClick={() => save.mutate()}
-              className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-sm font-semibold disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-[var(--primary-solid)] text-white text-sm font-semibold disabled:opacity-50"
             >
               {t("common.save")}
             </PendingButton>

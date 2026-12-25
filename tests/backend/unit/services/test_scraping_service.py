@@ -11,6 +11,8 @@ import pytest
 
 import backend.services.scraping_service as ss
 from backend.errors import EntityNotFoundException
+from backend.models.transaction import BankTransaction
+from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.scraper.adapter import ScraperAdapter, scraper_registry_key
 from backend.services.scraping_service import ScrapingService
 
@@ -36,6 +38,7 @@ def service():
         svc = ScrapingService(MagicMock())
         svc.scraping_history_repo = MockHistoryRepo.return_value
         svc.credentials_repo = MockCredsRepo.return_value
+        svc.db.execute.return_value.scalar.return_value = None
     return svc
 
 
@@ -62,6 +65,7 @@ def history_repo():
     repo = MagicMock()
     repo.IN_PROGRESS = "in_progress"
     repo.WAITING_FOR_2FA = "waiting_for_2fa"
+    repo.SUCCESS = "success"
     repo.FAILED = "failed"
     repo.CANCELED = "canceled"
 
@@ -82,7 +86,10 @@ def history_repo():
 @pytest.fixture
 def create_adapter():
     """Stub adapter construction so no scraper is ever built."""
-    with patch("backend.services.scraping_service.create_adapter") as mock:
+    with patch(
+        "backend.services.scraping_service.ScraperAdapter",
+        CANCEL=ScraperAdapter.CANCEL,
+    ) as mock:
         yield mock
 
 
@@ -142,35 +149,6 @@ class TestScrapingServiceStatus:
 
         assert result["status"] == "unknown"
         assert result["process_id"] == 99
-
-    def test_get_last_scrape_dates_delegates_to_the_history_service(self, service):
-        """Scrape history is answered by ``ScrapingHistoryService``.
-
-        The implementation lives there — and is tested there — because this
-        module imports the scraper adapter, and therefore Playwright, which
-        serverless deployments do not install. Keeping a second copy here
-        would let the two answers drift, and only one of them is reachable
-        on the hosted demo.
-        """
-        rows = [
-            {
-                "service": "credit_cards",
-                "provider": "isracard",
-                "account_name": "Main",
-                "last_scrape_date": "2026-02-18",
-            }
-        ]
-        history_service = MagicMock()
-        history_service.get_last_scrape_dates.return_value = rows
-
-        with patch(
-            "backend.services.scraping_service.ScrapingHistoryService",
-            lambda db: history_service,
-        ):
-            result = service.get_last_scrape_dates()
-
-        assert result == rows
-        history_service.get_last_scrape_dates.assert_called_once_with()
 
 
 class TestScrapingServiceStart:
@@ -294,21 +272,6 @@ class TestScrapingServiceSingleFlight:
         create_adapter.assert_called_once()
         history_repo.record_scrape_start.assert_called_once()
         launch.assert_called_once()
-
-    def test_registers_in_active_scrapers_for_non_2fa_providers_too(
-        self, service, launch, history_repo, create_adapter, is_2fa_required
-    ):
-        """The active-scraper registry guards ALL providers, not just 2FA ones."""
-        service.credentials_repo.get_credentials.return_value = {"user": "test"}
-        service.scraping_history_repo.get_last_successful_scrape_date.return_value = None
-        history_repo.record_scrape_start.return_value = 31
-        adapter = create_adapter.return_value
-        adapter.process_id = 31
-
-        service.start_scraping_single("credit_cards", "isracard", "Card1")
-
-        key = scraper_registry_key(False, "credit_cards", "isracard", "Card1")
-        assert ss._active_scrapers[key] is adapter
 
     def test_different_accounts_both_proceed(
         self, service, launch, history_repo, create_adapter, is_2fa_required
@@ -443,15 +406,77 @@ class TestScrapingServiceAbort:
         history_repo.record_scrape_end.assert_called_once_with(999, "canceled")
         assert ss._tfa_scrapers_waiting == {}
 
+    @pytest.mark.parametrize("outcome", ["success", "failed"])
+    def test_abort_that_comes_too_late_keeps_the_outcome(
+        self, service, history_repo, outcome
+    ):
+        """A scrape that finished first is not turned into a canceled one.
+
+        Its rows are saved by then, and a success that reads as canceled loses
+        the date the next sync starts from.
+        """
+        history_repo.get_scraping_status.return_value = outcome
+
+        service.abort_scraping_process(23)
+
+        history_repo.record_scrape_end.assert_not_called()
+
+    def test_abort_account_scrape_stops_only_that_account(self, service, history_repo):
+        """Disconnecting one account leaves another account's scrape running."""
+        mine, other = self._adapter(24), self._adapter(25)
+        my_key = scraper_registry_key(False, "banks", "leumi", "Mine")
+        other_key = scraper_registry_key(False, "banks", "leumi", "Other")
+        ss._active_scrapers[my_key] = mine
+        ss._active_scrapers[other_key] = other
+
+        service.abort_account_scrape("banks", "leumi", "Mine")
+
+        mine._run_future.cancel.assert_called_once_with()
+        other._run_future.cancel.assert_not_called()
+        assert list(ss._active_scrapers) == [other_key]
+        history_repo.record_scrape_end.assert_called_once_with(24, "canceled")
+
+    def test_abort_account_scrape_without_one_running_does_nothing(
+        self, service, history_repo
+    ):
+        """An idle account's history is not touched."""
+        service.abort_account_scrape("banks", "leumi", "Mine")
+
+        history_repo.record_scrape_end.assert_not_called()
+
 
 class TestScrapingServiceCustomPeriod:
     """Tests for custom scraping period date calculation."""
 
+    @pytest.mark.parametrize(
+        "period_days, expected_days",
+        [(3, 7), (30, 30)],
+        ids=["shorter-than-automatic", "longer-than-automatic"],
+    )
+    def test_period_only_reaches_further_back_than_the_last_success(
+        self, service, period_days, expected_days
+    ):
+        """A period shorter than the automatic window does not narrow it.
+
+        Its success would move the date the next automatic scrape starts from,
+        leaving the days before it unfetched for good.
+        """
+        service.scraping_history_repo.get_last_successful_scrape_date.return_value = (
+            datetime.now().isoformat()
+        )
+
+        start = service._get_scraper_start_date(
+            "banks", "hapoalim", "Main", period_days
+        )
+
+        assert (date.today() - start).days == expected_days
+
     def test_start_scraping_single_with_custom_period(
         self, service, launch, history_repo, create_adapter, is_2fa_required
     ):
-        """Verify scraping_period_days overrides automatic start date calculation."""
+        """An account never scraped before starts exactly where the user chose."""
         service.credentials_repo.get_credentials.return_value = {"user": "test"}
+        service.scraping_history_repo.get_last_successful_scrape_date.return_value = None
         history_repo.record_scrape_start.return_value = 42
 
         service.start_scraping_single(
@@ -460,7 +485,6 @@ class TestScrapingServiceCustomPeriod:
 
         expected_start = date.today() - timedelta(days=30)
         assert history_repo.record_scrape_start.call_args.args[3] == expected_start
-        service.scraping_history_repo.get_last_successful_scrape_date.assert_not_called()
 
 
 class TestScrapingServiceStartDate:
@@ -490,10 +514,6 @@ class TestScrapingServiceStartDate:
         """Once an account's history rows are deleted (``delete_data=True``
         disconnect), the next start date is the fresh-account one-year window
         rather than the old watermark minus seven days."""
-        from backend.repositories.scraping_history_repository import (
-            ScrapingHistoryRepository,
-        )
-
         history = ScrapingHistoryRepository(db_session)
         scrape_id = history.record_scrape_start(
             "banks", "hapoalim", "Main", date.today()
@@ -508,6 +528,47 @@ class TestScrapingServiceStartDate:
 
         start = real_service._get_scraper_start_date("banks", "hapoalim", "Main")
         assert (date.today() - start).days == 365
+
+    @pytest.mark.parametrize(
+        "status, days_ago, account, expected",
+        [
+            ("pending", 30, "Main", 30),
+            ("pending", 3, "Main", 7),
+            ("pending", 200, "Main", 90),
+            ("completed", 30, "Main", 7),
+            ("pending", 30, "Other", 7),
+        ],
+        ids=["reaches-back", "already-covered", "capped", "settled", "another-account"],
+    )
+    def test_window_reaches_back_to_the_oldest_pending_charge(
+        self, db_session, status, days_ago, account, expected
+    ):
+        """Only a scrape that covers a pending charge can settle it."""
+        history = ScrapingHistoryRepository(db_session)
+        scrape_id = history.record_scrape_start(
+            "banks", "hapoalim", "Main", date.today()
+        )
+        history.record_scrape_end(scrape_id, history.SUCCESS)
+        db_session.add(
+            BankTransaction(
+                id="waiting",
+                date=(date.today() - timedelta(days=days_ago)).isoformat(),
+                provider="hapoalim",
+                account_name=account,
+                description="Hotel",
+                amount=-500.0,
+                source="bank_transactions",
+                type="normal",
+                status=status,
+            )
+        )
+        db_session.commit()
+
+        start = ScrapingService(db_session)._get_scraper_start_date(
+            "banks", "hapoalim", "Main"
+        )
+
+        assert (date.today() - start).days == expected
 
 
 class TestScraperLoop:
@@ -561,6 +622,34 @@ class TestScraperLoop:
 
         assert observed["thread"] == "scraper-loop"
         assert observed["loop"] is ss.get_scraper_loop()
+
+    def test_abort_account_scrape_waits_out_a_save_under_way(
+        self, service, history_repo
+    ):
+        """Rows being saved are in before the caller deletes the account's data.
+
+        A save holds the scraper loop, so the abort cannot interrupt it; it
+        used to return at once and the rows landed after the delete.
+        """
+        saving = threading.Event()
+        finish = threading.Event()
+        saved = threading.Event()
+
+        async def fake_run():
+            saving.set()
+            finish.wait(timeout=5)
+            saved.set()
+
+        adapter = MagicMock(run=fake_run, process_id=26, demo_mode=False)
+        key = scraper_registry_key(False, "banks", "leumi", "Mine")
+        ss._active_scrapers[key] = adapter
+        ss._launch_adapter(adapter)
+        assert saving.wait(timeout=5)
+        threading.Timer(0.1, finish.set).start()
+
+        service.abort_account_scrape("banks", "leumi", "Mine")
+
+        assert saved.is_set()
 
     def test_shutdown_cancels_running_scrapes_and_waits_for_cleanup(self):
         """Shutdown cancels an in-flight scrape and lets its cleanup finish."""

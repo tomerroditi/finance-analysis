@@ -1,6 +1,6 @@
 interface SkeletonProps {
     className?: string;
-    variant?: "text" | "card" | "chart" | "circle";
+    variant?: "text" | "card" | "chart";
     lines?: number;
 }
 
@@ -32,18 +32,9 @@ export function Skeleton({
         );
     }
 
-    if (variant === "chart") {
-        return (
-            <div
-                className={`h-64 rounded-lg bg-[var(--surface-light)] animate-pulse ${className}`}
-            />
-        );
-    }
-
-    // circle
     return (
         <div
-            className={`rounded-full bg-[var(--surface-light)] animate-pulse ${className}`}
+            className={`h-64 rounded-lg bg-[var(--surface-light)] animate-pulse ${className}`}
         />
     );
 }

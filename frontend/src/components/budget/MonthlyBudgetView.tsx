@@ -1,12 +1,11 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import i18n from "../../i18n";
-import { budgetApi, pendingRefundsApi, budgetMonthOverridesApi, type PendingRefund, type RefundLink, type BudgetMonthOverride } from "../../services/api";
+import { budgetApi } from "../../services/api";
 import { Skeleton } from "../common/Skeleton";
+import { LoadError } from "../common/LoadError";
 import { EmptyState } from "../common/EmptyState";
-import { DemoModeConfirmPopover } from "../common/DemoModeConfirmPopover";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
 import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 import type { Transaction } from "../../types/transaction";
@@ -22,7 +21,8 @@ import { sortRules, useRuleSort } from "./ruleSort";
 import { RuleSortControl } from "./RuleSortControl";
 import { MonthTrendStrip, type MonthTrendPoint } from "./MonthTrendStrip";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
-import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
+import { monthMayStillChange, useBudgetFreshness } from "../../hooks/useBudgetFreshness";
+import { formatMonthYear } from "../../utils/dateFormatting";
 import { useIsAnyScraping } from "../../stores/scrapingStore";
 import {
   ProjectsThisMonthSummary,
@@ -83,22 +83,22 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     "budget.showTotal",
     false,
   );
-  const [includeSplitParents, setIncludeSplitParents] = useEntryState(
-    "budget.splitParents",
-    false,
-  );
   const [ruleSort, setRuleSort] = useRuleSort();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
 
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   const freshness = useBudgetFreshness();
   const isAnyScraping = useIsAnyScraping();
 
-  const { data: analysis, isLoading, isPlaceholderData } = useQuery({
-    queryKey: qk.budget.analysis(year, month, includeSplitParents),
-    queryFn: () =>
-      budgetApi.getAnalysis(year, month, includeSplitParents).then((res) => res.data),
+  const {
+    data: analysis,
+    isPending: isLoading,
+    isLoadingError,
+    isPlaceholderData,
+    refetch,
+  } = useQuery({
+    queryKey: qk.budget.analysis(year, month, false),
+    queryFn: () => budgetApi.getAnalysis(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
   });
 
@@ -111,10 +111,10 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const trendEndYear = Math.floor(trendEnd / 12);
   const trendEndMonth = (trendEnd % 12) + 1;
   const { data: trendPoints } = useQuery({
-    queryKey: qk.budget.trend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents),
+    queryKey: qk.budget.trend(trendEndYear, trendEndMonth, TREND_MONTHS, false),
     queryFn: () =>
       budgetApi
-        .getTrend(trendEndYear, trendEndMonth, TREND_MONTHS, includeSplitParents)
+        .getTrend(trendEndYear, trendEndMonth, TREND_MONTHS)
         .then((res) => res.data),
     placeholderData: keepPreviousData,
   });
@@ -126,10 +126,10 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   useEffect(() => {
     if (!viewedMonthReady) return;
     return prefetchNeighbourMonths(queryClient, year, month, (y, m) => ({
-      queryKey: qk.budget.analysis(y, m, includeSplitParents),
-      queryFn: () => budgetApi.getAnalysis(y, m, includeSplitParents).then((res) => res.data),
+      queryKey: qk.budget.analysis(y, m, false),
+      queryFn: () => budgetApi.getAnalysis(y, m).then((res) => res.data),
     }));
-  }, [viewedMonthReady, year, month, includeSplitParents, queryClient, qk]);
+  }, [viewedMonthReady, year, month, queryClient, qk]);
 
   // An auto-fill is a write: other cached months may predate it (a later
   // month filled before this one was). Mark them stale; only the ones on
@@ -168,56 +168,6 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     queryKey: qk.budget.projectsStatus(),
     queryFn: () => budgetApi.getProjectsStatus().then((res) => res.data),
   });
-
-  // Pending refunds and month overrides only decorate the transaction
-  // lists, which stay collapsed until a rule (or the month's list) is opened.
-  const anyListOpen = expandedRuleId !== null || showTotalTransactions;
-
-  // Pending refunds — for transaction badges/links across rule lists.
-  const { data: pendingRefunds } = useQuery({
-    queryKey: qk.pendingRefunds.all(),
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-    enabled: anyListOpen,
-  });
-
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      map.set(`${pr.source_table}_${pr.source_id}`, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  const refundLinksMap = useMemo(() => {
-    const map = new Map<string, RefundLink[]>();
-    pendingRefunds?.forEach((pr: PendingRefund) => {
-      pr.links?.forEach((link: RefundLink) => {
-        const key = `${link.refund_source}_${link.refund_transaction_id}`;
-        const existing = map.get(key);
-        if (existing) {
-          existing.push(link);
-        } else {
-          map.set(key, [link]);
-        }
-      });
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  // Budget month overrides — for the per-row "move to prev/next month" actions.
-  const { data: budgetMonthOverrides } = useQuery({
-    queryKey: qk.budget.monthOverrides(),
-    queryFn: () => budgetMonthOverridesApi.getAll().then((res) => res.data),
-    enabled: anyListOpen,
-  });
-
-  const budgetMonthOverridesMap = useMemo(() => {
-    const map = new Map<string, BudgetMonthOverride>();
-    budgetMonthOverrides?.forEach((o: BudgetMonthOverride) => {
-      map.set(`${o.source_table}_${o.source_id}`, o);
-    });
-    return map;
-  }, [budgetMonthOverrides]);
 
   // Rule writes refresh along a plan the mutation cache follows: this
   // month's analysis first, then only what a rule can reach. Row writes in
@@ -274,28 +224,11 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const toggleExpand = (id: string) =>
     setExpandedRuleId((prev) => (prev === id ? null : id));
 
-  const locale = i18n.language === "he" ? "he-IL" : "en-US";
-  const monthLabel = new Date(year, month - 1).toLocaleString(locale, {
-    month: "long",
-    year: "numeric",
-  });
+  const monthLabel = formatMonthYear(new Date(year, month - 1));
   const isCurrentMonth =
     year === today.getFullYear() && month === today.getMonth() + 1;
 
-  // Freshness applies to the current month and any earlier month whose data
-  // could still be missing transactions — i.e. months ending on/after the
-  // oldest sync. Fully-settled history (before the last sync) stays clean.
-  // Future months and never-synced accounts only flag the live month.
-  const viewedIndex = year * 12 + (month - 1);
-  const currentIndex = today.getFullYear() * 12 + today.getMonth();
-  const monthEnd = new Date(year, month, 0, 23, 59, 59, 999).getTime();
-  const monthCouldBeIncomplete =
-    viewedIndex <= currentIndex &&
-    (isCurrentMonth ||
-      (freshness.oldestSyncDate !== null &&
-        monthEnd >= new Date(freshness.oldestSyncDate).getTime()));
-  const showFreshness =
-    freshness.hasScrapableAccounts && monthCouldBeIncomplete;
+  const showFreshness = monthMayStillChange(freshness, year, month, today);
   const isBudgetStale =
     showFreshness &&
     !isAnyScraping &&
@@ -322,7 +255,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         <button
           onClick={openAddModal}
           aria-label={t("budget.addRule")}
-          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
         >
           <Plus size={18} className="shrink-0" />
           <span className="hidden sm:inline">{t("budget.addRule")}</span>
@@ -351,6 +284,14 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       </div>
     );
 
+  if (isLoadingError)
+    return (
+      <div className="space-y-1.5">
+        {commandBar}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+
   const { rules = [], project_spending } = analysis || {};
 
   // Summary calculations (exclude the Total Budget anchor row)
@@ -358,8 +299,9 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     (item: BudgetAnalysisItem) => !isTotalBudget(item.rule),
   );
   const daysInMonth = new Date(year, month, 0).getDate();
-  // Today counts: the last day of the month still has a day left in it.
-  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() + 1 : daysInMonth;
+  // The days after today, as the Overview and the forecast count them: their
+  // per-day figures divide by this number.
+  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() : daysInMonth;
   const isPastMonth = viewedIdx < todayIdx;
 
 
@@ -445,14 +387,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         <TransactionCollapsibleList
           transactions={item.data}
           isOpen={expandedRuleId === String(item.rule.id)}
-          pendingRefundsMap={pendingRefundsMap}
-          refundLinksMap={refundLinksMap}
-          budgetMonthOverridesMap={budgetMonthOverridesMap}
-          budgetViewYear={year}
-          budgetViewMonth={month}
-          showSplitParentsFilter
-          includeSplitParents={includeSplitParents}
-          onIncludeSplitParentsChange={setIncludeSplitParents}
+          monthMoves
         />
       </div>
     </BudgetLedgerRow>
@@ -474,7 +409,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           figureAside={
             isPastMonth ? undefined : (
               <span
-                className="text-[10px] sm:text-xs text-[var(--text-muted)] whitespace-nowrap"
+                className="text-xs text-[var(--text-muted)] whitespace-nowrap"
                 data-testid="days-left"
               >
                 {t("budget.daysLeft", { count: daysLeft })}
@@ -484,7 +419,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           footer={
             <button
               onClick={() => setShowTotalTransactions((v) => !v)}
-              className="text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+              className="text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
             >
               {showTotalTransactions
                 ? t("budget.hideTransactions")
@@ -519,14 +454,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
             <TransactionCollapsibleList
               transactions={monthTransactions<Transaction>(rules)}
               isOpen
-              pendingRefundsMap={pendingRefundsMap}
-              refundLinksMap={refundLinksMap}
-              budgetMonthOverridesMap={budgetMonthOverridesMap}
-              budgetViewYear={year}
-              budgetViewMonth={month}
-              showSplitParentsFilter
-              includeSplitParents={includeSplitParents}
-              onIncludeSplitParentsChange={setIncludeSplitParents}
+              monthMoves
             />
           )}
         </BudgetStatusBand>
@@ -537,12 +465,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           title={t("emptyStates.budget.title")}
           description={t("emptyStates.budget.description")}
           cta={{ label: t("budget.addRule"), onClick: () => setIsRuleModalOpen(true) }}
-          demoOffer={() => setShowDemoConfirm(true)}
-          footer={
-            showDemoConfirm ? (
-              <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-            ) : undefined
-          }
+          demoOffer
         />
       )}
 
@@ -565,7 +488,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           aria-label={t("budget.alsoThisMonth")}
           className="rounded-2xl bg-[var(--surface-light)]/25 p-1.5 md:p-2 space-y-1.5"
         >
-          <p className="px-1.5 pt-0.5 text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+          <p className="type-label px-1.5 pt-0.5 text-[var(--text-muted)]">
             {t("budget.alsoThisMonth")}
           </p>
           {/* Goals and projects share one row, half each. Both are month summaries

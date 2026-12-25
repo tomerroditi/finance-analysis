@@ -49,6 +49,9 @@ from backend.services.budget.ledger import is_all_tags
 KINDS = (PERIOD_MONTHLY, PERIOD_YEARLY, PERIOD_PROJECT)
 EDITABLE_FIELDS = {NAME, AMOUNT, CATEGORY, TAGS}
 
+#: Slack for comparing sums of amounts: 0.1 + 0.2 must fit under 0.3.
+_HALF_AGORA = 0.005
+
 
 def parse_tags(tags: str | list[str] | None) -> list[str]:
     """Normalise a tags value (``"a;b"`` or ``["a", "b"]``) into a list."""
@@ -234,7 +237,9 @@ def rule_error(
     if amount <= 0:
         return "Amount must be a positive number"
     if kind == PERIOD_YEARLY:
-        return _yearly_error(rules, others, name, category, tags, year, id_)
+        return _yearly_error(
+            rules, others, name, category, tags, year, id_, takes_category
+        )
     return _monthly_error(
         rules, others, name, category, tags, amount, year, month, id_, takes_category
     )
@@ -278,7 +283,7 @@ def _monthly_error(
     if category == TOTAL_BUDGET:
         if not totals.empty:
             return "This month already has a Total Budget rule"
-        if amount < other_rules_amount:
+        if amount < other_rules_amount - _HALF_AGORA:
             return "The total budget must be greater than the sum of all other rules"
         return None
 
@@ -297,7 +302,7 @@ def _monthly_error(
         )
     if totals.empty:
         return "Create a Total Budget rule for this month before adding category rules"
-    if other_rules_amount + amount > totals.iloc[0]:
+    if other_rules_amount + amount > totals.iloc[0] + _HALF_AGORA:
         return "The total budget is exceeded"
 
     # An all_tags rule cannot join existing specific-tag rules in the same
@@ -321,6 +326,7 @@ def _yearly_error(
     tags: list[str],
     year: int | None,
     id_: int | None,
+    takes_category: bool,
 ) -> str | None:
     """Return the first yearly-rule check ``rule_error`` documents that fails."""
     if year is None:
@@ -360,7 +366,7 @@ def _yearly_error(
             f"{year}. A tag can't be in two yearly rules for the same year."
         )
 
-    if category in project_categories(rules):
+    if takes_category and category in project_categories(rules):
         return (
             f"The '{category}' category belongs to a project budget. "
             f"A yearly rule can't target a project category."
@@ -407,12 +413,12 @@ def _project_error(
     if anchor:
         if not totals.empty:
             return "This project already has a total budget rule"
-        if amount < tag_rules_amount:
+        if amount < tag_rules_amount - _HALF_AGORA:
             return "The total budget must be greater than the sum of all other rules"
         return None
     if totals.empty:
         return "Create the project's total budget rule before adding tag rules"
-    if tag_rules_amount + amount > totals.iloc[0]:
+    if tag_rules_amount + amount > totals.iloc[0] + _HALF_AGORA:
         return "The total budget is exceeded"
     return None
 
@@ -686,14 +692,6 @@ class BudgetRuleStore:
         kept = [t for t in tags if t not in conflicts]
         skipped = [t for t in tags if t in conflicts]
         return kept, skipped
-
-    def is_category_project_owned(self, category: str) -> bool:
-        """Return whether any project rule uses ``category``."""
-        return category in project_categories(self.all())
-
-    def category_used_by_monthly_or_yearly(self, category: str) -> bool:
-        """Return whether any monthly or yearly rule uses ``category``."""
-        return category in budgeted_categories(self.all())
 
     def find_category_overlaps(self) -> list[dict[str, Any]]:
         """Find categories that are BOTH project-owned and budget-used.

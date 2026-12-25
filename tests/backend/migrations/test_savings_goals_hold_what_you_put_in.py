@@ -4,26 +4,20 @@ Every goal keeps what it held: each allocation row (a clawback included)
 becomes a ``migrated`` entry dated the first of its month, an opening balance
 becomes an entry at the goal's start, ``monthly_cap`` carries into
 ``monthly_amount``, and contribution links on money going out are dropped.
-
-``backend.database.get_database_url`` is monkeypatched so Alembic's online
-``env.py`` targets the throwaway file instead of the user's real data DB.
 """
-
-import os
 
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from backend.models.base import Base
 from backend.models.savings_goal import SavingsGoalEntry
-
-PROJECT_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
+from tests.backend.migrations.alembic_helpers import (
+    alembic_config,
+    query,
+    upgrade_from,
 )
-ALEMBIC_DIR = os.path.join(PROJECT_ROOT, "backend", "alembic")
 
 PREV_REVISION = "f54bd91edd97"
 REVISION = "31ce8f3f673d"
@@ -87,14 +81,6 @@ _ROWS = (
 )
 
 
-def _alembic_config(url: str) -> Config:
-    """Build an Alembic Config pointed at the project's migration env."""
-    cfg = Config()
-    cfg.set_main_option("script_location", ALEMBIC_DIR)
-    cfg.set_main_option("sqlalchemy.url", url)
-    return cfg
-
-
 def _build(url: str, *, entries_table: bool) -> None:
     """Create the pre-migration schema and rows.
 
@@ -113,23 +99,6 @@ def _build(url: str, *, entries_table: bool) -> None:
         engine.dispose()
 
 
-def _query(url: str, sql: str) -> list[tuple]:
-    """Run one read query against the throwaway database."""
-    engine = sa.create_engine(url)
-    try:
-        with engine.connect() as conn:
-            return [tuple(row) for row in conn.exec_driver_sql(sql).fetchall()]
-    finally:
-        engine.dispose()
-
-
-def _upgrade(url: str) -> None:
-    """Stamp the previous head and upgrade to this revision."""
-    cfg = _alembic_config(url)
-    command.stamp(cfg, PREV_REVISION)
-    command.upgrade(cfg, REVISION)
-
-
 _ENTRIES_SQL = (
     "SELECT goal_id, date, amount, source, note FROM savings_goal_entries "
     "ORDER BY goal_id, date, amount"
@@ -145,12 +114,10 @@ _EXPECTED_ENTRIES = [
 
 
 @pytest.fixture(params=[False, True], ids=["no-entries-table", "create-all-first"])
-def goals_db(request, tmp_path, monkeypatch):
+def goals_db(request, db_url):
     """The old ledger, with or without ``create_all`` having made the entries table."""
-    url = f"sqlite:///{tmp_path / 'goals.db'}"
-    _build(url, entries_table=request.param)
-    monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
-    return url
+    _build(db_url, entries_table=request.param)
+    return db_url
 
 
 class TestSavingsGoalsHoldWhatYouPutIn:
@@ -158,15 +125,15 @@ class TestSavingsGoalsHoldWhatYouPutIn:
 
     def test_allocations_and_opening_balances_become_entries(self, goals_db):
         """Same amounts, dated the first of their month; dust and orphans are skipped."""
-        _upgrade(goals_db)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
 
-        assert _query(goals_db, _ENTRIES_SQL) == _EXPECTED_ENTRIES
+        assert query(goals_db, _ENTRIES_SQL) == _EXPECTED_ENTRIES
 
     def test_entries_carry_timestamps(self, goals_db):
         """Every migrated row is stamped, so the ORM can read it back."""
-        _upgrade(goals_db)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
 
-        assert _query(
+        assert query(
             goals_db,
             "SELECT COUNT(*) FROM savings_goal_entries "
             "WHERE created_at IS NULL OR updated_at IS NULL",
@@ -174,24 +141,24 @@ class TestSavingsGoalsHoldWhatYouPutIn:
 
     def test_monthly_cap_becomes_monthly_amount(self, goals_db):
         """The cap carries over as the monthly amount; a missing cap stays missing."""
-        _upgrade(goals_db)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
 
-        assert _query(
+        assert query(
             goals_db, "SELECT id, name, monthly_amount FROM savings_goals ORDER BY id"
         ) == [(1, "Trip", 500.0), (2, "Car", None), (3, "Loose", None)]
 
     def test_old_columns_and_the_allocations_table_are_gone(self, goals_db):
         """``monthly_cap``, ``opening_balance`` and the ledger table are dropped."""
-        _upgrade(goals_db)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
 
         columns = {
-            row[1] for row in _query(goals_db, "PRAGMA table_info(savings_goals)")
+            row[1] for row in query(goals_db, "PRAGMA table_info(savings_goals)")
         }
         assert not columns & {"monthly_cap", "opening_balance"}
         assert {"monthly_amount", "contribution_category", "status"} <= columns
         tables = {
             row[0]
-            for row in _query(
+            for row in query(
                 goals_db, "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
@@ -199,9 +166,9 @@ class TestSavingsGoalsHoldWhatYouPutIn:
 
     def test_goal_rows_survive_the_table_rebuild(self, goals_db):
         """Rules, status and timestamps come through the column drop untouched."""
-        _upgrade(goals_db)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
 
-        assert _query(
+        assert query(
             goals_db,
             "SELECT id, contribution_category, utilization_category, status, "
             "created_at IS NOT NULL FROM savings_goals ORDER BY id",
@@ -213,9 +180,9 @@ class TestSavingsGoalsHoldWhatYouPutIn:
 
     def test_only_outgoing_contribution_links_are_removed(self, goals_db):
         """Income links and every spending link stay; a link is judged by its own table."""
-        _upgrade(goals_db)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
 
-        assert _query(goals_db, "SELECT id FROM savings_goal_links ORDER BY id") == [
+        assert query(goals_db, "SELECT id FROM savings_goal_links ORDER BY id") == [
             (2,),
             (3,),
             (4,),
@@ -225,11 +192,11 @@ class TestSavingsGoalsHoldWhatYouPutIn:
 
     def test_running_it_again_changes_nothing(self, goals_db):
         """A second pass over an upgraded database adds no entries and drops nothing."""
-        _upgrade(goals_db)
-        _upgrade(goals_db)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
+        upgrade_from(goals_db, PREV_REVISION, REVISION)
 
-        assert _query(goals_db, _ENTRIES_SQL) == _EXPECTED_ENTRIES
-        assert _query(
+        assert query(goals_db, _ENTRIES_SQL) == _EXPECTED_ENTRIES
+        assert query(
             goals_db, "SELECT monthly_amount FROM savings_goals WHERE id = 1"
         ) == [(500.0,)]
 
@@ -237,36 +204,30 @@ class TestSavingsGoalsHoldWhatYouPutIn:
 class TestFreshDatabases:
     """Databases that never had the old ledger."""
 
-    def test_a_database_without_the_tables_is_left_alone(self, tmp_path, monkeypatch):
+    def test_a_database_without_the_tables_is_left_alone(self, db_url):
         """A database that never had savings goals only gains the entries table."""
-        url = f"sqlite:///{tmp_path / 'empty.db'}"
-        sa.create_engine(url).dispose()
-        monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
-
-        _upgrade(url)
+        upgrade_from(db_url, PREV_REVISION, REVISION)
 
         tables = {
             row[0]
-            for row in _query(
-                url, "SELECT name FROM sqlite_master WHERE type = 'table'"
+            for row in query(
+                db_url, "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
         assert "savings_goal_entries" in tables
         assert "savings_goals" not in tables
 
-    def test_a_fresh_install_upgrades_to_head(self, tmp_path, monkeypatch):
+    def test_a_fresh_install_upgrades_to_head(self, db_url):
         """``create_all`` then ``upgrade head`` — what startup does — leaves the new schema."""
-        url = f"sqlite:///{tmp_path / 'fresh.db'}"
-        engine = sa.create_engine(url)
+        engine = sa.create_engine(db_url)
         Base.metadata.create_all(engine)
         engine.dispose()
-        monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
 
-        cfg = _alembic_config(url)
+        cfg = alembic_config(db_url)
         command.upgrade(cfg, "head")
 
-        columns = {row[1] for row in _query(url, "PRAGMA table_info(savings_goals)")}
+        columns = {row[1] for row in query(db_url, "PRAGMA table_info(savings_goals)")}
         assert "monthly_amount" in columns
         assert not columns & {"monthly_cap", "opening_balance"}
         head = ScriptDirectory.from_config(cfg).get_current_head()
-        assert _query(url, "SELECT version_num FROM alembic_version") == [(head,)]
+        assert query(db_url, "SELECT version_num FROM alembic_version") == [(head,)]

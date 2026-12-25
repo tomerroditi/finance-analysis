@@ -58,7 +58,7 @@ interface NoteLineProps {
  * A note as a row shows it at rest: the sticky-note mark and the text, on one
  * truncated line unless told otherwise. The full text is the tooltip.
  */
-export function NoteLine({ note, wrap = false, className = "text-[11px]" }: NoteLineProps) {
+export function NoteLine({ note, wrap = false, className = "text-2xs" }: NoteLineProps) {
   return (
     <span
       data-testid="tx-note"

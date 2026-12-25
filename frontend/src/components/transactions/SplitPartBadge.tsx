@@ -25,15 +25,17 @@ export function SplitPartBadge({
   const parentLabel = parentTagLabel(transaction) ?? t("transactions.splitPart.untagged");
   const parts = open ? splitSiblings(transactions, transaction) : [];
 
+  // The badge sits in a row that selects itself when clicked, and React passes
+  // the dialog's clicks up to that row as well.
   return (
-    <>
+    <span className="contents" onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
         data-testid="split-part-badge"
         onClick={() => setOpen(true)}
         title={t("transactions.splitPart.badgeTitle", { parent: parentLabel })}
         aria-label={t("transactions.splitPart.badgeTitle", { parent: parentLabel })}
-        className="shrink-0 inline-flex items-center justify-center rounded-full p-1 text-[var(--primary)] hover:bg-[var(--surface-light)] transition-colors"
+        className="shrink-0 inline-flex items-center justify-center rounded-full p-1 text-[var(--primary-text)] hover:bg-[var(--surface-light)] transition-colors"
       >
         <Split size={12} />
       </button>
@@ -41,7 +43,7 @@ export function SplitPartBadge({
         isOpen={open}
         onClose={() => setOpen(false)}
         title={t("transactions.splitPart.title")}
-        titleIcon={<Split className="w-5 h-5 text-[var(--primary)]" />}
+        titleIcon={<Split className="w-5 h-5 text-[var(--primary-text)]" />}
         maxWidth="md"
       >
         <div data-testid="split-part-details" className="space-y-4 text-sm">
@@ -84,6 +86,6 @@ export function SplitPartBadge({
           </div>
         </div>
       </Modal>
-    </>
+    </span>
   );
 }

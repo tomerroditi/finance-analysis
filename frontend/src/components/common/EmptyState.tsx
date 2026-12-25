@@ -1,7 +1,8 @@
-import { Fragment, type ComponentType, type ReactNode } from "react";
+import { Fragment, useState, type ComponentType, type ReactNode } from "react";
 import { type LucideProps } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useIsDemoMode } from "../../context/DemoModeContext";
+import { DemoModeConfirmPopover } from "./DemoModeConfirmPopover";
 import { ForwardArrow } from "./ForwardArrow";
 
 interface EmptyStateProps {
@@ -34,12 +35,11 @@ interface EmptyStateProps {
     onClick: () => void;
   };
   /**
-   * Offer "Try demo mode" as the secondary action. The empty state owns the
-   * label and hides the offer while this browser is already in Demo Mode —
-   * an empty demo page offering demo mode is a dead end. Ignored when
-   * `secondary` is given.
+   * Offer "Try demo mode" as the secondary action, confirmed under the
+   * buttons. Hidden while this browser is already in Demo Mode — an empty demo
+   * page offering demo mode is a dead end. Ignored when `secondary` is given.
    */
-  demoOffer?: () => void;
+  demoOffer?: boolean;
   /**
    * Optional fully-rendered footer slot for cases where the action isn't
    * a single button (e.g. inline confirmation dialogs).
@@ -71,10 +71,11 @@ export function EmptyState({
 }: EmptyStateProps) {
   const { t } = useTranslation();
   const isDemoMode = useIsDemoMode();
+  const [confirmingDemo, setConfirmingDemo] = useState(false);
   const secondary =
     secondaryProp ??
     (demoOffer && !isDemoMode
-      ? { label: t("emptyStates.tryDemoMode"), onClick: demoOffer }
+      ? { label: t("emptyStates.tryDemoMode"), onClick: () => setConfirmingDemo(true) }
       : undefined);
   const isPage = size === "page";
 
@@ -87,8 +88,8 @@ export function EmptyState({
     : "p-3 bg-[var(--surface-light)] rounded-xl w-fit mx-auto mb-4 text-[var(--text-muted)]";
 
   const titleClasses = isPage
-    ? "text-xl md:text-2xl font-bold mb-2"
-    : "text-lg font-bold mb-2";
+    ? "type-section-title mb-2"
+    : "type-card-title mb-2";
 
   return (
     <div role="status" className={`${containerClasses} ${className}`}>
@@ -116,7 +117,7 @@ export function EmptyState({
                 </p>
               </div>
               {i < steps.length - 1 && (
-                <ForwardArrow className="text-[var(--primary)] text-base shrink-0 mt-3" />
+                <ForwardArrow className="text-[var(--primary-text)] text-base shrink-0 mt-3" />
               )}
             </Fragment>
           ))}
@@ -128,7 +129,7 @@ export function EmptyState({
             <button
               type="button"
               onClick={cta.onClick}
-              className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white font-medium hover:bg-[var(--primary)]/90 transition-colors w-full sm:w-auto"
+              className="px-4 py-2 rounded-lg bg-[var(--primary-solid)] text-white font-medium hover:bg-[var(--primary-solid-hover)] transition-colors w-full sm:w-auto"
             >
               {cta.label}
             </button>
@@ -145,6 +146,11 @@ export function EmptyState({
         </div>
       )}
       {footer && <div className="mt-4">{footer}</div>}
+      {confirmingDemo && (
+        <div className="mt-4">
+          <DemoModeConfirmPopover onClose={() => setConfirmingDemo(false)} />
+        </div>
+      )}
     </div>
   );
 }

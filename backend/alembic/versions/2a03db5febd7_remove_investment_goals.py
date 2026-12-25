@@ -13,8 +13,9 @@ money was invested, not set aside, so none can become a cash goal: one fed by
 a gift would claim cash that sits in an investment. How much a year saved, the
 question they were standing in for, is measured on its own.
 
-Then the ``kind`` and ``funding_*`` columns are dropped, and the open goals'
-ledger is cleared to be recomputed on the next read, as in ``ee9bb63e5eaf``.
+Then the ``kind`` and ``funding_*`` columns are dropped. The cash goals' ledger
+is kept: ``31ce8f3f673d`` turns it into goal entries, and the engine that could
+recompute it is gone.
 """
 
 from collections.abc import Sequence
@@ -48,14 +49,6 @@ def upgrade() -> None:
                     sa.text(f"DELETE FROM {child} WHERE goal_id IN ({doomed})")
                 )
         conn.execute(sa.text("DELETE FROM savings_goals WHERE kind = 'investment'"))
-
-    if "savings_goal_allocations" in tables:
-        conn.execute(
-            sa.text(
-                "DELETE FROM savings_goal_allocations WHERE goal_id IN "
-                "(SELECT id FROM savings_goals WHERE status != 'closed')"
-            )
-        )
 
     present = [name for name in _COLUMNS if name in existing]
     if present:

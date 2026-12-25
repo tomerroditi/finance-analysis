@@ -132,7 +132,7 @@ test.describe("Transactions", () => {
     // The demo's fuel rule matches every "PAZ" description, so narrowing the
     // PAZ results to rows no rule matches leaves nothing; clearing the search
     // brings back the credit-card rows the rules don't cover.
-    const withoutRule = page.getByRole("checkbox", { name: "Without Rule" });
+    const withoutRule = page.getByRole("checkbox", { name: "Without rule" });
     await expect(withoutRule).toBeEnabled();
     await withoutRule.check();
     await expect(page.getByText(/^0 of \d+ transactions$/)).toBeVisible();
@@ -140,6 +140,81 @@ test.describe("Transactions", () => {
     await expect(rows.first()).toBeVisible();
     await expect(page.getByText(/^[1-9][\d,]* of \d+ transactions$/)).toBeVisible();
     await withoutRule.uncheck();
+  });
+
+  // Read-only like the journey above, which is at its size cap.
+  test("columns sort from the keyboard, and a selection is only what the list shows", async ({
+    page,
+  }) => {
+    await navigateTo(page, "/transactions");
+    const rows = page.locator('[data-testid^="transaction-row-"]');
+    await expect(rows.first()).toBeVisible({ timeout: 10_000 });
+
+    // --- A header is a button, and says which way its column is sorted ---
+    const amount = page.getByRole("columnheader", { name: "Amount" });
+    await expect(amount).toHaveAttribute("aria-sort", "none");
+    await amount.getByRole("button").focus();
+    await page.keyboard.press("Enter");
+    await expect(amount).toHaveAttribute("aria-sort", "ascending");
+    await page.keyboard.press("Enter");
+    await expect(amount).toHaveAttribute("aria-sort", "descending");
+
+    // --- Amounts end where their header's label ends, two decimals each ---
+    const edge = await page.evaluate(() => {
+      const right = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().right;
+      };
+      const header = document.querySelector('th[aria-sort="descending"] span')!;
+      const cells = [...document.querySelectorAll('[data-testid="tx-amount"]')].slice(0, 5);
+      return {
+        header: right(header),
+        cells: cells.map((cell) => right(cell)),
+        texts: cells.map((cell) => cell.firstChild!.textContent ?? ""),
+      };
+    });
+    for (const x of edge.cells) expect(Math.abs(x - edge.header)).toBeLessThan(2);
+    for (const text of edge.texts) expect(text).toMatch(/\.\d{2}\D*$/);
+
+    // --- The page buttons have names ---
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.getByText(/Page\s+2\s+of/)).toBeVisible();
+    await page.getByRole("button", { name: "First page" }).click();
+    await expect(page.getByText(/Page\s+1\s+of/)).toBeVisible();
+
+    // --- A ticked row the search hides leaves the bulk bar with nothing to
+    // act on, and is still ticked once it shows again ---
+    const bulkBar = page.locator("div.fixed", { hasText: "selected" });
+    const search = page.getByPlaceholder(/search descriptions/i);
+    await rows.first().getByRole("checkbox", { name: /^Select / }).check();
+    await expect(bulkBar).toBeVisible();
+    await search.fill("zzz-nothing");
+    await expect(page.getByText("No matching transactions.")).toBeVisible();
+    await expect(bulkBar).toHaveCount(0);
+    await page.getByRole("cell").getByRole("button", { name: "Clear all filters" }).click();
+    await expect(search).toHaveValue("");
+    await expect(bulkBar).toBeVisible();
+
+    // --- With one row ticked the header box takes the rest of the page, and
+    // the next press gives it back ---
+    const selectPage = page.getByRole("checkbox", { name: "Select all rows on this page" });
+    const boxes = rows.getByRole("checkbox", { name: /^Select / });
+    await expect(selectPage).not.toBeChecked();
+    await selectPage.check();
+    await expect(bulkBar).toContainText(`${await boxes.count()}selected`);
+    await selectPage.uncheck();
+    await expect(bulkBar).toHaveCount(0);
+    await rows.first().getByRole("checkbox", { name: /^Select / }).check();
+    await expect(bulkBar).toBeVisible();
+
+    // --- Another account type is another list: nothing stays selected ---
+    await page.getByRole("button", { name: "Bank", exact: true }).click();
+    await expect(rows.first()).toBeVisible();
+    await expect(bulkBar).toHaveCount(0);
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(rows.first()).toBeVisible();
+    await expect(bulkBar).toHaveCount(0);
   });
 
   test("per-row eraser clears category and tag from a transaction", async ({
@@ -150,6 +225,10 @@ test.describe("Transactions", () => {
     // Wait for the table to populate
     const rows = page.locator("table tbody tr");
     await expect(rows.first()).toBeVisible({ timeout: 10_000 });
+    // From the second page, where the refetch every write brings must leave
+    // the reader rather than turn back to the first.
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.getByText(/Page\s+2\s+of/)).toBeVisible();
 
     // A row with a tag shows it as "<category> / <tag>" in its category badge.
     const row = rows.filter({ has: page.locator('td span[title*=" / "]') }).first();
@@ -159,7 +238,11 @@ test.describe("Transactions", () => {
 
     // Clear lives in the row's "More actions" menu.
     await row.getByRole("button", { name: "More actions" }).click();
+    const refetched = page.waitForResponse(
+      (r) => /\/api\/transactions\/\?/.test(r.url()) && r.request().method() === "GET" && r.ok(),
+    );
     await page.getByRole("menuitem", { name: "Clear category and tag" }).click();
+    await refetched;
 
     // The same row, re-located by its stable data-testid, now has nothing to
     // clear: its badge reads "-" and the menu entry is disabled.
@@ -169,6 +252,7 @@ test.describe("Transactions", () => {
     await expect(
       page.getByRole("menuitem", { name: "Clear category and tag" }),
     ).toBeDisabled();
+    await expect(page.getByText(/Page\s+2\s+of/)).toBeVisible();
   });
 
   test("a bulk retag shows on the row before the list is fetched again", async ({ page }) => {
@@ -205,6 +289,14 @@ test.describe("Transactions", () => {
     release();
     await page.unroute(/\/api\/transactions\/\?/);
     await expect(target).toContainText("Entertainment");
+
+    // --- A category picked alone does not keep the old category's tag ---
+    await expect(bulkBar).toHaveCount(0);
+    await target.locator('input[type="checkbox"]').check();
+    await bulkBar.locator("button", { hasText: /^Category$/ }).click();
+    await page.getByRole("listbox").getByRole("option", { name: "Food", exact: true }).click();
+    await bulkBar.getByTitle("Apply changes").click();
+    await expect(target.locator('td span[title="Food"]')).toBeVisible();
   });
 
   test("bulk eraser clears category and tag from selected transactions", async ({
@@ -292,10 +384,13 @@ test.describe("Transactions", () => {
       await checkboxes.nth(i).check();
     }
 
-    // Open the bulk Category dropdown. Use exact match — otherwise the per-row
-    // eraser buttons (aria-label="Clear category and tag") also match the
-    // substring "Category" and Playwright's strict mode fails on 9+ matches.
-    await page.getByRole("button", { name: "Category", exact: true }).click();
+    // Open the bulk Category dropdown. Scoped to the bar: the table's Category
+    // header is a sort button of the same name. Exact, because the bar's own
+    // eraser ("Clear category and tag") contains the word too.
+    await page
+      .getByTestId("bulk-actions-bar")
+      .getByRole("button", { name: "Category", exact: true })
+      .click();
     const listbox = page.getByRole("listbox");
     await expect(listbox).toBeVisible();
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { DialogProvider, useDialog } from "./DialogContext";
 
@@ -123,5 +124,32 @@ describe("DialogProvider confirm", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await expect(promise).resolves.toBe(false);
+  });
+
+  // Regression: a window-level Enter handler answered "yes" whatever had
+  // focus, so tabbing to Cancel (or the close button) and pressing Enter ran
+  // the destructive action.
+  it.each(["Cancel", "Close"])("answers no to Enter on %s", async (name) => {
+    const user = userEvent.setup();
+    const api = renderDialogs();
+    let promise!: Promise<boolean>;
+    act(() => {
+      promise = api().confirm({ message: "delete it", isDestructive: true });
+    });
+    screen.getByRole("button", { name }).focus();
+    await user.keyboard("{Enter}");
+    await expect(promise).resolves.toBe(false);
+  });
+
+  it("answers yes to Enter on the confirm button, which has focus on open", async () => {
+    const user = userEvent.setup();
+    const api = renderDialogs();
+    let promise!: Promise<boolean>;
+    act(() => {
+      promise = api().confirm({ message: "delete it" });
+    });
+    expect(screen.getByRole("button", { name: "Confirm" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await expect(promise).resolves.toBe(true);
   });
 });

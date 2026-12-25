@@ -36,25 +36,25 @@ function rememberDismissed(latest: string): void {
 export function UpdateAvailableToast() {
   const { t } = useTranslation();
   const { data } = useUpdateCheck();
-  const [visible, setVisible] = useState(false);
-  const [dismissedLocally, setDismissedLocally] = useState(false);
+  // The version on show, so answering one says nothing about the next.
+  const [shown, setShown] = useState<string | null>(null);
 
   const latest = data?.latest ?? null;
 
   useEffect(() => {
     if (!data?.is_outdated || !latest) return;
     if (isDismissed(latest)) return;
-    const handle = window.setTimeout(() => setVisible(true), APPEAR_DELAY_MS);
+    const handle = window.setTimeout(() => setShown(latest), APPEAR_DELAY_MS);
     return () => window.clearTimeout(handle);
   }, [data?.is_outdated, latest]);
 
-  if (!data?.is_outdated || !latest || dismissedLocally || !visible) return null;
+  if (!data?.is_outdated || !latest || shown !== latest) return null;
 
   const downloadHref = data.asset_url ?? data.html_url ?? null;
 
   const handleDismiss = () => {
     rememberDismissed(latest);
-    setDismissedLocally(true);
+    setShown(null);
   };
 
   return (
@@ -64,7 +64,7 @@ export function UpdateAvailableToast() {
       className="fixed bottom-[12.5rem] inset-x-4 md:inset-x-auto md:end-6 md:bottom-44 z-50 flex justify-center md:justify-end pointer-events-none"
     >
       <div className="pointer-events-auto w-full md:w-auto md:max-w-sm flex items-start gap-3 rounded-xl border border-[var(--primary)]/40 bg-[var(--surface)]/95 backdrop-blur-xl shadow-2xl p-4 animate-in fade-in slide-in-from-bottom-2 duration-200">
-        <div className="shrink-0 mt-0.5 text-[var(--primary)]">
+        <div className="shrink-0 mt-0.5 text-[var(--primary-text)]">
           <Sparkles size={20} />
         </div>
         <div className="flex-1 min-w-0">
@@ -81,7 +81,7 @@ export function UpdateAvailableToast() {
                 target="_blank"
                 rel="noreferrer noopener"
                 onClick={handleDismiss}
-                className="px-3 py-1.5 rounded-lg bg-[var(--primary)] hover:opacity-90 text-white text-xs font-medium transition-opacity"
+                className="px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] hover:opacity-90 text-white text-xs font-medium transition-opacity"
               >
                 {t("updates.download")}
               </a>

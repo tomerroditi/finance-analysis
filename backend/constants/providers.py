@@ -50,6 +50,10 @@ SUPERSEDED_INSURANCE_PROVIDERS = {"hafenix": "mislaka"}
 # ``scraper.providers.insurances.mislaka.CLEARING_HOUSE_REPORTS``).
 CLEARING_HOUSE_REPORTS_EXTRA = "clearing_house_reports"
 
+# ``ScrapingResult.extras`` flag a scraper raises when it could not read the
+# provider's pending charges, so their absence says nothing about them.
+PENDING_INCOMPLETE_EXTRA = "pending_incomplete"
+
 
 class Services(Enum):
     """Enum defining the types of financial services supported by the application.
@@ -73,79 +77,6 @@ class Services(Enum):
     INSURANCE = "insurances"
     CASH = "cash"
     MANUAL_INVESTMENTS = "manual_investments"
-
-
-class CreditCards(Enum):
-    """Enum defining supported credit card providers.
-
-    Attributes
-    ----------
-    MAX : str
-        Identifier for MAX credit card.
-    VISA_CAL : str
-        Identifier for Visa CAL credit card.
-    ISRACARD : str
-        Identifier for Isracard credit card.
-    AMEX : str
-        Identifier for American Express credit card.
-    BEYAHAD_BISHVILHA : str
-        Identifier for Beyahad Bishvilha credit card.
-    BEHATSADAA : str
-        Identifier for Behatsdaa credit card.
-    """
-
-    MAX = "max"
-    VISA_CAL = "visa cal"
-    ISRACARD = "isracard"
-    AMEX = "amex"
-    BEYAHAD_BISHVILHA = "beyahad bishvilha"
-    BEHATSADAA = "behatsdaa"
-    TEST_CREDIT_CARD = "test_credit_card"
-    TEST_CREDIT_CARD_2FA = "test_credit_card_2fa"
-
-
-class Banks(Enum):
-    """Enum defining supported bank providers.
-
-    Attributes
-    ----------
-    HAPOALIM : str
-        Identifier for Bank Hapoalim.
-    LEUMI : str
-        Identifier for Bank Leumi.
-    DISCOUNT : str
-        Identifier for Discount Bank.
-    MIZRAHI : str
-        Identifier for Mizrahi-Tefahot Bank.
-    MERCANTILE : str
-        Identifier for Mercantile Bank.
-    OTSAR_HAHAYAL : str
-        Identifier for Otsar Hahayal Bank.
-    UNION : str
-        Identifier for Union Bank.
-    BEINLEUMI : str
-        Identifier for First International Bank (Beinleumi).
-    MASSAD : str
-        Identifier for Massad Bank.
-    YAHAV : str
-        Identifier for Bank Yahav.
-    ONEZERO : str
-        Identifier for One Zero Digital Bank.
-    """
-
-    HAPOALIM = "hapoalim"
-    LEUMI = "leumi"
-    DISCOUNT = "discount"
-    MIZRAHI = "mizrahi"
-    MERCANTILE = "mercantile"
-    OTSAR_HAHAYAL = "otsar hahayal"
-    UNION = "union"
-    BEINLEUMI = "beinleumi"
-    MASSAD = "massad"
-    YAHAV = "yahav"
-    ONEZERO = "onezero"
-    TEST_BANK = "test_bank"
-    TEST_BANK_2FA = "test_bank_2fa"
 
 
 class Fields(Enum):
@@ -190,44 +121,20 @@ class Fields(Enum):
 class LoginFields:
     """Class defining the required login fields for different financial service providers.
 
-    This class maintains a mapping of providers to their required login fields,
-    and provides a method to retrieve the fields for a specific provider.
+    The scraper framework's ``PROVIDER_CONFIGS`` is the source for every real
+    provider; the mapping here covers only the names it does not list.
 
     Attributes
     ----------
     providers_fields : dict
-        Dictionary mapping provider names to lists of required field names.
+        Required field names of the providers ``PROVIDER_CONFIGS`` lacks.
     """
 
     providers_fields: ClassVar[dict[str, list[str]]] = {
-        # cards
-        "max": ["username", "password", "id"],
-        "visa cal": ["username", "password"],
-        "isracard": ["id", "card6Digits", "password"],
-        "amex": ["id", "card6Digits", "password"],
-        "beyahad bishvilha": ["id", "password"],
-        "behatsdaa": ["id", "password"],
-        # banks
-        "hapoalim": ["userCode", "password"],
-        "leumi": ["username", "password"],
-        "mizrahi": ["username", "password"],
-        "discount": ["id", "password", "num"],
-        "mercantile": ["id", "password", "num"],
-        "otsar hahayal": ["username", "password"],
-        "union": ["username", "password"],
-        "beinleumi": ["username", "password"],
-        "massad": ["username", "password"],
-        "yahav": ["username", "nationalID", "password"],
-        "onezero": ["email", "password", "phoneNumber"],
-        "dummy_tfa": ["email", "password", "phoneNumber"],
-        "dummy_tfa_no_otp": ["email", "password", "phoneNumber"],
-        "dummy_regular": ["username", "password"],
-        # insurances
+        # Insurers no scraper supports any more; stored credentials may remain.
         "menora": ["username", "password"],
         "clal": ["username", "password"],
         "harel": ["username", "password"],
-        "hafenix": ["id", "phoneNumber"],
-        "mislaka": ["id", "phoneNumber"],
         # Test Providers
         "test_bank": ["username", "password"],
         "test_bank_2fa": ["email", "password", "phoneNumber"],
@@ -240,8 +147,8 @@ class LoginFields:
         """Get the login fields for a specific provider, optional ones last.
 
         Looks up the provider in the scraper framework's ``PROVIDER_CONFIGS``
-        first, falling back to the hardcoded ``providers_fields`` dict for
-        providers not yet in the new framework (e.g. insurance, legacy test).
+        first, falling back to ``providers_fields`` for the
+        providers it does not list.
 
         Parameters
         ----------

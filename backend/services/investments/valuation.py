@@ -8,7 +8,7 @@ Mixed into ``InvestmentsService`` (see ``core.py``).
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
@@ -33,6 +33,14 @@ as one deposit, dated just before the window, so the balance history is
 continuous and the pre-window capital is cost basis rather than profit. It is a
 deposit for valuation only: P&L reports it apart from ``total_deposits`` (which
 must keep matching the provider's deposit list) and the per-date flows skip it.
+"""
+
+MIN_CAGR_DAYS = 365
+"""Shortest holding period whose return is annualised.
+
+Performance-reporting standards (GIPS) leave a period under a year
+unannualised: compounding a few weeks' gain twelvefold or more describes no
+return anybody earned.
 """
 
 
@@ -320,7 +328,9 @@ class ValuationMixin:
             - ``roi_percentage`` – ``(final_value / cost_basis - 1) * 100``, where
               ``cost_basis`` is deposits plus opening balance.
             - ``total_years`` – years between first transaction and today/close date.
-            - ``cagr_percentage`` – compound annual growth rate as a percentage.
+            - ``cagr_percentage`` – compound annual growth rate as a percentage,
+              or ``None`` when the holding is younger than ``MIN_CAGR_DAYS`` or
+              has no return to annualise.
             - ``first_transaction_date`` – date string of the first transaction.
         """
         investment = self.investments_repo.get_by_id(investment_id)
@@ -331,33 +341,25 @@ class ValuationMixin:
         timeline = self._timeline(inv, transactions_df)
 
         if transactions_df.empty:
-            # No transactions — check if there's a snapshot (e.g. insurance-synced)
-            if not inv["is_closed"]:
-                today = _today()
-                if timeline.snapshot_dates and timeline.snapshot_dates[0] <= today:
-                    balance = timeline.current_value(today)
-                    return {
-                        "total_deposits": 0.0,
-                        "total_withdrawals": 0.0,
-                        "opening_balance": 0.0,
-                        "net_invested": 0.0,
-                        "current_balance": balance,
-                        "absolute_profit_loss": balance,
-                        "roi_percentage": 0.0,
-                        "total_years": 0.0,
-                        "cagr_percentage": 0.0,
-                        "first_transaction_date": None,
-                    }
+            # An open holding may still have a snapshot (e.g. insurance-synced).
+            today = _today()
+            balance = 0.0
+            if (
+                not inv["is_closed"]
+                and timeline.snapshot_dates
+                and timeline.snapshot_dates[0] <= today
+            ):
+                balance = timeline.current_value(today)
             return {
                 "total_deposits": 0.0,
                 "total_withdrawals": 0.0,
                 "opening_balance": 0.0,
                 "net_invested": 0.0,
-                "current_balance": 0.0,
-                "absolute_profit_loss": 0.0,
+                "current_balance": balance,
+                "absolute_profit_loss": balance,
                 "roi_percentage": 0.0,
                 "total_years": 0.0,
-                "cagr_percentage": 0.0,
+                "cagr_percentage": None,
                 "first_transaction_date": None,
             }
 
@@ -396,15 +398,14 @@ class ValuationMixin:
         last_date = datetime.today().date()
         if inv["is_closed"] and inv["closed_date"]:
             last_date = datetime.strptime(inv["closed_date"], "%Y-%m-%d").date()
-        total_years = max(
-            (last_date - first_date).days / 365.25, 0.01
-        )  # Avoid division by zero
+        held_days = max((last_date - first_date).days, 0)
+        total_years = held_days / 365.25
 
-        cagr_percentage = 0.0
-        if cost_basis > 0 and total_years > 0 and final_value > 0:
-            cagr_percentage = (
-                (final_value / cost_basis) ** (1 / total_years) - 1
-            ) * 100
+        cagr_percentage: float | None = None
+        if held_days >= MIN_CAGR_DAYS and cost_basis > 0 and final_value > 0:
+            cagr_percentage = float(
+                ((final_value / cost_basis) ** (1 / total_years) - 1) * 100
+            )
 
         return {
             "total_deposits": float(total_deposits),
@@ -414,8 +415,8 @@ class ValuationMixin:
             "current_balance": float(current_balance),
             "absolute_profit_loss": float(absolute_profit_loss),
             "roi_percentage": float(roi_percentage),
-            "total_years": float(total_years),
-            "cagr_percentage": float(cagr_percentage),
+            "total_years": total_years,
+            "cagr_percentage": cagr_percentage,
             "first_transaction_date": first_date.strftime("%Y-%m-%d"),
         }
 
@@ -441,8 +442,8 @@ class ValuationMixin:
     def _default_history_start(metrics: dict[str, Any]) -> str:
         """Return the first transaction date, or one year ago when there is none."""
         return metrics.get("first_transaction_date") or (
-            date.today().replace(year=date.today().year - 1).strftime(r"%Y-%m-%d")
-        )
+            date.today() - timedelta(days=365)
+        ).strftime(r"%Y-%m-%d")
 
     def _build_allocation_entry(
         self, inv_id: int, inv_name: str, inv_type: str
