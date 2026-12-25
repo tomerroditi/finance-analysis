@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
 import { useScrollToDashboardCard } from "../hooks/useScrollToDashboardCard";
 import { useQuery } from "@tanstack/react-query";
+import { useCategoryIcons } from "../hooks/useCategories";
 import { DollarSign } from "lucide-react";
 import {
   analyticsApi,
@@ -9,7 +9,6 @@ import {
   bankBalancesApi,
   investmentsApi,
   transactionsApi,
-  taggingApi,
   scrapingApi,
   type BankBalance,
 } from "../services/api";
@@ -29,8 +28,7 @@ import { EarlyRetirementCard } from "../components/dashboard/EarlyRetirementCard
 import { LoadError } from "../components/common/LoadError";
 import { Skeleton } from "../components/common/Skeleton";
 import { DeferUntilVisible } from "../components/common/DeferUntilVisible";
-import { EmptyState } from "../components/common/EmptyState";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
+import { ConnectAccountsEmptyState } from "../components/common/ConnectAccountsEmptyState";
 import { useTranslation } from "react-i18next";
 import { formatCurrency, formatChange, formatPercentChange } from "../utils/numberFormatting";
 import { formatMonthCompact } from "../utils/dateFormatting";
@@ -51,10 +49,6 @@ import { useFirstLoadSettled } from "../hooks/useFirstLoadSettled";
  * the fold in the default layout, so the visible dashboard is never gated on a
  * skeleton while the heavier chart cards below load lazily. */
 const EAGER_CARD_COUNT = 4;
-
-/* ------------------------------------------------------------------ */
-/*  Helper sub-components (extracted to avoid creating during render)  */
-/* ------------------------------------------------------------------ */
 
 function MomBadge({ mom }: { mom: { delta: number; percent: number | null } | null }) {
   if (!mom) return null;
@@ -129,10 +123,6 @@ function MonthlyChangeList({
     </div>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/*  Section 1 — Financial Health Header (pinned, not customizable)    */
-/* ------------------------------------------------------------------ */
 
 function FinancialHealthHeader({
   netWorthData,
@@ -354,14 +344,8 @@ function FinancialHealthHeader({
   );
 }
 
-/* ================================================================== */
-/*  Main Dashboard Component                                          */
-/* ================================================================== */
-
 export function Dashboard() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const { layout } = useDashboardLayout();
   // A `?card=` link shows its card first for this visit — see the hook.
   const focusedCard = useScrollToDashboardCard();
@@ -404,13 +388,7 @@ export function Dashboard() {
   const { data: onboardingStatus } = useOnboardingStatus();
   const firstLoadSettled = useFirstLoadSettled();
 
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: async () => {
-      const res = await taggingApi.getIcons();
-      return res.data;
-    },
-  });
+  const { data: categoryIcons } = useCategoryIcons();
 
   // ---- Render ----
 
@@ -418,33 +396,9 @@ export function Dashboard() {
 
   if (isDbEmpty) {
     return (
-      <EmptyState
+      <ConnectAccountsEmptyState
         title={t("emptyStates.dashboard.title")}
         description={t("emptyStates.dashboard.description")}
-        steps={[
-          {
-            title: t("emptyStates.connectStep.title"),
-            description: t("emptyStates.connectStep.description"),
-          },
-          {
-            title: t("emptyStates.scrapeStep.title"),
-            description: t("emptyStates.scrapeStep.description"),
-          },
-          {
-            title: t("emptyStates.analyseStep.title"),
-            description: t("emptyStates.analyseStep.description"),
-          },
-        ]}
-        cta={{
-          label: t("emptyStates.connectAccounts"),
-          onClick: () => navigate("/data-sources"),
-        }}
-        demoOffer={() => setShowDemoConfirm(true)}
-        footer={
-          showDemoConfirm ? (
-            <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-          ) : undefined
-        }
       />
     );
   }

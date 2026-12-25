@@ -69,41 +69,35 @@ export function formatMonthYearShort(date: string | Date): string {
 }
 
 /**
+ * Parse a "YYYY-MM" month key in local time, avoiding the UTC-midnight
+ * off-by-one that `new Date("2026-06")` produces in negative offsets.
+ * @param month - Month key ("YYYY-MM"; a trailing day is ignored)
+ * @returns The first of that month
+ */
+export function parseMonthKey(month: string): Date {
+  const [year, monthNum] = month.split("-").map(Number);
+  return new Date(year, monthNum - 1, 1);
+}
+
+/**
  * Format a "YYYY-MM" month key (or Date) compactly as numeric month + 2-digit
- * year (e.g., "06.26"). Parses the month key in local time to avoid the
- * UTC-midnight off-by-one that `new Date("2026-06")` produces in negative
- * offsets.
+ * year (e.g., "06.26").
  * @param month - Month key string ("YYYY-MM") or Date object
  * @returns Compact "MM.yy" label
  */
 export function formatMonthCompact(month: string | Date): string {
-  let dateObj: Date;
-  if (typeof month === "string") {
-    const [year, monthNum] = month.split("-").map(Number);
-    dateObj = new Date(year, monthNum - 1, 1);
-  } else {
-    dateObj = month;
-  }
-  return format(dateObj, "MM.yy", getLocale());
+  return format(typeof month === "string" ? parseMonthKey(month) : month, "MM.yy", getLocale());
 }
 
 /**
  * Format a "YYYY-MM" month key (or Date) as a short month + apostrophe-year
  * label (e.g., "Jun '26"). Localizes the month abbreviation (Hebrew under
- * `he`). Parses the month key in local time to avoid the UTC-midnight
- * off-by-one that `new Date("2026-06")` produces in negative offsets.
+ * `he`).
  * @param month - Month key string ("YYYY-MM") or Date object
  * @returns Short "MMM 'yy" label
  */
 export function formatMonthShort(month: string | Date): string {
-  let dateObj: Date;
-  if (typeof month === "string") {
-    const [year, monthNum] = month.split("-").map(Number);
-    dateObj = new Date(year, monthNum - 1, 1);
-  } else {
-    dateObj = month;
-  }
-  return format(dateObj, "MMM ''yy", getLocale());
+  return format(typeof month === "string" ? parseMonthKey(month) : month, "MMM ''yy", getLocale());
 }
 
 /**

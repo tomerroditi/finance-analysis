@@ -115,8 +115,8 @@ function StackedAreas({
   );
 }
 
-/** The rows of one cash-flow chart, and the keys that actually carry money. */
-function useFlowSeries(projection: FireProjection, side: "incomes" | "expenses") {
+/** The rows of one breakdown chart, and the keys that actually carry money. */
+function useFlowSeries(projection: FireProjection, side: "incomes" | "expenses" | "assets") {
   return useMemo(() => {
     const keys = new Set<string>();
     for (const month of projection.months) {
@@ -143,26 +143,8 @@ export function ProjectionResults({ projection }: Props) {
     [projection.months],
   );
 
-  const assetKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const month of projection.months) {
-      for (const [key, value] of Object.entries(month.assets)) if (value !== 0) keys.add(key);
-    }
-    return [...keys];
-  }, [projection.months]);
-
-  const assets = useMemo(
-    () =>
-      yearly(
-        projection.months.map((m) => ({
-          age: Number(m.age.toFixed(2)),
-          ...Object.fromEntries(assetKeys.map((key) => [key, m.assets[key] ?? 0])),
-        })),
-      ),
-    [projection.months, assetKeys],
-  );
-
   const names = useMemo(() => seriesNames(projection), [projection]);
+  const assets = useFlowSeries(projection, "assets");
   const income = useFlowSeries(projection, "incomes");
   const spending = useFlowSeries(projection, "expenses");
 
@@ -314,8 +296,8 @@ export function ProjectionResults({ projection }: Props) {
 
       <ChartCard id="assets" title={t("fire.chart.assets")}>
         <StackedAreas
-          rows={assets}
-          series={assetKeys.map((key) => ({ key, name: assetLabel(key, t, names) }))}
+          rows={assets.rows}
+          series={assets.keys.map((key) => ({ key, name: assetLabel(key, t, names) }))}
           legend
         />
       </ChartCard>

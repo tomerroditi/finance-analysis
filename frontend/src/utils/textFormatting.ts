@@ -95,7 +95,3 @@ export function humanizeProvider(provider: string): string {
   const labels = i18n.language === "he" ? PROVIDER_LABELS_HE : PROVIDER_LABELS;
   return labels[provider] ?? toTitleCase(provider);
 }
-
-export function humanizeAccountType(service: string): string {
-  return i18n.t("common.serviceAccount", { service: humanizeService(service) });
-}

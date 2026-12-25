@@ -1,11 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useId } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { consumeNavigationIntent } from "../utils/navigationIntents";
 import { useEntryState } from "../hooks/useEntryState";
 import { useTransactionsService } from "../hooks/useTransactionsService";
 import { useTranslation } from "react-i18next";
-import { transactionsApi, cashBalancesApi, taggingApi } from "../services/api";
+import { transactionsApi, cashBalancesApi } from "../services/api";
 import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { TransactionsTable } from "../components/TransactionsTable";
@@ -18,12 +18,12 @@ import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactio
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
 import { LoadError } from "../components/common/LoadError";
-import { EmptyState } from "../components/common/EmptyState";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
+import { ConnectAccountsEmptyState } from "../components/common/ConnectAccountsEmptyState";
 
 import { TransactionFormModal } from "../components/modals/TransactionFormModal";
 import { formatCurrency } from "../utils/numberFormatting";
 import { useConfirm } from "../context/DialogContext";
+import { useCategoryIcons } from "../hooks/useCategories";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import { useDemoMode } from "../context/DemoModeContext";
@@ -287,7 +287,6 @@ const EMPTY_ROWS: Transaction[] = [];
 export function Transactions() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [selectedService, setSelectedService] = useTransactionsService();
   const [includeSplitParents, setIncludeSplitParents] = useEntryState(
     "transactions.splitParents",
@@ -310,7 +309,6 @@ export function Transactions() {
     "transactions.onlyUntagged",
     wantsUntagged,
   );
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   useEffect(() => {
     if (wantsUntagged) setFilterOnlyUntagged(true);
@@ -350,11 +348,7 @@ export function Transactions() {
 
   const uncategorizedCount = transactions?.filter(isUncategorized).length ?? 0;
 
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-    enabled: reviewOpen || isPhone,
-  });
+  const { data: categoryIcons } = useCategoryIcons({ enabled: reviewOpen || isPhone });
 
   // A phone gets the dashboard's feed instead of the table: a row there is
   // two lines with its actions under a tap, where the table's seven columns
@@ -439,33 +433,9 @@ export function Transactions() {
               <LoadError onRetry={refetch} />
             </>
           ) : selectedService === "all" && (transactions?.length ?? 0) === 0 ? (
-            <EmptyState
+            <ConnectAccountsEmptyState
               title={t("emptyStates.transactions.title")}
               description={t("emptyStates.transactions.description")}
-              steps={[
-                {
-                  title: t("emptyStates.connectStep.title"),
-                  description: t("emptyStates.connectStep.description"),
-                },
-                {
-                  title: t("emptyStates.scrapeStep.title"),
-                  description: t("emptyStates.scrapeStep.description"),
-                },
-                {
-                  title: t("emptyStates.analyseStep.title"),
-                  description: t("emptyStates.analyseStep.description"),
-                },
-              ]}
-              cta={{
-                label: t("emptyStates.connectAccounts"),
-                onClick: () => navigate("/data-sources"),
-              }}
-              demoOffer={() => setShowDemoConfirm(true)}
-              footer={
-                showDemoConfirm ? (
-                  <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-                ) : undefined
-              }
             />
           ) : (
             <>
