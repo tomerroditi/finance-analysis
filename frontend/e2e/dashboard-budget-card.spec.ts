@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * The dashboard's budget card, driven the way a phone user drives it.
@@ -300,10 +300,10 @@ test.describe("dashboard budget card", () => {
     // and a demo rule would make the assertions depend on the seed data.
     const [rulesRes, categoriesRes] = await Promise.all([
       page.request.get(`${API_BASE}/budget/rules`, {
-        headers: { "X-FAD-Demo": "1" },
+        headers: DEMO_HEADERS,
       }),
       page.request.get(`${API_BASE}/tagging/categories`, {
-        headers: { "X-FAD-Demo": "1" },
+        headers: DEMO_HEADERS,
       }),
     ]);
     const claimed = new Set(
@@ -331,7 +331,7 @@ test.describe("dashboard budget card", () => {
       const created = await page.request.post(
         `${API_BASE}/budget/yearly/rules`,
         {
-          headers: { "X-FAD-Demo": "1" },
+          headers: DEMO_HEADERS,
           data: { name, amount: 12000, category, tags, year },
         },
       );
@@ -341,7 +341,7 @@ test.describe("dashboard budget card", () => {
     const analysisUrl = `${API_BASE}/budget/yearly/${year}/analysis`;
     const readAnalysis = async () =>
       (await (
-        await page.request.get(analysisUrl, { headers: { "X-FAD-Demo": "1" } })
+        await page.request.get(analysisUrl, { headers: DEMO_HEADERS })
       ).json()) as {
         rules: {
           rule: { id: number; name: string; amount: number };
@@ -474,7 +474,7 @@ test.describe("dashboard budget card", () => {
     if (siblingId !== undefined) {
       await page.request.delete(
         `${API_BASE}/budget/yearly/rules/${siblingId}`,
-        { headers: { "X-FAD-Demo": "1" } },
+        { headers: DEMO_HEADERS },
       );
     }
   });

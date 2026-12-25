@@ -26,8 +26,6 @@ test.describe("Dashboard insight dismissal", () => {
     v: 4,
   };
 
-  // Mutating spec: the dismissal writes to the shared demo DB, so the file
-  // starts from pristine data of its own accord.
   test.beforeAll(async () => {
     await resetDemoData();
   });

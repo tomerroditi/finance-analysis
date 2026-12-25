@@ -3,19 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useTransactionFilters } from "./useTransactionFilters";
 import type { Transaction } from "../types/transaction";
 import type { TaggingRule } from "../services/api";
-
-const makeTx = (overrides: Partial<Transaction> = {}): Transaction => ({
-  id: 1,
-  amount: -100,
-  date: "2026-01-15",
-  description: "Test transaction",
-  category: "Food",
-  tag: "Groceries",
-  provider: "Leumi",
-  account_name: "Main",
-  source: "bank_transactions",
-  ...overrides,
-});
+import { makeTransaction as makeTx } from "../mocks/fixtures";
 
 const sampleTransactions: Transaction[] = [
   makeTx({ id: 1, description: "Supermarket", category: "Food", tag: "Groceries", amount: -200, date: "2026-01-10" }),

@@ -9,7 +9,6 @@
   "e2e/budget-freshness.spec.ts": 4.976,
   "e2e/budget-instant-actions.spec.ts": 17.4,
   "e2e/budget-month-override.spec.ts": 3.9,
-  "e2e/budget-net-refund.spec.ts": 3.1,
   "e2e/budget-refund-rows.spec.ts": 1.5,
   "e2e/budget-requests.spec.ts": 4.3,
   "e2e/budget-retag-refresh.spec.ts": 8.7,

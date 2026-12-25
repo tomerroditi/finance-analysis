@@ -45,16 +45,18 @@ describe("service worker /api runtime cache", () => {
   });
 
   it("still keeps written-to and sensitive endpoints out of the cache", () => {
+    // The exclusions themselves: every path is also named in the comment above
+    // them, so looking for the bare path would pass with the exclusion gone.
     for (const path of [
       "/api/scraping/",
       "/api/credentials",
       "/api/backups",
       "/api/testing/",
     ]) {
-      expect(CONFIG).toContain(path);
+      expect(CONFIG).toContain(`!url.pathname.startsWith("${path}")`);
     }
     // Demo responses must never land in a cache keyed only by URL.
-    expect(CONFIG).toContain("X-FAD-Demo");
+    expect(CONFIG).toContain('!request.headers.get("X-FAD-Demo")');
   });
 
   it("lets a share link's token reach the server instead of the cached shell", () => {

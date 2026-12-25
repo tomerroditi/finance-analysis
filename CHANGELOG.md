@@ -1,3 +1,22 @@
+## v2.34.2 (2026-12-25)
+
+### Fix
+
+- **deps**: bump lucide-react from 0.562.0 to 1.94.0 in /frontend (#487)
+
+## v2.34.1 (2026-12-25)
+
+### Fix
+
+- **deps**: bump vite-plugin-pwa from 1.3.0 to 2.0.0 in /frontend (#488)
+- **deps**: bump cryptography from 50.0.0 to 51.0.1 (#490)
+
+## v2.34.0 (2026-12-25)
+
+### Feat
+
+- **data-sources**: choose what login details an account saves (#559)
+
 ## v2.33.7 (2026-12-25)
 
 ### Refactor

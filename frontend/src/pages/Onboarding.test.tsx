@@ -34,6 +34,14 @@ vi.mock("../context/DemoModeContext", () => ({
   }),
 }));
 
+/** The step indicator's position, out of three. */
+function expectStep(step: number) {
+  const progress = screen.getByRole("progressbar");
+  expect(progress).toHaveAttribute("aria-valuenow", String(step));
+  expect(progress).toHaveAttribute("aria-valuemin", "1");
+  expect(progress).toHaveAttribute("aria-valuemax", "3");
+}
+
 describe("Onboarding wizard", () => {
   beforeEach(() => {
     navigateMock.mockClear();
@@ -56,6 +64,7 @@ describe("Onboarding wizard", () => {
         screen.getByRole("button", { name: /English/ }),
       ).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /עברית/ })).toBeInTheDocument();
+      expectStep(1);
     });
 
     it("advances from language to path step on selection", async () => {
@@ -67,6 +76,8 @@ describe("Onboarding wizard", () => {
           name: /pick how to start|איך מתחילים/i,
         }),
       ).toBeInTheDocument();
+      expectStep(2);
+      expect(screen.getByRole("button", { name: /Skip for now/i })).toBeInTheDocument();
     });
 
     it("real-data path lands on the done step and finishes to /data-sources", async () => {
@@ -80,6 +91,10 @@ describe("Onboarding wizard", () => {
       const finish = await screen.findByRole("button", {
         name: /Go to Data Sources/i,
       });
+      expectStep(3);
+      expect(screen.getByText(/connect your first account/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Demo Mode is on/i)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Skip for now/i })).toBeInTheDocument();
       await user.click(finish);
       expect(navigateMock).toHaveBeenCalledWith("/data-sources", { replace: true });
     });
@@ -97,45 +112,12 @@ describe("Onboarding wizard", () => {
       const finish = await screen.findByRole("button", {
         name: /Go to dashboard/i,
       });
+      expect(screen.getByText(/Demo Mode is on/i)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Go to Data Sources/i }),
+      ).not.toBeInTheDocument();
       await user.click(finish);
       expect(navigateMock).toHaveBeenCalledWith("/", { replace: true });
-    });
-  });
-
-  describe("step indicator", () => {
-    it("starts at step 1 of 3", () => {
-      renderWithProviders(<Onboarding />);
-      const progress = screen.getByRole("progressbar");
-      expect(progress).toHaveAttribute("aria-valuenow", "1");
-      expect(progress).toHaveAttribute("aria-valuemax", "3");
-      expect(progress).toHaveAttribute("aria-valuemin", "1");
-    });
-
-    it("advances to step 2 after picking a language", async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<Onboarding />);
-      await user.click(screen.getByRole("button", { name: /English/ }));
-      await waitFor(() => {
-        expect(screen.getByRole("progressbar")).toHaveAttribute(
-          "aria-valuenow",
-          "2",
-        );
-      });
-    });
-
-    it("reaches step 3 at the done screen", async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<Onboarding />);
-      await user.click(screen.getByRole("button", { name: /English/ }));
-      await user.click(
-        await screen.findByRole("button", { name: /Use my real data/i }),
-      );
-      await waitFor(() => {
-        expect(screen.getByRole("progressbar")).toHaveAttribute(
-          "aria-valuenow",
-          "3",
-        );
-      });
     });
   });
 
@@ -172,72 +154,12 @@ describe("Onboarding wizard", () => {
     });
   });
 
-  describe("done step copy", () => {
-    it("shows the real-path-specific finish CTA and description", async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<Onboarding />);
-      await user.click(screen.getByRole("button", { name: /English/ }));
-      await user.click(
-        await screen.findByRole("button", { name: /Use my real data/i }),
-      );
-      expect(
-        await screen.findByRole("button", { name: /Go to Data Sources/i }),
-      ).toBeInTheDocument();
-      // The real-path description mentions connecting an account; the
-      // demo one mentions Demo Mode being on. Pick fragments unique to
-      // each so we don't false-match the button label.
-      expect(
-        screen.getByText(/connect your first account/i),
-      ).toBeInTheDocument();
-      expect(screen.queryByText(/Demo Mode is on/i)).not.toBeInTheDocument();
-    });
-
-    it("shows the demo-path-specific finish CTA and description", async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<Onboarding />);
-      await user.click(screen.getByRole("button", { name: /English/ }));
-      await user.click(
-        await screen.findByRole("button", { name: /Explore with demo/i }),
-      );
-      expect(
-        await screen.findByRole("button", { name: /Go to dashboard/i }),
-      ).toBeInTheDocument();
-      expect(screen.getByText(/Demo Mode is on/i)).toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: /Go to Data Sources/i }),
-      ).not.toBeInTheDocument();
-    });
-  });
-
   describe("skip", () => {
     it("is visible on the language step and routes to the dashboard", async () => {
       const user = userEvent.setup();
       renderWithProviders(<Onboarding />);
       await user.click(screen.getByRole("button", { name: /Skip for now/i }));
       expect(navigateMock).toHaveBeenCalledWith("/", { replace: true });
-    });
-
-    it("remains visible on the path step", async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<Onboarding />);
-      await user.click(screen.getByRole("button", { name: /English/ }));
-      await screen.findByRole("button", { name: /Use my real data/i });
-      expect(
-        screen.getByRole("button", { name: /Skip for now/i }),
-      ).toBeInTheDocument();
-    });
-
-    it("remains visible on the done step", async () => {
-      const user = userEvent.setup();
-      renderWithProviders(<Onboarding />);
-      await user.click(screen.getByRole("button", { name: /English/ }));
-      await user.click(
-        await screen.findByRole("button", { name: /Use my real data/i }),
-      );
-      await screen.findByRole("button", { name: /Go to Data Sources/i });
-      expect(
-        screen.getByRole("button", { name: /Skip for now/i }),
-      ).toBeInTheDocument();
     });
   });
 

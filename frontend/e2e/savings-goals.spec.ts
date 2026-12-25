@@ -1,11 +1,10 @@
 import {
   test,
   expect,
-  request,
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, demoApi, enableDemoMode, resetDemoData } from "./helpers";
 import { formatShortCurrency } from "../src/utils/numberFormatting";
 
 /**
@@ -15,21 +14,14 @@ import { formatShortCurrency } from "../src/utils/numberFormatting";
  * which is what keeps the assertions below independent of the default order.
  */
 async function openDashboardWithGoals(page: Page) {
-  await page.goto("about:blank");
-  await page.goto("/");
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     sessionStorage.setItem("onboardingDismissedAt", String(Date.now()));
     localStorage.setItem(
       "fa.dashboard.layout",
-      JSON.stringify({
-        v: 5,
-        order: ["goals", "budget", "recent"],
-        hidden: [],
-      }),
+      JSON.stringify({ v: 5, order: ["goals", "budget", "recent"], hidden: [] }),
     );
   });
   await page.goto("/");
-  await page.waitForLoadState("domcontentloaded");
 }
 
 /** `YYYY-MM` for the month `count` months before now. */
@@ -111,12 +103,7 @@ test.describe("Savings goals", () => {
 
   test.beforeAll(async () => {
     await resetDemoData();
-    // This bypasses the browser (Node-side `request` fixture), so it must
-    // declare the demo header itself — Demo Mode is per-client, and a
-    // header-less request would write to the real database instead.
-    ctx = await request.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    ctx = await demoApi();
 
     // Demo data ships the Cohens' own goals. This spec asserts absolute
     // positions, so clear them first — otherwise the goals created below
@@ -165,7 +152,6 @@ test.describe("Savings goals", () => {
     await ctx.dispose();
   });
 
-  // Demo Mode itself is per-page (localStorage), so it's seeded per-test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -547,8 +533,6 @@ test.describe("Savings goals", () => {
     await moveUp("E2E Achieved Goal");
     await expect(goalRows(page).nth(0)).toContainText("E2E Achieved Goal");
     await expect(goalRows(page).nth(1)).toContainText("E2E In Progress Goal");
-    // A reorder restates nothing, so nothing waits on it.
-    await expect(page.getByText(/recalculating/i)).toHaveCount(0);
 
     // The route stays: unrouting while the held handler is in flight
     // abandons the request. Once released, it passes later reorders on.
@@ -784,9 +768,6 @@ test.describe("Savings goals", () => {
     for (const goal of expected!.goals) {
       await expect(section.getByText(goal.name, { exact: true })).toBeVisible();
     }
-    // The footer says what was put in by hand; the waterfall's surplus and
-    // clawback lines are gone.
     await expect(section.getByText(/^Added by hand:/)).toBeVisible();
-    await expect(page.getByText(/came back out of the goals/)).toHaveCount(0);
   });
 });

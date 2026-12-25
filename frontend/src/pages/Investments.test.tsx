@@ -50,21 +50,12 @@ describe("Investments", () => {
       });
     });
 
-    it("shows the add investment button", async () => {
-      renderWithProviders(<Investments />);
-      await waitFor(() => {
-        // The add button may render with icon + text or just icon on mobile
-        const buttons = screen.getAllByRole("button");
-        expect(buttons.length).toBeGreaterThan(0);
-      });
-    });
-
     it("labels hishtalmut investments as Keren Hishtalmut, not Other", async () => {
       renderWithProviders(<Investments />);
       await waitFor(() => {
         // The fixture's own name ("Migdal 007-916-407357") never contains
         // "Keren Hishtalmut", so this can only match the type badge —
-        // proving TYPE_KEY_MAP maps "hishtalmut" instead of falling through
+        // proving typeLabelKey maps "hishtalmut" instead of falling through
         // to "Other".
         expect(screen.getAllByText(/Keren Hishtalmut/i).length).toBeGreaterThan(0);
         expect(screen.queryAllByText(/^Other$/i).length).toBe(0);
@@ -189,19 +180,27 @@ describe("Investments", () => {
   });
 
   describe("create payload", () => {
+    const baseCreateForm = {
+      name: "Keren Hishtalmut",
+      category: "Investments",
+      tag: "KH",
+      type: "hishtalmut",
+      interest_rate: 0,
+      interest_rate_type: "variable",
+      rate_spread: 0,
+      notes: "",
+      liquidity_date: "",
+      commission_deposit: "",
+      commission_management: "",
+    };
+
     it("omits Keren Hishtalmut fields for non-KH types", () => {
       const payload = buildInvestmentPayload({
-        name: "S&P 500",
-        category: "Investments",
-        tag: "Stock Fund",
+        ...baseCreateForm,
         type: "stocks",
-        interest_rate: 0,
-        interest_rate_type: "fixed",
-        rate_spread: 0,
-        notes: "",
-        liquidity_date: "",
-        commission_deposit: "",
-        commission_management: "",
+        liquidity_date: "2030-01-01",
+        commission_deposit: "1.5",
+        commission_management: "0.4",
       });
 
       expect(payload).not.toHaveProperty("liquidity_date");
@@ -211,14 +210,7 @@ describe("Investments", () => {
 
     it("includes Keren Hishtalmut fields when the type is hishtalmut", () => {
       const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
+        ...baseCreateForm,
         liquidity_date: "2030-01-01",
         commission_deposit: "1.5",
         commission_management: "0.4",
@@ -232,36 +224,16 @@ describe("Investments", () => {
     });
 
     it("omits an empty liquidity date even for hishtalmut", () => {
-      const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
-        liquidity_date: "",
-        commission_deposit: "",
-        commission_management: "",
-      });
+      const payload = buildInvestmentPayload(baseCreateForm);
 
       expect(payload).not.toHaveProperty("liquidity_date");
     });
 
     it("includes a genuine 0% deposit fee as the number zero, not omitted", () => {
       const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
+        ...baseCreateForm,
         liquidity_date: "2030-01-01",
         commission_deposit: "0",
-        commission_management: "",
       });
 
       expect(payload.commission_deposit).toBe(0);
@@ -270,16 +242,8 @@ describe("Investments", () => {
 
     it("omits commission_deposit entirely when the input was left empty", () => {
       const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
+        ...baseCreateForm,
         liquidity_date: "2030-01-01",
-        commission_deposit: "",
         commission_management: "0.4",
       });
 

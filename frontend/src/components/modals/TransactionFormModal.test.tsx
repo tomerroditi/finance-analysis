@@ -8,13 +8,13 @@ import { server } from "../../mocks/server";
 import { TransactionFormModal } from "./TransactionFormModal";
 
 describe("TransactionFormModal amount field", () => {
-  let posts: number;
+  let posts: unknown[];
 
   beforeEach(() => {
-    posts = 0;
+    posts = [];
     server.use(
-      http.post("/api/transactions/", async () => {
-        posts += 1;
+      http.post("/api/transactions/", async ({ request }) => {
+        posts.push(await request.json());
         return HttpResponse.json({ status: "ok" });
       }),
     );
@@ -52,7 +52,7 @@ describe("TransactionFormModal amount field", () => {
     await waitFor(() =>
       expect(screen.getByText(/valid amount/i)).toBeInTheDocument(),
     );
-    expect(posts).toBe(0);
+    expect(posts).toEqual([]);
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
@@ -88,6 +88,6 @@ describe("TransactionFormModal amount field", () => {
     fireEvent.submit(amountInput.closest("form")!);
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
-    expect(posts).toBe(1);
+    expect(posts).toEqual([expect.objectContaining({ amount: -42.5, service: "cash" })]);
   });
 });
