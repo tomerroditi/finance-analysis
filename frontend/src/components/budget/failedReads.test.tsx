@@ -22,6 +22,34 @@ const period = {
   onMonthChange: noop,
 };
 
+const overviewMonth = {
+  year: 2027,
+  month: 1,
+  days_in_month: 30,
+  monthly_budget: 1000,
+  monthly_spent: 0,
+  fixed_spent: 0,
+  fixed_charge_count: 0,
+  variable_spent: 0,
+  committed_remaining: 0,
+  free_to_spend: 0,
+  variable_per_day: 0,
+  charges_due: [],
+  projects_month_spent: 0,
+  yearly_month_spent: 0,
+  total_out: 0,
+  long_envelopes: [
+    {
+      name: "Wedding",
+      kind: "project",
+      category: "Wedding",
+      month_contribution: 0,
+      spent: 100,
+      budget: 1000,
+    },
+  ],
+};
+
 /**
  * Budget reads that fail say so and can be asked again. Each of these used to
  * tell the user they had no budget, no projects or no alerts, or to keep its
@@ -138,6 +166,31 @@ describe("budget reads that failed", () => {
     const attention = await screen.findByTestId("overview-attention");
     expect(await within(attention).findByTestId("load-error")).toBeInTheDocument();
     expect(within(attention).queryByText(/within/i)).not.toBeInTheDocument();
+  });
+
+  it("does not call a month that has not started settled", async () => {
+    const month = (daysElapsed: number) => ({
+      ...overviewMonth,
+      is_current_month: false,
+      days_elapsed: daysElapsed,
+      days_left: 30 - daysElapsed,
+    });
+    server.use(
+      http.get("/api/budget/overview/:year/:month", () => HttpResponse.json(month(0))),
+    );
+    const { unmount } = renderWithProviders(<OverviewBudgetView tabs={null} onOpenTab={noop} />);
+    expect(await screen.findByTestId("overview-attention")).toHaveTextContent("Needs attention");
+    expect(screen.getByTestId("budget-long-rules")).not.toHaveTextContent("as of today");
+    unmount();
+
+    server.use(
+      http.get("/api/budget/overview/:year/:month", () => HttpResponse.json(month(30))),
+    );
+    renderWithProviders(<OverviewBudgetView tabs={null} onOpenTab={noop} />);
+    expect(await screen.findByTestId("overview-attention")).not.toHaveTextContent(
+      "Needs attention",
+    );
+    expect(screen.getByTestId("budget-long-rules")).toHaveTextContent("as of today");
   });
 
   it("keeps the month on screen when only a refresh of it fails", async () => {

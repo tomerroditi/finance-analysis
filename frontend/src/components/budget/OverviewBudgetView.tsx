@@ -255,6 +255,8 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           onOpen: () => openLongRule(rule),
         }))
     : [];
+  // Not the current month and not started either: nothing in it is settled.
+  const isPast = !isCurrent && overview.days_elapsed > 0;
   const attention = [...monthlyAttention, ...longAttention].sort(
     (a, b) => b.percent - a.percent,
   );
@@ -358,7 +360,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
         <div className="xl:col-span-5">
           <AttentionList
             items={attention}
-            isPast={!isCurrent}
+            isPast={isPast}
             monthLabel={monthLabel}
             unread={
               analysis ? undefined : analysisFailed ? (
@@ -414,7 +416,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
       <LongRules
         rules={rankRules(longRules)}
         monthLabel={monthLabel}
-        isPast={!isCurrent}
+        isPast={isPast}
         onOpen={openLongRule}
       />
     </div>
