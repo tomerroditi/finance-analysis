@@ -1,11 +1,8 @@
-interface DebtPoint {
-  date: string;
-  balance: number;
-}
+import { rowsByDate, type BalancePoint } from "../../utils/seriesRows";
 
 export interface DebtOverTimeData {
-  series: Array<{ name: string; points: DebtPoint[] }>;
-  total: DebtPoint[];
+  series: Array<{ name: string; points: BalancePoint[] }>;
+  total: BalancePoint[];
 }
 
 /** The row key of the line that adds every loan up. */
@@ -27,19 +24,9 @@ export function debtChart(data: DebtOverTimeData | undefined): {
     name: series.name,
   }));
 
-  const byDate = new Map<string, Record<string, number | string>>();
-  const put = (key: string, points: DebtPoint[]) => {
-    for (const { date, balance } of points) {
-      const row = byDate.get(date) ?? { date };
-      row[key] = balance;
-      byDate.set(date, row);
-    }
-  };
-  data?.series.forEach((series, i) => put(lines[i].key, series.points));
-  put(TOTAL_DEBT_KEY, data?.total ?? []);
-
-  const rows = [...byDate.values()].sort((a, b) =>
-    String(a.date).localeCompare(String(b.date)),
-  );
+  const rows = rowsByDate([
+    ...(data?.series ?? []).map(({ points }, i) => ({ key: lines[i].key, points })),
+    { key: TOTAL_DEBT_KEY, points: data?.total ?? [] },
+  ]);
   return { lines, rows };
 }

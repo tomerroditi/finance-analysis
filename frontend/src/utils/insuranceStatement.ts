@@ -8,6 +8,8 @@
  * single reader of that blob.
  */
 
+import { parseList } from "./insurancePolicy";
+
 /** One row of a provider's movement statement. */
 export interface StatementRow {
   title: string;
@@ -44,16 +46,6 @@ function titleMatches(title: string, keys: string[]): boolean {
   return keys.some((key) => lower.includes(key.toLowerCase()));
 }
 
-function parseRows(json: string | null): StatementRow[] {
-  if (!json) return [];
-  try {
-    const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 /**
  * Bucket a statement's rows into risk cost, management fee and actuarial
  * balance.
@@ -75,7 +67,7 @@ export function classifyStatement(json: string | null): StatementBreakdown {
     unclassified: 0,
   };
 
-  for (const row of parseRows(json)) {
+  for (const row of parseList<StatementRow>(json)) {
     const title = row?.title;
     const amount = row?.amount;
     if (typeof title !== "string" || typeof amount !== "number" || !Number.isFinite(amount)) {
