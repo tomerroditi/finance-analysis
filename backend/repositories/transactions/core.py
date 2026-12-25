@@ -561,7 +561,7 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
                         SplitTransaction.category.is_(None),
                         SplitTransaction.category.in_(self.UNCATEGORIZED_VALUES),
                     ),
-                    SplitTransaction.source == repo.table,
+                    SplitTransaction.source.in_(table_aliases(repo.table)),
                     exists(
                         select(1).where(
                             model.unique_id == SplitTransaction.transaction_id
@@ -621,7 +621,7 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
                 .join(model, model.unique_id == SplitTransaction.transaction_id)
                 .where(
                     SplitTransaction.category.is_not(None),
-                    SplitTransaction.source == repo.table,
+                    SplitTransaction.source.in_(table_aliases(repo.table)),
                 )
                 .group_by(SplitTransaction.category)
             )

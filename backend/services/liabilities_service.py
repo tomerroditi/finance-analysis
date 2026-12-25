@@ -417,12 +417,12 @@ class LiabilitiesService:
                 created += 1
             elif loan.get("interest_pct") is not None:
                 self.update_liability(existing.id, interest_rate=loan["interest_pct"])
-            self._record_reported_balance(
-                existing, loan.get("balance"), as_of or date.today().isoformat()
-            )
+            balance_date = as_of or date.today().isoformat()
+            self._record_reported_balance(existing, loan.get("balance"), balance_date)
             if loan.get("balance") == 0 and not existing.is_paid_off:
+                # A loan repaid early still carries its scheduled end.
                 self.mark_paid_off(
-                    existing.id, loan.get("ends") or date.today().isoformat()
+                    existing.id, min(loan.get("ends") or balance_date, balance_date)
                 )
         return created
 

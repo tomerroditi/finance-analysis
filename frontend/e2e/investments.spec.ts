@@ -64,14 +64,32 @@ test.describe("Investments", () => {
 
     // The balance-over-time chart's closed toggle defaults ON ("Hide
     // Closed") and flips its label per state.
-    const hideToggle = page.getByRole("button", { name: "Hide Closed" });
+    const hideToggle = page.getByRole("button", { name: "Hide closed" });
     await expect(hideToggle).toBeVisible();
     await hideToggle.click();
 
-    const includeToggle = page.getByRole("button", { name: "Include Closed" });
+    const includeToggle = page.getByRole("button", { name: "Include closed" });
     await expect(includeToggle).toBeVisible();
     await includeToggle.click();
     await expect(hideToggle).toBeVisible();
+
+    // --- A card names its actions: two buttons, the rest in a menu ---
+    const firstCard = page.locator("div.group").first();
+    await expect(firstCard.getByText("Update balance")).toBeVisible();
+    await firstCard.getByRole("button", { name: "More actions" }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Close investment", "Delete"]);
+    await page.keyboard.press("Escape");
+
+    // --- On a phone the card's three figures share a line ---
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    const tops = await Promise.all(
+      ["Deposits", "Withdrawals", "CAGR"].map(
+        async (label) => (await firstCard.getByText(label, { exact: true }).boundingBox())!.y,
+      ),
+    );
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+    await page.setViewportSize(desktop);
 
     // The gradient area fill lives in the single-series balance chart inside
     // the Investment Analysis modal (multi-line charts keep clean lines).
@@ -104,7 +122,7 @@ test.describe("Investments", () => {
     await expect(page.getByText(/^Liquid \d{4}-\d{2}-\d{2}$/).first()).toBeVisible();
 
     // The analysis is a dialog like any other: named, and closed by Escape.
-    const analysisDialog = page.getByRole("dialog", { name: "Investment Analysis" });
+    const analysisDialog = page.getByRole("dialog", { name: "Investment analysis" });
     await expect(analysisDialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(analysisDialog).toHaveCount(0);
@@ -116,7 +134,7 @@ test.describe("Investments", () => {
     await page
       .locator("div.group")
       .filter({ hasText: "Keren Hishtalmut - Tech Company" })
-      .getByRole("button", { name: "View Analysis" })
+      .getByRole("button", { name: "View analysis" })
       .click();
     const khModal = page.locator(".modal-overlay");
     await expect(khModal.getByTestId("investment-opening-balance")).toContainText(/₪/, {
@@ -136,7 +154,7 @@ test.describe("Investments", () => {
     await page
       .locator("div.group")
       .filter({ hasText: "Corporate Bond" })
-      .getByRole("button", { name: "View Analysis" })
+      .getByRole("button", { name: "View analysis" })
       .click();
     const closedModal = page.locator(".modal-overlay");
     const closingRow = closedModal
@@ -163,19 +181,19 @@ test.describe("Investments", () => {
     );
     await navigateTo(page, "/investments");
 
-    await page.getByRole("button", { name: "New Investment" }).click();
-    const form = page.getByRole("dialog", { name: "New Investment" });
+    await page.getByRole("button", { name: "New investment" }).click();
+    const form = page.getByRole("dialog", { name: "New investment" });
     await form.getByPlaceholder("e.g. S&P 500 Index Fund").fill("Gold bars");
-    await form.getByRole("button", { name: "Select Category" }).click();
+    await form.getByRole("button", { name: "Select category" }).click();
     await page.getByRole("option", { name: "Investments", exact: true }).click();
-    await form.getByRole("button", { name: "Select Tag" }).click();
+    await form.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("option", { name: "Gold Bars", exact: true }).click();
-    await form.getByRole("button", { name: "Create Investment" }).click();
+    await form.getByRole("button", { name: "Create investment" }).click();
     await expect(form.getByText(refusal)).toBeVisible();
 
     await form.getByRole("button", { name: "Cancel" }).click();
     await expect(form).toHaveCount(0);
-    await page.getByRole("button", { name: "New Investment" }).click();
+    await page.getByRole("button", { name: "New investment" }).click();
     await expect(form.getByPlaceholder("e.g. S&P 500 Index Fund")).toBeVisible();
     await expect(form.getByText(refusal)).toHaveCount(0);
   });

@@ -112,7 +112,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                 <span
                   dir="ltr"
                   data-testid="long-rule-contribution"
-                  className="text-end text-xs font-mono font-bold whitespace-nowrap"
+                  className="text-end text-xs tabular-nums font-bold whitespace-nowrap"
                 >
                   {rule.month_contribution
                     ? formatCurrency(rule.month_contribution)
@@ -121,7 +121,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                 <span
                   dir="ltr"
                   data-testid="long-rule-standing"
-                  className="text-end text-xs font-mono whitespace-nowrap"
+                  className="text-end text-xs tabular-nums whitespace-nowrap"
                 >
                   {/* One ₪ on the pair, carried by the ceiling — unless the
                       rule has none, where the spend keeps its own. */}
@@ -137,7 +137,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                 </span>
                 <span
                   dir="ltr"
-                  className={`text-end text-xs font-mono font-bold ${ruleTextColor(rule)}`}
+                  className={`text-end text-xs tabular-nums font-bold ${ruleTextColor(rule)}`}
                 >
                   {rule.budget > 0 ? `${percent}%` : "—"}
                 </span>
@@ -158,7 +158,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                   </span>
                   <span
                     dir="ltr"
-                    className={`text-xs font-mono font-bold shrink-0 ${ruleTextColor(rule)}`}
+                    className={`text-xs tabular-nums font-bold shrink-0 ${ruleTextColor(rule)}`}
                   >
                     {rule.budget > 0 ? `${percent}%` : "—"}
                   </span>
@@ -166,7 +166,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                 <span className="flex items-center justify-between gap-2 text-2xs text-[var(--text-muted)]">
                   <span>
                     {t("budget.overview.inMonth", { month: monthLabel })}:{" "}
-                    <span dir="ltr" className="font-mono text-[var(--text-default)]">
+                    <span dir="ltr" className="tabular-nums text-[var(--text-default)]">
                       {rule.month_contribution
                         ? formatCurrency(rule.month_contribution)
                         : "—"}
@@ -177,7 +177,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                       ? t("budget.overview.overallNow")
                       : t("budget.overview.overall")}
                     :{" "}
-                    <span dir="ltr" className="font-mono text-[var(--text-default)]">
+                    <span dir="ltr" className="tabular-nums text-[var(--text-default)]">
                       {formatCurrency(rule.spent)}
                     </span>
                   </span>

@@ -145,8 +145,8 @@ test.describe("Categories rename + add-tag flow", () => {
     const tagPanel = page.locator('[data-testid="category-panel"]');
     await expect(tagPanel).toBeVisible({ timeout: 5_000 });
 
-    // Click the "Add Tag" button inside the panel.
-    const addTagBtn = tagPanel.locator('button[title="Add Tag"]').first();
+    // Click the "Add tag" button inside the panel.
+    const addTagBtn = tagPanel.locator('button[title="Add tag"]').first();
     await expect(addTagBtn).toBeVisible({ timeout: 5_000 });
     await addTagBtn.click();
 

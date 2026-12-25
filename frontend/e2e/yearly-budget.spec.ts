@@ -77,7 +77,7 @@ test.describe("Yearly budget", () => {
     ]);
     expect(rulesRes.ok()).toBeTruthy();
     expect(categoriesRes.ok()).toBeTruthy();
-    expect(spendRes.ok()).toBeTruthy();
+    expect(spendRes.ok(), `${spendRes.status()} ${await spendRes.text()}`).toBeTruthy();
     const allRules: BudgetRuleRecord[] = await rulesRes.json();
     const categoriesMap: Record<string, string[]> = await categoriesRes.json();
 

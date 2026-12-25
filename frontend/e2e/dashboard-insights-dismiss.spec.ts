@@ -71,15 +71,22 @@ test.describe("Dashboard insight dismissal", () => {
     // --- undo walks back through every dismissal, most recent first, and
     // puts each card back at once rather than after the insights recompute ---
     const undo = page.getByTestId("insight-undo");
+    const restoreSaved = () =>
+      page.waitForResponse((res) => res.url().includes("/analytics/insights/restore") && res.ok());
+    const secondRestored = restoreSaved();
     await undo.click();
     await expect(second).toBeVisible({ timeout: 1_000 });
     await expect(first).toHaveCount(0);
+    await secondRestored;
+    const firstRestored = restoreSaved();
     await undo.click();
     await expect(first).toBeVisible({ timeout: 1_000 });
     await expect(undo).toHaveCount(0);
     await expect(cards).toHaveCount(before);
 
     // --- the undos were real writes ---
+    // The card is back before its write lands; a reload would cut that off.
+    await firstRestored;
     await page.reload();
     await expect(first).toBeVisible({ timeout: 45_000 });
     await expect(second).toBeVisible();

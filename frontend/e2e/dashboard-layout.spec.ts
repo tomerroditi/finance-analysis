@@ -60,7 +60,7 @@ test.describe("Dashboard layout customization", () => {
 
     // The beta forecast card sits under Hidden cards with a Beta badge.
     const betaRow = page
-      .getByText("This Month (forecast)", { exact: true })
+      .getByText("This month (forecast)", { exact: true })
       .locator("xpath=..");
     await expect(betaRow).toBeVisible();
     await expect(betaRow.getByText(/^Beta$/i)).toBeVisible();

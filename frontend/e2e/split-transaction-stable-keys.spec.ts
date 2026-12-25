@@ -298,7 +298,7 @@ test.describe("Split transaction modal stable keys", () => {
     const card = page.locator('[data-card-id="income_expenses"]');
     await expect(card).toBeVisible({ timeout: 45_000 });
     await card.scrollIntoViewIfNeeded();
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
     const month = card.locator(`[data-testid="composition-row"][data-month="${latest}"]`);
     await expect(month).toBeVisible({ timeout: 45_000 });
     await month.getByRole("button", { name: /^Food:/ }).hover();
@@ -399,7 +399,7 @@ test.describe("Split transaction modal stable keys", () => {
 
     // --- Edit split opens on both parts, and replaces them ---
     await (await menuItem(first, "Edit split")).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Split" });
+    const dialog = page.getByRole("dialog", { name: "Edit split" });
     const amounts = dialog.getByRole("spinbutton");
     await expect(amounts).toHaveCount(2);
     await amounts.nth(0).fill("10");

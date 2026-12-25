@@ -196,7 +196,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
                   </span>
                   <span
                     dir="ltr"
-                    className={`shrink-0 text-xs font-mono font-bold ${ruleTextColor(rule)}`}
+                    className={`shrink-0 text-xs tabular-nums font-bold ${ruleTextColor(rule)}`}
                   >
                     {rule.budget > 0 ? `${percent}%` : "—"}
                   </span>

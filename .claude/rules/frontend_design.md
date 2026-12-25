@@ -34,7 +34,7 @@ screen is not proof that a pattern is allowed.
   right edge puts units under units. This is the one place a physical class is
   right and `text-end` is wrong. Add `tabular-nums` and the same number of
   decimals down the column (`formatCurrency(x, 2, 2)`). Don't switch to
-  `font-mono` for it.
+  `font-mono` for it, or for any amount: it is for codes, versions and log text.
 
 ## Labels, buttons and forms
 
@@ -45,12 +45,18 @@ screen is not proof that a pattern is allowed.
   of buttons is a `<p>`, and the group carries `role="group"` and the name.
 - **A placeholder is an example, never the only label.** A field with no room
   for a visible label (a search box, min / max) needs an `aria-label`.
-- **Sentence case:** "Add rule", not "Add Rule". Names keep their capitals.
+- **Sentence case (test):** "Add rule", not "Add Rule". Names keep their capitals
+  ("Keren Hishtalmut", "Demo Mode"), and so does "Total Budget", a stored rule
+  name.
 - **A button names its action** ("Save rule", not "Submit"), and its text never
   wraps.
 - **Delete sits apart from Edit and Save:** at the other end of the row, or
   last in it behind an `<ActionDivider />`. In a `RowActionsMenu` it is the last
   entry, with `ROW_MENU_ITEM_DELETE`.
+- **A card's actions carry their names:** one or two used often are
+  `CARD_ACTION` buttons with an icon and a word; the rest go in a
+  `<RowActionsMenu size="card">` as `<RowMenuItem>`s, Delete last with
+  `destructive`. Never a row of bare icons. Pass `busy` while a write waits.
 - **Prefill what the app already knows.**
 - **Keep the focus ring.** `outline-none` needs a visible replacement on the
   same element or its wrapper (`focus-visible:ring-2`, `focus-within:border-…`).

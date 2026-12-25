@@ -196,6 +196,50 @@ class TestFrontendCommand:
         assert {"--strictPort", "--bypass-lock"} <= set(commands[1])
 
 
+class TestBackendIdentity:
+    """Telling our own backend from a process that took its port first."""
+
+    def _pair(self, monkeypatch, tmp_path, port: int, log: str, exited: bool):
+        """A pair whose backend created its database and logged ``log``."""
+        monkeypatch.setattr(runner, "LOG_DIR", tmp_path)
+        pair = runner.Pair(0)
+        pair.user_dir = str(tmp_path)
+        pair.backend_port = port
+        pair.backend_log.write_text(log)
+        (tmp_path / "data.db").touch()
+
+        class _Backend:
+            def poll(self):
+                return 1 if exited else None
+
+        pair.backend = _Backend()
+        return pair
+
+    def test_a_bound_backend_is_ours(self, monkeypatch, tmp_path, bound_port):
+        """Its database plus uvicorn's own "running" line is proof."""
+        log = f"INFO:     Uvicorn running on http://127.0.0.1:{bound_port}"
+        pair = self._pair(monkeypatch, tmp_path, bound_port, log, exited=False)
+        pair._await_backend_identity(1)
+
+    def test_a_port_lost_during_startup_is_a_race(
+        self, monkeypatch, tmp_path, bound_port
+    ):
+        """The database exists before the bind, so alone it proves nothing."""
+        pair = self._pair(
+            monkeypatch, tmp_path, bound_port, "address in use", exited=True
+        )
+        with pytest.raises(runner.PortRaceError, match="to another process"):
+            pair._await_backend_identity(1)
+
+    def test_a_backend_that_never_binds_is_not_trusted(
+        self, monkeypatch, tmp_path, bound_port
+    ):
+        """Someone answers on the port while ours is still starting."""
+        pair = self._pair(monkeypatch, tmp_path, bound_port, "", exited=False)
+        with pytest.raises(RuntimeError, match="is not ours"):
+            pair._await_backend_identity(1)
+
+
 class TestEnvPortBase:
     """Env overrides, and the bad values they must not honour."""
 

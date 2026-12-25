@@ -130,7 +130,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
                     </span>
                     <span className="flex items-center gap-2">
                       <span
-                        className={`font-bold font-mono ${
+                        className={`font-bold tabular-nums ${
                           isCritical ? "text-rose-400" : "text-amber-400"
                         }`}
                         dir="ltr"

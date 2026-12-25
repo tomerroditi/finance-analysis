@@ -55,7 +55,7 @@ export const TidyUp: React.FC<TidyUpProps> = ({
         <span className="text-sm font-semibold text-pretty">{title}</span>
         <span className="text-2xs text-[var(--text-muted)] text-pretty">{hint}</span>
       </span>
-      <span className={`text-sm font-mono font-bold shrink-0 ${warn ? "text-amber-400" : ""}`}>
+      <span className={`text-sm tabular-nums font-bold shrink-0 ${warn ? "text-amber-400" : ""}`}>
         {figure}
       </span>
       <Chevron

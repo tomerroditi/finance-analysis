@@ -110,7 +110,7 @@ test.describe("Budget", () => {
     // offers to add a rule, not to "try demo mode" — that's where we are ---
     await stripColumns.first().click();
     await expect(page.getByText("No budgets configured")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add Rule" }).last()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add rule" }).last()).toBeVisible();
     await expect(page.getByRole("button", { name: /Try demo mode/i })).toHaveCount(0);
     await page.getByRole("button", { name: "Today" }).click();
     await expect(monthLabel).toHaveText(initialMonth ?? "");
@@ -196,7 +196,7 @@ test.describe("Budget", () => {
 
     // --- The rule list is always shown; the band's label is no longer a toggle ---
     await expect(
-      page.getByRole("button", { name: /^\s*Total Budget\s*$/ }),
+      page.getByRole("button", { name: /^\s*Total Budget\s*$/i }),
     ).toHaveCount(0);
     await expect(band.getByText(/Total Budget/i).first()).toBeVisible();
 
@@ -223,7 +223,7 @@ test.describe("Budget", () => {
       await expect(monthFeed.getByTestId("recent-tx-date").first()).toBeVisible();
       // A split's parent counts for nothing in a month's pool, so there is no
       // control offering to list it here.
-      await expect(page.getByRole("button", { name: "Show Split Parents" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Show split parents" })).toHaveCount(0);
       if ((await monthFeed.getByTestId("recent-tx-row").count()) >= 20) {
         await expect(monthFeed).toHaveCSS("overflow-y", /^(auto|scroll)$/);
       }
@@ -313,7 +313,7 @@ test.describe("Budget", () => {
       await held;
       await route.continue();
     });
-    const splitParents = page.getByRole("button", { name: "Show Split Parents" });
+    const splitParents = page.getByRole("button", { name: "Show split parents" });
     await projectRows.first().click();
     const asked = page.waitForRequest(withParents);
     await splitParents.first().click();
@@ -425,7 +425,7 @@ test.describe("Budget", () => {
     const isProject = /project/i.test((await firstRule.textContent()) ?? "");
     await firstRule.click();
     await expect(
-      page.getByRole("button", { name: isProject ? "Project Budgets" : "Yearly" }).first(),
+      page.getByRole("button", { name: isProject ? "Project budgets" : "Yearly" }).first(),
     ).toHaveAttribute("aria-pressed", "true");
 
     // --- ...and a rule that needs attention opens the tab it lives on ---
@@ -497,7 +497,7 @@ test.describe("Budget", () => {
 
     // --- The month stepper, freshness chip and Add Rule share one row: the
     // chip and the button shrink to their icons, keeping their names ---
-    const addRule = page.getByRole("button", { name: "Add Rule" });
+    const addRule = page.getByRole("button", { name: "Add rule" });
     const stepper = page.getByRole("button", { name: "Previous" }).first();
     const addBox = (await addRule.boundingBox())!;
     const stepperBox = (await stepper.boundingBox())!;
@@ -604,7 +604,7 @@ test.describe("Budget", () => {
     await expect(bell).toBeVisible();
 
     await page.locator('aside a[href="/settings"]').click();
-    const toggle = page.getByRole("switch", { name: "Budget Alerts" });
+    const toggle = page.getByRole("switch", { name: "Budget alerts" });
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");

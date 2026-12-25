@@ -164,7 +164,7 @@ describe("showing split parents in a project", () => {
     const venue = await screen.findByRole("button", { name: /Venue/ });
     fireEvent.click(venue);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Show Split Parents" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show split parents" }));
     await waitFor(() => expect(asked).toHaveBeenCalledWith(true));
 
     expect(screen.getByRole("button", { name: /Venue/ })).toBeInTheDocument();
