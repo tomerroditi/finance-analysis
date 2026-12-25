@@ -166,9 +166,10 @@ export function ImportAccountWizard({ onClose }: { onClose: () => void }) {
             />
             <button
               type="button"
-              disabled={importMutation.isPending}
               onClick={() => setFile(null)}
-              className="w-full py-2 text-sm font-bold text-[var(--text-muted)] transition-colors hover:text-white disabled:opacity-50"
+              className={`w-full py-2 text-sm font-bold text-[var(--text-muted)] transition-colors hover:text-white ${
+                importMutation.isPending ? "invisible" : ""
+              }`}
             >
               {t("dataSources.import.otherFile")}
             </button>

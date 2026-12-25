@@ -70,6 +70,12 @@ def mock_repo(monkeypatch):
         "backend.services.credentials_service.CredentialsRepository",
         lambda db: mock,
     )
+    imported = MagicMock()
+    imported.exists.return_value = False
+    monkeypatch.setattr(
+        "backend.services.credentials_service.ImportedAccountsRepository",
+        lambda db: imported,
+    )
     return mock
 
 
