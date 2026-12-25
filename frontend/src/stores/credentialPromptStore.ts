@@ -7,7 +7,6 @@ export interface CredentialRequest {
   account: Account;
   fields: AskedField[];
   scrapingPeriodDays: number | null;
-  force2fa: boolean;
 }
 
 interface CredentialPromptState {

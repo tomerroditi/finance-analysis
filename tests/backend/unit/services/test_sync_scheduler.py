@@ -134,14 +134,9 @@ class TestPickNext:
         """A second code-needing account waits for the first to finish."""
         assert sync_scheduler.pick_next([ONEZERO], ["waiting_for_2fa"]) is None
 
-    def test_a_provider_holding_a_token_counts_as_code_free(self):
-        """An account that will log in without a code is not pushed to the back."""
-        assert (
-            sync_scheduler.pick_next(
-                [ONEZERO, LEUMI], [], may_ask_for_code=lambda e: e is HAPOALIM
-            )
-            == ONEZERO
-        )
+    def test_onezero_waits_behind_accounts_that_need_no_code(self):
+        """OneZero may ask for a code at any login, so it never goes first."""
+        assert sync_scheduler.pick_next([ONEZERO, LEUMI], []) == LEUMI
 
     def test_empty_queue(self):
         """Nothing due, nothing picked."""

@@ -1401,7 +1401,6 @@
     "abortScraping": "הפסק שליפה",
     "syncAccount": "שלוף",
     "scrapeThisSource": "שלוף מקור זה",
-    "forceTfa": "אימות מחדש (אילוץ קוד חד-פעמי)",
     "showErrorDetails": "הצגת פרטי השגיאה",
     "errorTechnicalDetails": "פרטים טכניים",
     "scrapeError": {
@@ -1484,8 +1483,7 @@
       "num": "קוד מזהה",
       "nationalID": "תעודת זהות",
       "email": "אימייל",
-      "phoneNumber": "מספר טלפון",
-      "otpLongTermToken": "אסימון התחברות ארוך טווח"
+      "phoneNumber": "מספר טלפון"
     },
     "phoneLocalPlaceholder": "501234567",
     "invalidIsraeliMobile": "יש להזין מספר נייד ישראלי: 5 ואחריו 8 ספרות (לדוגמה ‎+972 501234567).",

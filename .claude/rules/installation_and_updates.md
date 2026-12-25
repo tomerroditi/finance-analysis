@@ -68,7 +68,7 @@ All uninstall surfaces delegate to **one** Python module
   (`finance-analysis-app`, `finance-analysis-app-demo`).
 - The user-data directory (`~/.finance-analysis/`).
 - The credential field names (`password`, `secret`, `otp_key`,
-  `otpLongTermToken`).
+  `otpLongTermToken`, `idToken`).
 
 Add a new field name to `CredentialsRepository`? Add it to
 `CREDENTIAL_FIELDS` in `cleanup.py` too — otherwise that secret

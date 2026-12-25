@@ -25,7 +25,6 @@ class StartScrapingRequest(BaseModel):
     provider: str
     account: str
     scraping_period_days: int | None = Field(default=None, gt=0, le=365)
-    force_2fa: bool = False
     credentials: dict[str, str] | None = Field(default=None, repr=False)
 
 
@@ -80,7 +79,6 @@ def start_scraping_single(
         provider=data.provider,
         account=data.account,
         scraping_period_days=data.scraping_period_days,
-        force_2fa=data.force_2fa,
         credentials=data.credentials,
     )
 
