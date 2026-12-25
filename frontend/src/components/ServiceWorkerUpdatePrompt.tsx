@@ -70,7 +70,7 @@ export function ServiceWorkerUpdatePrompt() {
                 <button
                   type="button"
                   onClick={() => updateServiceWorker(true)}
-                  className="px-3 py-1.5 rounded-lg bg-[var(--primary)] hover:bg-[var(--primary-dark)] text-white text-xs font-medium transition-colors"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] text-white text-xs font-medium transition-colors"
                 >
                   {t("pwa.reload")}
                 </button>

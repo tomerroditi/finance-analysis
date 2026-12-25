@@ -267,7 +267,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         <button
           onClick={openAddModal}
           aria-label={t("budget.addRule")}
-          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
         >
           <Plus size={18} className="shrink-0" />
           <span className="hidden sm:inline">{t("budget.addRule")}</span>

@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect } from "react";
+import { Fragment, useState, useEffect, useId } from "react";
 import { isToday } from "date-fns/isToday";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -87,6 +87,7 @@ const KEEP_DATA_DISCONNECT_SKIP = [
 
 export function DataSources() {
   const { t, i18n: i18nInstance } = useTranslation();
+  const fieldId = useId();
   const isRtl = i18nInstance.language === "he";
   const qk = useQueryKeys();
   const queryClient = useQueryClient();
@@ -424,7 +425,7 @@ export function DataSources() {
     );
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500">
+    <div className="space-y-1.5">
       {/* One row at every width: the controls shrink instead of wrapping, so
           the period, the scrape trigger and Connect Account stay side by side
           on a phone. */}
@@ -476,7 +477,7 @@ export function DataSources() {
             // The short label keeps the row intact on a phone; the aria-label
             // holds the full name, which every locator and screen reader uses.
             aria-label={t("dataSources.connectAccount")}
-            className="flex items-center gap-2 shrink-0 px-3 md:px-6 py-2.5 bg-[var(--primary)] text-white rounded-xl text-xs md:text-sm font-bold hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 whitespace-nowrap"
+            className="flex items-center gap-2 shrink-0 px-3 md:px-6 py-2.5 bg-[var(--primary-solid)] text-white rounded-xl text-xs md:text-sm font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 whitespace-nowrap"
           >
             <Plus size={18} />
             <span className="sm:hidden">{t("dataSources.connectAccountShort")}</span>
@@ -850,10 +851,11 @@ export function DataSources() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-display-name`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("dataSources.displayName")}
                     </label>
                     <input
+                      id={`${fieldId}-display-name`}
                       type="text"
                       disabled={isViewOnly || !!editingAccount}
                       placeholder={t("dataSources.displayNamePlaceholder")}
@@ -915,7 +917,7 @@ export function DataSources() {
                     const isMasked = fields[field] === MASKED_VALUE;
                     return (
                       <div key={field} className="relative group/field">
-                        <label className="type-label block text-[var(--text-muted)] mb-2">
+                        <label htmlFor={`${fieldId}-credential-${field}`} className="type-label block text-[var(--text-muted)] mb-2">
                           {/* Known credential fields get a translated label;
                               unknown fields fall back to humanized camelCase. */}
                           {t(`dataSources.fields.${field}`, {
@@ -924,6 +926,7 @@ export function DataSources() {
                         </label>
                         <div className="relative">
                           <input
+                            id={`${fieldId}-credential-${field}`}
                             type={
                               isSensitive && (isMasked || !showPasswords[field])
                                 ? "password"
@@ -985,7 +988,7 @@ export function DataSources() {
                     disabled={
                       (!isViewOnly && (!accountName || !phoneIsValid))
                     }
-                    className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-[2] py-4 bg-[var(--primary-solid)] rounded-2xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isViewOnly
                       ? t("common.close")

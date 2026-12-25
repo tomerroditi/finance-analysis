@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../common/Modal";
 import { SelectDropdown } from "../common/SelectDropdown";
@@ -32,6 +33,7 @@ export function LiabilityEditModal({
   onSubmit,
 }: Props) {
   const { t } = useTranslation();
+  const fieldId = useId();
 
   return (
     <Modal
@@ -43,10 +45,11 @@ export function LiabilityEditModal({
       <div className="p-4 md:p-6 overflow-y-auto">
         <div className="space-y-4">
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label htmlFor={`${fieldId}-name`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.name")}
             </label>
             <input
+              id={`${fieldId}-name`}
               type="text"
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
               value={form.name}
@@ -54,10 +57,11 @@ export function LiabilityEditModal({
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label htmlFor={`${fieldId}-lender`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.lender")}
             </label>
             <input
+              id={`${fieldId}-lender`}
               type="text"
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
               value={form.lender}
@@ -65,10 +69,11 @@ export function LiabilityEditModal({
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label id={`${fieldId}-loan-type-label`} htmlFor={`${fieldId}-loan-type`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.loanType")}
             </label>
             <SelectDropdown
+              id={`${fieldId}-loan-type`}
               options={LOAN_TYPES.map((value) => ({
                 label: t(`liabilities.loanTypes.${value}`),
                 value,
@@ -83,10 +88,11 @@ export function LiabilityEditModal({
             currentRates={currentRates}
           />
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label htmlFor={`${fieldId}-notes`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.notes")}
             </label>
             <textarea
+              id={`${fieldId}-notes`}
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium resize-none"
               rows={3}
               value={form.notes}
@@ -105,7 +111,7 @@ export function LiabilityEditModal({
             pending={isPending}
             disabled={!form.name || !hasRateTerms(form)}
             onClick={onSubmit}
-            className="flex-1 py-3 text-sm font-bold bg-[var(--primary)] text-white rounded-xl hover:bg-[var(--primary-dark)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 py-3 text-sm font-bold bg-[var(--primary-solid)] text-white rounded-xl hover:bg-[var(--primary-solid-hover)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t("common.save")}
           </PendingButton>

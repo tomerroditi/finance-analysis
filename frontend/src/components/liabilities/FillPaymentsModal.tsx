@@ -126,7 +126,7 @@ export function FillPaymentsModal({ missing, loanStart, onClose, onSave, isSavin
                 })),
               )
             }
-            className="rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-xl bg-[var(--primary-solid)] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("liabilities.savePayments", { count: included.length })}
           </PendingButton>

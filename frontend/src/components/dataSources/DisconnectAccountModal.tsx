@@ -135,7 +135,7 @@ export function DisconnectAccountModal({
           className={`flex-1 min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold text-white shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
             deleteData
               ? "bg-[var(--danger)] hover:brightness-110 shadow-red-500/20"
-              : "bg-[var(--primary)] hover:bg-[var(--primary-dark)] shadow-[var(--primary)]/20"
+              : "bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] shadow-[var(--primary)]/20"
           }`}
         >
           {deleteData

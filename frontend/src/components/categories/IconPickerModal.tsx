@@ -98,7 +98,7 @@ export function IconPickerModal({ isOpen, onClose, category, currentIcon, onSave
         </button>
         <button
           onClick={() => { if (tempIcon) onSave(tempIcon); }}
-          className="flex-1 py-2 bg-[var(--primary)] rounded-xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all"
+          className="flex-1 py-2 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all"
         >
           {t("common.save")}
         </button>

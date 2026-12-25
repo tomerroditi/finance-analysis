@@ -605,7 +605,19 @@ test.describe("Budget", () => {
     await expect(dialog.getByText(/^Category$/i)).toHaveCount(0);
     await expect(dialog.getByText(/^Tags$/i)).toHaveCount(0);
 
-    await dialog.locator('input[type="number"]').fill("987654");
+    // The dialog's entrance animation is one the stylesheet defines, and Save
+    // is the blue that white text reads on (--primary-solid).
+    await expect(dialog).toHaveCSS("animation-name", "enter");
+    await expect(dialog.getByRole("button", { name: /Save Rule/i })).toHaveCSS(
+      "background-color",
+      "rgb(37, 99, 235)",
+    );
+    // A label focuses the field it names.
+    const amount = dialog.locator('input[type="number"]');
+    await dialog.locator("label", { hasText: /amount/i }).click();
+    await expect(amount).toBeFocused();
+
+    await amount.fill("987654");
     await dialog.getByRole("button", { name: /Save Rule/i }).click();
 
     await expect(dialog).toBeHidden();

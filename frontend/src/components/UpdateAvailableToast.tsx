@@ -81,7 +81,7 @@ export function UpdateAvailableToast() {
                 target="_blank"
                 rel="noreferrer noopener"
                 onClick={handleDismiss}
-                className="px-3 py-1.5 rounded-lg bg-[var(--primary)] hover:opacity-90 text-white text-xs font-medium transition-opacity"
+                className="px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] hover:opacity-90 text-white text-xs font-medium transition-opacity"
               >
                 {t("updates.download")}
               </a>

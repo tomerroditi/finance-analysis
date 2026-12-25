@@ -117,7 +117,7 @@ export function Sidebar() {
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `relative flex items-center gap-3 px-4 py-2.5 [@media(max-height:800px)]:py-1.5 rounded-lg transition-all ${
       isActive
-        ? "bg-[var(--primary)] text-white"
+        ? "bg-[var(--primary-solid)] text-white"
         : "text-[var(--text-muted)] hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
     }`;
 

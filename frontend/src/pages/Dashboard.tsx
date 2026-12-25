@@ -466,7 +466,7 @@ export function Dashboard() {
   };
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500">
+    <div className="space-y-1.5">
       {/* Pinned: Financial Health Header (KPI cards) */}
       <FinancialHealthHeader
         netWorthData={netWorthData}

@@ -150,8 +150,8 @@ describe("Investments", () => {
       );
       renderWithProviders(<Investments />);
       const dialog = await openForm();
-      await pick(dialog, "Select Category", "Investments");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Select Tag" }));
+      await pick(dialog, "Category Select Category", "Investments");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Tag Select Tag" }));
       fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
       fireEvent.change(screen.getByPlaceholderText("Enter name..."), {
         target: { value: "gold" },
@@ -160,7 +160,7 @@ describe("Investments", () => {
       fireEvent.change(nameBox(dialog), { target: { value: "Gold bars" } });
       saveTag();
 
-      expect(await within(dialog).findByRole("button", { name: "Gold" })).toBeInTheDocument();
+      expect(await within(dialog).findByRole("button", { name: "Tag Gold" })).toBeInTheDocument();
       expect(nameBox(dialog)).toHaveValue("Gold bars");
     });
 
@@ -176,8 +176,8 @@ describe("Investments", () => {
       renderWithProviders(<Investments />);
       const dialog = await openForm();
       fireEvent.change(nameBox(dialog), { target: { value: "World index" } });
-      await pick(dialog, "Select Category", "Investments");
-      await pick(dialog, "Select Tag", "Index Fund");
+      await pick(dialog, "Category Select Category", "Investments");
+      await pick(dialog, "Tag Select Tag", "Index Fund");
       fireEvent.click(within(dialog).getByRole("button", { name: "Create Investment" }));
       expect(await within(dialog).findByText(/already exists/)).toBeInTheDocument();
 

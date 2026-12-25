@@ -587,6 +587,8 @@
       "showingCount": "Showing {{shown}} of {{total}}",
       "title": "Filters",
       "search": "Search descriptions and notes...",
+      "dateFrom": "From date",
+      "dateTo": "To date",
       "dateRange": "Date Range",
       "amountRange": "Amount",
       "clearAll": "Clear All Filters",
