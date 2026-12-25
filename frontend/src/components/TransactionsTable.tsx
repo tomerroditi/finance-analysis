@@ -555,17 +555,20 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     [sortedTransactions, selectedIds],
   );
 
-  const toggleSelectAll = () => {
-    if (selectedTransactions.length > 0) {
-      clearSelection();
-    } else {
-      setSelectedIds(new Set(paginatedTransactions.map(rowKey)));
-    }
-  };
-
   const isAllSelected =
     paginatedTransactions.length > 0 &&
     paginatedTransactions.every((tx) => selectedIds.has(rowKey(tx)));
+
+  // Only this page's rows: ones ticked on another page keep their tick.
+  const toggleSelectAll = () => {
+    const next = new Set(selectedIds);
+    for (const key of paginatedTransactions.map(rowKey)) {
+      if (isAllSelected) next.delete(key);
+      else next.add(key);
+    }
+    if (next.size === 0) clearSelection();
+    else setSelectedIds(next);
+  };
 
   // The parts of a split add up to it, so its details are not edited in bulk.
   const allSelectedAreManual = selectedTransactions.every(

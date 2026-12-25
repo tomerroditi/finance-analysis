@@ -1,9 +1,11 @@
-import { Fragment, useState, useEffect, useId } from "react";
+import { Fragment, useState, useId, useRef } from "react";
 import { isToday } from "date-fns/isToday";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../hooks/useScrollLock";
 import { useBackToClose } from "../hooks/useBackToClose";
+import { useEscapeToClose } from "../hooks/useEscapeToClose";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 import {
   Plus,
   Globe,
@@ -199,6 +201,11 @@ export function DataSources() {
     setPhoneBlurred(false);
   };
   useBackToClose(isAddOpen, resetForm);
+  // Only while the wizard is the dialog on top: an Escape for the command
+  // palette opened over it must not throw away the credentials typed so far.
+  const wizardRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(wizardRef, resetForm);
+  useDialogFocus(wizardRef, isAddOpen);
 
   const requiresIntlPhone =
     INTERNATIONAL_PHONE_PROVIDERS.has(selectedProvider) && formFields.includes("phoneNumber");
@@ -317,15 +324,6 @@ export function DataSources() {
       ? undefined
       : scraper;
   };
-
-  useEffect(() => {
-    if (!isAddOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") resetForm();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isAddOpen]);
 
   /** Open an account's details once they have all arrived. */
   const openAccount = async (acc: CredentialAccount, viewOnly: boolean) => {
@@ -685,7 +683,14 @@ export function DataSources() {
       {/* Connection Modal */}
       {isAddOpen && (
         <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
+          <div
+            ref={wizardRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`${fieldId}-wizard-title`}
+            tabIndex={-1}
+            className="outline-none bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden"
+          >
           {/* The panel clips; the body scrolls. A scroll container paints
               its scrollbar over its own rounded border. */}
           <div className="relative flex-1 min-h-0 p-4 md:p-8 overflow-x-hidden overflow-y-auto overscroll-contain">
@@ -697,7 +702,7 @@ export function DataSources() {
             </button>
 
             <div className="mb-4 md:mb-8">
-              <h2 className="type-section-title mb-2">
+              <h2 id={`${fieldId}-wizard-title`} className="type-section-title mb-2">
                 {isViewOnly
                   ? t("dataSources.accountDetails")
                   : editingAccount

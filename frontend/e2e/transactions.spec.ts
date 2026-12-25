@@ -196,6 +196,18 @@ test.describe("Transactions", () => {
     await expect(search).toHaveValue("");
     await expect(bulkBar).toBeVisible();
 
+    // --- With one row ticked the header box takes the rest of the page, and
+    // the next press gives it back ---
+    const selectPage = page.getByRole("checkbox", { name: "Select all rows on this page" });
+    const boxes = rows.getByRole("checkbox", { name: /^Select / });
+    await expect(selectPage).not.toBeChecked();
+    await selectPage.check();
+    await expect(bulkBar).toContainText(`${await boxes.count()}selected`);
+    await selectPage.uncheck();
+    await expect(bulkBar).toHaveCount(0);
+    await rows.first().getByRole("checkbox", { name: /^Select / }).check();
+    await expect(bulkBar).toBeVisible();
+
     // --- Another account type is another list: nothing stays selected ---
     await page.getByRole("button", { name: "Bank", exact: true }).click();
     await expect(rows.first()).toBeVisible();

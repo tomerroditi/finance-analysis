@@ -265,7 +265,8 @@ export function TransactionEditorModal({
                   placeholder={t("modals.transactionForm.selectCategory")}
                   onCreateNew={async (name) => {
                     const formatted = await createCategory(name);
-                    setFormData({ ...formData, category: formatted, tag: "" });
+                    // The rest of the form can change while the name is saved.
+                    setFormData((form) => ({ ...form, category: formatted, tag: "" }));
                   }}
                 />
               </div>
@@ -284,8 +285,11 @@ export function TransactionEditorModal({
                   placeholder={t("modals.transactionForm.selectTag")}
                   disabled={!formData.category}
                   onCreateNew={async (name) => {
-                    const formatted = await createTag(formData.category, name);
-                    setFormData({ ...formData, tag: formatted });
+                    const { category } = formData;
+                    const formatted = await createTag(category, name);
+                    setFormData((form) =>
+                      form.category === category ? { ...form, tag: formatted } : form,
+                    );
                   }}
                 />
               </div>
