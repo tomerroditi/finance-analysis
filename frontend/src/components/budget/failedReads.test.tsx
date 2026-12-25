@@ -108,6 +108,8 @@ describe("budget reads that failed", () => {
       http.get("/api/budget/projects/status", () =>
         HttpResponse.json([{ name: "Wedding", closed: false }]),
       ),
+      // The Overview reads its trend too, and must not fail on that one here.
+      http.get("/api/budget/trend/:year/:month", () => HttpResponse.json([])),
     );
     server.use(
       http.get(path, () => (failing ? new HttpResponse(null, { status: 500 }) : undefined)),
