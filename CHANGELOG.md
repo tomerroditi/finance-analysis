@@ -1,3 +1,9 @@
+## v2.36.1 (2026-12-25)
+
+### Fix
+
+- **scraper**: save OneZero's ID token so a sync can skip the SMS code (#583)
+
 ## v2.36.0 (2026-12-25)
 
 ### Feat
