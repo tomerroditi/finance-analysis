@@ -201,10 +201,11 @@ class TaggingRulesService:
         Raises
         ------
         ValueError
-            If ``conditions`` is a string that is not valid JSON. Such a rule
-            is broken; callers that iterate stored rules skip it rather than
-            guess at what it meant (e.g. by rewriting it into a
-            ``description contains "<garbage>"`` match).
+            If ``conditions`` is a string that is not valid JSON, or any node
+            is not a condition (a number, ``{}``, a leaf with no value). Such
+            a rule is broken; callers that iterate stored rules skip it rather
+            than guess at what it meant: filled in with defaults, it would
+            read ``description contains ""`` and match every transaction.
         """
         if isinstance(conditions, str):
             try:
@@ -229,19 +230,15 @@ class TaggingRulesService:
                         for c in conditions.get("subconditions", [])
                     ]
                 return conditions
-            return {
-                "type": "CONDITION",
-                "field": conditions.get("field", "description"),
-                "operator": conditions.get("operator", "contains"),
-                "value": conditions.get("value", ""),
-            }
+            if "value" in conditions:
+                return {
+                    "type": "CONDITION",
+                    "field": conditions.get("field", "description"),
+                    "operator": conditions.get("operator", "contains"),
+                    "value": conditions["value"],
+                }
 
-        return {
-            "type": "CONDITION",
-            "field": "description",
-            "operator": "contains",
-            "value": "",
-        }
+        raise ValueError(f"Rule conditions hold no condition: {conditions!r}")
 
     def update_rule(self, rule_id: int, **kwargs: Any) -> int:
         """
@@ -715,7 +712,7 @@ class TaggingRulesService:
             # explicit rather than rendering a bare ``None``.
             rule_id = rule.get("id")
             logger.warning(
-                "Skipping tagging rule %s: stored conditions are not valid JSON",
+                "Skipping tagging rule %s: stored conditions are malformed",
                 int(rule_id) if rule_id is not None else "of unknown id",
             )
             return None
@@ -833,7 +830,7 @@ class TaggingRulesService:
 
         For each untagged bank transaction, checks whether its amount matches the
         total credit card charges for any known CC account in the same calendar month
-        (CC dates are shifted +1 month +1 day to align billing cycles). Matching is
+        (CC dates are shifted +1 month to align billing cycles). Matching is
         done within a ±0.01 tolerance. A debit is tagged with the ``"Credit
         Cards"`` category and the account's tag only when the match is one to
         one: a total two debits share, or a debit two accounts' totals share,
@@ -862,11 +859,8 @@ class TaggingRulesService:
             return 0
 
         cc_data = self.transactions_repo.get_table(service=Tables.CREDIT_CARD.value)
-        # A card is billed the following month, and its scraped dates run one
-        # day early, so shift by a month and a day to land on the bill's month.
-        cc_data["date"] = pd.to_datetime(cc_data["date"]) + pd.DateOffset(
-            months=1, days=1
-        )
+        # A card is billed the month after the purchase.
+        cc_data["date"] = pd.to_datetime(cc_data["date"]) + pd.DateOffset(months=1)
         cc_data["month"] = cc_data["date"].dt.strftime("%Y-%m")
 
         if cc_data.empty:

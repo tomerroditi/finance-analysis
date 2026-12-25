@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { ChevronLeft, ChevronRight, Clock, Lock } from "lucide-react";
 import { budgetApi } from "../../../services/api";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
 import { formatMonthYear } from "../../../utils/dateFormatting";
 import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
@@ -44,7 +45,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
   const isRtl = i18n.language === "he";
   const qk = useQueryKeys();
 
-  const { data: overview, isLoading } = useQuery({
+  const { data: overview, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.overview(year, month, false),
     queryFn: () => budgetApi.getOverview(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -109,7 +110,16 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
     </div>
   );
 
-  if (isLoading || !overview) {
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
+  if (!overview) {
     return (
       <div className="flex flex-1 flex-col min-h-0">
         {nav}
@@ -135,7 +145,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
           </p>
           <Link
             to={budgetLink("overview", { year, month })}
-            className="text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+            className="text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
           >
             {t("budget.overview.openOverview")} <ForwardArrow />
           </Link>
@@ -196,14 +206,14 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
                   </span>
                   <span
                     dir="ltr"
-                    className={`shrink-0 text-xs font-mono font-bold ${ruleTextColor(percent)}`}
+                    className={`shrink-0 text-xs tabular-nums font-bold ${ruleTextColor(rule)}`}
                   >
                     {rule.budget > 0 ? `${percent}%` : "—"}
                   </span>
                 </span>
                 <span className="block h-1.5 my-1.5 rounded-full bg-[var(--surface-light)] overflow-hidden">
                   <span
-                    className={`block h-full rounded-full ${ruleColor(percent)}`}
+                    className={`block h-full rounded-full ${ruleColor(rule)}`}
                     style={{ width: `${Math.min(percent, 100)}%` }}
                   />
                 </span>
@@ -236,7 +246,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
         </span>
         <Link
           to={budgetLink("overview", { year, month })}
-          className="ms-auto text-sm font-medium text-[var(--primary)] hover:underline"
+          className="ms-auto text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("budget.overview.openOverview")} <ForwardArrow />
         </Link>

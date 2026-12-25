@@ -6,7 +6,6 @@ import {
   Eye,
   DollarSign,
   RefreshCw,
-  PlayCircle,
   Smartphone,
   XCircle,
   CheckCircle2,
@@ -18,12 +17,12 @@ import type { BankBalance, CredentialAccount, SyncSchedule } from "../../service
 import { AutoSyncChip } from "./AutoSyncSchedule";
 import { TfaCodeEntry } from "./TfaCodeEntry";
 import type { ResendError, ScraperState } from "../../hooks/useScraping";
-import { PendingButton } from "../common/PendingButton";
 import { ProviderLogo } from "../common/ProviderLogo";
 import { ScrapeErrorTooltip } from "../common/ScrapeErrorTooltip";
-import { humanizeAccountType, humanizeProvider } from "../../utils/textFormatting";
+import { humanizeProvider } from "../../utils/textFormatting";
 import { formatRelativeDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
+import { CARD_ACTION, RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
 
 interface AccountCardProps {
   acc: CredentialAccount;
@@ -131,30 +130,33 @@ export function AccountCard({
               {humanizeProvider(acc.provider)}
             </span>
           </div>
-          <p className="text-sm text-[var(--text-muted)] font-medium">
-            {humanizeAccountType(acc.service)}
-          </p>
-          <AutoSyncChip schedule={schedule} onEdit={onEditSchedule} />
-          {needsSync && (
-            <span
-              data-testid="needs-sync-badge"
-              className="mt-1.5 me-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400"
-            >
-              <AlertTriangle size={12} />
-              <span className="text-2xs font-semibold">{t("dataSources.needsSync")}</span>
-            </span>
-          )}
-          {!!acc.needs_reentry && (
-            <button
-              onClick={onEdit}
-              data-testid="needs-reentry-badge"
-              className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 hover:bg-amber-500/25 transition-colors"
-              title={t("dataSources.needsReentryHint")}
-            >
-              <KeyRound size={12} />
-              <span className="text-2xs font-semibold">{t("dataSources.needsReentry")}</span>
-            </button>
-          )}
+          <div className="flex flex-wrap gap-x-1.5">
+            <AutoSyncChip
+              schedule={schedule}
+              onEdit={onEditSchedule}
+              asksAtSync={!!acc.ask_at_sync?.length}
+            />
+            {needsSync && (
+              <span
+                data-testid="needs-sync-badge"
+                className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400"
+              >
+                <AlertTriangle size={12} />
+                <span className="text-2xs font-semibold">{t("dataSources.needsSync")}</span>
+              </span>
+            )}
+            {!!acc.needs_reentry && (
+              <button
+                onClick={onEdit}
+                data-testid="needs-reentry-badge"
+                className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 hover:bg-amber-500/25 transition-colors"
+                title={t("dataSources.needsReentryHint")}
+              >
+                <KeyRound size={12} />
+                <span className="text-2xs font-semibold">{t("dataSources.needsReentry")}</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3 md:gap-4">
@@ -218,7 +220,7 @@ export function AccountCard({
         )}
 
         {/* Scraping Status */}
-        <div className="flex items-center gap-2 min-w-[100px] justify-end">
+        <div className="flex items-center gap-2 md:min-w-[100px] ms-auto md:justify-end">
           {scraper?.status === "in_progress" && (
             <div className="flex items-center gap-1.5">
               <RefreshCw size={14} className="animate-spin text-blue-400 shrink-0" />
@@ -283,74 +285,79 @@ export function AccountCard({
         </div>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex w-full md:w-auto items-center justify-between gap-2">
           {/* Scrape / Abort Button. Deliberately gated on THIS account only —
               scrapers run concurrently backend-side (single-flight is
               per-account, see ScrapingService.start_scraping_single), so one
               account mid-scrape must not disable every other card's button. */}
           {isActive ? (
             <button
+              type="button"
               onClick={onAbortScrape}
-              className="p-2.5 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500/20 hover:text-red-300 transition-all"
+              className={`${CARD_ACTION} text-red-400`}
               title={t("dataSources.abortScraping")}
             >
-              <XCircle size={20} />
+              <XCircle size={16} /> {t("dataSources.abortScraping")}
             </button>
           ) : (
             <button
+              type="button"
               onClick={() => onStartScrape()}
-              className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary)] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className={CARD_ACTION}
               title={t("dataSources.scrapeThisSource")}
+              aria-label={t("dataSources.scrapeThisSource")}
             >
-              <PlayCircle size={20} />
+              <RefreshCw size={16} /> {t("dataSources.syncAccount")}
             </button>
           )}
-          {acc.provider === "onezero" && (
-            <button
-              // Only this account is locked: it already has a live scraper,
-              // and the backend would return that run's process_id rather
-              // than honouring force_2fa.
-              onClick={() => onStartScrape({ force2fa: true })}
-              disabled={!!isActive}
-              className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-amber-400 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              title={t("dataSources.forceTfaTitle")}
-              aria-label={t("dataSources.forceTfa")}
-            >
-              <span className="relative inline-flex">
-                <Smartphone size={20} />
-                <RefreshCw
-                  size={11}
-                  className="absolute -bottom-1 -end-1.5 rounded-full bg-[var(--surface-light)] p-[1px] text-amber-400"
+          <RowActionsMenu size="card" busy={opening !== null}>
+            {(closeMenu) => (
+              <>
+                <RowMenuItem
+                  icon={<Eye size={15} />}
+                  label={t("dataSources.viewDetails")}
+                  onClick={() => {
+                    closeMenu();
+                    onView();
+                  }}
                 />
-              </span>
-            </button>
-          )}
-          <PendingButton
-            pending={opening === "view"}
-            icon={<Eye size={20} />}
-            spinnerSize={20}
-            onClick={onView}
-            className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("dataSources.viewDetails")}
-          />
-          <PendingButton
-            pending={opening === "edit"}
-            icon={<Edit2 size={20} />}
-            spinnerSize={20}
-            onClick={onEdit}
-            className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary)] transition-all"
-            title={t("dataSources.editAccount")}
-          />
-          <button
-            // Confirmation lives in the page's DisconnectAccountModal — the
-            // user must pick keep-data vs delete-data there, which a boolean
-            // confirm() dialog can't express.
-            onClick={onDelete}
-            className="p-2.5 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all"
-            title={t("dataSources.disconnectAccount")}
-          >
-            <Trash2 size={20} />
-          </button>
+                <RowMenuItem
+                  icon={<Edit2 size={15} />}
+                  label={t("dataSources.editAccount")}
+                  onClick={() => {
+                    closeMenu();
+                    onEdit();
+                  }}
+                />
+                {acc.provider === "onezero" && (
+                  <RowMenuItem
+                    icon={<Smartphone size={15} />}
+                    label={t("dataSources.forceTfa")}
+                    // Only this account is locked: it already has a live
+                    // scraper, and the backend would return that run's
+                    // process_id rather than honouring force_2fa.
+                    disabled={!!isActive}
+                    onClick={() => {
+                      closeMenu();
+                      onStartScrape({ force2fa: true });
+                    }}
+                  />
+                )}
+                <RowMenuItem
+                  destructive
+                  icon={<Trash2 size={15} />}
+                  label={t("dataSources.disconnectAccount")}
+                  // Confirmation lives in the page's DisconnectAccountModal:
+                  // the user must pick keep-data vs delete-data there, which a
+                  // boolean confirm() dialog can't express.
+                  onClick={() => {
+                    closeMenu();
+                    onDelete();
+                  }}
+                />
+              </>
+            )}
+          </RowActionsMenu>
         </div>
       </div>
       </div>

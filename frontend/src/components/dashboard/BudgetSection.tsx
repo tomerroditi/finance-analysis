@@ -29,7 +29,7 @@ export function BudgetSection({ categoryIcons }: BudgetSectionProps) {
   const tabClass = (tab: BudgetTabId) =>
     `flex-auto whitespace-nowrap px-2 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all ${
       activeTab === tab
-        ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+        ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
         : "text-[var(--text-muted)] hover:text-[var(--text)]"
     }`;
 

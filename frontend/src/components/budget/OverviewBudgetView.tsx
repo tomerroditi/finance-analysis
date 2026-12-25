@@ -11,7 +11,7 @@ import {
   type SavingsGoalMonth,
 } from "../../services/api";
 import { formatCurrency } from "../../utils/numberFormatting";
-import { formatShortDate } from "../../utils/dateFormatting";
+import { formatMonthYear, formatShortDate } from "../../utils/dateFormatting";
 import type { BudgetLinkParams, BudgetTabId } from "../../utils/budgetNavigation";
 import { Skeleton } from "../common/Skeleton";
 import { ForwardArrow } from "../common/ForwardArrow";
@@ -34,6 +34,7 @@ import { monthStatus } from "./overview/overviewStatus";
 import { monthlyAlerts, percentOf, rankRules, type MonthlyAlert } from "./overview/ruleMath";
 import { uncategorizedSummary } from "./monthTransactions";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LoadError } from "../common/LoadError";
 
 /** Months in the budget-vs-actual figure. Closed months compare cleanly. */
 const TREND_MONTHS = 12;
@@ -86,7 +87,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const today = new Date();
   const [{ year, month }, setPeriod] = useEntryPeriod("budget.period", initialYear, initialMonth);
 
-  const { data: overview, isLoading } = useQuery({
+  const { data: overview, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.overview(year, month, false),
     queryFn: () => budgetApi.getOverview(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -96,7 +97,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   // its leftovers (unbudgeted, uncategorized, refunds, goals) and the monthly
   // rules' fill, which ride along on the month analysis rather than being
   // asked of a second endpoint.
-  const { data: analysis } = useQuery({
+  const {
+    data: analysis,
+    isLoadingError: analysisFailed,
+    refetch: refetchAnalysis,
+  } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: () => budgetApi.getAnalysis(year, month, false).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -126,14 +131,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const freshness = useBudgetFreshness();
   const isAnyScraping = useIsAnyScraping();
 
-  const trend = useBudgetTrend(year, month, TREND_MONTHS, false);
+  const trend = useBudgetTrend(year, month, TREND_MONTHS);
 
   const locale = i18n.language === "he" ? "he-IL" : "en-US";
   const monthLabel = new Date(year, month - 1).toLocaleString(locale, { month: "long" });
-  const periodLabel = new Date(year, month - 1).toLocaleString(locale, {
-    month: "long",
-    year: "numeric",
-  });
+  const periodLabel = formatMonthYear(new Date(year, month - 1));
   const isCurrentMonth =
     year === today.getFullYear() && month === today.getMonth() + 1;
 
@@ -190,7 +192,16 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
     </BudgetCommandBar>
   );
 
-  if (isLoading || !overview) {
+  if (isLoadingError) {
+    return (
+      <div className="space-y-1.5">
+        {commandBar}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
+  if (!overview) {
     return (
       <div className="space-y-1.5">
         {commandBar}
@@ -241,6 +252,8 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           onOpen: () => openLongRule(rule),
         }))
     : [];
+  // Not the current month and not started either: nothing in it is settled.
+  const isPast = !isCurrent && overview.days_elapsed > 0;
   const attention = [...monthlyAttention, ...longAttention].sort(
     (a, b) => b.percent - a.percent,
   );
@@ -293,11 +306,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
               data-testid="overview-recurring-nudge"
               className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--primary)]/10 text-sm hover:bg-[var(--primary)]/15 transition-colors"
             >
-              <Repeat size={16} className="shrink-0 text-[var(--primary)]" />
+              <Repeat size={16} className="shrink-0 text-[var(--primary-text)]" />
               <span className="flex-1 min-w-0 text-pretty">
                 {t("budget.overview.recurringNudge", { count: pendingRecurring })}
               </span>
-              <span className="shrink-0 font-semibold text-[var(--primary)] whitespace-nowrap">
+              <span className="shrink-0 font-semibold text-[var(--primary-text)] whitespace-nowrap">
                 {t("budget.overview.recurringNudgeAction")} <ForwardArrow />
               </span>
             </Link>
@@ -318,7 +331,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
                     <span className="font-semibold truncate" dir="auto">
                       {charge.label}
                     </span>
-                    <span className="font-mono">{formatCurrency(charge.amount)}</span>
+                    <span className="tabular-nums">{formatCurrency(charge.amount)}</span>
                     <span className="text-[var(--text-muted)]">
                       {formatShortDate(charge.expected_date)}
                     </span>
@@ -342,7 +355,18 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
         {/* The action: rules that need a decision. */}
         <div className="xl:col-span-5">
-          <AttentionList items={attention} isPast={!isCurrent} monthLabel={monthLabel} />
+          <AttentionList
+            items={attention}
+            isPast={isPast}
+            monthLabel={monthLabel}
+            unread={
+              analysis ? undefined : analysisFailed ? (
+                <LoadError onRetry={refetchAnalysis} size="inline" />
+              ) : (
+                <LoadingSpinner size="inline" />
+              )
+            }
+          />
         </div>
       </div>
 
@@ -369,6 +393,8 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           <p className="type-card-title">{t("budget.overview.trendTitle")}</p>
           {trend.isLoading ? (
             <LoadingSpinner size="inline" />
+          ) : trend.isLoadingError ? (
+            <LoadError onRetry={trend.refetch} size="inline" />
           ) : trend.hasData ? (
             <BudgetTrendChart
               data={trend.data}
@@ -387,7 +413,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
       <LongRules
         rules={rankRules(longRules)}
         monthLabel={monthLabel}
-        isPast={!isCurrent}
+        isPast={isPast}
         onOpen={openLongRule}
       />
     </div>

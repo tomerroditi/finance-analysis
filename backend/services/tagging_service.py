@@ -27,6 +27,7 @@ from backend.repositories.transactions import (
     CreditCardRepository,
     TransactionsRepository,
 )
+from backend.utils import data_cache
 from backend.utils.db_path_cache import cache_key
 from backend.utils.text_utils import to_title_case
 
@@ -47,6 +48,10 @@ def _forget_categories(db_path: str | None) -> None:
         _categories_cache.clear()
     else:
         _categories_cache.pop(db_path, None)
+    # A read that landed between the commit and this drop saw the new database
+    # version with the old categories. Retire that version too, or whatever
+    # the read left behind keeps being served as current.
+    data_cache.clear()
 
 
 database.register_path_cache(_forget_categories)
@@ -544,7 +549,7 @@ class CategoriesTagsService:
                 "Delete that record first, or rename the tag instead."
             )
 
-    def add_new_credit_card_tags(self) -> bool:
+    def add_new_credit_card_tags(self) -> None:
         """Add new credit card account tags to the ``Credit Cards`` category.
 
         Queries unique ``provider - account_name - account_number`` combinations
@@ -554,11 +559,6 @@ class CategoriesTagsService:
         ``"Isracard - Main - 1234"``) so a second discovery never adds a
         case-variant duplicate; ``auto_tag_credit_cards_bills`` matches them
         back to the raw rows case-insensitively.
-
-        Returns
-        -------
-        bool
-            Always ``True``.
         """
         cc_accounts = [
             to_title_case(account)
@@ -566,7 +566,6 @@ class CategoriesTagsService:
         ]
         if "Credit Cards" not in self.categories_and_tags:
             self.add_category("Credit Cards", cc_accounts)
-            return True
+            return
         for account in cc_accounts:
             self._add_tag_if_new("Credit Cards", account)
-        return True

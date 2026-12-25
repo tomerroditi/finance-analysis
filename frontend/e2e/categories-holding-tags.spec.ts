@@ -1,16 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * A liability (like an investment) is identified by the (category, tag) its
  * payments carry, so tag operations on the Categories page must keep it
  * linked: deleting its tag is refused with a toast, renaming it carries the
  * liability along.
- *
- * `page.request` does not run the app's axios interceptor, so the direct
- * backend read declares the demo header itself.
  */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
 
 test.describe("Tags that track a holding", () => {
   test.beforeAll(async () => {
@@ -37,7 +33,7 @@ test.describe("Tags that track a holding", () => {
     // --- Delete warns that the rules and budgets go too, and is refused:
     // the toast carries the server's reason, and the tag stays ---
     await tagRow.hover();
-    await tagRow.getByTitle("Delete Tag").click();
+    await tagRow.getByTitle("Delete tag").click();
     const confirmDelete = page.getByRole("alertdialog");
     await expect(
       confirmDelete.getByText(/tagging rules will be deleted/i),

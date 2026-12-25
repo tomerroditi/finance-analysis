@@ -1,4 +1,4 @@
-import { isToday } from "date-fns";
+import { isToday } from "date-fns/isToday";
 
 const STALE_AFTER_DAYS = 7;
 const DAY_MS = 1000 * 60 * 60 * 24;

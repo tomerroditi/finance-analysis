@@ -104,7 +104,7 @@ test.describe("mobile navigation", () => {
     const [incomeInRange] = await counts();
     expect(expensesInRange + incomeInRange).toBe(inRange);
     for (const amount of await listedAmounts()) expect(amount).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "Clear All Filters" }).click();
+    await page.getByRole("button", { name: "Clear all filters" }).click();
     await expect(shown).toHaveCount(0);
     await filtersToggle.click();
 
@@ -117,9 +117,9 @@ test.describe("mobile navigation", () => {
     await expect(sectionTabs.getByRole("link")).toHaveText([
       "Overview",
       "Investments",
-      "Pension Savings",
+      "Pension savings",
       "Liabilities",
-      "Early Retirement",
+      "Early retirement",
     ]);
 
     // The Wealth overview puts what is owned and owed side by side, each
@@ -158,15 +158,15 @@ test.describe("mobile navigation", () => {
     await expect(page).toHaveURL(/\/data-sources$/);
     // The Setup tab's count is on the page it is about, from any page of the
     // section, and that page says what to do and which account it is.
-    await expect(sectionTabs.getByRole("link")).toHaveText(["Data Sources1", "Data Flow", "Settings"]);
+    await expect(sectionTabs.getByRole("link")).toHaveText(["Data sources1", "Data flow", "Settings"]);
     await expect(page.getByTestId("stale-sources-notice")).toContainText("1 account needs a sync");
     await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
     await sectionTabs.getByRole("link", { name: "Settings" }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(
-      sectionTabs.getByRole("link", { name: "Data Sources" }).getByTestId("page-tab-badge"),
+      sectionTabs.getByRole("link", { name: "Data sources" }).getByTestId("page-tab-badge"),
     ).toHaveText("1");
-    await sectionTabs.getByRole("link", { name: "Data Flow" }).click();
+    await sectionTabs.getByRole("link", { name: "Data flow" }).click();
     await expect(page).toHaveURL(/\/data-flow$/);
 
     // The tab bar never covers the end of a page: the content clears it.

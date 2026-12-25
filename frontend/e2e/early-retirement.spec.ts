@@ -206,11 +206,17 @@ test.describe("Early retirement plan", () => {
     await expect(cash).toHaveValue("12345");
     await expect(page.getByTestId("fire-relink-balance")).toBeVisible();
 
-    const resetButtons = page.getByRole("button", { name: /^(Reset|איפוס)$/ });
-    await resetButtons.first().click();
-    // The confirmation's own Reset is the last one on the page.
-    await expect(resetButtons).toHaveCount(2);
-    await resetButtons.last().click();
+    const resetButton = page.getByRole("button", { name: /^(Reset|איפוס)$/ }).first();
+    const question = page.getByRole("alertdialog");
+    await resetButton.click();
+    // Escape is a "no": the plan keeps what was typed.
+    await expect(question).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(question).toBeHidden();
+    await expect(cash).toHaveValue("12345");
+
+    await resetButton.click();
+    await question.getByRole("button", { name: /^(Reset|איפוס)$/ }).click();
     await expect(cash).toHaveValue(tracked);
     await expect(page.getByTestId("fire-linked-balance")).toBeVisible();
   });
@@ -255,6 +261,25 @@ test.describe("Early retirement plan", () => {
     await page.getByTestId("fire-plan-save").click();
     await expect.poll(() => saved.length).toBe(1);
     expect(saved[0].realestateSource1).toBe("investment:9001");
+
+    // --- advice that lets a pinned age work says so, with no months to save ---
+    await page.route("**/api/fire/calculate", async (route) => {
+      const response = await route.fetch();
+      const projection = await response.json();
+      projection.recommendation = {
+        action: "open_living_portfolio",
+        reason: "no_living_portfolio",
+        outcome: "improved_amazingly",
+        months_saved: 0,
+        missing_piece: 1000,
+        token: "",
+      };
+      await route.fulfill({ response, json: projection });
+    });
+    await page.getByTestId("fire-calculate").click();
+    await expect(page.getByText("With this change, your plan meets every goal.")).toBeVisible({
+      timeout: 60_000,
+    });
   });
 
   test.describe("on a phone", () => {

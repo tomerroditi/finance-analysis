@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from backend.constants.providers import Services
 from backend.errors import EntityAlreadyExistsException, ValidationException
+from backend.models.investment import SYNC_DECLINED
 from backend.repositories.insurance_account_repository import InsuranceAccountRepository
 from backend.repositories.investment_snapshots_repository import (
     InvestmentSnapshotsRepository,
@@ -348,7 +349,8 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         Reopen a previously closed investment.
 
         Its balance resolves from its snapshots and transactions again, since
-        the closing zero only exists while it is closed.
+        the closing zero only exists while it is closed. A sync will not close
+        it again until its policy holds money (see ``InsuranceSyncMixin``).
 
         Parameters
         ----------
@@ -360,7 +362,7 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
         EntityNotFoundException
             If no investment with ``investment_id`` exists.
         """
-        self.investments_repo.reopen_investment(investment_id)
+        self.investments_repo.reopen_investment(investment_id, SYNC_DECLINED)
 
     def delete_investment(self, investment_id: int) -> None:
         """
@@ -428,23 +430,16 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             return
         self.recalculate_prior_wealth(int(inv_df.iloc[0]["id"]))
 
-    def get_total_prior_wealth(self, include_closed: bool = True) -> float:
+    def get_total_prior_wealth(self) -> float:
         """
-        Sum prior_wealth_amount across investments.
-
-        Parameters
-        ----------
-        include_closed : bool, optional
-            When ``True`` (default), includes closed investments.
-            Use ``False`` for overview identity calculations where closed
-            investment capital is already reflected in bank balances.
+        Sum prior_wealth_amount across investments, closed ones included.
 
         Returns
         -------
         float
-            Total prior wealth across selected investments.
+            Total prior wealth across all investments.
         """
-        df = self.investments_repo.get_all_investments(include_closed=include_closed)
+        df = self.investments_repo.get_all_investments(include_closed=True)
         if df.empty:
             return 0.0
         return float(df["prior_wealth_amount"].sum())

@@ -7,6 +7,11 @@ function fmtDate(value: string | null | undefined): string {
   return value ? formatDate(new Date(value)) : "—";
 }
 
+/** An amount the provider did not report is unknown, not zero. */
+function fmtAmount(value: number | null | undefined): string {
+  return value != null ? formatCurrency(value) : "—";
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3 text-xs py-1">
@@ -69,23 +74,19 @@ export function PolicyDetailsSection({
         {isPension ? (
           <>
             <Field label={t("insurance.details.pensionWithDeposits")}>
-              {details.monthly_pension_forecast != null ? formatCurrency(details.monthly_pension_forecast) : "—"}
+              {fmtAmount(details.monthly_pension_forecast)}
             </Field>
             <Field label={t("insurance.details.pensionNoDeposits")}>
-              {details.monthly_pension_forecast_no_deposits != null
-                ? formatCurrency(details.monthly_pension_forecast_no_deposits)
-                : "—"}
+              {fmtAmount(details.monthly_pension_forecast_no_deposits)}
             </Field>
           </>
         ) : (
           <>
             <Field label={t("insurance.details.balanceWithDeposits")}>
-              {details.balance_forecast != null ? formatCurrency(details.balance_forecast) : "—"}
+              {fmtAmount(details.balance_forecast)}
             </Field>
             <Field label={t("insurance.details.balanceNoDeposits")}>
-              {details.balance_forecast_no_deposits != null
-                ? formatCurrency(details.balance_forecast_no_deposits)
-                : "—"}
+              {fmtAmount(details.balance_forecast_no_deposits)}
             </Field>
           </>
         )}
@@ -120,9 +121,9 @@ export function PolicyDetailsSection({
               data-testid="policy-loan-row"
               className="border-b border-[var(--surface-light)]/30 py-1 last:border-0"
             >
-              <Field label={t("insurance.details.loanAmount")}>{formatCurrency(loan.amount)}</Field>
-              <Field label={t("insurance.details.loanBalance")}>{formatCurrency(loan.balance)}</Field>
-              <Field label={t("insurance.details.loanPayment")}>{formatCurrency(loan.monthly_payment)}</Field>
+              <Field label={t("insurance.details.loanAmount")}>{fmtAmount(loan.amount)}</Field>
+              <Field label={t("insurance.details.loanBalance")}>{fmtAmount(loan.balance)}</Field>
+              <Field label={t("insurance.details.loanPayment")}>{fmtAmount(loan.monthly_payment)}</Field>
               <Field label={t("insurance.details.loanEnds")}>
                 {fmtDate(loan.ends)}
                 {loan.interest_pct != null && (

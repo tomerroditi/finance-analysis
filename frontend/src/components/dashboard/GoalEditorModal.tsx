@@ -227,7 +227,7 @@ export function GoalEditorModal({
             type="button"
             onClick={handleSubmit}
             disabled={!canSave}
-            className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary)] text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
+            className="px-4 py-2 rounded-lg text-sm font-bold bg-[var(--primary-solid)] text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
           >
             {t("common.save")}
           </PendingButton>

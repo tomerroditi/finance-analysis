@@ -1,11 +1,9 @@
 import React from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Split } from "lucide-react";
 import { RecentTransactionsFeed } from "../dashboard/RecentTransactionsSection";
 import type { Transaction } from "../../types/transaction";
-import { taggingApi } from "../../services/api";
-import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { useCategoryIcons } from "../../hooks/useCategories";
 
 interface TransactionCollapsibleListProps {
   transactions: Transaction[];
@@ -34,12 +32,7 @@ export const TransactionCollapsibleList: React.FC<
   onIncludeSplitParentsChange,
 }) => {
     const { t } = useTranslation();
-    const qk = useQueryKeys();
-    const { data: categoryIcons } = useQuery({
-      queryKey: qk.tagging.icons(),
-      queryFn: () => taggingApi.getIcons().then((res) => res.data),
-      enabled: isOpen,
-    });
+    const { data: categoryIcons } = useCategoryIcons({ enabled: isOpen });
 
     if (!isOpen) return null;
 
@@ -61,7 +54,7 @@ export const TransactionCollapsibleList: React.FC<
                 title={t("transactions.filters.showSplitParents")}
                 className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium transition-colors ${
                   includeSplitParents
-                    ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+                    ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
                     : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
                 }`}
               >

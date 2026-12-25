@@ -296,7 +296,7 @@ const RefundsView: React.FC = () => {
                 state: { service: "all" } satisfies TransactionsLinkState,
               })
             }
-            className="mt-4 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
+            className="mt-4 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             {t("transactions.refunds.goToTransactions")}
           </button>
@@ -436,6 +436,13 @@ const RefundsView: React.FC = () => {
                 <>
                   <Search size={32} className="mx-auto mb-3 opacity-40" />
                   <p className="text-sm">{t("transactions.refunds.noMatches")}</p>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+                  >
+                    {t("common.clearSearch")}
+                  </button>
                   {elsewhere > 0 && (
                     <button
                       type="button"

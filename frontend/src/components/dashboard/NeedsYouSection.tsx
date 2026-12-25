@@ -29,7 +29,7 @@ type Tone = "amber" | "rose" | "blue";
 const TONE_CLASS: Record<Tone, string> = {
   amber: "bg-amber-500/10 text-amber-400",
   rose: "bg-rose-500/10 text-rose-400",
-  blue: "bg-blue-500/10 text-[var(--primary)]",
+  blue: "bg-blue-500/10 text-[var(--primary-text)]",
 };
 
 type NeedsYouDialog = "uncategorized" | "budgets" | "refunds" | "sources";
@@ -206,7 +206,7 @@ export function NeedsYouSection() {
                     </span>
                     <span className="block truncate text-xs text-[var(--text-muted)]">{item.detail}</span>
                   </span>
-                  <Chevron size={16} className="shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--primary)]" />
+                  <Chevron size={16} className="shrink-0 text-[var(--text-muted)] transition-colors group-hover:text-[var(--primary-text)]" />
                 </>
               );
               return (

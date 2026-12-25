@@ -39,7 +39,7 @@ export function CashSplit({
         {parts.map((part) => (
           <div
             key={part.key}
-            className={`h-2 rounded-full transition-all duration-500 ${part.color}`}
+            className={`h-2 rounded-full transition-all duration-300 ${part.color}`}
             style={{ width: `${(part.amount / total) * 100}%` }}
             data-testid={`cash-bar-${part.key}`}
           />

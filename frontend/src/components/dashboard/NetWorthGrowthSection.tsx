@@ -107,7 +107,7 @@ export function NetWorthGrowthSection() {
             onClick={startEditing}
             aria-label={target ? t("dashboard.goals.growth.editTarget") : undefined}
             title={target ? t("dashboard.goals.growth.editTarget") : undefined}
-            className="-my-2 -me-2 flex shrink-0 items-center gap-1.5 rounded-lg p-2 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--primary)] transition-colors"
+            className="-my-2 -me-2 flex shrink-0 items-center gap-1.5 rounded-lg p-2 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--primary-text)] transition-colors"
           >
             {/* On a narrow card the words alone leave the title its one line. */}
             <Pencil size={16} className={target ? "" : "@max-[330px]:hidden"} />
@@ -261,14 +261,14 @@ function GrowthBar({
     <div className="mt-3.5 flex h-2 gap-0.5 overflow-hidden rounded-full bg-[var(--surface-light)]">
       {grown > held && (
         <div
-          className="h-2 rounded-full bg-emerald-500 transition-all duration-500"
+          className="h-2 rounded-full bg-emerald-500 transition-all duration-300"
           style={{ width: toPercent(grown - held) }}
           data-testid="growth-bar-free"
         />
       )}
       {held > 0 && (
         <div
-          className="h-2 rounded-full bg-[var(--primary)] transition-all duration-500"
+          className="h-2 rounded-full bg-[var(--primary)] transition-all duration-300"
           style={{ width: toPercent(held) }}
           data-testid="growth-bar-goals"
         />

@@ -82,9 +82,9 @@ export function NotificationsSection() {
 
   return (
     <div className="space-y-3">
-      <label className="type-label text-[var(--text-muted)] block">
+      <p className="type-label text-[var(--text-muted)] block">
         {t("settings.notifications.title")}
-      </label>
+      </p>
       <p className="text-xs text-[var(--text-muted)]">{t("settings.notifications.description")}</p>
       {state === null ? (
         <LoadingSpinner size="inline" />
@@ -126,7 +126,7 @@ export function NotificationsSection() {
               onClick={() => enable.mutate()}
               icon={<Bell size={14} />}
               data-testid="push-enable"
-              className="w-full text-sm font-semibold px-3 py-2 rounded-lg bg-[var(--primary)] text-white disabled:opacity-50"
+              className="w-full text-sm font-semibold px-3 py-2 rounded-lg bg-[var(--primary-solid)] text-white disabled:opacity-50"
             >
               {t("settings.notifications.turnOn")}
             </PendingButton>

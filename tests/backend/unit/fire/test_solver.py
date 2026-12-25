@@ -13,10 +13,17 @@ import pytest
 
 import parity
 
-from backend.services.fire.models import BaseProblem, Plan, Person, Gender, CashFlow, EndType
+from backend.services.fire.models import (
+    BaseProblem,
+    CashFlow,
+    EndType,
+    Gender,
+    Person,
+    Plan,
+    Portfolio,
+)
 from backend.services.fire.reference_form import plan_from_reference
 from backend.services.fire.solver import (
-    evaluate_goals,
     search_limit,
     solve,
     solve_improve_cash,
@@ -147,6 +154,9 @@ class TestInferredSolverModes:
         assert result.cash_improvement is not None
         assert 0 < result.cash_improvement <= 20_000
 
+        plan.max_cash_improvement = result.cash_improvement - 1
+        assert solve_improve_cash(plan, RECORDED_IN).cash_improvement is None
+
     def test_improve_cash_reports_when_the_bound_is_not_enough(self):
         """A cap too small to reach the target age yields no answer."""
         plan = _simple_plan(base_problem=BaseProblem.IMPROVE_CASH,
@@ -156,10 +166,14 @@ class TestInferredSolverModes:
     def test_increase_risk_finds_the_smallest_workable_return(self):
         """The solver returns the least extra return that reaches the age."""
         plan = _simple_plan(base_problem=BaseProblem.INCREASE_RISK,
-                            wanted_retire_age=52, max_risk_increase_pct=10)
+                            wanted_retire_age=52, max_risk_increase_pct=10,
+                            portfolios=[Portfolio(balance=200_000, annual_return_pct=2.0)])
         result = solve_increase_risk(plan, RECORDED_IN)
         assert result.inferred
-        assert result.return_increase_pct is None or result.return_increase_pct <= 10
+        assert 0 < result.return_increase_pct <= 10
+
+        plan.max_risk_increase_pct = result.return_increase_pct - 0.01
+        assert solve_increase_risk(plan, RECORDED_IN).return_increase_pct is None
 
 
 class TestGoals:

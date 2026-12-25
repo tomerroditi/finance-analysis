@@ -1,5 +1,6 @@
 import React from "react";
 import { Archive, ArchiveRestore, Pencil, Trash2 } from "lucide-react";
+import { ActionDivider } from "../../common/ActionDivider";
 
 const ACTION_ICON = {
   edit: Pencil,
@@ -34,24 +35,27 @@ export const RuleRowAction: React.FC<RuleRowActionProps> = ({
   const Icon = ACTION_ICON[kind];
   const enabled =
     kind === "delete"
-      ? "hover:text-red-500 hover:bg-red-500/10"
+      ? "hover:text-red-400 hover:bg-red-500/10"
       : "hover:text-blue-500 hover:bg-blue-500/10";
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      disabled={!onClick}
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-2xs font-medium transition-all ${
-        onClick
-          ? `text-[var(--text-muted)] ${enabled}`
-          : "cursor-not-allowed text-[var(--text-muted)]/25"
-      }`}
-    >
-      <Icon size={13} className="shrink-0" />
-      {label}
-    </button>
+    <>
+      {kind === "delete" && <ActionDivider />}
+      <button
+        type="button"
+        data-testid={testId}
+        disabled={!onClick}
+        onClick={onClick}
+        title={label}
+        aria-label={label}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-2xs font-medium transition-all ${
+          onClick
+            ? `text-[var(--text-muted)] ${enabled}`
+            : "cursor-not-allowed text-[var(--text-muted)]/25"
+        }`}
+      >
+        <Icon size={13} className="shrink-0" />
+        {label}
+      </button>
+    </>
   );
 };

@@ -38,8 +38,8 @@ function recentCard(page: Page): Locator {
  * for 300 ms, and boxes read one by one mid-animation disagree with each other.
  */
 async function expectHeaderLayout(card: Locator): Promise<void> {
-  const title = card.getByText("Recent Transactions", { exact: true });
-  const viewAll = card.getByRole("link", { name: /View All/ });
+  const title = card.getByText("Recent transactions", { exact: true });
+  const viewAll = card.getByRole("link", { name: /View all/ });
   const filters = card.getByTestId("recent-tx-filters");
   await expect(filters).toBeVisible();
   await expect(async () => {
@@ -294,8 +294,6 @@ async function feedScrollTop(page: Page): Promise<number> {
 }
 
 test.describe("Dashboard recent transactions — row actions", () => {
-  // The demo database is process-global and this file tags a transaction;
-  // start from the frozen snapshot so a predecessor's writes can't leak in.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -327,7 +325,7 @@ test.describe("Dashboard recent transactions — row actions", () => {
     // demo bank/credit-card row either has no matching rule ("Add Rule") or
     // exactly one ("View Rule").
     await expect(
-      card.getByRole("button", { name: /Add Rule|View Rule/ }).first(),
+      card.getByRole("button", { name: /Add rule|View rule/ }).first(),
     ).toBeVisible();
 
     // --- Details sheet names the account the money moved through ---------
@@ -345,7 +343,7 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect(card.getByText("Provider", { exact: true })).toHaveCount(0);
 
     // --- Only-untagged filter --------------------------------------------
-    const untaggedFilter = card.getByRole("button", { name: /Only Untagged/ });
+    const untaggedFilter = card.getByRole("button", { name: /Only untagged/ });
     await untaggedFilter.click();
     await expect(untaggedFilter).toHaveAttribute("aria-pressed", "true");
 
@@ -363,7 +361,7 @@ test.describe("Dashboard recent transactions — row actions", () => {
     // --- Without-rule filter ----------------------------------------------
     // Every remaining row is a bank/credit-card row no rule matches, so its
     // rule quick action offers to create a rule rather than view one.
-    const withoutRuleFilter = card.getByRole("button", { name: "Without Rule" });
+    const withoutRuleFilter = card.getByRole("button", { name: "Without rule" });
     await expect(withoutRuleFilter).toBeEnabled();
     await withoutRuleFilter.click();
     await expect(withoutRuleFilter).toHaveAttribute("aria-pressed", "true");
@@ -371,10 +369,10 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect(unruledRow).toBeVisible();
     await card.getByRole("button", { name: "More actions" }).first().click();
     await expect(
-      card.getByTestId("recent-tx-actions").getByRole("button", { name: /Add (to )?Rule/ }),
+      card.getByTestId("recent-tx-actions").getByRole("button", { name: /Add (to )?rule/ }),
     ).toBeVisible();
     await expect(
-      card.getByTestId("recent-tx-actions").getByRole("button", { name: /View Rule/ }),
+      card.getByTestId("recent-tx-actions").getByRole("button", { name: /View rule/ }),
     ).toHaveCount(0);
     await card.getByRole("button", { name: "More actions" }).first().click();
 
@@ -411,7 +409,7 @@ test.describe("Dashboard recent transactions — row actions", () => {
     expect(panelFit.clipped).toBe(0);
     await page.keyboard.press("Escape");
     for (const [option, service] of [
-      ["All credit cards", "Credit Card"],
+      ["All credit cards", "Credit card"],
       ["All bank accounts", "Bank"],
     ]) {
       await sourcePicker.getByRole("button").click();

@@ -118,7 +118,7 @@ export function Wealth() {
   const debt = openLoans.reduce((sum, liability) => sum + liability.remaining_balance, 0);
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-300">
+    <div className="space-y-1.5">
       <div data-testid="wealth-summary" className="grid grid-cols-2 gap-1.5 xl:grid-cols-4">
         <Tile
           testId="wealth-net-worth"
@@ -191,7 +191,7 @@ export function Wealth() {
           <span className="block text-sm font-semibold">{t("sidebar.earlyRetirement")}</span>
           <span className="block truncate text-xs text-[var(--text-muted)]">{t("wealth.retirementHint")}</span>
         </span>
-        <ForwardArrow className="shrink-0 text-[var(--text-muted)] group-hover:text-[var(--primary)]" />
+        <ForwardArrow className="shrink-0 text-[var(--text-muted)] group-hover:text-[var(--primary-text)]" />
       </Link>
     </div>
   );

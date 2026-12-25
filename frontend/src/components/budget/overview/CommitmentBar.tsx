@@ -102,11 +102,18 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
   // that limit when it was breached, so the scale is whichever is larger.
   const scale = Math.max(spent, budget, 1);
   const markerPercent = (budget / scale) * 100;
+  // A closed month's overspill is part of what was spent, so its block takes
+  // the place of the last money that went out (day-to-day, then fixed) rather
+  // than being drawn on top of it. Otherwise the bar is longer than the month
+  // and the marker no longer sits where the budget does.
+  const overspill = isCurrent ? 0 : over;
+  const variableWithin = Math.max(variable, 0) - overspill;
+  const fixedWithin = Math.max(fixed, 0) + Math.min(variableWithin, 0);
 
   const segments: Segment[] = [
     {
       key: "fixed",
-      grow: Math.max(fixed, 0),
+      grow: Math.max(fixedWithin, 0),
       style: FIXED_FILL,
       label: t("budget.overview.fixedCharged"),
       amount: fixed,
@@ -114,7 +121,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
     },
     {
       key: "variable",
-      grow: Math.max(variable, 0),
+      grow: Math.max(variableWithin, 0),
       style: VARIABLE_FILL,
       label: isCurrent
         ? t("budget.overview.variableSpent")
@@ -213,7 +220,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
               <span className="flex-1 min-w-0 text-xs text-[var(--text-muted)]">
                 {segment.label}
               </span>
-              <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
+              <span dir="ltr" className="text-xs font-bold tabular-nums whitespace-nowrap">
                 {formatCurrency(segment.amount)}
               </span>
             </div>
@@ -231,7 +238,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
                   <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
                     {segment.label}
                   </span>
-                  <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
+                  <span dir="ltr" className="text-xs font-bold tabular-nums whitespace-nowrap">
                     {formatCurrency(segment.amount)}
                   </span>
                 </span>

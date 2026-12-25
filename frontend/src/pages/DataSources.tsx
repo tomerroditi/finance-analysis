@@ -1,9 +1,11 @@
-import { Fragment, useState, useEffect } from "react";
-import { isToday } from "date-fns";
+import { Fragment, useState, useId, useRef } from "react";
+import { isToday } from "date-fns/isToday";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../hooks/useScrollLock";
 import { useBackToClose } from "../hooks/useBackToClose";
+import { useEscapeToClose } from "../hooks/useEscapeToClose";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 import {
   Plus,
   Globe,
@@ -13,8 +15,6 @@ import {
   ChevronRight,
   X,
   AlertCircle,
-  Eye,
-  EyeOff,
   RefreshCw,
   ChevronDown,
   Shield,
@@ -25,15 +25,24 @@ import {
   scrapingApi,
   syncSchedulesApi,
 } from "../services/api";
-import type { BankBalance, CredentialAccount, SyncSchedule } from "../services/api";
+import type {
+  BankBalance,
+  CredentialAccount,
+  CredentialStorageMode,
+  SyncSchedule,
+} from "../services/api";
 import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
 
 import { useScraping } from "../hooks/useScraping";
 import { useStaleSources } from "../hooks/useStaleSources";
 import { ProviderLogo } from "../components/common/ProviderLogo";
 import { Skeleton } from "../components/common/Skeleton";
+import { LoadError } from "../components/common/LoadError";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
 import { AccountCard } from "../components/dataSources/AccountCard";
+import { CredentialField } from "../components/dataSources/CredentialField";
+import { StorageModeChoice } from "../components/dataSources/StorageModeChoice";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
@@ -43,16 +52,10 @@ import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import {
   INTERNATIONAL_PHONE_PROVIDERS,
-  ISRAEL_DIAL_PREFIX,
   isValidIsraeliMobile,
   toInternationalMobile,
-  toSubscriberDigits,
 } from "../utils/phoneNumbers";
 import { PendingButton } from "../components/common/PendingButton";
-
-// Sentinel the backend returns in place of stored secrets; sending it back
-// on save keeps the stored value (see backend CredentialsService.MASK_SENTINEL).
-const MASKED_VALUE = "__unchanged__";
 
 const SCRAPING_PERIODS = [
   { key: "auto", days: null },
@@ -87,6 +90,7 @@ const KEEP_DATA_DISCONNECT_SKIP = [
 
 export function DataSources() {
   const { t, i18n: i18nInstance } = useTranslation();
+  const fieldId = useId();
   const isRtl = i18nInstance.language === "he";
   const qk = useQueryKeys();
   const queryClient = useQueryClient();
@@ -100,13 +104,11 @@ export function DataSources() {
   const [accountName, setAccountName] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [formFields, setFormFields] = useState<string[]>([]);
-  const [showPasswords, setShowPasswords] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [optionalFields, setOptionalFields] = useState<string[]>([]);
+  const [storageMode, setStorageMode] = useState<CredentialStorageMode>("all");
   const [editingAccount, setEditingAccount] = useState<CredentialAccount | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CredentialAccount | null>(null);
   const [isViewOnly, setIsViewOnly] = useState(false);
-  const [phoneBlurred, setPhoneBlurred] = useState(false);
   useScrollLock(isAddOpen);
 
   const {
@@ -123,13 +125,23 @@ export function DataSources() {
   // simply stops matching instead of having to be swept.
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
-  const { data: accounts, isLoading } = useQuery({
+  const {
+    data: accounts,
+    isPending: accountsPending,
+    isLoadingError: accountsFailed,
+    refetch: refetchAccounts,
+  } = useQuery({
     queryKey: qk.credentials.accounts(),
     queryFn: () => credentialsApi.getAccounts().then((res) => res.data),
   });
 
   // Only the add-account wizard lists providers.
-  const { data: providers } = useQuery({
+  const {
+    data: providers,
+    isPending: providersPending,
+    isLoadingError: providersFailed,
+    refetch: refetchProviders,
+  } = useQuery({
     queryKey: qk.credentials.providers(),
     queryFn: () => credentialsApi.getProviders().then((res) => res.data),
     enabled: isAddOpen,
@@ -154,20 +166,19 @@ export function DataSources() {
   const selectProvider = (provider: string) => {
     if (provider !== selectedProvider) {
       setFields({});
-      setShowPasswords({});
-      setPhoneBlurred(false);
     }
     setSelectedProvider(provider);
     const isLatest = startDialogRequest();
     queryClient
       .fetchQuery({
         queryKey: ["credentials-fields", provider],
-        queryFn: () => credentialsApi.getFields(provider).then((res) => res.data.fields),
+        queryFn: () => credentialsApi.getFields(provider).then((res) => res.data),
       })
       .then(
-        (fieldNames) => {
+        (meta) => {
           if (!isLatest()) return;
-          setFormFields(fieldNames);
+          setFormFields(meta.fields);
+          setOptionalFields(meta.optional ?? []);
           setStep(3);
         },
         (err) => {
@@ -194,34 +205,58 @@ export function DataSources() {
     setFormFields([]);
     setEditingAccount(null);
     setIsViewOnly(false);
-    setShowPasswords({});
-    setPhoneBlurred(false);
+    setOptionalFields([]);
+    setStorageMode("all");
   };
   useBackToClose(isAddOpen, resetForm);
+  // Only while the wizard is the dialog on top: an Escape for the command
+  // palette opened over it must not throw away the credentials typed so far.
+  const wizardRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(wizardRef, resetForm);
+  useDialogFocus(wizardRef, isAddOpen);
 
+  // The details the app will hold, and so the only ones the form asks for.
+  const savedFields = formFields.filter(
+    (f) => storageMode === "all" || (storageMode === "no_password" && f !== "password"),
+  );
   const requiresIntlPhone =
     INTERNATIONAL_PHONE_PROVIDERS.has(selectedProvider) && formFields.includes("phoneNumber");
   // Legacy accounts may hold the local 05X form; normalize before judging it.
   const normalizedPhone = toInternationalMobile(fields.phoneNumber || "");
-  const phoneIsValid = !requiresIntlPhone || isValidIsraeliMobile(normalizedPhone);
-  const showPhoneError =
-    requiresIntlPhone && phoneBlurred && !isViewOnly && !!fields.phoneNumber && !phoneIsValid;
+  const phoneIsValid =
+    !savedFields.includes("phoneNumber") || !requiresIntlPhone || isValidIsraeliMobile(normalizedPhone);
+  // An account that starts saving a detail it used to ask for has to give it.
+  const lacksNewlySavedDetails =
+    !!editingAccount &&
+    storageMode !== (editingAccount.storage_mode ?? "all") &&
+    savedFields.some((f) => !optionalFields.includes(f) && !fields[f]);
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      credentialsApi.create({
+    mutationFn: () => {
+      const details = requiresIntlPhone ? { ...fields, phoneNumber: normalizedPhone } : fields;
+      return credentialsApi.create({
         service: selectedService,
         provider: selectedProvider,
         account_name: accountName,
-        credentials: requiresIntlPhone ? { ...fields, phoneNumber: normalizedPhone } : fields,
-      }),
+        credentials: Object.fromEntries(
+          Object.entries(details).filter(([field]) => savedFields.includes(field)),
+        ),
+        storage_mode: storageMode,
+      });
+    },
     // A new account changes the account list, the onboarding check's
     // `has_credentials` and the scrape list (which lists every account, so
-    // the budget's freshness badge sees a never-synced one) — nothing else
+    // the budget's freshness badge sees a never-synced one); what it saves
+    // decides whether it can sync by itself, so its schedule too — nothing else
     // until it is scraped.
     onMutate: () => ({
       refresh: {
-        only: [qkPrefix.credentialsAccounts, ["onboardingStatus"], qkPrefix.lastScrapes],
+        only: [
+          qkPrefix.credentialsAccounts,
+          ["onboardingStatus"],
+          qkPrefix.lastScrapes,
+          qkPrefix.syncSchedules,
+        ],
       },
     }),
     onSuccess: () => resetForm(),
@@ -317,15 +352,6 @@ export function DataSources() {
       : scraper;
   };
 
-  useEffect(() => {
-    if (!isAddOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") resetForm();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isAddOpen]);
-
   /** Open an account's details once they have all arrived. */
   const openAccount = async (acc: CredentialAccount, viewOnly: boolean) => {
     const isLatest = startDialogRequest();
@@ -343,6 +369,8 @@ export function DataSources() {
       setAccountName(acc.account_name);
       setFields(details.data);
       setFormFields(fieldsMeta ? fieldsMeta.data.fields : Object.keys(details.data));
+      setOptionalFields(fieldsMeta?.data.optional ?? []);
+      setStorageMode(acc.storage_mode ?? "all");
       setStep(3);
       setOpeningAccount(null);
       setIsAddOpen(true);
@@ -352,10 +380,6 @@ export function DataSources() {
       setOpeningAccount(null);
       notify.error(t("dataSources.openAccountFailed"));
     }
-  };
-
-  const togglePasswordVisibility = (field: string) => {
-    setShowPasswords((prev) => ({ ...prev, [field]: !prev[field] }));
   };
 
   // Derived from the live accounts list, so a key left behind by a
@@ -412,7 +436,7 @@ export function DataSources() {
     );
   };
 
-  if (isLoading)
+  if (accountsPending)
     return (
       <div className="space-y-1.5">
         <Skeleton variant="text" lines={2} className="w-64" />
@@ -424,7 +448,7 @@ export function DataSources() {
     );
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500">
+    <div className="space-y-1.5">
       {/* One row at every width: the controls shrink instead of wrapping, so
           the period, the scrape trigger and Connect Account stay side by side
           on a phone. */}
@@ -476,7 +500,7 @@ export function DataSources() {
             // The short label keeps the row intact on a phone; the aria-label
             // holds the full name, which every locator and screen reader uses.
             aria-label={t("dataSources.connectAccount")}
-            className="flex items-center gap-2 shrink-0 px-3 md:px-6 py-2.5 bg-[var(--primary)] text-white rounded-xl text-xs md:text-sm font-bold hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 whitespace-nowrap"
+            className="flex items-center gap-2 shrink-0 px-3 md:px-6 py-2.5 bg-[var(--primary-solid)] text-white rounded-xl text-xs md:text-sm font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 whitespace-nowrap"
           >
             <Plus size={18} />
             <span className="sm:hidden">{t("dataSources.connectAccountShort")}</span>
@@ -553,7 +577,11 @@ export function DataSources() {
       )}
 
       <div className="grid grid-cols-1 gap-1.5">
-        {accounts?.length === 0 ? (
+        {accountsFailed ? (
+          <div className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)]">
+            <LoadError onRetry={refetchAccounts} />
+          </div>
+        ) : accounts?.length === 0 ? (
           <div className="bg-[var(--surface)] rounded-2xl border border-dashed border-[var(--surface-light)] p-6 md:p-12 text-center">
             <div className="mx-auto w-16 h-16 bg-[var(--surface-light)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
               <Globe size={32} />
@@ -564,7 +592,7 @@ export function DataSources() {
             </p>
             <button
               onClick={openWizard}
-              className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--surface-light)] text-white rounded-xl font-bold hover:bg-[var(--surface-base)] transition-all border border-white/5"
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-colors"
             >
               <Plus size={18} /> {t("dataSources.connectFirstAccount")}
             </button>
@@ -653,7 +681,7 @@ export function DataSources() {
               <div className="space-y-1.5">
                 {bankAccounts.length > 0 && (
                   <>
-                    <h3 className="type-label text-[var(--text-muted)] px-2 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 pt-3 mb-2">
                       {t("dataSources.bankAccounts")}
                     </h3>
                     {bankAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -684,7 +712,14 @@ export function DataSources() {
       {/* Connection Modal */}
       {isAddOpen && (
         <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
+          <div
+            ref={wizardRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`${fieldId}-wizard-title`}
+            tabIndex={-1}
+            className="outline-none bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden"
+          >
           {/* The panel clips; the body scrolls. A scroll container paints
               its scrollbar over its own rounded border. */}
           <div className="relative flex-1 min-h-0 p-4 md:p-8 overflow-x-hidden overflow-y-auto overscroll-contain">
@@ -696,7 +731,7 @@ export function DataSources() {
             </button>
 
             <div className="mb-4 md:mb-8">
-              <h2 className="type-section-title mb-2">
+              <h2 id={`${fieldId}-wizard-title`} className="type-section-title mb-2">
                 {isViewOnly
                   ? t("dataSources.accountDetails")
                   : editingAccount
@@ -795,6 +830,8 @@ export function DataSources() {
                 <p className="text-[var(--text-muted)] font-medium mb-6">
                   {t("dataSources.selectProvider")}
                 </p>
+                {providersPending && <LoadingSpinner />}
+                {providersFailed && <LoadError onRetry={refetchProviders} />}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pe-2">
                   {providers &&
                     providers[selectedService]?.map((p: string) => (
@@ -850,10 +887,11 @@ export function DataSources() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-display-name`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("dataSources.displayName")}
                     </label>
                     <input
+                      id={`${fieldId}-display-name`}
                       type="text"
                       disabled={isViewOnly || !!editingAccount}
                       placeholder={t("dataSources.displayNamePlaceholder")}
@@ -863,107 +901,44 @@ export function DataSources() {
                     />
                   </div>
 
-                  {formFields.map((field) => {
-                    if (field === "phoneNumber" && requiresIntlPhone) {
-                      return (
-                        <div key={field}>
-                          <label
-                            htmlFor="credential-phone"
-                            className="type-label block text-[var(--text-muted)] mb-2"
-                          >
-                            {t("dataSources.fields.phoneNumber")}
-                          </label>
-                          {/* The dial prefix is fixed chrome, so the pair is
-                              always LTR — "+972" must lead even in Hebrew. */}
-                          <div
-                            dir="ltr"
-                            className={`flex items-stretch bg-[var(--surface-base)] border rounded-xl transition-all focus-within:border-[var(--primary)] ${
-                              showPhoneError ? "border-red-500/60" : "border-[var(--surface-light)]"
-                            }`}
-                          >
-                            <span className="flex items-center ps-4 pe-2 font-medium text-[var(--text-muted)] select-none">
-                              {ISRAEL_DIAL_PREFIX}
-                            </span>
-                            <input
-                              id="credential-phone"
-                              type="tel"
-                              inputMode="numeric"
-                              autoComplete="tel-national"
-                              disabled={isViewOnly}
-                              placeholder={t("dataSources.phoneLocalPlaceholder")}
-                              aria-invalid={showPhoneError}
-                              aria-describedby={showPhoneError ? "credential-phone-error" : undefined}
-                              className="min-w-0 flex-1 bg-transparent pe-4 py-3.5 outline-none font-medium disabled:opacity-50"
-                              value={toSubscriberDigits(fields[field] || "")}
-                              onBlur={() => setPhoneBlurred(true)}
-                              onChange={(e) =>
-                                setFields({ ...fields, [field]: toInternationalMobile(e.target.value) })
-                              }
-                            />
-                          </div>
-                          {showPhoneError && (
-                            <p id="credential-phone-error" className="mt-1.5 text-xs text-red-400">
-                              {t("dataSources.invalidIsraeliMobile")}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    }
-                    const isSensitive =
-                      field.toLowerCase().includes("password") ||
-                      field.toLowerCase().includes("secret");
-                    const isMasked = fields[field] === MASKED_VALUE;
-                    return (
-                      <div key={field} className="relative group/field">
-                        <label className="type-label block text-[var(--text-muted)] mb-2">
-                          {/* Known credential fields get a translated label;
-                              unknown fields fall back to humanized camelCase. */}
-                          {t(`dataSources.fields.${field}`, {
-                            defaultValue: field.replace(/([A-Z])/g, " $1"),
-                          })}
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={
-                              isSensitive && (isMasked || !showPasswords[field])
-                                ? "password"
-                                : "text"
-                            }
-                            disabled={isViewOnly}
-                            className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium disabled:opacity-50 pe-12"
-                            value={fields[field] || ""}
-                            onFocus={(e) => {
-                              if (isSensitive && isMasked) e.target.select();
-                            }}
-                            onChange={(e) =>
-                              setFields({ ...fields, [field]: e.target.value })
-                            }
-                          />
-                          {isSensitive && !isMasked && (
-                            <button
-                              type="button"
-                              onClick={() => togglePasswordVisibility(field)}
-                              className="absolute end-4 top-1/2 -translate-y-1/2 p-2 text-[var(--text-muted)] hover:text-white transition-colors"
-                              title={showPasswords[field] ? t("common.hide") : t("common.show")}
-                            >
-                              {showPasswords[field] ? (
-                                <EyeOff size={16} />
-                              ) : (
-                                <Eye size={16} />
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {!isViewOnly && (
+                    <StorageModeChoice
+                      value={storageMode}
+                      onChange={setStorageMode}
+                      hasPassword={formFields.includes("password")}
+                    />
+                  )}
+
+                  {savedFields.map((field) => (
+                    <CredentialField
+                      key={`${selectedProvider}-${field}`}
+                      id={
+                        field === "phoneNumber" && requiresIntlPhone
+                          ? "credential-phone"
+                          : `${fieldId}-credential-${field}`
+                      }
+                      provider={selectedProvider}
+                      field={field}
+                      value={fields[field] || ""}
+                      onChange={(value) => setFields({ ...fields, [field]: value })}
+                      disabled={isViewOnly}
+                    />
+                  ))}
+
+                  {isViewOnly && storageMode !== "all" && (
+                    <p className="text-sm text-[var(--text-muted)]">
+                      {t(`dataSources.storage.${storageMode}.desc`)}
+                    </p>
+                  )}
                 </div>
 
                 {!isViewOnly && (
                   <div className="p-4 rounded-2xl bg-blue-500/5 border border-blue-500/10 flex gap-3">
                     <AlertCircle className="text-blue-400 shrink-0" size={20} />
                     <p className="text-xs text-blue-400/80 leading-relaxed font-medium">
-                      {t("dataSources.credentialsSecurityNote")}
+                      {storageMode === "all"
+                        ? t("dataSources.credentialsSecurityNote")
+                        : t("dataSources.storage.manualHint")}
                     </p>
                   </div>
                 )}
@@ -983,9 +958,9 @@ export function DataSources() {
                       isViewOnly ? resetForm : () => createMutation.mutate()
                     }
                     disabled={
-                      (!isViewOnly && (!accountName || !phoneIsValid))
+                      !isViewOnly && (!accountName || !phoneIsValid || lacksNewlySavedDetails)
                     }
-                    className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-[2] py-4 bg-[var(--primary-solid)] rounded-2xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isViewOnly
                       ? t("common.close")

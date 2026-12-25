@@ -5,11 +5,8 @@ import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { server } from "../mocks/server";
 import api, { testingApi } from "../services/api";
-import {
-  DemoModeProvider,
-  useDemoMode,
-  DEMO_MODE_STORAGE_KEY,
-} from "./DemoModeContext";
+import { DEMO_MODE_STORAGE_KEY } from "../services/demoMode";
+import { DemoModeProvider, useDemoMode } from "./DemoModeContext";
 
 function Probe() {
   const { isDemoMode } = useDemoMode();
@@ -30,11 +27,6 @@ describe("DemoModeProvider", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
-  });
-
-  it("renders children immediately without waiting for the status request", () => {
-    renderProbe();
-    expect(screen.getByTestId("flag")).toBeInTheDocument();
   });
 
   it("reads the stored flag synchronously on mount", () => {

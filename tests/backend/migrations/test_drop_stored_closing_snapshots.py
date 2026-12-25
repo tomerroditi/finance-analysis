@@ -2,20 +2,13 @@
 
 Valuation derives a closed investment's zero on every read, so the stored
 copies the old close path wrote are removed; every other snapshot stays.
-
-``backend.database.get_database_url`` is monkeypatched so Alembic's online
-``env.py`` targets the throwaway file instead of the user's real data DB.
 """
-
-import os
 
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from alembic.config import Config
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-ALEMBIC_DIR = os.path.join(PROJECT_ROOT, "backend", "alembic")
+from tests.backend.migrations.alembic_helpers import query, upgrade_from
 
 PREV_REVISION = "a9c1e3f5b7d9"
 REVISION = "b2d4f6a8c0e1"
@@ -29,19 +22,10 @@ _SNAPSHOTS = (
 )
 
 
-def _alembic_config(url: str) -> Config:
-    """Build an Alembic Config pointed at the project's migration env."""
-    cfg = Config()
-    cfg.set_main_option("script_location", ALEMBIC_DIR)
-    cfg.set_main_option("sqlalchemy.url", url)
-    return cfg
-
-
 @pytest.fixture
-def snapshots_db(tmp_path, monkeypatch):
+def snapshots_db(db_url):
     """Create a temp DB holding snapshots of every source."""
-    url = f"sqlite:///{tmp_path / 'snapshots.db'}"
-    engine = sa.create_engine(url)
+    engine = sa.create_engine(db_url)
     with engine.begin() as conn:
         conn.exec_driver_sql(
             "CREATE TABLE investment_balance_snapshots ("
@@ -55,22 +39,17 @@ def snapshots_db(tmp_path, monkeypatch):
                 row,
             )
     engine.dispose()
-
-    monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
-    return url
+    return db_url
 
 
 def _rows(url: str) -> set[tuple]:
     """Return every snapshot as ``(investment_id, date, balance, source)``."""
-    engine = sa.create_engine(url)
-    try:
-        with engine.connect() as conn:
-            rows = conn.exec_driver_sql(
-                "SELECT investment_id, date, balance, source FROM investment_balance_snapshots"
-            ).fetchall()
-    finally:
-        engine.dispose()
-    return {tuple(r) for r in rows}
+    return set(
+        query(
+            url,
+            "SELECT investment_id, date, balance, source FROM investment_balance_snapshots",
+        )
+    )
 
 
 class TestDropStoredClosingSnapshots:
@@ -78,18 +57,13 @@ class TestDropStoredClosingSnapshots:
 
     def test_only_closed_rows_are_dropped(self, snapshots_db):
         """Verify the ``closed`` row goes and every other source stays."""
-        cfg = _alembic_config(snapshots_db)
-        command.stamp(cfg, PREV_REVISION)
-
-        command.upgrade(cfg, REVISION)
+        upgrade_from(snapshots_db, PREV_REVISION, REVISION)
 
         assert _rows(snapshots_db) == {r for r in _SNAPSHOTS if r[3] != "closed"}
 
     def test_upgrade_is_idempotent(self, snapshots_db):
         """Verify a second pass changes nothing further."""
-        cfg = _alembic_config(snapshots_db)
-        command.stamp(cfg, PREV_REVISION)
-        command.upgrade(cfg, REVISION)
+        cfg = upgrade_from(snapshots_db, PREV_REVISION, REVISION)
         first = _rows(snapshots_db)
 
         command.downgrade(cfg, PREV_REVISION)

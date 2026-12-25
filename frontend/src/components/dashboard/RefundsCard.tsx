@@ -78,7 +78,7 @@ export function RefundsCard() {
         </div>
         <button
           onClick={goToRefunds}
-          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
+          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary-text)] hover:opacity-80 transition-opacity"
         >
           {t("dashboard.refundsCard.viewAll")}
           {isRtl ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
@@ -197,7 +197,7 @@ export function RefundsCard() {
               {stats.open.length > 5 && (
                 <button
                   onClick={goToRefunds}
-                  className="w-full text-2xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors py-1"
+                  className="w-full text-2xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors py-1"
                 >
                   {t("dashboard.refundsCard.moreCount", {
                     count: stats.open.length - 5,

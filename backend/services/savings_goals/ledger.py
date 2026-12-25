@@ -157,7 +157,7 @@ class LedgerMixin:
         states = {g.id: GoalState() for g in goals}
         months_seen = [month_key(e[0]) for e in events]
         months_seen += [month_key(g.start_month) for g in goals]
-        first = min((m for m in months_seen if m), default=current)
+        first = min([current, *(m for m in months_seen if m)])
 
         ledger = Ledger(states=states)
         liquid = self._opening_liquid()
@@ -167,7 +167,7 @@ class LedgerMixin:
                 liquid += amount
 
         position = 0
-        for key in iter_months(first, max(first, current)):
+        for key in iter_months(first, current):
             moves = {gid: GoalState() for gid in known}
             while position < len(events) and month_key(events[position][0]) <= key:
                 _, _, goal_id, kind, amount = events[position]

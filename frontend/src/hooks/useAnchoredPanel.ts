@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 
 /** Sizing for a panel that hangs off a trigger (a dropdown, a picker). */
 export interface AnchoredPanelOptions {
@@ -102,7 +102,9 @@ export function useAnchoredPanel(
     setStyle((current) => (sameStyle(current, next) ? current : next));
   }, [alignTo, anchorRef, gap, margin, maxHeight, maxWidth, minHeight, minWidth]);
 
-  useEffect(() => {
+  // Before paint, not after: a plain effect let the browser draw one frame of
+  // the panel with no position (below the whole page) or its previous one.
+  useLayoutEffect(() => {
     if (!open) {
       direction.current = null;
       return;

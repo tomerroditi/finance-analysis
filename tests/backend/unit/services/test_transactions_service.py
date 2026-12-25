@@ -574,9 +574,7 @@ class TestTransactionsServiceStaticMethods:
     )
     def test_normalize_empty_string(self, value, expected):
         """Verify empty strings become None and other values pass through."""
-        assert TransactionsService._normalize_empty_string(value) is expected or (
-            TransactionsService._normalize_empty_string(value) == expected
-        )
+        assert TransactionsService._normalize_empty_string(value) == expected
 
     def test_update_transaction_empty_updates_returns_false(
         self, db_session, seed_base_transactions

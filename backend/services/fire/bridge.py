@@ -34,6 +34,8 @@ from __future__ import annotations
 
 from itertools import pairwise
 
+from backend.services.fire import national_insurance
+
 
 def window_share(coverage: float) -> float:
     """`y(x) = x / (2 - x)`: how much of the 60-to-statutory window a pension removes.
@@ -75,14 +77,6 @@ def bridge_months(
     else:
         window = month_statutory - month_60
     return wait(month_60) + window * (1.0 - window_share(coverage))
-
-
-STATE_PENSION = 2757.0
-STATE_PENSION_AT_80 = 2911.5
-SPOUSE_INCREMENT = 1386.0
-"""Bituach Leumi's 2026 individual allowance at the full 50% seniority increment
-(1,838 x 1.5), from 80 (1,941 x 1.5), and the dependent-spouse increment
-(924 x 1.5) — which the bridge pays only while the other spouse is under 60."""
 
 
 def couple_bridge_months(
@@ -135,12 +129,13 @@ def couple_bridge_months(
                 income += spouse["at_60_past_statutory"] + spouse["at_statutory"]
                 if spouse.get("draws_allowance", True):
                     income += (
-                        STATE_PENSION_AT_80
+                        national_insurance.AGE_80_MONTHLY
                         if end > spouse["month_80"]
-                        else STATE_PENSION
+                        else national_insurance.BASE_MONTHLY
                     )
+                    # The bridge pays it only while the other spouse is under 60.
                     if end <= other["month_60"]:
-                        income += SPOUSE_INCREMENT
+                        income += national_insurance.SPOUSE_INCREMENT
             elif end > spouse["month_60"]:
                 income += spouse["at_60"]
         need = max(spending - income, 0.0)

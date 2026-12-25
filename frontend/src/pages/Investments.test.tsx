@@ -50,21 +50,12 @@ describe("Investments", () => {
       });
     });
 
-    it("shows the add investment button", async () => {
-      renderWithProviders(<Investments />);
-      await waitFor(() => {
-        // The add button may render with icon + text or just icon on mobile
-        const buttons = screen.getAllByRole("button");
-        expect(buttons.length).toBeGreaterThan(0);
-      });
-    });
-
     it("labels hishtalmut investments as Keren Hishtalmut, not Other", async () => {
       renderWithProviders(<Investments />);
       await waitFor(() => {
         // The fixture's own name ("Migdal 007-916-407357") never contains
         // "Keren Hishtalmut", so this can only match the type badge —
-        // proving TYPE_KEY_MAP maps "hishtalmut" instead of falling through
+        // proving typeLabelKey maps "hishtalmut" instead of falling through
         // to "Other".
         expect(screen.getAllByText(/Keren Hishtalmut/i).length).toBeGreaterThan(0);
         expect(screen.queryAllByText(/^Other$/i).length).toBe(0);
@@ -123,10 +114,10 @@ describe("Investments", () => {
     });
 
     async function openForm() {
-      const add = await screen.findByRole("button", { name: "New Investment" });
+      const add = await screen.findByRole("button", { name: "New investment" });
       await waitFor(() => expect(add).toBeEnabled());
       fireEvent.click(add);
-      return screen.findByRole("dialog", { name: "New Investment" });
+      return screen.findByRole("dialog", { name: "New investment" });
     }
 
     async function pick(dialog: HTMLElement, current: string, option: string) {
@@ -150,8 +141,8 @@ describe("Investments", () => {
       );
       renderWithProviders(<Investments />);
       const dialog = await openForm();
-      await pick(dialog, "Select Category", "Investments");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Select Tag" }));
+      await pick(dialog, "Category Select category", "Investments");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Tag Select tag" }));
       fireEvent.click(await screen.findByRole("button", { name: "Create new" }));
       fireEvent.change(screen.getByPlaceholderText("Enter name..."), {
         target: { value: "gold" },
@@ -160,7 +151,7 @@ describe("Investments", () => {
       fireEvent.change(nameBox(dialog), { target: { value: "Gold bars" } });
       saveTag();
 
-      expect(await within(dialog).findByRole("button", { name: "Gold" })).toBeInTheDocument();
+      expect(await within(dialog).findByRole("button", { name: "Tag Gold" })).toBeInTheDocument();
       expect(nameBox(dialog)).toHaveValue("Gold bars");
     });
 
@@ -176,9 +167,9 @@ describe("Investments", () => {
       renderWithProviders(<Investments />);
       const dialog = await openForm();
       fireEvent.change(nameBox(dialog), { target: { value: "World index" } });
-      await pick(dialog, "Select Category", "Investments");
-      await pick(dialog, "Select Tag", "Index Fund");
-      fireEvent.click(within(dialog).getByRole("button", { name: "Create Investment" }));
+      await pick(dialog, "Category Select category", "Investments");
+      await pick(dialog, "Tag Select tag", "Index Fund");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Create investment" }));
       expect(await within(dialog).findByText(/already exists/)).toBeInTheDocument();
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -189,19 +180,27 @@ describe("Investments", () => {
   });
 
   describe("create payload", () => {
+    const baseCreateForm = {
+      name: "Keren Hishtalmut",
+      category: "Investments",
+      tag: "KH",
+      type: "hishtalmut",
+      interest_rate: 0,
+      interest_rate_type: "variable",
+      rate_spread: 0,
+      notes: "",
+      liquidity_date: "",
+      commission_deposit: "",
+      commission_management: "",
+    };
+
     it("omits Keren Hishtalmut fields for non-KH types", () => {
       const payload = buildInvestmentPayload({
-        name: "S&P 500",
-        category: "Investments",
-        tag: "Stock Fund",
+        ...baseCreateForm,
         type: "stocks",
-        interest_rate: 0,
-        interest_rate_type: "fixed",
-        rate_spread: 0,
-        notes: "",
-        liquidity_date: "",
-        commission_deposit: "",
-        commission_management: "",
+        liquidity_date: "2030-01-01",
+        commission_deposit: "1.5",
+        commission_management: "0.4",
       });
 
       expect(payload).not.toHaveProperty("liquidity_date");
@@ -211,14 +210,7 @@ describe("Investments", () => {
 
     it("includes Keren Hishtalmut fields when the type is hishtalmut", () => {
       const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
+        ...baseCreateForm,
         liquidity_date: "2030-01-01",
         commission_deposit: "1.5",
         commission_management: "0.4",
@@ -232,36 +224,16 @@ describe("Investments", () => {
     });
 
     it("omits an empty liquidity date even for hishtalmut", () => {
-      const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
-        liquidity_date: "",
-        commission_deposit: "",
-        commission_management: "",
-      });
+      const payload = buildInvestmentPayload(baseCreateForm);
 
       expect(payload).not.toHaveProperty("liquidity_date");
     });
 
     it("includes a genuine 0% deposit fee as the number zero, not omitted", () => {
       const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
+        ...baseCreateForm,
         liquidity_date: "2030-01-01",
         commission_deposit: "0",
-        commission_management: "",
       });
 
       expect(payload.commission_deposit).toBe(0);
@@ -270,16 +242,8 @@ describe("Investments", () => {
 
     it("omits commission_deposit entirely when the input was left empty", () => {
       const payload = buildInvestmentPayload({
-        name: "Keren Hishtalmut",
-        category: "Investments",
-        tag: "KH",
-        type: "hishtalmut",
-        interest_rate: 0,
-        interest_rate_type: "variable",
-        rate_spread: 0,
-        notes: "",
+        ...baseCreateForm,
         liquidity_date: "2030-01-01",
-        commission_deposit: "",
         commission_management: "0.4",
       });
 
@@ -329,13 +293,28 @@ describe("Investments", () => {
       expect(typeof payload.commission_deposit).toBe("number");
     });
 
-    it("omits commission_deposit entirely when the input was left empty", () => {
+    it("sends null for an emptied field, so the stored value is cleared", () => {
       const payload = buildInvestmentUpdatePayload({
         ...baseEditForm,
-        commission_deposit: "",
+        liquidity_date: "",
+      });
+
+      expect(payload).toMatchObject({
+        liquidity_date: null,
+        commission_deposit: null,
+        commission_management: null,
+      });
+    });
+
+    it("omits an empty locked field of a scraped policy", () => {
+      const payload = buildInvestmentUpdatePayload({
+        ...baseEditForm,
+        insurancePolicyId: "007-916-407357 (8296857)",
+        commission_management: "0.4",
       });
 
       expect(payload).not.toHaveProperty("commission_deposit");
+      expect(payload).toMatchObject({ commission_management: 0.4 });
     });
 
     it("omits liquidity_date and commission fields for non-KH types", () => {

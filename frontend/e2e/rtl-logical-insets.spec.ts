@@ -85,12 +85,6 @@ async function viewAllArrowScaleX(page: Page): Promise<number | null> {
 }
 
 test.describe("logical inset utilities", () => {
-  // Self-heal demo mode, matching the other read-only specs, so the spec is
-  // order-independent. Demo Mode lives in the browser context's
-  // localStorage, so it must be seeded per-test (each test gets a fresh
-  // context) rather than once in beforeAll via a throwaway page — that page
-  // is a different browser context from the one the test navigates in, so
-  // anything set there never reaches the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -120,15 +114,15 @@ test.describe("logical inset utilities", () => {
     // --- Toggle knob travels between states (LTR) ---
     // Budget Alerts defaults to on and persists to localStorage only, so
     // toggling it performs no backend write (this spec is read-only).
-    const alertsRow = page.getByRole("switch", { name: "Budget Alerts" });
+    const alertsRow = page.getByRole("switch", { name: "Budget alerts" });
 
     await expect(alertsRow).toBeChecked();
-    const ltrOn = await settledKnobOffset(page, "Budget Alerts");
+    const ltrOn = await settledKnobOffset(page, "Budget alerts");
     await alertsRow.click();
     // Confirm React actually re-rendered the off state before measuring, so a
     // knob that never moves fails on the offset assertion rather than here.
-    await expect.poll(() => knobIsOn(page, "Budget Alerts")).toBe(false);
-    const ltrOff = await settledKnobOffset(page, "Budget Alerts");
+    await expect.poll(() => knobIsOn(page, "Budget alerts")).toBe(false);
+    const ltrOff = await settledKnobOffset(page, "Budget alerts");
 
     expect(ltrOn).not.toBeNull();
     expect(ltrOff).not.toBeNull();
@@ -161,6 +155,25 @@ test.describe("logical inset utilities", () => {
     const rtlWidths = await sidebarWidths(page);
     expect(rtlWidths).not.toBeNull();
     expect(rtlWidths!.footer).toBeGreaterThan(rtlWidths!.aside - 4);
+
+    // --- A chart's scale stays beside its bars ---
+    // In RTL the numbers used to grow the wrong way, over the first bar.
+    await page.locator('aside a[href="/liabilities"]').click();
+    const payments = page.getByTestId("debt-payments");
+    await payments.scrollIntoViewIfNeeded();
+    const firstBar = payments.locator(".recharts-bar-rectangle").first();
+    await expect(firstBar).toBeVisible({ timeout: 30_000 });
+    await expect(payments.locator(".recharts-yAxis-tick-labels text").first()).toBeVisible();
+    const overlap = () =>
+      payments.evaluate((card) => {
+        const right = (el: Element) => el.getBoundingClientRect().right;
+        const scale = [...card.querySelectorAll(".recharts-yAxis-tick-labels text")].map(right);
+        const bars = [...card.querySelectorAll(".recharts-bar-rectangle")].map(
+          (el) => el.getBoundingClientRect().left,
+        );
+        return Math.max(...scale) - Math.min(...bars);
+      });
+    await expect.poll(overlap).toBeLessThanOrEqual(0);
 
     // --- Short viewport: the footer never overlaps the nav ---
     // The footer used to be absolutely pinned to the bottom of an h-screen

@@ -27,6 +27,7 @@ import { applyDecisions } from "./recurringOptimistic";
 import { qkPrefix } from "../../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import type { RefreshPlan } from "../../queryInvalidation";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
@@ -120,7 +121,7 @@ export function RecurringSection() {
   const [showDismissed, setShowDismissed] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.analytics.recurring(showDismissed),
     queryFn: async () => {
       const res = await analyticsApi.getRecurring(showDismissed);
@@ -242,7 +243,7 @@ export function RecurringSection() {
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
+          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)]">
             <Repeat size={16} />
           </div>
           <p className="type-card-title">{t("dashboard.recurring.title")}</p>
@@ -257,6 +258,8 @@ export function RecurringSection() {
 
       {isLoading ? (
         <Skeleton variant="card" className="h-40" />
+      ) : isLoadingError ? (
+        <LoadError onRetry={refetch} />
       ) : isEmpty ? (
         <p className="text-[var(--text-muted)] text-sm py-6 text-center">{t("dashboard.recurring.empty")}</p>
       ) : (
@@ -282,7 +285,7 @@ export function RecurringSection() {
                   type="button"
                   disabled={pending.length === 0}
                   onClick={() => decideAll(pending, "confirmed")}
-                  className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
+                  className="shrink-0 text-xs px-2 py-1 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)] hover:bg-[var(--primary)]/25 disabled:opacity-50 transition-colors"
                 >
                   {t("dashboard.recurring.review.confirmAll")}
                 </button>

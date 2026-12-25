@@ -13,7 +13,7 @@ test.describe("Insurances", () => {
   test("opens on the headline and reveals the rest on tap", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await navigateTo(page, "/insurances");
-    await expectPageTitle(page, /Pension Savings/);
+    await expectPageTitle(page, /Pension savings/);
 
     // --- the headline: six funds totalling 798,000, forecast 31,556 a month ---
     const balance = page.getByTestId("pension-kpi-balance");
@@ -104,7 +104,7 @@ test.describe("Insurances", () => {
    * page boots — it cannot join the journey above, which has already loaded.
    * No backend write happens, so the spec stays in READ_ONLY_SPECS.
    */
-  test("surfaces a renamed risk-cost row instead of showing no cost at all", async ({
+  test("surfaces a renamed risk-cost row, and says what was never reported", async ({
     page,
   }) => {
     // The real regression this guards: the provider restyles a statement row
@@ -120,8 +120,19 @@ test.describe("Insurances", () => {
             "risk charge",
           );
         }
+        const details = account.details ? JSON.parse(account.details) : null;
+        if (details?.loans?.length) {
+          details.loans[0].balance = null;
+          account.details = JSON.stringify(details);
+        }
       }
       await route.fulfill({ response, json: accounts });
+    });
+    await page.route("**/api/insurance-accounts/clearing-house-reports", async (route) => {
+      const response = await route.fetch();
+      const reports = await response.json();
+      for (const report of reports) report.disability_monthly = null;
+      await route.fulfill({ response, json: reports });
     });
 
     await navigateTo(page, "/insurances");
@@ -135,5 +146,19 @@ test.describe("Insurances", () => {
     await expect(page.getByTestId("insurance-risk-cost")).toHaveCount(0);
     // The unmatched *positive* rows (balances, deposits, gains) stay excluded.
     await expect(unclassified).not.toContainText("666,140");
+
+    // --- an amount nobody reported is not a zero ---
+    const loanCard = page
+      .getByTestId("insurance-account-card")
+      .filter({ has: page.getByTestId("insurance-loan-badge") });
+    await loanCard.getByTestId("insurance-fund-toggle").click();
+    await loanCard.getByTestId("insurance-details-toggle").click();
+    const loan = loanCard.getByTestId("policy-loan-row");
+    await expect(loan).toContainText("40,000");
+    await expect(loan).toContainText("—");
+    const cover = page.getByTestId("pension-fold-cover");
+    await expect(cover).toContainText("wasn't reported");
+    await cover.getByRole("button").click();
+    await expect(page.getByTestId("clearing-house-disability")).toContainText("Not reported");
   });
 });

@@ -1,42 +1,11 @@
-import { test, expect, request } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { enableDemoMode, navigateTo, resetDemoData, API_BASE } from "./helpers";
+import { addBankAccount, enableDemoMode, navigateTo, removeBankAccount, resetDemoData, sourceCard } from "./helpers";
 
 // A throwaway account so the assertions target one unambiguous card rather
 // than whichever demo source happens to sort first.
 const ACCOUNT = "E2E Persistence Source";
 const PROCESS_ID = 7001;
-
-async function setBankCredential(create: boolean) {
-  // Bypasses the browser (Node-side `request` fixture), so it declares the
-  // demo header itself — Demo Mode is per-client, and a header-less request
-  // would write this throwaway account into the real database.
-  const ctx = await request.newContext({
-    extraHTTPHeaders: { "X-FAD-Demo": "1" },
-  });
-  try {
-    if (create) {
-      await ctx.post(`${API_BASE}/credentials/`, {
-        data: {
-          service: "banks",
-          provider: "onezero",
-          account_name: ACCOUNT,
-          credentials: {
-            email: "e2e-persistence@example.com",
-            password: "e2e-password",
-            phoneNumber: "+972501234567",
-          },
-        },
-      });
-    } else {
-      await ctx.delete(
-        `${API_BASE}/credentials/banks/onezero/${encodeURIComponent(ACCOUNT)}`,
-      );
-    }
-  } finally {
-    await ctx.dispose();
-  }
-}
 
 /**
  * Client-side navigation via the sidebar.
@@ -55,21 +24,16 @@ async function navigateInApp(
   await expect(page).toHaveURL(urlPattern);
 }
 
-const cardFor = (page: Page) =>
-  page
-    .getByRole("heading", { name: ACCOUNT, exact: true })
-    .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
+const cardFor = (page: Page) => sourceCard(page, ACCOUNT);
 
 test.describe("Scraping state survives navigation", () => {
   test.beforeAll(async () => {
-    // Mutating spec: rebuild the shared demo DB before seeding, or a
-    // predecessor's writes leak into these assertions.
     await resetDemoData();
-    await setBankCredential(true);
+    await addBankAccount(ACCOUNT);
   });
 
   test.afterAll(async () => {
-    await setBankCredential(false);
+    await removeBankAccount(ACCOUNT);
   });
 
   test.beforeEach(async ({ page }) => {
@@ -89,22 +53,14 @@ test.describe("Scraping state survives navigation", () => {
     // below therefore comes from the app-wide store + poller that
     // `ScrapingTracker` owns above the router, not from re-hydration.
     await page.route("**/api/scraping/active", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify([]),
-      });
+      await route.fulfill({ json: [] });
     });
 
     // The demo dummy scrapers never park on 2FA by themselves, and a live
     // scrape would reach a real provider from a test — same reasoning as
     // onezero-resend.spec.ts.
     await page.route("**/api/scraping/start", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(PROCESS_ID),
-      });
+      await route.fulfill({ json: PROCESS_ID });
     });
 
     let statusPolls = 0;
@@ -113,18 +69,14 @@ test.describe("Scraping state survives navigation", () => {
       if (url.searchParams.get("scraping_process_id") === String(PROCESS_ID)) {
         statusPolls += 1;
       }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "waiting_for_2fa" }),
-      });
+      await route.fulfill({ json: { status: "waiting_for_2fa" } });
     });
 
     await navigateTo(page, "/data-sources");
     const card = cardFor(page);
     await expect(card).toBeVisible();
 
-    await card.getByTitle(/Sync This Source|שלוף מקור זה/).click();
+    await card.getByTitle(/Sync this source|שלוף מקור זה/).click();
     await expect(card.getByPlaceholder(/Code|קוד/)).toBeVisible({
       timeout: 10_000,
     });
@@ -148,7 +100,7 @@ test.describe("Scraping state survives navigation", () => {
       timeout: 10_000,
     });
     await expect(
-      cardFor(page).getByTitle(/Stop Sync|הפסק שליפה/),
+      cardFor(page).getByTitle(/Stop sync|הפסק שליפה/),
     ).toBeVisible();
   });
 
@@ -160,37 +112,27 @@ test.describe("Scraping state survives navigation", () => {
     // completed off-page left no trace at all: coming back showed an idle
     // card, with no success or failure for the user to read.
     await page.route("**/api/scraping/active", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify([]),
-      });
+      await route.fulfill({ json: [] });
     });
     await page.route("**/api/scraping/start", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(PROCESS_ID),
-      });
+      await route.fulfill({ json: PROCESS_ID });
     });
 
     let finished = false;
     await page.route("**/api/scraping/status*", async (route) => {
       await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
+        json: {
           status: finished ? "failed" : "in_progress",
           error_type: finished ? "INVALID_PASSWORD" : undefined,
-        }),
+        },
       });
     });
 
     await navigateTo(page, "/data-sources");
     await expect(cardFor(page)).toBeVisible();
-    await cardFor(page).getByTitle(/Sync This Source|שלוף מקור זה/).click();
+    await cardFor(page).getByTitle(/Sync this source|שלוף מקור זה/).click();
     await expect(
-      cardFor(page).getByTitle(/Stop Sync|הפסק שליפה/),
+      cardFor(page).getByTitle(/Stop sync|הפסק שליפה/),
     ).toBeVisible({ timeout: 10_000 });
 
     // Leave in-app, then let the scrape fail while the page is unmounted.

@@ -24,12 +24,7 @@ from scraper.utils.otp_rate_limit import (
 )
 
 
-@pytest.fixture(autouse=True)
-def reset_otp_rate_limiter():
-    """Reset the shared rate limiter so tests never leak state between runs."""
-    otp_prepare_rate_limiter.reset()
-    yield
-    otp_prepare_rate_limiter.reset()
+pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
 class TestRefreshedOtpToken:
@@ -419,13 +414,11 @@ class TestSmsProviderBlockCircuitBreaker:
 
         The failure must propagate as the original HTTPStatusError
         unchanged (not converted to OtpProviderBlockedError), and a
-        subsequent call for a *different* phone (isolating this test from
-        the pre-existing, unrelated min-interval rule) must not be
-        short-circuited by a provider block.
+        retry straight away may hit the ordinary minimum interval but not a
+        provider block.
         """
         scraper = _make_scraper()
         phone = "+15551234567"
-        other_phone = "+15557654321"
         device_ok = {"resultData": {"deviceToken": "dt"}}
 
         async def run():
@@ -439,16 +432,14 @@ class TestSmsProviderBlockCircuitBreaker:
                     ]
                 ),
             ):
-                with pytest.raises(httpx.HTTPStatusError) as exc_info:
+                with pytest.raises(httpx.HTTPStatusError):
                     await scraper._trigger_two_factor_auth(phone)
-                return exc_info.value
 
-        error = asyncio.run(run())
-        assert not isinstance(error, OtpProviderBlockedError)
+        asyncio.run(run())
 
-        # Must not raise — no block was armed for any phone number,
-        # including the one that just saw the generic 500.
-        otp_prepare_rate_limiter.check_and_record(other_phone)
+        with pytest.raises(OtpRateLimitError) as exc_info:
+            otp_prepare_rate_limiter.check_and_record(phone)
+        assert not isinstance(exc_info.value, OtpProviderBlockedError)
 
     def test_verify_error_otp_code_does_not_arm_the_block(self):
         """The 401 ErrorOtpCode (wrong code, on verify) never arms the block.
@@ -547,16 +538,15 @@ class TestOtpCancel:
             asyncio.run(run())
 
 
-class TestPhoneNumberMasking:
-    """Phone numbers must never reach the logs in full.
+class TestPhoneNumberLogging:
+    """No part of the phone number may reach the logs.
 
-    The prepare path deliberately masks the number to its last 4 digits;
-    the SMS-provider-block branch a few lines later logged it in full,
-    defeating the masking for exactly the users hitting a problem.
+    The SMS-provider-block branch once logged it in full, for exactly the
+    users hitting a problem and about to share their log.
     """
 
-    def test_provider_block_warning_masks_the_phone_number(self, caplog):
-        """The provider-block warning logs only the last 4 digits."""
+    def test_code_request_logs_leave_out_the_phone_number(self, caplog):
+        """Neither the send nor the provider-block line carries any of it."""
         scraper = _make_scraper()
         phone = "+15551234567"
 
@@ -573,22 +563,13 @@ class TestPhoneNumberMasking:
             ):
                 await scraper._trigger_two_factor_auth(phone)
 
-        with caplog.at_level(logging.WARNING, logger=onezero.__name__):
+        with caplog.at_level(logging.DEBUG, logger=onezero.__name__):
             with pytest.raises(OtpProviderBlockedError):
                 asyncio.run(run())
 
-        assert phone not in caplog.text
-        assert "4567" in caplog.text
-
-    def test_mask_phone_keeps_only_the_last_four_digits(self):
-        """The masking helper never emits more than the trailing 4 digits."""
-        assert onezero._mask_phone("+15551234567") == "***4567"
-        assert "1234" not in onezero._mask_phone("+15551234567")
-
-    def test_mask_phone_handles_short_and_missing_values(self):
-        """Short or missing numbers mask entirely rather than leaking."""
-        assert onezero._mask_phone("123") == "***"
-        assert onezero._mask_phone(None) == "***"
+        assert "Sending OTP" in caplog.text
+        assert "SMS provider blocked" in caplog.text
+        assert "4567" not in caplog.text
 
 
 def _movement(**overrides) -> dict:

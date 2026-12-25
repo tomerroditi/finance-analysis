@@ -138,12 +138,21 @@ def _iso_date(value: Optional[str]) -> Optional[str]:
     return value.split("T")[0]
 
 
-def _money(value: Any) -> float:
-    """Coerce a portal amount (number, numeric string or null) to a float."""
+def _reported_money(value: Any) -> Optional[float]:
+    """Read a portal amount, or ``None`` for a null, blank or unreadable one."""
     try:
-        return round(float(value or 0), 2)
+        return round(float(value), 2)
     except (TypeError, ValueError):
-        return 0.0
+        return None
+
+
+def _money(value: Any) -> float:
+    """Coerce a portal amount (number, numeric string or null) to a float.
+
+    An unknown amount counts as 0. Where a zero would mean emptied or repaid
+    (a policy's balance, what a loan still owes) or no cover, use ``_reported_money``.
+    """
+    return _reported_money(value) or 0.0
 
 
 def complete_snapshots(desktop_items: dict) -> list[dict]:
@@ -199,8 +208,8 @@ def is_emptied(product: dict) -> bool:
     """Return whether a product is an inactive policy with nothing left in it.
 
     Such a policy's money moved to another fund (that transfer shows up as a
-    deposit on the receiving policy), so it would only add a zero-balance
-    account.
+    deposit on the receiving policy). A policy the app already tracks has to
+    drop to zero then; one it never saw is not worth an account.
 
     Parameters
     ----------
@@ -210,12 +219,29 @@ def is_emptied(product: dict) -> bool:
     Returns
     -------
     bool
-        ``True`` for an inactive policy with a zero balance.
+        ``True`` for an inactive policy with a zero (or unreported) balance.
     """
     return (
         product.get("policyStatus") != _POLICY_ACTIVE
         and _money(product.get("accumulatedBalance")) == 0
     )
+
+
+def reports_balance(product: dict) -> bool:
+    """Return whether the portal gave a balance for a product at all.
+
+    Parameters
+    ----------
+    product : dict
+        One ``getSavingProductsDetails`` row.
+
+    Returns
+    -------
+    bool
+        ``False`` for a null, blank or unreadable balance, which says nothing
+        about what the policy holds.
+    """
+    return _reported_money(product.get("accumulatedBalance")) is not None
 
 
 def _component_bucket(component_name: str) -> str:
@@ -438,7 +464,7 @@ def build_statement(
     management_fee: Optional[float],
     monthly_risk_fee: Optional[float],
     months_charged: int,
-    closing_balance: float,
+    closing_balance: Optional[float],
 ) -> list[dict]:
     """Build the year-to-date movement statement the Insurances page classifies.
 
@@ -463,7 +489,7 @@ def build_statement(
         Risk-insurance premium charged in the report's month.
     months_charged : int
         Months the premium has been charged this year.
-    closing_balance : float
+    closing_balance : float, optional
         Balance at the snapshot date.
 
     Returns
@@ -487,7 +513,8 @@ def build_statement(
                 "amount": -round(abs(monthly_risk_fee) * months_charged, 2),
             }
         )
-    rows.append({"title": "יתרה נוכחית", "amount": closing_balance})
+    if closing_balance is not None:
+        rows.append({"title": "יתרה נוכחית", "amount": closing_balance})
     return rows
 
 
@@ -529,15 +556,16 @@ def build_loans(loans: Optional[list]) -> list[dict]:
     Returns
     -------
     list[dict]
-        One entry per loan: amount, outstanding balance, interest, monthly
-        repayment, number of payments, start and end dates, and scope.
+        One entry per loan: amount, outstanding balance (a zero marks the loan
+        repaid) and monthly repayment (each ``None`` when the portal gave
+        none), interest, number of payments, start and end dates, and scope.
     """
     return [
         {
-            "amount": _money(loan.get("loanAmount")),
-            "balance": _money(loan.get("loanBalanceAmount")),
+            "amount": _reported_money(loan.get("loanAmount")),
+            "balance": _reported_money(loan.get("loanBalanceAmount")),
             "interest_pct": loan.get("interestPercent"),
-            "monthly_payment": _money(loan.get("refundPaymentAmount")),
+            "monthly_payment": _reported_money(loan.get("refundPaymentAmount")),
             "payments_months": loan.get("paymentsInMonths"),
             "received": _iso_date(loan.get("loanReceiveDate")),
             "ends": _iso_date(loan.get("loanEndDate")),
@@ -594,28 +622,36 @@ def build_household_report(
     dict
         Totals at retirement, current savings, disability and survivor cover,
         and subscription status — the fields of ``clearing_house_reports``.
+        An amount the portal did not give is ``None``, never a zero: a zero
+        says there is no cover, or nothing saved.
     """
     totals = concentrations.get("savingConcentration") or {}
     event = concentrations.get("eventInfo") or {}
     incident = incident or {}
     return {
         "calc_date": calc_date,
-        "total_savings": _money(totals.get("total_CurrentSavings")),
-        "forecast_total_balance": _money(
+        "total_savings": _reported_money(totals.get("total_CurrentSavings")),
+        "forecast_total_balance": _reported_money(
             totals.get("total_AccumulatedBalanceForecasts")
         ),
-        "forecast_monthly_pension": _money(
+        "forecast_monthly_pension": _reported_money(
             totals.get("total_AccumulatedOldAgePensions")
         ),
-        "forecast_lump_sum": _money(
+        "forecast_lump_sum": _reported_money(
             totals.get("total_AccumulatedBalanceForecastOnePayment")
         ),
-        "disability_monthly": _money(totals.get("total_WorkDisabilityAmountMonthly")),
-        "survivor_spouse_monthly": _money(
+        "disability_monthly": _reported_money(
+            totals.get("total_WorkDisabilityAmountMonthly")
+        ),
+        "survivor_spouse_monthly": _reported_money(
             totals.get("total_DeathAmountMonthlyPartner")
         ),
-        "survivor_child_monthly": _money(totals.get("total_DeathAmountMonthlyChild")),
-        "death_lump_sum": _money(totals.get("total_LifeInsuranceOneTimePayment")),
+        "survivor_child_monthly": _reported_money(
+            totals.get("total_DeathAmountMonthlyChild")
+        ),
+        "death_lump_sum": _reported_money(
+            totals.get("total_LifeInsuranceOneTimePayment")
+        ),
         "report_number": event.get("numberOfIterations"),
         "report_count": event.get("allIterations"),
         "subscription_expires": _iso_date(incident.get("originalExpireDate")),
@@ -865,7 +901,10 @@ class MislakaScraper(BrowserScraper):
         -------
         list[AccountResult]
             One result per supported policy, from the newest snapshot, with
-            deposits and month-end balances gathered from every snapshot.
+            deposits and month-end balances gathered from every snapshot. A
+            policy whose last sighting says it was emptied comes back with a
+            zero balance and ``is_emptied`` in its metadata, for the backend
+            to apply only to a policy it already tracks.
 
         Raises
         ------
@@ -899,6 +938,11 @@ class MislakaScraper(BrowserScraper):
                     {"SwiftnessKey": snapshot["swiftnessKey"]},
                 )
             ).get("savingProductsDetails") or []
+            live_policies = {
+                policy_id_key(p.get("policyNumber"))
+                for p in products
+                if policy_type_of(p)[0] is not None and not is_emptied(p)
+            }
             for product in products:
                 policy_type, pension_type = policy_type_of(product)
                 policy_id = normalize_policy_id(product.get("policyNumber"))
@@ -909,21 +953,35 @@ class MislakaScraper(BrowserScraper):
                         product.get("productTypeName"),
                     )
                     continue
-                if is_emptied(product):
-                    logger.info("Mislaka: skipping emptied inactive policy")
+                emptied = is_emptied(product)
+                if emptied and (
+                    not reports_balance(product)
+                    or policy_id_key(policy_id) in live_policies
+                ):
+                    logger.info("Mislaka: skipping inactive policy without a balance")
                     continue
                 entry = policies.setdefault(
                     policy_id,
                     {"deposits": {}, "balance_history": {}, "latest": None},
                 )
-                entry["balance_history"][calc_date] = _money(
-                    product.get("accumulatedBalance")
+                if reports_balance(product):
+                    entry["balance_history"][calc_date] = _money(
+                        product.get("accumulatedBalance")
+                    )
+                entry["is_emptied"] = emptied
+                if emptied:
+                    entry["details"] = build_details(product, calc_date)
+                else:
+                    await self._collect_policy(
+                        entry, snapshot["swiftnessKey"], calc_date, product, is_latest
+                    )
+                # An emptied policy may vanish from later reports, so its zero
+                # counts whichever report it comes from.
+                entry["latest"] = (
+                    (product, calc_date, policy_type, pension_type)
+                    if is_latest or emptied
+                    else None
                 )
-                await self._collect_policy(
-                    entry, snapshot["swiftnessKey"], calc_date, product, is_latest
-                )
-                if is_latest:
-                    entry["latest"] = (product, calc_date, policy_type, pension_type)
 
         self.extras[CLEARING_HOUSE_REPORTS] = reports
         return [
@@ -1065,7 +1123,7 @@ class MislakaScraper(BrowserScraper):
                 management_fee,
                 risk_fee,
                 months_charged_this_year(calc_date, _iso_date(product.get("joinDate"))),
-                _money(product.get("accumulatedBalance")),
+                _reported_money(product.get("accumulatedBalance")),
             )
             details = build_details(product, calc_date)
             details["ytd_profit"] = profit
@@ -1162,17 +1220,20 @@ class MislakaScraper(BrowserScraper):
         Returns
         -------
         AccountResult
-            Deposits, newest balance and ``insurance_accounts`` metadata.
+            Deposits, newest balance and ``insurance_accounts`` metadata. The
+            balance is the newest one any report gave; without one the
+            metadata carries no balance, and a stored one is left alone.
         """
-        product, calc_date, policy_type, pension_type = entry["latest"]
-        balance = _money(product.get("accumulatedBalance"))
+        product, _, policy_type, pension_type = entry["latest"]
+        history = sorted(entry["balance_history"].items())
+        balance_date, balance = history[-1] if history else (None, None)
         details = entry.get("details") or {}
         is_pension = policy_type == "pension"
         return AccountResult(
             account_number=policy_id,
             transactions=sorted(entry["deposits"].values(), key=lambda t: t.date),
             balance=balance,
-            balance_date=calc_date,
+            balance_date=balance_date,
             metadata={
                 "provider": PROVIDER,
                 "policy_id": policy_id,
@@ -1181,8 +1242,11 @@ class MislakaScraper(BrowserScraper):
                 "account_name": product.get("policyName")
                 or product.get("productTypeName")
                 or policy_id,
-                "balance": balance,
-                "balance_date": calc_date,
+                **(
+                    {"balance": balance, "balance_date": balance_date}
+                    if history
+                    else {}
+                ),
                 "investment_tracks": json.dumps(
                     entry.get("tracks") or [], ensure_ascii=False
                 ),
@@ -1205,8 +1269,8 @@ class MislakaScraper(BrowserScraper):
                 else _iso_date(product.get("pullingMoneyDate")),
                 "details": json.dumps(details, ensure_ascii=False),
                 "balance_history": [
-                    {"date": date, "balance": amount}
-                    for date, amount in sorted(entry["balance_history"].items())
+                    {"date": date, "balance": amount} for date, amount in history
                 ],
+                **({"is_emptied": True} if entry.get("is_emptied") else {}),
             },
         )

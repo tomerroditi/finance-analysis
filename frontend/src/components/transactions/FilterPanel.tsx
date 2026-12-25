@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MultiSelect } from "../common/MultiSelect";
@@ -28,6 +28,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   compact = false,
 }) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   return (
     <div
       className={`w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl animate-in slide-in-from-top-2 fade-in duration-200 ${compact ? "p-3" : "p-4"}`}
@@ -52,10 +53,11 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
       >
         {/* Account Multi-Select */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
+          <label id={`${fieldId}-account-label`} htmlFor={`${fieldId}-account`} className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("common.account")}
           </label>
           <MultiSelect
+            id={`${fieldId}-account`}
             options={options.accounts}
             selected={filters.selectedAccounts}
             onChange={(v) => onFilterChange({ selectedAccounts: v })}
@@ -65,10 +67,11 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Category Multi-Select */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
+          <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("common.category")}
           </label>
           <MultiSelect
+            id={`${fieldId}-category`}
             options={options.categories}
             selected={filters.selectedCategories}
             onChange={(v) => onFilterChange({ selectedCategories: v })}
@@ -78,10 +81,11 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Tag Multi-Select */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
+          <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("common.tag")}
           </label>
           <MultiSelect
+            id={`${fieldId}-tag`}
             options={options.tags}
             selected={filters.selectedTags}
             onChange={(v) => onFilterChange({ selectedTags: v })}
@@ -91,9 +95,9 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Amount: which side of zero, then how large */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
+          <p className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("transactions.filters.amountRange")}
-          </label>
+          </p>
           <div
             role="group"
             aria-label={t("transactions.filters.direction")}
@@ -108,7 +112,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onClick={() => onFilterChange({ direction })}
                 className={`flex-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition-colors ${
                   filters.direction === direction
-                    ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                    ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                     : "text-[var(--text-muted)]"
                 }`}
               >
@@ -121,6 +125,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               type="number"
               min={0}
               inputMode="decimal"
+              aria-label={`${t("transactions.filters.amountRange")} · ${t("ruleBuilder.min")}`}
               placeholder={t("ruleBuilder.min")}
               value={filters.amountMin ?? ""}
               onChange={(e) =>
@@ -134,6 +139,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
               type="number"
               min={0}
               inputMode="decimal"
+              aria-label={`${t("transactions.filters.amountRange")} · ${t("ruleBuilder.max")}`}
               placeholder={t("ruleBuilder.max")}
               value={filters.amountMax ?? ""}
               onChange={(e) =>
@@ -148,12 +154,13 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
 
         {/* Date Range */}
         <div className="min-w-0">
-          <label className="type-label text-[var(--text-muted)] mb-1.5 block">
+          <p className="type-label text-[var(--text-muted)] mb-1.5 block">
             {t("transactions.filters.dateRange")}
-          </label>
+          </p>
           <div className="flex gap-2">
             <input
               type="date"
+              aria-label={t("transactions.filters.dateFrom")}
               value={filters.dateStart ?? ""}
               onChange={(e) =>
                 onFilterChange({
@@ -164,6 +171,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
             />
             <input
               type="date"
+              aria-label={t("transactions.filters.dateTo")}
               value={filters.dateEnd ?? ""}
               onChange={(e) =>
                 onFilterChange({

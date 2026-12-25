@@ -21,7 +21,7 @@ def _client(handler) -> httpx.AsyncClient:
 
 
 class TestFetchErrorBody:
-    """fetch_get / fetch_post include the response body in HTTP errors."""
+    """fetch_post includes the response body in HTTP errors."""
 
     def test_post_error_includes_body_and_preserves_status(self):
         """A failing POST raises HTTPStatusError carrying the body and status."""
@@ -48,28 +48,6 @@ class TestFetchErrorBody:
         assert error.response.status_code == 503
         assert "503" in str(error)
         assert "prefix blocked" in str(error)
-
-    def test_get_error_includes_body(self):
-        """A failing GET raises HTTPStatusError carrying the response body."""
-
-        def handler(_request):
-            return httpx.Response(500, text="boom detail")
-
-        async def run():
-            client = _client(handler)
-            try:
-                error = None
-                try:
-                    await fetch.fetch_get("https://x/y", client=client)
-                except httpx.HTTPStatusError as e:
-                    error = e
-                return str(error)
-            finally:
-                await client.aclose()
-
-        msg = asyncio.run(run())
-        assert "500" in msg
-        assert "boom detail" in msg
 
     def test_long_body_is_truncated(self):
         """A long error body is truncated so logs stay readable."""

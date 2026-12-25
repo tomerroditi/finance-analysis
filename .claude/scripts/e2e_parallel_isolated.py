@@ -92,6 +92,9 @@ DEFAULT_FRONTEND_PORT_BASE = 5273
 # How far past a base the allocator searches before giving up.
 PORT_SEARCH_SPAN = 200
 
+# What uvicorn logs right after it has bound its port.
+UVICORN_BOUND = "Uvicorn running on"
+
 # Per-spec wall times from the last successful run, used to pack shards evenly.
 # Committed on purpose: absolute times are machine-specific but the *ratios*
 # are stable, and that is all the packer needs — so a fresh clone gets balanced
@@ -106,7 +109,7 @@ LIFECYCLE_SPECS = ["e2e/demo.setup.ts", "e2e/demo.teardown.ts"]
 def spec_files() -> list[str]:
     """Every `.spec.ts` under `frontend/e2e`, as paths relative to `frontend/`."""
     return sorted(
-        str(path.relative_to(FRONTEND_DIR))
+        path.relative_to(FRONTEND_DIR).as_posix()
         for path in (FRONTEND_DIR / "e2e").rglob("*.spec.ts")
     )
 
@@ -558,18 +561,29 @@ class Pair:
         "ready in 0s" and then drive stale servers. Our backend creates
         `data.db` inside this shard's private `FAD_USER_DIR` during startup, so
         that file's existence is identity a squatter cannot fake.
+
+        It is not enough on its own: uvicorn runs that startup *before* it
+        binds, so a process that took the port meanwhile answers the accept
+        while ours is still on its way to a bind error. uvicorn logs
+        `UVICORN_BOUND` only once the port is its own.
         """
         marker = Path(self.user_dir) / "data.db"
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if marker.exists():
+            if marker.exists() and UVICORN_BOUND in read_log(self.backend_log):
                 return
             if self.backend is not None and self.backend.poll() is not None:
+                if marker.exists() and not port_is_free(self.backend_port):
+                    raise PortRaceError(
+                        f"shard {self.index} backend lost :{self.backend_port} to "
+                        f"another process while it was starting\n"
+                        f"    log: {self.backend_log}\n{log_tail(self.backend_log)}"
+                    )
                 break
             time.sleep(0.25)
         raise RuntimeError(
             f"shard {self.index} backend on :{self.backend_port} is not ours — it never "
-            f"created {marker}.\n"
+            f"created {marker} and bound the port.\n"
             f"    Something else is listening on that port; this run would have tested "
             f"against it.\n"
             f"    log: {self.backend_log}\n{log_tail(self.backend_log)}"

@@ -68,7 +68,7 @@ export function Pagination({
                 onRowsPerPageChange(Number(e.target.value));
                 onPageChange(1);
               }}
-              className="bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1 text-sm outline-none"
+              className="bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1 text-sm outline-none focus:border-[var(--primary)]"
             >
               {rowsPerPageOptions.map((opt) => (
                 <option key={opt} value={opt}>

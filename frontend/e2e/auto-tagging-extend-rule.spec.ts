@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * The rule quick action must GROW the rule that already owns a transaction's
@@ -35,7 +35,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     page,
   }) => {
     const before = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
-      headers: { "X-FAD-Demo": "1" },
+      headers: DEMO_HEADERS,
     })).json();
     const owner = before.find(
       (rule: { category: string; tag: string }) =>
@@ -54,7 +54,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     await row.getByRole("button", { name: "More actions" }).click();
 
     // The action reads "Add to Rule", not "Add Rule" — the pair is claimed.
-    const ruleButton = card.getByRole("button", { name: "Add to Rule" });
+    const ruleButton = card.getByRole("button", { name: "Add to rule" });
     await expect(ruleButton).toBeVisible();
     await expect(ruleButton).toHaveAttribute("title", /Rides/);
     await ruleButton.click();
@@ -64,10 +64,10 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     // and the transaction's description added as a new OR branch — first in
     // the list and marked "New", so the change is the first thing seen.
     const modal = page.locator(".modal-overlay").last();
-    await expect(modal.getByRole("heading", { name: "Edit Rule" })).toBeVisible();
+    await expect(modal.getByRole("heading", { name: "Edit rule" })).toBeVisible();
     // The modal renders its form twice (a mobile tab and a desktop pane), so
     // scope these to the copy this viewport actually shows.
-    const form = modal.getByText("Rule Details").filter({ visible: true })
+    const form = modal.getByText("Rule details").filter({ visible: true })
       .locator("xpath=ancestor::div[contains(@class,'space-y-6')][1]");
     await expect(form.getByRole("button", { name: "Transportation" })).toBeVisible();
     await expect(form.getByRole("button", { name: "Taxi" })).toBeVisible();
@@ -90,12 +90,12 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     await marked.locator('input[placeholder="Value"]').fill("RIDE REFUND");
     await expect(modal.locator("[data-new-condition]:visible")).toHaveCount(1);
 
-    await modal.getByRole("button", { name: "Save Rule" }).click();
+    await modal.getByRole("button", { name: "Save rule" }).click();
     await expect(modal).toHaveCount(0, { timeout: 20_000 });
 
     // No new rule: the owning one grew a branch.
     const after = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
-      headers: { "X-FAD-Demo": "1" },
+      headers: DEMO_HEADERS,
     })).json();
     expect(after).toHaveLength(before.length);
     const grown = after.find((rule: { id: number }) => rule.id === owner.id);
@@ -125,15 +125,13 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.locator('input[type="checkbox"]').check();
 
-    const bulkBar = page
-      .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
-      .last();
-    const ruleButton = bulkBar.getByRole("button", { name: "Add to Rule" });
+    const bulkBar = page.getByTestId("bulk-actions-bar");
+    const ruleButton = bulkBar.getByRole("button", { name: "Add to rule" });
     await expect(ruleButton).toBeVisible({ timeout: 10_000 });
     await ruleButton.click();
 
     const modal = page.locator(".modal-overlay").last();
-    await expect(modal.getByRole("heading", { name: "Edit Rule" })).toBeVisible();
+    await expect(modal.getByRole("heading", { name: "Edit rule" })).toBeVisible();
 
     const values = modal.locator('input[placeholder="Value"]:visible');
     await expect(values).toHaveCount(2);
@@ -184,8 +182,9 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
   test("explains a description the rule only tests behind an amount range", async ({
     page,
   }) => {
-    const headers = { "X-FAD-Demo": "1" };
-    const rules = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, { headers })).json();
+    const rules = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
+      headers: DEMO_HEADERS,
+    })).json();
     const owner = rules.find(
       (rule: { category: string; tag: string }) =>
         rule.category === "Transportation" && rule.tag === "Taxi",
@@ -198,7 +197,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
       ],
     };
     const updated = await page.request.put(`${API_BASE}/tagging-rules/rules/${owner.id}`, {
-      headers,
+      headers: DEMO_HEADERS,
       data: {
         conditions: {
           type: "OR",
@@ -220,10 +219,10 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
       .first();
     await expect(row).toBeVisible({ timeout: 45_000 });
     await row.getByRole("button", { name: "More actions" }).click();
-    await card.getByRole("button", { name: "Add to Rule" }).click();
+    await card.getByRole("button", { name: "Add to rule" }).click();
 
     const modal = page.locator(".modal-overlay").last();
-    await expect(modal.getByRole("heading", { name: "Edit Rule" })).toBeVisible();
+    await expect(modal.getByRole("heading", { name: "Edit rule" })).toBeVisible();
     const notice = modal.getByTestId("gated-description-notice").filter({ visible: true });
     await expect(notice).toBeVisible();
     await expect(notice).toContainText(RIDE_REFUND);
@@ -237,10 +236,12 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
       modal.locator("tbody tr").filter({ hasText: RIDE_REFUND }).first(),
     ).toBeVisible();
 
-    await modal.getByRole("button", { name: "Save Rule" }).click();
+    await modal.getByRole("button", { name: "Save rule" }).click();
     await expect(modal).toHaveCount(0, { timeout: 20_000 });
 
-    const after = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, { headers })).json();
+    const after = await (await page.request.get(`${API_BASE}/tagging-rules/rules`, {
+      headers: DEMO_HEADERS,
+    })).json();
     const grown = after.find((rule: { id: number }) => rule.id === owner.id);
     expect(grown.conditions.subconditions[0]).toMatchObject({
       field: "description",

@@ -432,6 +432,8 @@ Balance snapshots (`investment_balance_snapshots` table) store timestamped marke
 
 **The closing zero follows later transactions — for free.** Snapshots are carried forward over the transactions after them, so a zero stored on a fixed date let a withdrawal dated past it (a sale's settlement, a re-dated scraped row, a row tagged onto the fund after it closed) value the closed fund below zero, and every write path had to realign it. Because the zero is now computed from the transactions themselves, it always sits on the last one; no write path calls anything. Migration `b2d4f6a8c0e1` deleted the stored `closed` rows the old scheme wrote.
 
+**A sync closes an emptied study fund, and only ever undoes its own closing.** `InsuranceSyncMixin._follow_policy_balance` closes the investment when the clearing house explicitly reports the policy inactive and empty, dated by the first zero of the run its snapshots end on, so a fund already at zero but still open closes on its next sync with the right date. `investments.sync_closure` tells the closures apart: `closed` (the sync did it; a later report with money reopens it), `declined` (the user reopened it by hand; repeats of the empty report leave it open until the policy holds money again), `NULL` (everything else, a closure by hand included, which no sync touches). It writes no closing snapshot: the zero on the report's date is the provider's own balance, and the derived zero lands on the same date.
+
 ### Key Metrics (`calculate_profit_loss`)
 ```
 total_deposits    = abs(sum of negative amounts)
@@ -449,6 +451,15 @@ A return is annualised only once it was earned over a full year
 (`MIN_CAGR_DAYS`), as performance-reporting standards have it: compounding a
 few weeks' gain over a year gives a figure nobody earned, and it once ran to
 twenty-odd digits. Render `None` as "—", never as 0%.
+
+## Loan payments
+
+A loan's payments are its tagged transactions plus the ones the user **recorded** (`liability_transactions`): added by hand, or filled in from the plan (`LiabilitiesService.add_payments`, one all-or-nothing write; `analysis.missing_payments` is what the fill offers, nothing once the loan is paid off).
+
+- **A recorded payment is a record on the loan only.** Nothing outside `LiabilitiesService` reads the table: no balance, budget, spending, income, forecast, debt-payments chart or net-worth asset. The retirement plan carries the loan's remaining balance, so that follows.
+- **Never counted twice.** `backend/services/liability_payments.py` pairs dates one to one, nearest first, when they are at most 15 days apart or in the same month. A scheduled payment is missing when nothing pairs with it. A recorded payment gives way when a real one pairs with it: whatever the real amount when it stands for a scheduled payment (`payment_number` >= 1), only within 10% when it is on top of the plan (`payment_number` 0). It stays stored as `superseded`, and counts again if the real one is untagged.
+- **A payment added by hand takes the unpaid scheduled payment near its date**, else it is on top of the plan; a changed date is matched afresh.
+- **Recorded payments can pay a loan off by themselves**, like tagged ones: the user confirmed each, and the state is derived, so removing one reopens it. A loan with a provider-reported balance never closes this way.
 
 ## Resolved Misalignments
 

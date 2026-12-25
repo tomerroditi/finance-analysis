@@ -81,14 +81,16 @@ test.describe("dashboard mobile KPI cards", () => {
       expect(await grid.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
       // --- Net Worth change chips: one horizontally scrollable row ---
-      // Seven periods (10Y..1M) never fit a phone, so the row scrolls sideways
-      // instead of wrapping onto a second line.
+      // The periods the history covers (3Y..1M here) never fit a phone, so the
+      // row scrolls sideways instead of wrapping onto a second line. A period
+      // longer than the history has no chip: it would name the wrong span.
       const netWorth = page.locator('[data-card-id="net_worth"]');
       await netWorth.scrollIntoViewIfNeeded();
       const chipRow = page.getByTestId("net-worth-change-chips");
       await expect(chipRow).toBeVisible({ timeout: 45_000 });
       const chips = chipRow.locator(":scope > div");
-      await expect(chips).toHaveCount(7);
+      await expect(chips.nth(4)).toBeAttached();
+      await expect(chipRow.getByText(/10Y change|שינוי 10/)).toHaveCount(0);
       const chipTops = await chips.evaluateAll((els) =>
         els.map((el) => Math.round(el.getBoundingClientRect().top)),
       );

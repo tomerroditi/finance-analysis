@@ -1,40 +1,37 @@
 import { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
-import { taggingApi } from "../services/api";
 import { Skeleton } from "../components/common/Skeleton";
 import { Modal } from "../components/common/Modal";
-import { useCategories, useCategoryUsage } from "../hooks/useCategories";
+import { PendingButton } from "../components/common/PendingButton";
+import { useCategories, useCategoryIcons, useCategoryUsage } from "../hooks/useCategories";
 import { CategoryDetailPanel } from "../components/categories/CategoryDetailPanel";
 import { RulesSection } from "../components/categories/RulesSection";
 import { CategoryCard } from "../components/categories/CategoryCard";
 import { UnusedCategoriesSection } from "../components/categories/UnusedCategoriesSection";
 import { useEntryState } from "../hooks/useEntryState";
-import { useQueryKeys } from "../hooks/useQueryKeys";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
 
 export function Categories() {
   const { t } = useTranslation();
-  const qk = useQueryKeys();
-  const { createCategory } = useCategoryTagCreate();
+  const { createCategory, isCreating } = useCategoryTagCreate();
 
   const [searchQuery, setSearchQuery] = useEntryState("categories.search", "");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [isAddCategoryOpen, setIsAddCategoryOpen] = useState(false);
+  // What the New Category dialog holds; null while it is closed.
+  const [newCategory, setNewCategory] = useState<string | null>(null);
   const [unusedExpanded, setUnusedExpanded] = useEntryState("categories.unused", false);
   const { data: categories, isLoading } = useCategories();
-  const { data: icons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-  });
+  const { data: icons } = useCategoryIcons();
   const { data: usage } = useCategoryUsage();
 
   // The new category lands in the grid at once; only the categories map,
-  // its usage and the project picker refetch after.
-  const addCategory = (name: string) => {
-    createCategory(name).then(
-      () => setIsAddCategoryOpen(false),
+  // its usage and the project picker refetch after. A dialog closed and opened
+  // again for another name is not the one this answer closes.
+  const addCategory = () => {
+    if (!newCategory?.trim() || isCreating) return;
+    createCategory(newCategory).then(
+      () => setNewCategory((current) => (current === newCategory ? null : current)),
       () => undefined,
     );
   };
@@ -78,7 +75,7 @@ export function Categories() {
   const selectedTags = selectedCategory ? (categoriesRecord?.[selectedCategory] ?? []) : [];
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500">
+    <div className="space-y-1.5">
       {/* Auto-Tagging Rules */}
       <RulesSection />
 
@@ -107,8 +104,8 @@ export function Categories() {
           />
         </div>
         <button
-          onClick={() => setIsAddCategoryOpen(true)}
-          className="flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 bg-[var(--primary)] text-white rounded-xl font-bold shadow-lg shadow-[var(--primary)]/20 hover:bg-[var(--primary-dark)] transition-all text-sm shrink-0"
+          onClick={() => setNewCategory("")}
+          className="flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 bg-[var(--primary-solid)] text-white rounded-xl font-bold shadow-lg shadow-[var(--primary)]/20 hover:bg-[var(--primary-solid-hover)] transition-all text-sm shrink-0"
         >
           <Plus size={18} /> {t("categories.newCategory")}
         </button>
@@ -135,6 +132,13 @@ export function Categories() {
             <Search size={40} className="mx-auto mb-3 opacity-30" />
             <p className="font-bold">{t("categories.noResults")}</p>
             <p className="text-sm mt-1">{t("categories.noResultsHint")}</p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+            >
+              {t("common.clearSearch")}
+            </button>
           </div>
         )
       )}
@@ -163,8 +167,8 @@ export function Categories() {
 
       {/* Create Category Modal */}
       <Modal
-        isOpen={isAddCategoryOpen}
-        onClose={() => setIsAddCategoryOpen(false)}
+        isOpen={newCategory !== null}
+        onClose={() => setNewCategory(null)}
         title={t("categories.createNewCategory")}
         maxWidth="sm"
       >
@@ -173,31 +177,29 @@ export function Categories() {
             autoFocus
             type="text"
             placeholder={t("categories.categoryName")}
+            value={newCategory ?? ""}
+            readOnly={isCreating}
+            onChange={(e) => setNewCategory(e.target.value)}
             className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] mb-6 transition-all"
             onKeyDown={(e) => {
-              const val = (e.target as HTMLInputElement).value.trim();
-              if (e.key === "Enter" && val) addCategory(val);
-              if (e.key === "Escape") setIsAddCategoryOpen(false);
+              if (e.key === "Enter") addCategory();
             }}
           />
           <div className="flex gap-3">
             <button
-              onClick={() => setIsAddCategoryOpen(false)}
+              onClick={() => setNewCategory(null)}
               className="flex-1 py-2 text-sm font-bold hover:text-white transition-colors"
             >
               {t("common.cancel")}
             </button>
-            <button
-              onClick={(e) => {
-                const val = (
-                  e.currentTarget.parentElement?.previousElementSibling as HTMLInputElement
-                ).value.trim();
-                if (val) addCategory(val);
-              }}
-              className="flex-1 py-2 bg-[var(--primary)] rounded-xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all"
+            <PendingButton
+              pending={isCreating}
+              disabled={!newCategory?.trim()}
+              onClick={addCategory}
+              className="flex-1 py-2 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all disabled:opacity-50"
             >
               {t("categories.create")}
-            </button>
+            </PendingButton>
           </div>
         </div>
       </Modal>

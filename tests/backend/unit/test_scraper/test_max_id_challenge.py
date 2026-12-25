@@ -144,13 +144,32 @@ class TestMaxIdChallenge:
             asyncio.run(max_module._await_login_outcome(fake.page, True, "")) is True
         )
 
-    def test_stale_id_request_does_not_end_the_resubmit_wait(self, fake_login):
+    def test_stale_id_request_does_not_end_the_resubmit_wait(
+        self, fake_login, monkeypatch
+    ):
         """After the ID is submitted, the leftover ID-request message is ignored."""
-        fake = fake_login(id_prompts=1)
-        fake.page.elements[max_module.ERROR_SCREEN_SELECTOR] = LOCKED_TEXT
-        asyncio.run(max_module._complete_login(fake.page, "123456789"))
-        # The resubmit waited for the lock screen, not the stale inline message.
-        assert fake.clicked == [max_module.LOGIN_SUBMIT_SELECTOR]
+        # Max answers the resubmit with neither a redirect nor a new message.
+        fake = fake_login(id_prompts=2)
+
+        async def appears(page, selector, only_visible=False, timeout=30000):
+            while selector not in page.elements:
+                await asyncio.sleep(0.01)
+
+        monkeypatch.setattr(max_module, "wait_until_element_found", appears)
+
+        async def run():
+            login = asyncio.create_task(
+                max_module._complete_login(fake.page, "123456789")
+            )
+            # Longer than the half second between looks at the inline message.
+            await asyncio.sleep(0.7)
+            assert fake.clicked == [max_module.LOGIN_SUBMIT_SELECTOR]
+            assert not login.done()
+
+            fake.page.elements[max_module.ERROR_SCREEN_SELECTOR] = LOCKED_TEXT
+            await asyncio.wait_for(login, timeout=5)
+
+        asyncio.run(run())
 
 
 class TestMaxLoginFailureScreens:

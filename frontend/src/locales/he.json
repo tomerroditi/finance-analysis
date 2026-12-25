@@ -112,6 +112,8 @@
     "retirementHint": "מתי החסכונות יוכלו לשאת אותך, ומה יקרב את זה"
   },
   "sidebar": {
+    "collapse": "כיווץ סרגל הצד",
+    "expand": "הרחבת סרגל הצד",
     "wealthOverview": "סקירה",
     "settings": "הגדרות",
     "sectionToday": "היום",
@@ -230,7 +232,10 @@
     "refunds": "החזרים",
     "all": "הכל",
     "cashBalances": "יתרות מזומן",
-    "daysRemaining": "{{count}} ימים נותרו",
+    "daysRemaining_zero": "היום האחרון בחודש",
+    "daysRemaining_one": "נותר יום אחד",
+    "daysRemaining_two": "נותרו יומיים",
+    "daysRemaining_other": "נותרו {{count}} ימים",
     "noProjectBudgets": "עדיין אין תקציבי פרויקטים",
     "noBudgetRulesForMonth": "עדיין אין כללי תקציב לחודש זה",
     "viewAllBudgetRules": "הצג את כל כללי התקציב",
@@ -296,7 +301,10 @@
     "noIncomeSourceData": "אין נתוני הכנסות לפי מקור.",
     "forecast": {
       "title": "החודש",
-      "daysLeft": "נותרו {{count}} ימים",
+      "daysLeft_zero": "היום האחרון בחודש",
+      "daysLeft_one": "נותר יום אחד",
+      "daysLeft_two": "נותרו יומיים",
+      "daysLeft_other": "נותרו {{count}} ימים",
       "safeToSpend": "זמין להוצאה",
       "perDay": "{{amount}} ליום",
       "projectedEndBalance": "יתרה צפויה בסוף החודש",
@@ -609,6 +617,8 @@
       "showingCount": "מוצגות {{shown}} מתוך {{total}}",
       "title": "מסננים",
       "search": "חיפוש בתיאורים ובהערות...",
+      "dateFrom": "מתאריך",
+      "dateTo": "עד תאריך",
       "dateRange": "טווח תאריכים",
       "amountRange": "טווח סכומים",
       "clearAll": "נקה את כל המסננים",
@@ -913,6 +923,7 @@
     "rulesCopiedFrom": "לא הוגדרו כללי תקציב לחודש זה — הועתקו מ-{{month}}.",
     "onTrackLabel": "בתקציב",
     "overBudgetLabel": "חריגה מתקציב",
+    "daysLeft_zero": "היום האחרון בחודש",
     "daysLeft_one": "נותר יום אחד",
     "daysLeft_two": "נותרו יומיים",
     "daysLeft_other": "נותרו {{count}} ימים",
@@ -979,6 +990,8 @@
       "health": "מצב התקציב",
       "allTags": "כל התגיות",
       "empty": "אין עדיין כללים שנתיים. הוסף כלל כדי להתחיל לעקוב אחר הוצאות שנתיות.",
+      "emptyTitle": "אין עדיין כללים שנתיים",
+      "emptyHint": "הוסף כלל כדי להתחיל לעקוב אחר הוצאות שנתיות.",
       "confirmDelete": "למחוק את הכלל השנתי \"{{name}}\"?",
       "carried": "הכללים הועתקו משנת {{fromYear}}.",
       "carriedWithSkips": "הכללים הועתקו משנת {{fromYear}}. דילג על {{tags}} — כבר קיימות בתקציב החודשי לשנה זו.",
@@ -1246,6 +1259,7 @@
     "profit": "רווח",
     "confirmDelete": "האם אתה בטוח שברצונך למחוק השקעה זו ואת כל התנועות שלה?",
     "reopen": "פתח מחדש",
+    "analysis": "ניתוח",
     "viewAnalysis": "הצג ניתוח",
     "opened": "נפתח",
     "updated": "עודכן",
@@ -1378,13 +1392,14 @@
     "setBalance": "הגדר יתרה",
     "scrapeFirstToSetBalance": "שלוף נתונים תחילה להגדרת יתרה",
     "abortScraping": "הפסק שליפה",
+    "syncAccount": "שלוף",
     "scrapeThisSource": "שלוף מקור זה",
     "forceTfa": "אימות מחדש (אילוץ קוד חד-פעמי)",
-    "forceTfaTitle": "שליחת קוד SMS חדש במקום שימוש בהתחברות השמורה",
     "showErrorDetails": "הצגת פרטי השגיאה",
     "errorTechnicalDetails": "פרטים טכניים",
     "scrapeError": {
       "INVALID_PASSWORD": "הספק דחה את פרטי ההתחברות השמורים. ערוך את החשבון והזן את הפרטים מחדש.",
+      "INVALID_OTP": "קוד האימות לא התקבל. הפעל שליפה נוספת והזן את הקוד החדש.",
       "CHANGE_PASSWORD": "הספק דורש החלפת סיסמה. הגדר סיסמה חדשה באתר שלו ולאחר מכן עדכן אותה כאן.",
       "ACCOUNT_BLOCKED": "הספק חסם את החשבון הזה. פנה אליו לשחרור החסימה ונסה שוב.",
       "TWO_FACTOR_RETRIEVER_MISSING": "החשבון הזה דורש קוד אימות, אך לא ניתן היה לבקש קוד. חבר את החשבון מחדש.",
@@ -1421,6 +1436,8 @@
     "resendFailed": "שליחת הקוד מחדש נכשלה",
     "resendProcessExpired": "הפעלת השליפה הזו פגה. התחל שליפה חדשה כדי לנסות שוב.",
     "tfaSubmitFailed": "לא הצלחנו לשלוח את הקוד. נסו שוב.",
+    "syncStartFailed": "לא הצלחנו להתחיל את הסנכרון: {{accounts}}. נסו שוב.",
+    "syncStopFailed": "לא הצלחנו לעצור את הסנכרון של {{account}}. נסו שוב.",
     "openAccountFailed": "לא הצלחנו לטעון את פרטי החשבון. נסו שוב.",
     "fieldsLoadFailed": "לא הצלחנו לטעון את טופס ההתחברות של הספק. נסו שוב.",
     "bankAccounts": "חשבונות בנק",
@@ -1485,6 +1502,24 @@
       "afterFirstSync": "יתחיל אחרי הסנכרון הראשון",
       "needsReentry": "מושהה — יש להזין פרטים מחדש",
       "saveFailed": "לא הצלחנו לשמור את התזמון. נסו שוב."
+    },
+    "storage": {
+      "legend": "מה לשמור באפליקציה?",
+      "optional": "לא חובה",
+      "all": {
+        "title": "לשמור הכול",
+        "desc": "החשבון יכול להסתנכרן מעצמו. הסיסמה נשמרת במחזיק המפתחות של המחשב הזה."
+      },
+      "no_password": {
+        "title": "לא לשמור את הסיסמה",
+        "desc": "מקלידים את הסיסמה בכל סנכרון. שאר הפרטים נשמרים."
+      },
+      "nothing": {
+        "title": "לא לשמור פרטי התחברות כלל",
+        "desc": "מקלידים את כל הפרטים בכל סנכרון. נשמרים רק שם החשבון והספק."
+      },
+      "manualOnly": "מסתנכרן רק כשמפעילים אותו",
+      "manualHint": "החשבון הזה מבקש פרטי התחברות בכל סנכרון, ולכן לא יכול להסתנכרן אוטומטית."
     }
   },
   "liabilities": {
@@ -1512,10 +1547,6 @@
     "untrackedPaid_two": "{{amount}} שולמו לאורך {{count}} חודשים · אחרון: {{date}}",
     "untrackedPaid_many": "{{amount}} שולמו לאורך {{count}} חודשים · אחרון: {{date}}",
     "untrackedPaid_other": "{{amount}} שולמו לאורך {{count}} חודשים · אחרון: {{date}}",
-    "missingMonths_one": "לחודש אחד אין תשלום רשום",
-    "missingMonths_two": "ל-{{count}} חודשים אין תשלום רשום",
-    "missingMonths_many": "ל-{{count}} חודשים אין תשלום רשום",
-    "missingMonths_other": "ל-{{count}} חודשים אין תשלום רשום",
     "untrackedTitle": "תשלומי הלוואה ללא הלוואה",
     "untrackedHint": "לתגיות האלה יש תשלומים, אבל אין כאן הלוואה. הוסף אותה כדי לראות כמה נשאר ומתי היא מסתיימת.",
     "trackLoan": "הוסף הלוואה",
@@ -1528,7 +1559,6 @@
     "payments": "תשלומים",
     "plannedAmount": "מתוכנן: {{amount}}",
     "noPaymentsDue": "עדיין לא הגיע מועד של אף תשלום.",
-    "missingMonthsHint": "אם שילמת, אפשר להשלים אותם לפי הסכום המתוכנן.",
     "showAllPayments": "הצג את כל {{count}} החודשים",
     "showRecentPayments": "הצג רק את השנה האחרונה",
     "paymentStatus": {
@@ -1578,7 +1608,6 @@
     "noReceiptWarning": "לא נמצאה תנועת קבלת הלוואה עבור תגית זו. יש להזין את סכום ההלוואה ותאריך ההתחלה ידנית.",
     "detectionFailed": "לא הצלחנו לבדוק את התנועות של תגית זו. יש להזין את סכום ההלוואה ותאריך ההתחלה ידנית.",
     "receiptDetected": "זוהתה קבלת הלוואה: {{amount}} בתאריך {{date}} עם {{payments}} תשלום(ים).",
-    "generateMissing": "צור תשלומים חסרים",
     "activeLiabilities": "הלוואות פעילות",
     "paidOffLiabilities": "הלוואות שנפרעו",
     "debtOverTime": "חוב לאורך זמן",
@@ -1603,7 +1632,36 @@
     "rateResetMonths": "עדכון ריבית (חודשים)",
     "spreadPlaceholder": "לדוגמה ‎-0.5",
     "primeLabel": "פריים",
-    "currentPrimeHint": "ריבית הפריים הנוכחית: {{prime}}% (ריבית בנק ישראל {{boi}}%, נכון ל-{{date}})"
+    "currentPrimeHint": "ריבית הפריים הנוכחית: {{prime}}% (ריבית בנק ישראל {{boi}}%, נכון ל-{{date}})",
+    "missingPayments_one": "לתשלום מתוכנן אחד אין רישום",
+    "missingPayments_two": "ל-{{count}} תשלומים מתוכננים אין רישום",
+    "missingPayments_many": "ל-{{count}} תשלומים מתוכננים אין רישום",
+    "missingPayments_other": "ל-{{count}} תשלומים מתוכננים אין רישום",
+    "missingPaymentsHint": "אם שילמת, אפשר להשלים אותם לפי לוח ההלוואה.",
+    "reviewAndFill": "בדיקה והשלמה",
+    "addPayment": "הוספת תשלום",
+    "editPayment": "עריכת תשלום",
+    "paymentDate": "תאריך התשלום",
+    "paymentAmount": "סכום ששולם",
+    "addedByYou": "נוסף על ידך",
+    "paymentsYouAdded": "תשלומים שהוספת",
+    "paymentReplaced": "לא נספר: התשלום האמיתי כבר מופיע בתנועות שלך",
+    "paymentOnLoanOnly": "תשלומים שנוספים כאן נספרים בהלוואה הזו בלבד. היתרות, התקציב וההוצאות שלך לא משתנים.",
+    "removePayment": "הסרת תשלום",
+    "confirmRemovePayment": "להסיר את התשלום? בהלוואה ייספר תשלום אחד פחות.",
+    "showAllAdded": "הצג את כל {{count}}",
+    "showFewerAdded": "הצג פחות",
+    "fillMissingTitle": "השלמת תשלומים חסרים",
+    "fillMissingHint": "התשלומים נלקחו מלוח ההלוואה. אפשר לשנות תאריך או סכום, ולבטל את הסימון של מה שלא שילמת.",
+    "selectAllPayments": "בחירת הכול",
+    "scheduledPaymentNumber": "תשלום {{number}}",
+    "includePayment": "לכלול את תשלום {{number}}",
+    "paymentsTotal": "סך הכול: {{amount}}",
+    "savePayments_one": "שמירת תשלום אחד",
+    "savePayments_two": "שמירת {{count}} תשלומים",
+    "savePayments_many": "שמירת {{count}} תשלומים",
+    "savePayments_other": "שמירת {{count}} תשלומים",
+    "invalidPayment": "יש להזין סכום, ותאריך בין תחילת ההלוואה להיום."
   },
   "insurance": {
     "inactive": "לא פעיל",
@@ -1617,6 +1675,7 @@
       "lumpSum": "סכום חד-פעמי",
       "projectedSavings": "חיסכון כולל בפרישה",
       "noCover": "אין",
+      "notReported": "לא דווח",
       "forecastNote": "התחזיות מניחות שההפקדות ימשיכו ללא שינוי עד גיל הפרישה, בשקלים של היום, כפי שפורסמו על ידי הקרנות.",
       "subscriptionEnding": "המינוי שלך במסלקה הפנסיונית מסתיים ב-{{date}} (נותרו {{count}} דוחות חודשיים). חדש אותו בפורטל המסלקה כדי שנתוני הפנסיה ימשיכו להתעדכן.",
       "subscriptionEnding_one": "המינוי שלך במסלקה הפנסיונית מסתיים ב-{{date}} (נותר דוח חודשי אחד). חדש אותו בפורטל המסלקה כדי שנתוני הפנסיה ימשיכו להתעדכן.",
@@ -1695,6 +1754,7 @@
       "cover": "מה אם יקרה לי משהו?",
       "coverSummary": "{{amount}} לחודש במקרה של אובדן כושר עבודה",
       "coverSummaryNone": "אין כיסוי לאובדן כושר עבודה",
+      "coverSummaryUnknown": "לא דווח כיסוי לאובדן כושר עבודה",
       "costs": "כמה זה עולה לי?",
       "costsSummary": "{{amount}} מתחילת השנה",
       "deposits": "כמה כסף נכנס?",
@@ -2109,6 +2169,7 @@
       "no_living_portfolio": "אין חשבון שממנו אפשר לממן מחיה — פתיחת תיק כזה תאפשר לתוכנית לעבוד.",
       "surplus_sits_in_cash": "העודף החודשי נצבר בעובר ושב ללא תשואה. הגדירו יעד לתיק כדי שיושקע.",
       "monthsSaved": "זה יקדים את הפרישה ב-{{months}} חודשים.",
+      "meetsGoals": "עם השינוי הזה, התוכנית עומדת בכל היעדים.",
       "noBenefit": "זה לא יקדים את הפרישה."
     },
     "chart": {
@@ -2289,5 +2350,14 @@
     "sent": "הקוד נשלח — {{account}} מסתנכרן.",
     "expired": "בקשת הקוד הזו כבר לא ממתינה. התחילו סנכרון מעמוד מקורות הנתונים כדי לקבל קוד חדש.",
     "alreadySynced": "החשבון הזה כבר הסתנכרן."
+  },
+  "credentialPrompt": {
+    "title": "פרטי התחברות",
+    "notSaved": "משמשים לסנכרון הזה בלבד. האפליקציה לא שומרת אותם.",
+    "skip": "דילוג",
+    "startFailed": "לא הצלחנו להתחיל את הסנכרון. נסו שוב.",
+    "othersWaiting_one": "נשאר עוד חשבון אחד",
+    "othersWaiting_two": "נשארו עוד שני חשבונות",
+    "othersWaiting_other": "נשארו עוד {{count}} חשבונות"
   }
 }

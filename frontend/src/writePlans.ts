@@ -62,6 +62,17 @@ export const REFUND_LINK_PLAN: RefreshPlan = {
   skip: [...UNCHANGED_BY_RETAG, qkPrefix.investments, qkPrefix.liabilities, qkPrefix.cashBalances],
 };
 
+/**
+ * The refresh after a tagging rule is saved. Saving applies it at once,
+ * retagging rows in months nothing here knows — so every tag-fed read
+ * refreshes, the rule list first; only the reads a retag never changes are
+ * left alone.
+ */
+export const RULE_SAVE_PLAN: RefreshPlan = {
+  first: [qkPrefix.taggingRules],
+  skip: UNCHANGED_BY_RETAG.filter((key) => key[0] !== qkPrefix.taggingRules[0]),
+};
+
 /** Restore every cached list to what it held before a patch. */
 function snapshotLists(client: QueryClient): () => void {
   const before = client.getQueriesData<Transaction[]>({ queryKey: qkPrefix.transactionsList });
@@ -353,9 +364,13 @@ export function rowsOfService<T extends { source?: string }>(rows: T[], service:
   return source === undefined ? rows : rows.filter((row) => row.source === source);
 }
 
+/** Whether a refund still expects money: none of it back yet, or only part. */
+const isOpenRefund = (refund: PendingRefund) =>
+  refund.status === "pending" || refund.status === "partial";
+
 /** What an open refund still expects: its expectation less what came back. */
 const stillExpected = (refund: PendingRefund | undefined) =>
-  refund && (refund.status === "pending" || refund.status === "partial")
+  refund && isOpenRefund(refund)
     ? Math.max(0, refund.expected_amount - (refund.total_refunded ?? 0))
     : 0;
 
@@ -386,7 +401,7 @@ const standInId = () => --nextStandInId;
 /**
  * Put a refund write on every cached copy of the refund list, now: the full
  * list behind every row's badge, and each monthly analysis' "awaiting
- * refunds" section (the open `pending` ones and what they still expect).
+ * refunds" section (the open ones and what they still expect).
  */
 function patchRefundCaches(
   client: QueryClient,
@@ -411,7 +426,7 @@ function patchRefundCaches(
   for (const [key, data] of months) {
     const section = data?.pending_refunds;
     if (!section) continue;
-    const shown = after?.status === "pending" ? after : undefined;
+    const shown = after && isOpenRefund(after) ? after : undefined;
     const current = section.items ?? [];
     const items = current.some((refund) => refund.id === before?.id)
       ? current.flatMap((refund) => (refund.id !== before?.id ? [refund] : shown ? [shown] : []))

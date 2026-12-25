@@ -16,6 +16,8 @@ interface SelectDropdownOption {
 
 interface SelectDropdownProps {
   options: SelectDropdownOption[];
+  /** Ties the trigger to its `<label id={`${id}-label`} htmlFor={id}>`. */
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -37,6 +39,7 @@ interface SelectDropdownProps {
 
 export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   options,
+  id,
   value,
   onChange,
   placeholder = "Select...",
@@ -224,6 +227,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     <div className="relative">
       <button
         ref={buttonRef}
+        id={id}
+        aria-labelledby={id && `${id}-label ${id}-value`}
         onClick={() => !disabled && setIsOpen(!isOpen)}
         onKeyDown={(e) => {
           // Focus moves into the panel a frame after it opens, so an Escape
@@ -245,6 +250,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
         }`}
       >
         <span
+          id={id && `${id}-value`}
           className={`truncate ${
             selectedLabel
               ? "text-[var(--text-default)]"
@@ -346,7 +352,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                   {value === opt.value && (
                     <Check
                       size={14}
-                      className="text-[var(--primary)] shrink-0"
+                      className="text-[var(--primary-text)] shrink-0"
                     />
                   )}
                 </button>
@@ -405,7 +411,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                     <button
                       type="button"
                       onClick={handleStartCreate}
-                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--primary)] hover:bg-[var(--surface-light)] transition-colors"
+                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--primary-text)] hover:bg-[var(--surface-light)] transition-colors"
                     >
                       <Plus size={14} />
                       {t("common.createNew")}

@@ -9,12 +9,6 @@ interface AppState {
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
 
-  // Selected filters
-  selectedYear: number;
-  selectedMonth: number;
-  setSelectedYear: (year: number) => void;
-  setSelectedMonth: (month: number) => void;
-
   // Active service filter for transactions
   selectedService: "all" | "credit_cards" | "banks" | "cash" | "manual_investments";
   setSelectedService: (
@@ -29,12 +23,6 @@ export const useAppStore = create<AppState>((set) => ({
 
   paletteOpen: false,
   setPaletteOpen: (open) => set({ paletteOpen: open }),
-
-  // Filters - default to current month/year
-  selectedYear: new Date().getFullYear(),
-  selectedMonth: new Date().getMonth() + 1,
-  setSelectedYear: (year) => set({ selectedYear: year }),
-  setSelectedMonth: (month) => set({ selectedMonth: month }),
 
   // Service filter
   selectedService: "all",

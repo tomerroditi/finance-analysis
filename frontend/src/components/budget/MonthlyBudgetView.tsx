@@ -2,11 +2,10 @@ import React, { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import i18n from "../../i18n";
 import { budgetApi } from "../../services/api";
 import { Skeleton } from "../common/Skeleton";
+import { LoadError } from "../common/LoadError";
 import { EmptyState } from "../common/EmptyState";
-import { DemoModeConfirmPopover } from "../common/DemoModeConfirmPopover";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
 import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
 import type { Transaction } from "../../types/transaction";
@@ -22,7 +21,8 @@ import { sortRules, useRuleSort } from "./ruleSort";
 import { RuleSortControl } from "./RuleSortControl";
 import { MonthTrendStrip, type MonthTrendPoint } from "./MonthTrendStrip";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
-import { useBudgetFreshness } from "../../hooks/useBudgetFreshness";
+import { monthMayStillChange, useBudgetFreshness } from "../../hooks/useBudgetFreshness";
+import { formatMonthYear } from "../../utils/dateFormatting";
 import { useIsAnyScraping } from "../../stores/scrapingStore";
 import {
   ProjectsThisMonthSummary,
@@ -84,14 +84,19 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     false,
   );
   const [ruleSort, setRuleSort] = useRuleSort();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
 
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   const freshness = useBudgetFreshness();
   const isAnyScraping = useIsAnyScraping();
 
-  const { data: analysis, isLoading, isPlaceholderData } = useQuery({
+  const {
+    data: analysis,
+    isPending: isLoading,
+    isLoadingError,
+    isPlaceholderData,
+    refetch,
+  } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: () => budgetApi.getAnalysis(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -219,28 +224,11 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const toggleExpand = (id: string) =>
     setExpandedRuleId((prev) => (prev === id ? null : id));
 
-  const locale = i18n.language === "he" ? "he-IL" : "en-US";
-  const monthLabel = new Date(year, month - 1).toLocaleString(locale, {
-    month: "long",
-    year: "numeric",
-  });
+  const monthLabel = formatMonthYear(new Date(year, month - 1));
   const isCurrentMonth =
     year === today.getFullYear() && month === today.getMonth() + 1;
 
-  // Freshness applies to the current month and any earlier month whose data
-  // could still be missing transactions — i.e. months ending on/after the
-  // oldest sync. Fully-settled history (before the last sync) stays clean.
-  // Future months and never-synced accounts only flag the live month.
-  const viewedIndex = year * 12 + (month - 1);
-  const currentIndex = today.getFullYear() * 12 + today.getMonth();
-  const monthEnd = new Date(year, month, 0, 23, 59, 59, 999).getTime();
-  const monthCouldBeIncomplete =
-    viewedIndex <= currentIndex &&
-    (isCurrentMonth ||
-      (freshness.oldestSyncDate !== null &&
-        monthEnd >= new Date(freshness.oldestSyncDate).getTime()));
-  const showFreshness =
-    freshness.hasScrapableAccounts && monthCouldBeIncomplete;
+  const showFreshness = monthMayStillChange(freshness, year, month, today);
   const isBudgetStale =
     showFreshness &&
     !isAnyScraping &&
@@ -267,7 +255,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         <button
           onClick={openAddModal}
           aria-label={t("budget.addRule")}
-          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+          className={`inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
         >
           <Plus size={18} className="shrink-0" />
           <span className="hidden sm:inline">{t("budget.addRule")}</span>
@@ -296,6 +284,14 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       </div>
     );
 
+  if (isLoadingError)
+    return (
+      <div className="space-y-1.5">
+        {commandBar}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+
   const { rules = [], project_spending } = analysis || {};
 
   // Summary calculations (exclude the Total Budget anchor row)
@@ -303,8 +299,9 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     (item: BudgetAnalysisItem) => !isTotalBudget(item.rule),
   );
   const daysInMonth = new Date(year, month, 0).getDate();
-  // Today counts: the last day of the month still has a day left in it.
-  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() + 1 : daysInMonth;
+  // The days after today, as the Overview and the forecast count them: their
+  // per-day figures divide by this number.
+  const daysLeft = isCurrentMonth ? daysInMonth - today.getDate() : daysInMonth;
   const isPastMonth = viewedIdx < todayIdx;
 
 
@@ -422,7 +419,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           footer={
             <button
               onClick={() => setShowTotalTransactions((v) => !v)}
-              className="text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+              className="text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
             >
               {showTotalTransactions
                 ? t("budget.hideTransactions")
@@ -468,12 +465,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
           title={t("emptyStates.budget.title")}
           description={t("emptyStates.budget.description")}
           cta={{ label: t("budget.addRule"), onClick: () => setIsRuleModalOpen(true) }}
-          demoOffer={() => setShowDemoConfirm(true)}
-          footer={
-            showDemoConfirm ? (
-              <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-            ) : undefined
-          }
+          demoOffer
         />
       )}
 

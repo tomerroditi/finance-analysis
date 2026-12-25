@@ -176,7 +176,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                 {/* Group Header */}
                 <div className="flex flex-wrap items-center gap-2 p-2 bg-[var(--surface-light)]/20 border-b border-[var(--surface-light)]">
                     <div className="flex items-center gap-1 flex-1 min-w-0">
-                        <Layers size={14} className="text-[var(--primary)] shrink-0" />
+                        <Layers size={14} className="text-[var(--primary-text)] shrink-0" />
                         <div className="flex-1 min-w-0 max-w-[180px]">
                         <SelectDropdown
                             options={[
@@ -268,14 +268,14 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
             >
                 {isHighlighted && (
                     <span
-                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary)] text-white text-2xs font-bold leading-4"
+                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary-solid)] text-white text-2xs font-bold leading-4"
                         title={t("ruleBuilder.newConditionHint")}
                     >
                         {t("ruleBuilder.newCondition")}
                     </span>
                 )}
                 <div className={`p-1.5 rounded self-start @min-[28rem]:self-auto ${
-                    isHighlighted ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "bg-[var(--surface)] text-[var(--text-muted)]"
+                    isHighlighted ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "bg-[var(--surface)] text-[var(--text-muted)]"
                 }`}>
                     <FileText size={14} />
                 </div>

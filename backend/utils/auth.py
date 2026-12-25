@@ -10,9 +10,11 @@ its security model is connection-based:
   identity it vouches for is allowlisted (``TAILNET_ALLOWED_USERS``, set
   by ``./start.sh prod`` to this machine's Tailscale owner).
 - Requests from anywhere else (``./start.sh prod`` bound beyond localhost,
-  another tailnet user) must present a bearer token. The token is generated once, stored in
-  ``<user-dir>/api_token`` (0600), and handed to the browser via a
-  one-time ``?apiToken=`` URL parameter that the frontend persists.
+  another tailnet user) must present a bearer token, or the cookie a
+  browser gets for it. The token is generated once and stored in
+  ``<user-dir>/api_token`` (0600). Opening ``/?apiToken=<token>`` swaps it
+  for an HttpOnly cookie (``remote_session_value``), so the token never
+  reaches the page's scripts or the browser's storage.
 - Every request must carry an allowlisted ``Host`` header. This blocks
   DNS-rebinding attacks, where a malicious website re-points its own
   domain at 127.0.0.1 to reach the API from the victim's browser —
@@ -25,6 +27,7 @@ its security model is connection-based:
 """
 
 import contextlib
+import hashlib
 import hmac
 import ipaddress
 import logging
@@ -37,6 +40,10 @@ from urllib.parse import urlsplit
 logger = logging.getLogger(__name__)
 
 API_TOKEN_FILENAME = "api_token"
+
+REMOTE_SESSION_COOKIE = "fad_remote_session"
+REMOTE_SESSION_MAX_AGE = 60 * 60 * 24 * 365
+_REMOTE_SESSION_LABEL = b"fad-remote-session-v1"
 
 _PROXY_HEADERS = (
     "x-forwarded-for",
@@ -254,6 +261,45 @@ def token_matches(supplied: str | None, expected: str | None) -> bool:
     if not supplied or not expected:
         return False
     return hmac.compare_digest(supplied.encode(), expected.encode())
+
+
+def remote_session_value(token: str) -> str:
+    """Derive the cookie value that stands in for the API token in a browser.
+
+    Keyed by the token, so replacing the token signs every browser out, and
+    a leaked cookie does not reveal the token itself.
+
+    Parameters
+    ----------
+    token : str
+        The configured API token.
+
+    Returns
+    -------
+    str
+        Hex HMAC-SHA256 of a fixed label under ``token``.
+    """
+    return hmac.new(token.encode(), _REMOTE_SESSION_LABEL, hashlib.sha256).hexdigest()
+
+
+def remote_session_matches(cookie: str | None, token: str | None) -> bool:
+    """Return True when a browser's session cookie was issued for ``token``.
+
+    Parameters
+    ----------
+    cookie : str | None
+        The request's ``REMOTE_SESSION_COOKIE`` value.
+    token : str | None
+        The configured API token.
+
+    Returns
+    -------
+    bool
+        False when either is missing.
+    """
+    if not cookie or not token:
+        return False
+    return token_matches(cookie, remote_session_value(token))
 
 
 def extract_bearer_token(authorization_header: str | None) -> str | None:

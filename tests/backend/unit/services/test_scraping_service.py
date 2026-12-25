@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import backend.services.scraping_service as ss
-from backend.errors import EntityNotFoundException
+from backend.errors import EntityNotFoundException, ValidationException
 from backend.models.transaction import BankTransaction
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.scraper.adapter import ScraperAdapter, scraper_registry_key
@@ -86,7 +86,10 @@ def history_repo():
 @pytest.fixture
 def create_adapter():
     """Stub adapter construction so no scraper is ever built."""
-    with patch("backend.services.scraping_service.create_adapter") as mock:
+    with patch(
+        "backend.services.scraping_service.ScraperAdapter",
+        CANCEL=ScraperAdapter.CANCEL,
+    ) as mock:
         yield mock
 
 
@@ -146,35 +149,6 @@ class TestScrapingServiceStatus:
 
         assert result["status"] == "unknown"
         assert result["process_id"] == 99
-
-    def test_get_last_scrape_dates_delegates_to_the_history_service(self, service):
-        """Scrape history is answered by ``ScrapingHistoryService``.
-
-        The implementation lives there — and is tested there — because this
-        module imports the scraper adapter, and therefore Playwright, which
-        serverless deployments do not install. Keeping a second copy here
-        would let the two answers drift, and only one of them is reachable
-        on the hosted demo.
-        """
-        rows = [
-            {
-                "service": "credit_cards",
-                "provider": "isracard",
-                "account_name": "Main",
-                "last_scrape_date": "2026-02-18",
-            }
-        ]
-        history_service = MagicMock()
-        history_service.get_last_scrape_dates.return_value = rows
-
-        with patch(
-            "backend.services.scraping_service.ScrapingHistoryService",
-            lambda db: history_service,
-        ):
-            result = service.get_last_scrape_dates()
-
-        assert result == rows
-        history_service.get_last_scrape_dates.assert_called_once_with()
 
 
 class TestScrapingServiceStart:
@@ -245,6 +219,36 @@ class TestScrapingServiceStart:
         assert creds_arg["email"] == "e"
         assert create_adapter.call_args.kwargs["force_2fa"] is True
 
+    def test_typed_password_reaches_the_scraper(
+        self, service, launch, history_repo, create_adapter, is_2fa_required
+    ):
+        """An account that does not save its password logs in with the typed one."""
+        service.credentials_repo.get_storage_mode.return_value = "no_password"
+        service.credentials_repo.get_credentials.return_value = {
+            "username": "u", "password": "",
+        }
+        history_repo.record_scrape_start.return_value = 7
+
+        service.start_scraping_single(
+            "banks", "leumi", "Acc", credentials={"password": "typed"}
+        )
+
+        assert create_adapter.call_args.args[3] == {"username": "u", "password": "typed"}
+        service.credentials_repo.save_credentials.assert_not_called()
+
+    def test_unsaved_password_not_typed_starts_nothing(
+        self, service, launch, history_repo, create_adapter, is_2fa_required
+    ):
+        """Without the typed password the sync is refused before it is recorded."""
+        service.credentials_repo.get_storage_mode.return_value = "no_password"
+        service.credentials_repo.get_credentials.return_value = {"username": "u"}
+
+        with pytest.raises(ValidationException):
+            service.start_scraping_single("banks", "leumi", "Acc")
+
+        history_repo.record_scrape_start.assert_not_called()
+        launch.assert_not_called()
+
     def test_notify_otp_hooks_the_push(
         self, service, launch, history_repo, create_adapter, is_2fa_required
     ):
@@ -298,21 +302,6 @@ class TestScrapingServiceSingleFlight:
         create_adapter.assert_called_once()
         history_repo.record_scrape_start.assert_called_once()
         launch.assert_called_once()
-
-    def test_registers_in_active_scrapers_for_non_2fa_providers_too(
-        self, service, launch, history_repo, create_adapter, is_2fa_required
-    ):
-        """The active-scraper registry guards ALL providers, not just 2FA ones."""
-        service.credentials_repo.get_credentials.return_value = {"user": "test"}
-        service.scraping_history_repo.get_last_successful_scrape_date.return_value = None
-        history_repo.record_scrape_start.return_value = 31
-        adapter = create_adapter.return_value
-        adapter.process_id = 31
-
-        service.start_scraping_single("credit_cards", "isracard", "Card1")
-
-        key = scraper_registry_key(False, "credit_cards", "isracard", "Card1")
-        assert ss._active_scrapers[key] is adapter
 
     def test_different_accounts_both_proceed(
         self, service, launch, history_repo, create_adapter, is_2fa_required

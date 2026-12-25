@@ -34,6 +34,32 @@ async function openDropdown() {
   return screen.getByRole("listbox").parentElement as HTMLElement;
 }
 
+describe("MultiSelect clear button", () => {
+  it("is a button of its own, reached and pressed by keyboard", async () => {
+    const { onChange } = render({ selected: ["Venue"] });
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    expect(clear.parentElement?.closest("button")).toBeNull();
+
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(clear).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(onChange).toHaveBeenCalledWith([]);
+    // Clearing does not open the list.
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("clears without closing an open list", async () => {
+    const { onChange } = render({ selected: ["Venue"] });
+    await openDropdown();
+    await userEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+  });
+});
+
 describe("MultiSelect select-all", () => {
   it("is absent unless the caller asks for it", async () => {
     render({ showSelectAll: false });

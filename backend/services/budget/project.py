@@ -179,7 +179,7 @@ class ProjectBudgetService(BudgetService):
         """
         self._require_project(category)
         rules = self.get_rules_for_project(category)
-        total_rule = rules.loc[rules[TAGS].apply(self._is_all_tags)]
+        total_rule = rules.loc[rules[TAGS].apply(ledger.is_all_tags)]
         if total_rule.empty:
             raise EntityNotFoundException(
                 f"No total budget rule found for project '{category}'"
@@ -249,14 +249,7 @@ class ProjectBudgetService(BudgetService):
         list[str]
             Category names whose project rules carry the closed flag.
         """
-        rules = self.get_all_rules()
-        if rules.empty:
-            return []
-        return [
-            name
-            for name, group in rules.groupby(CATEGORY)
-            if self._rules_are_closed(group)
-        ]
+        return [p["name"] for p in self.get_projects_status() if p["closed"]]
 
     def get_projects_status(self) -> list[dict[str, Any]]:
         """Return all projects with their closed flag, in one read.
@@ -391,7 +384,7 @@ class ProjectBudgetService(BudgetService):
 
         view = []
         if not rules.empty:
-            total_rule = rules[rules[TAGS].apply(self._is_all_tags)]
+            total_rule = rules[rules[TAGS].apply(ledger.is_all_tags)]
             if not total_rule.empty:
                 view.append(
                     {

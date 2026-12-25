@@ -7,9 +7,11 @@ import { budgetApi, type ProjectStatus } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { SelectDropdown } from "../../common/SelectDropdown";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { ProjectModal } from "../../modals/ProjectModal";
 import { useConfirm, useNotify } from "../../../context/DialogContext";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
+import { serverMessage } from "../../../utils/serverMessage";
 import { projectPlan } from "../../budget/budgetPlans";
 import { budgetLink } from "../../../utils/budgetNavigation";
 import { BudgetRuleGrid } from "./BudgetRuleGrid";
@@ -36,7 +38,12 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
 
   // The status read, not the plain name list: finishing a project from here
   // means the picker has to say which ones are already closed.
-  const { data: projectsStatus, isLoading: isProjectsLoading } = useQuery({
+  const {
+    data: projectsStatus,
+    isPending: isProjectsLoading,
+    isLoadingError: projectsFailed,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: qk.budget.projectsStatus(),
     queryFn: async () => {
       const res = await budgetApi.getProjectsStatus();
@@ -60,8 +67,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
       setIsModalOpen(false);
     },
     onError: (error: unknown) => {
-      const axiosErr = error as { response?: { data?: { detail?: string } } };
-      notify.error(axiosErr.response?.data?.detail || t("budget.failedCreateProject"));
+      notify.error(serverMessage(error) ?? t("budget.failedCreateProject"));
     },
   });
 
@@ -80,7 +86,12 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
     }
   }, [projects, selectedProject, onSelectProject]);
 
-  const { data, isLoading: isDetailsLoading } = useQuery({
+  const {
+    data,
+    isLoading: isDetailsLoading,
+    isLoadingError: detailsFailed,
+    refetch: refetchDetails,
+  } = useQuery({
     queryKey: qk.budget.projectDetails(selectedProject ?? "", false),
     queryFn: async () => {
       const res = await budgetApi.getProjectDetails(selectedProject!, false);
@@ -129,6 +140,10 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
     );
   }
 
+  if (projectsFailed) {
+    return <LoadError onRetry={refetchProjects} />;
+  }
+
   if (projects.length === 0) {
     return (
       <div className="flex flex-1 flex-col min-h-0">
@@ -138,7 +153,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           </p>
           <button
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.addProject")}
@@ -179,7 +194,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
       )}
       <button
         onClick={() => setIsModalOpen(true)}
-        className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--primary)] transition-colors shrink-0"
+        className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--primary-text)] transition-colors shrink-0"
         title={t("tooltips.addNewProject")}
       >
         <Plus size={16} />
@@ -199,7 +214,9 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           {t("budget.projectClosedNotice")}
         </p>
       )}
-      {isDetailsLoading || !analysis ? (
+      {detailsFailed ? (
+        <LoadError onRetry={refetchDetails} />
+      ) : isDetailsLoading || !analysis ? (
         <Skeleton variant="chart" className="h-16" />
       ) : (
         <>
@@ -210,7 +227,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           <div className="text-end">
             <Link
               to={budgetLink("projects", { project: selectedProject })}
-              className="text-sm font-medium text-[var(--primary)] hover:underline"
+              className="text-sm font-medium text-[var(--primary-text)] hover:underline"
             >
               {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
             </Link>

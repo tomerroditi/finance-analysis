@@ -38,6 +38,7 @@ import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { investmentPlan } from "./investmentPlans";
 import { StatCard } from "./StatCard";
 import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 interface Investment {
   id: number;
@@ -189,7 +190,7 @@ export function InvestmentAnalysisModal({
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
         <div className="sticky top-0 z-10 bg-[var(--surface)]/95 backdrop-blur border-b border-[var(--surface-light)] p-6 flex justify-between items-center">
           <h2 id={titleId} className="type-section-title flex items-center gap-3">
-            <BarChart2 className="text-[var(--primary)]" /> {t("investments.investmentAnalysis")}
+            <BarChart2 className="text-[var(--primary-text)]" /> {t("investments.investmentAnalysis")}
           </h2>
           <button
             onClick={onClose}
@@ -454,10 +455,10 @@ export function InvestmentAnalysisModal({
                         <thead>
                           <tr className="type-label text-[var(--text-muted)] border-b border-[var(--surface-light)]">
                             <th className="text-start px-3 py-2 font-bold whitespace-nowrap">{t("common.date")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.balance")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.deposits")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.withdrawals")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.profit")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.balance")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.deposits")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.withdrawals")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.profit")}</th>
                             <th className="text-center px-3 py-2 font-bold w-px"></th>
                           </tr>
                         </thead>
@@ -484,7 +485,7 @@ export function InvestmentAnalysisModal({
                                     row.date ?? row.month
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {isEditing ? (
                                     <input
                                       type="number"
@@ -507,21 +508,21 @@ export function InvestmentAnalysisModal({
                                     </span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {row.deposits > 0 ? (
                                     <span className="text-emerald-400" dir="ltr">{formatCurrency(row.deposits)}</span>
                                   ) : (
                                     <span className="text-[var(--text-muted)]">—</span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {row.withdrawals > 0 ? (
                                     <span className="text-amber-400" dir="ltr">{formatCurrency(row.withdrawals)}</span>
                                   ) : (
                                     <span className="text-[var(--text-muted)]">—</span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {row.profit !== null ? (
                                     <div
                                       className={`inline-flex items-baseline gap-1 ${
@@ -589,6 +590,7 @@ export function InvestmentAnalysisModal({
                                       >
                                         <Pencil size={14} />
                                       </button>
+                                      <ActionDivider />
                                       <button
                                         onClick={() =>
                                           deleteSnapshotMutation.mutate({

@@ -69,10 +69,10 @@ export const BudgetTotalBar: React.FC<BudgetTotalBarProps> = ({
               the same reason the envelope rows below carry `dir="ltr"` on the
               span that holds both figures. */}
           <span className="flex items-baseline flex-wrap gap-2" dir="ltr">
-            <span className="type-figure font-mono">
+            <span className="type-figure tabular-nums">
               {formatAmount(clamped)}
             </span>
-            <span className="text-xs md:text-sm text-[var(--text-muted)] font-mono">
+            <span className="text-xs md:text-sm text-[var(--text-muted)] tabular-nums">
               / {formatCurrency(total)}
             </span>
           </span>
@@ -94,7 +94,7 @@ export const BudgetTotalBar: React.FC<BudgetTotalBarProps> = ({
       <div className="relative h-2 rounded-full bg-[var(--surface-light)] overflow-hidden">
         <div
           data-testid="budget-total-bar-fill"
-          className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-500 ease-out`}
+          className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-300 ease-out`}
           style={{ width: `${percent}%` }}
         />
       </div>

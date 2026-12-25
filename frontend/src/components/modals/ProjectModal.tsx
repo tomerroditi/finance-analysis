@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { budgetApi } from "../../services/api";
@@ -27,6 +27,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   isSaving = false,
 }) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   const qk = useQueryKeys();
   const [category, setCategory] = useState("");
   const [totalBudget, setTotalBudget] = useState<number>(0);
@@ -71,11 +72,12 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     >
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4">
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1.5">
+            <label id={`${fieldId}-project-name-label`} htmlFor={`${fieldId}-project-name`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("modals.project.projectName")} ({t("common.category")})
             </label>
             {isEdit ? (
               <input
+                id={`${fieldId}-project-name`}
                 type="text"
                 value={category}
                 className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium disabled:opacity-50"
@@ -84,6 +86,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               />
             ) : (
               <SelectDropdown
+                id={`${fieldId}-project-name`}
                 options={availableCategories.map((cat: string) => ({ label: cat, value: cat }))}
                 value={category}
                 onChange={(val) => setCategory(val)}
@@ -92,16 +95,17 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               />
             )}
             {!isEdit && !isCategoriesLoading && availableCategories.length === 0 && (
-              <p className="mt-1 text-xs text-amber-500">
+              <p className="mt-1 text-xs text-amber-400">
                 {t("modals.project.noCategoriesAvailable")}
               </p>
             )}
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1.5">
+            <label htmlFor={`${fieldId}-total-budget`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("budget.totalBudget")}
             </label>
             <NumberInput
+              id={`${fieldId}-total-budget`}
               step="0.01"
               value={totalBudget}
               onValueChange={setTotalBudget}
@@ -120,7 +124,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             <PendingButton
               pending={isSaving}
               type="submit"
-              className="flex-1 py-3 bg-[var(--primary)] text-white font-bold rounded-xl hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
+              className="flex-1 py-3 bg-[var(--primary-solid)] text-white font-bold rounded-xl hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50"
             >
               {isEdit ? t("modals.project.update") : t("modals.project.create")}
             </PendingButton>

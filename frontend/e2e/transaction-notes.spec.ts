@@ -1,5 +1,5 @@
-import { test, expect, request, type Page } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
+import { test, expect, type Page } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
 
 /**
  * A transaction carries one short note of the user's own. It is written where
@@ -22,10 +22,6 @@ interface ListedTx {
 }
 
 const SEARCH = "Search descriptions and notes...";
-
-async function demoApi() {
-  return request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
-}
 
 async function listTransactions(): Promise<ListedTx[]> {
   const ctx = await demoApi();
@@ -184,7 +180,7 @@ test.describe("Transaction notes", () => {
     const editor = page.getByRole("dialog");
     await expect(editor.getByTestId("tx-note-input")).toHaveValue(note);
     await editor.getByTestId("tx-note-input").fill("Dana's gift");
-    await editor.getByRole("button", { name: "Save Changes" }).click();
+    await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor).toHaveCount(0);
     await expect(page.getByTestId("transaction-note-row").getByTestId("tx-note")).toHaveText(
       "Dana's gift",

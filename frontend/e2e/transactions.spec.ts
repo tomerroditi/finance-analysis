@@ -2,19 +2,10 @@ import { test, expect } from "@playwright/test";
 import { enableDemoMode, navigateTo, expectPageTitle, resetDemoData } from "./helpers";
 
 test.describe("Transactions", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
 
-  // Demo Mode lives in the browser context's localStorage, so it must be
-  // seeded per-test (a fresh context per test) rather than once in
-  // beforeAll via a throwaway page — that page is a different browser
-  // context from the one each test actually navigates in, so anything it
-  // set there never reached the real test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -118,21 +109,16 @@ test.describe("Transactions", () => {
 
     // Type a query that matches a known demo merchant.
     await page.getByPlaceholder(/search descriptions/i).fill("PAZ");
-    await page.waitForTimeout(500); // debounced filter
 
-    // Every visible row must now mention PAZ (0 rows is acceptable on a
-    // stale dataset; the assertion that matters is no unrelated rows).
-    const visibleRowCount = await rows.count();
-    for (let i = 0; i < visibleRowCount; i++) {
-      const text = (await rows.nth(i).textContent())?.toUpperCase() ?? "";
-      expect(text).toContain("PAZ");
-    }
+    // Rows are left, and every one of them mentions PAZ.
+    await expect(rows.filter({ hasNotText: /PAZ/i })).toHaveCount(0);
+    await expect(rows.first()).toBeVisible();
 
     // --- "Without Rule" filter ---
     // The demo's fuel rule matches every "PAZ" description, so narrowing the
     // PAZ results to rows no rule matches leaves nothing; clearing the search
     // brings back the credit-card rows the rules don't cover.
-    const withoutRule = page.getByRole("checkbox", { name: "Without Rule" });
+    const withoutRule = page.getByRole("checkbox", { name: "Without rule" });
     await expect(withoutRule).toBeEnabled();
     await withoutRule.check();
     await expect(page.getByText(/^0 of \d+ transactions$/)).toBeVisible();
@@ -159,6 +145,24 @@ test.describe("Transactions", () => {
     await page.keyboard.press("Enter");
     await expect(amount).toHaveAttribute("aria-sort", "descending");
 
+    // --- Amounts end where their header's label ends, two decimals each ---
+    const edge = await page.evaluate(() => {
+      const right = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().right;
+      };
+      const header = document.querySelector('th[aria-sort="descending"] span')!;
+      const cells = [...document.querySelectorAll('[data-testid="tx-amount"]')].slice(0, 5);
+      return {
+        header: right(header),
+        cells: cells.map((cell) => right(cell)),
+        texts: cells.map((cell) => cell.firstChild!.textContent ?? ""),
+      };
+    });
+    for (const x of edge.cells) expect(Math.abs(x - edge.header)).toBeLessThan(2);
+    for (const text of edge.texts) expect(text).toMatch(/\.\d{2}\D*$/);
+
     // --- The page buttons have names ---
     await page.getByRole("button", { name: "Next page" }).click();
     await expect(page.getByText(/Page\s+2\s+of/)).toBeVisible();
@@ -174,7 +178,20 @@ test.describe("Transactions", () => {
     await search.fill("zzz-nothing");
     await expect(page.getByText("No matching transactions.")).toBeVisible();
     await expect(bulkBar).toHaveCount(0);
-    await search.fill("");
+    await page.getByRole("cell").getByRole("button", { name: "Clear all filters" }).click();
+    await expect(search).toHaveValue("");
+    await expect(bulkBar).toBeVisible();
+
+    // --- With one row ticked the header box takes the rest of the page, and
+    // the next press gives it back ---
+    const selectPage = page.getByRole("checkbox", { name: "Select all rows on this page" });
+    const boxes = rows.getByRole("checkbox", { name: /^Select / });
+    await expect(selectPage).not.toBeChecked();
+    await selectPage.check();
+    await expect(bulkBar).toContainText(`${await boxes.count()}selected`);
+    await selectPage.uncheck();
+    await expect(bulkBar).toHaveCount(0);
+    await rows.first().getByRole("checkbox", { name: /^Select / }).check();
     await expect(bulkBar).toBeVisible();
 
     // --- Another account type is another list: nothing stays selected ---
@@ -305,11 +322,7 @@ test.describe("Transactions", () => {
     // BulkActionsBar appears as a fixed div at the bottom. The bulk eraser
     // button lives inside that bar — outside the <table> — and shares the
     // aria-label "Clear category and tag".
-    // We target it by scoping to the bar's container div (identified by its
-    // unique fixed-position styling class).
-    const bulkBar = page
-      .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
-      .last();
+    const bulkBar = page.getByTestId("bulk-actions-bar");
     const bulkEraser = bulkBar.getByRole("button", {
       name: /clear category and tag/i,
     });

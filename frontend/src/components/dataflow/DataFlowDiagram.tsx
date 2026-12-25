@@ -355,7 +355,7 @@ export function DataFlowDiagram() {
                       <span className="text-lg mb-2 block" style={{ filter: "grayscale(0.2)" }}>
                         {node.icon}
                       </span>
-                      <div className="type-item-title text-[var(--text-primary)] mb-1">
+                      <div className="type-item-title text-[var(--text)] mb-1">
                         {node.title}
                       </div>
                       <div className="text-2xs text-[var(--text-muted)] leading-relaxed font-light">
@@ -389,7 +389,7 @@ export function DataFlowDiagram() {
             disabled={zoom <= MIN_ZOOM}
             aria-label={t("dataFlow.zoomOut")}
             title={t("dataFlow.zoomOut")}
-            className="w-8 h-8 flex items-center justify-center rounded text-[var(--text-primary)] hover:bg-[var(--surface-light)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="w-8 h-8 flex items-center justify-center rounded text-[var(--text)] hover:bg-[var(--surface-light)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <Minus size={16} />
           </button>
@@ -398,7 +398,7 @@ export function DataFlowDiagram() {
             onClick={handleFit}
             aria-label={t("dataFlow.fitToScreen")}
             title={t("dataFlow.fitToScreen")}
-            className="h-8 px-2 flex items-center justify-center gap-1.5 rounded text-[var(--text-primary)] hover:bg-[var(--surface-light)] transition-colors"
+            className="h-8 px-2 flex items-center justify-center gap-1.5 rounded text-[var(--text)] hover:bg-[var(--surface-light)] transition-colors"
           >
             <Maximize2 size={14} />
             <span className="font-mono text-2xs text-[var(--text-muted)] tabular-nums">
@@ -411,7 +411,7 @@ export function DataFlowDiagram() {
             disabled={zoom >= MAX_ZOOM}
             aria-label={t("dataFlow.zoomIn")}
             title={t("dataFlow.zoomIn")}
-            className="w-8 h-8 flex items-center justify-center rounded text-[var(--text-primary)] hover:bg-[var(--surface-light)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="w-8 h-8 flex items-center justify-center rounded text-[var(--text)] hover:bg-[var(--surface-light)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <Plus size={16} />
           </button>
@@ -435,7 +435,7 @@ export function DataFlowDiagram() {
             >
               <div className="flex items-center gap-2.5 mb-2.5">
                 <span className="text-lg">{f.icon}</span>
-                <h3 className="type-item-title text-[var(--text-primary)]">{f.title}</h3>
+                <h3 className="type-item-title text-[var(--text)]">{f.title}</h3>
               </div>
               <p className="text-2xs text-[var(--text-muted)] leading-relaxed font-light mb-3">
                 {f.desc}
@@ -444,7 +444,7 @@ export function DataFlowDiagram() {
                 {f.highlights.map((h, j) => (
                   <li
                     key={j}
-                    className="text-2xs leading-relaxed text-[var(--text-primary)] font-light"
+                    className="text-2xs leading-relaxed text-[var(--text)] font-light"
                   >
                     <ForwardArrow className="text-slate-500 font-medium me-1" />
                     {h}
@@ -467,8 +467,8 @@ export function DataFlowDiagram() {
               borderColor: "rgba(251,191,36,0.15)",
             }}
           >
-            <span className="text-base shrink-0 mt-px">{c.icon}</span>
-            <p className="text-xs leading-relaxed text-[var(--text-primary)] font-light">
+            <span className="text-base shrink-0 mt-px">⚡</span>
+            <p className="text-xs leading-relaxed text-[var(--text)] font-light">
               <strong className="text-amber-400 font-medium">{c.title}</strong> {c.text}
             </p>
           </div>
@@ -477,7 +477,7 @@ export function DataFlowDiagram() {
 
       {/* Detail Panel */}
       <div
-        className={`fixed bottom-0 inset-x-0 z-[200] bg-[var(--surface)] border-t border-[var(--surface-light)] max-h-[70vh] md:max-h-[50vh] overflow-y-auto transition-transform duration-350 ${
+        className={`fixed bottom-0 inset-x-0 z-[200] bg-[var(--surface)] border-t border-[var(--surface-light)] max-h-[70vh] md:max-h-[50vh] overflow-y-auto transition-transform duration-300 ${
           detail ? "translate-y-0" : "translate-y-full"
         }`}
         style={{ transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)" }}
@@ -493,7 +493,7 @@ export function DataFlowDiagram() {
             <div className="flex items-center gap-3 mb-4">
               <h2
                 id="data-flow-detail-title"
-                className="type-section-title text-[var(--text-primary)]"
+                className="type-section-title text-[var(--text)]"
               >
                 {detail.title}
               </h2>
@@ -504,7 +504,7 @@ export function DataFlowDiagram() {
                 type="button"
                 onClick={closeDetail}
                 aria-label={t("common.close")}
-                className="ms-auto w-7 h-7 rounded-md border border-[var(--surface-light)] text-[var(--text-muted)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition-all flex items-center justify-center"
+                className="ms-auto w-7 h-7 rounded-md border border-[var(--surface-light)] text-[var(--text-muted)] hover:border-[var(--text-muted)] hover:text-[var(--text)] transition-all flex items-center justify-center"
               >
                 <X size={14} />
               </button>
@@ -516,7 +516,7 @@ export function DataFlowDiagram() {
                     {s.heading}
                   </h3>
                   {s.text && (
-                    <p className="text-sm leading-relaxed text-[var(--text-primary)] font-light">
+                    <p className="text-sm leading-relaxed text-[var(--text)] font-light">
                       {s.text}
                     </p>
                   )}
@@ -525,7 +525,7 @@ export function DataFlowDiagram() {
                       {s.items.map((item, j) => (
                         <li
                           key={j}
-                          className="text-sm leading-relaxed text-[var(--text-primary)] font-light"
+                          className="text-sm leading-relaxed text-[var(--text)] font-light"
                         >
                           <ForwardArrow className="text-blue-500 font-medium me-1" />
                           {item}
@@ -540,7 +540,7 @@ export function DataFlowDiagram() {
                           {j > 0 && (
                             <ForwardArrow className="text-[var(--text-muted)] text-xs" />
                           )}
-                          <span className="font-mono text-2xs px-2.5 py-1 rounded bg-[var(--surface)] border border-[var(--surface-light)] text-[var(--text-primary)]">
+                          <span className="font-mono text-2xs px-2.5 py-1 rounded bg-[var(--surface)] border border-[var(--surface-light)] text-[var(--text)]">
                             {step}
                           </span>
                         </span>

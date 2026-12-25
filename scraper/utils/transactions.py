@@ -342,24 +342,7 @@ def convert_credit_debit_rows(
 
 
 def filter_old_transactions(
-    transactions: list[Transaction],
-    start_date: date,
-    combine_installments: bool = False,
+    transactions: list[Transaction], start_date: date
 ) -> list[Transaction]:
     """Filter out transactions before start_date."""
-    result = []
-    for txn in transactions:
-        txn_date = parse_transaction_date(txn.date)
-        if not combine_installments:
-            if txn_date >= start_date:
-                result.append(txn)
-        else:
-            is_normal = txn.type == TransactionType.NORMAL
-            is_initial = (
-                txn.type == TransactionType.INSTALLMENTS
-                and txn.installments
-                and txn.installments.number == 1
-            )
-            if (is_normal or is_initial) and txn_date >= start_date:
-                result.append(txn)
-    return result
+    return [t for t in transactions if parse_transaction_date(t.date) >= start_date]

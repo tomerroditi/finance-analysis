@@ -131,10 +131,10 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
               <div className="flex flex-col gap-1 min-w-0">
                 {/* Top row: Date & Description */}
                 <div className="flex items-center gap-2 md:gap-3">
-                  <span className="text-xs font-mono text-[var(--text-muted)] bg-[var(--surface-light)] px-1.5 py-0.5 rounded shrink-0" dir="ltr">
+                  <span className="text-xs tabular-nums text-[var(--text-muted)] bg-[var(--surface-light)] px-1.5 py-0.5 rounded shrink-0" dir="ltr">
                     {item.date ? formatDate(item.date) : t("transactions.refunds.noDate")}
                   </span>
-                  <span className="font-medium text-[var(--text-primary)] truncate" dir="auto">
+                  <span className="font-medium text-[var(--text)] truncate" dir="auto">
                     {item.description || t("budget.unknownTransaction")}
                   </span>
                 </div>
@@ -167,8 +167,11 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="text-amber-400 font-semibold">
-                  {formatCurrency(item.expected_amount)}
+                <span
+                  data-testid="budget-pending-refund-owed"
+                  className="text-amber-400 font-semibold"
+                >
+                  {formatCurrency(item.remaining ?? item.expected_amount)}
                 </span>
                 {item.status === "partial" && item.total_refunded !== undefined && (
                   <span className="text-xs text-emerald-400 hidden sm:inline">

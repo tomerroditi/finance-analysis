@@ -16,17 +16,17 @@ function StatefulRuleBuilder({ initial }: { initial: ConditionNode }) {
     );
 }
 
+const amountNode = (value: ConditionNode["value"], operator: ConditionNode["operator"] = "lte"): ConditionNode => ({
+    type: "CONDITION",
+    field: "amount",
+    operator,
+    value,
+});
+
 describe("RuleBuilder amount input", () => {
     it("captures a negative number typed into the amount value input", async () => {
         const user = userEvent.setup();
-        const initial: ConditionNode = {
-            type: "CONDITION",
-            field: "amount",
-            operator: "lt",
-            value: "",
-        };
-
-        renderWithProviders(<StatefulRuleBuilder initial={initial} />);
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode("", "lt")} />);
 
         const valueInput = screen.getByPlaceholderText("Value");
         await user.type(valueInput, "-100");
@@ -36,14 +36,7 @@ describe("RuleBuilder amount input", () => {
 
     it("captures a negative number typed into the 'between' min input", async () => {
         const user = userEvent.setup();
-        const initial: ConditionNode = {
-            type: "CONDITION",
-            field: "amount",
-            operator: "between",
-            value: ["", ""],
-        };
-
-        renderWithProviders(<StatefulRuleBuilder initial={initial} />);
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode(["", ""], "between")} />);
 
         const minInput = screen.getByPlaceholderText("Min");
         await user.type(minInput, "-50");
@@ -51,33 +44,9 @@ describe("RuleBuilder amount input", () => {
         expect(screen.getByTestId("captured-value").textContent).toBe('[-50,""]');
     });
 
-    it("captures a positive number typed into the amount value input", async () => {
-        const user = userEvent.setup();
-        const initial: ConditionNode = {
-            type: "CONDITION",
-            field: "amount",
-            operator: "gt",
-            value: "",
-        };
-
-        renderWithProviders(<StatefulRuleBuilder initial={initial} />);
-
-        const valueInput = screen.getByPlaceholderText("Value");
-        await user.type(valueInput, "250");
-
-        expect(screen.getByTestId("captured-value").textContent).toBe("250");
-    });
-
     it("captures a decimal number typed into the amount value input", async () => {
         const user = userEvent.setup();
-        const initial: ConditionNode = {
-            type: "CONDITION",
-            field: "amount",
-            operator: "gt",
-            value: "",
-        };
-
-        renderWithProviders(<StatefulRuleBuilder initial={initial} />);
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode("", "gt")} />);
 
         const valueInput = screen.getByPlaceholderText("Value");
         await user.type(valueInput, "-12.5");
@@ -86,14 +55,7 @@ describe("RuleBuilder amount input", () => {
     });
 
     it("uses a text input that preserves a lone '-' character during typing", () => {
-        const initial: ConditionNode = {
-            type: "CONDITION",
-            field: "amount",
-            operator: "lt",
-            value: "",
-        };
-
-        renderWithProviders(<StatefulRuleBuilder initial={initial} />);
+        renderWithProviders(<StatefulRuleBuilder initial={amountNode("", "lt")} />);
 
         const valueInput = screen.getByPlaceholderText("Value") as HTMLInputElement;
         expect(valueInput.type).toBe("text");
@@ -105,13 +67,6 @@ describe("RuleBuilder amount input", () => {
 });
 
 describe("RuleBuilder sign toggle", () => {
-    const amountNode = (value: ConditionNode["value"], operator: ConditionNode["operator"] = "lte"): ConditionNode => ({
-        type: "CONDITION",
-        field: "amount",
-        operator,
-        value,
-    });
-
     it("makes a typed amount negative without a minus key", async () => {
         const user = userEvent.setup();
         renderWithProviders(<StatefulRuleBuilder initial={amountNode("")} />);

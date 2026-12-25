@@ -1,5 +1,14 @@
-import { test, expect, request, type Page, type Route } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
+import { test, expect, type Page, type Route } from "@playwright/test";
+import {
+  API_BASE,
+  currentMonthPath,
+  demoApi,
+  enableDemoMode,
+  navigateTo,
+  resetDemoData,
+  scrollFeedUntil,
+} from "./helpers";
+import { type LedgerTx, monthRules, openMonthly, rowKey, ruleFigures } from "./budgetHelpers";
 
 /**
  * The row actions of a monthly-budget list answer on click, as a retag does
@@ -10,36 +19,6 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } 
  * A part of a split transaction answers the same way, addressed as the part.
  */
 
-interface LedgerTx {
-  unique_id: number | string;
-  source: string;
-  category: string | null;
-  tag: string | null;
-  amount: number;
-  date: string;
-  split_id?: number | null;
-  parent_unique_id?: number | null;
-}
-
-interface AnalysisRule {
-  rule: { name: string };
-  data: LedgerTx[];
-}
-
-const rowKey = (tx: { source: string; unique_id: number | string }) => `${tx.source}_${tx.unique_id}`;
-
-type Api = Awaited<ReturnType<typeof request.newContext>>;
-
-/** The current month's rules with the rows each claims, as the backend has them. */
-async function monthRules(ctx: Api): Promise<AnalysisRule[]> {
-  const now = new Date();
-  const analysis = await ctx.get(
-    `${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`,
-  );
-  expect(analysis.ok()).toBeTruthy();
-  return ((await analysis.json()) as { rules: AnalysisRule[] }).rules;
-}
-
 /**
  * An expense of the current month that a named monthly rule holds, dated in
  * the month itself (so it can move back one), not split, not cash, and with
@@ -47,7 +26,7 @@ async function monthRules(ctx: Api): Promise<AnalysisRule[]> {
  */
 async function pickRuleExpense(): Promise<{ tx: LedgerTx; rule: string }> {
   const now = new Date();
-  const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
+  const ctx = await demoApi();
   try {
     const [rules, refunds] = await Promise.all([
       monthRules(ctx),
@@ -80,7 +59,7 @@ async function pickRuleExpense(): Promise<{ tx: LedgerTx; rule: string }> {
 
 /** Split a row into two halves tagged like it, and return the first as the budget lists it. */
 async function splitInHalves(tx: LedgerTx): Promise<LedgerTx> {
-  const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
+  const ctx = await demoApi();
   try {
     const half = Math.round((tx.amount / 2) * 100) / 100;
     const split = await ctx.post(`${API_BASE}/transactions/${tx.unique_id}/split`, {
@@ -103,14 +82,6 @@ async function splitInHalves(tx: LedgerTx): Promise<LedgerTx> {
     await ctx.dispose();
   }
 }
-
-/** The figures cell of one monthly rule row, e.g. "120 ₪ / 800 ₪". */
-const ruleFigures = (page: Page, name: string) =>
-  page
-    .locator("div.rounded-xl", { has: page.getByText(name, { exact: true }) })
-    .getByTestId("ledger-figures")
-    .filter({ visible: true })
-    .first();
 
 const visibleRow = (page: Page, key: string) =>
   page.locator(`[data-tx-key="${key}"]`).filter({ visible: true });
@@ -144,8 +115,7 @@ async function openRow(page: Page, rule: string, tx: LedgerTx) {
     { timeout: 60_000 },
   );
   await navigateTo(page, "/budget");
-  await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
-  await expect(page.getByTestId("budget-status-band")).toBeVisible({ timeout: 30_000 });
+  await openMonthly(page);
   await page.getByText(rule, { exact: true }).first().click();
   const list = page.getByTestId("budget-tx-list").filter({ visible: true }).first();
   const row = visibleRow(page, rowKey(tx));
@@ -155,13 +125,10 @@ async function openRow(page: Page, rule: string, tx: LedgerTx) {
 }
 
 /** Wait for the current month's analysis to be fetched again and answered. */
-const monthRefetched = (page: Page) => {
-  const now = new Date();
-  return page.waitForResponse(
-    (r) =>
-      r.url().includes(`/api/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`) && r.ok(),
+const monthRefetched = (page: Page) =>
+  page.waitForResponse(
+    (r) => r.url().includes(`/api/budget/analysis/${currentMonthPath()}`) && r.ok(),
   );
-};
 
 test.describe("Monthly budget row actions answer on click", () => {
   test.beforeEach(async ({ page }) => {
@@ -268,7 +235,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     await expect(page.getByTestId("budget-status-band")).toBeVisible({ timeout: 30_000 });
 
     const write = await hold(page, "**/api/budget/rules/*", "DELETE");
-    const remove = page.getByRole("button", { name: "Delete Rule" }).filter({ visible: true }).and(
+    const remove = page.getByRole("button", { name: "Delete rule" }).filter({ visible: true }).and(
       page.locator(":enabled"),
     );
     const target = remove.first();
@@ -279,7 +246,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     // The rule cannot be removed until the server says which month it left, so
     // the button says it is working instead of only greying out.
     await expect.poll(() => write.sent()).toBe(true);
-    const busy = page.locator('button[aria-busy="true"][aria-label="Delete Rule"]').filter({ visible: true });
+    const busy = page.locator('button[aria-busy="true"][aria-label="Delete rule"]').filter({ visible: true });
     await expect(busy).toHaveCount(1);
     await expect(busy.locator("svg.animate-spin")).toBeVisible();
 
@@ -322,7 +289,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     // out. Wait for the first part to show its category before picking the
     // second's.
     await expect(
-      dialog.getByRole("button", { name: tx.category!, exact: true }).first(),
+      dialog.getByRole("button", { name: `Category ${tx.category!}`, exact: true }).first(),
     ).toBeVisible();
     await dialog.getByRole("button", { name: /select category/i }).click();
     await page.getByRole("listbox").getByRole("option", { name: tx.category!, exact: true }).click();

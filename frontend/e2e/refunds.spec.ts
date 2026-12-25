@@ -1,5 +1,5 @@
-import { test, expect, request as playwrightRequest } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * The Refunds view — a to-do list of the money still owed back.
@@ -22,11 +22,6 @@ import { API_BASE, enableDemoMode, navigateTo } from "./helpers";
  *
  * Mutating spec: seeds its own pending refunds via the API in beforeAll, on a
  * freshly reset demo database.
- *
- * The beforeAll seeding uses its own `request.newContext()` (declaring the
- * `X-FAD-Demo` header itself) rather than the built-in `request` fixture —
- * Demo Mode is per-client now, and the fixture's headerless calls would
- * otherwise read and write the real database instead of the demo one.
  */
 
 interface ApiTxn {
@@ -51,10 +46,8 @@ test.describe("Refunds view", () => {
   let p2Id: number;
 
   test.beforeAll(async () => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
-    await request.post(`${API_BASE}/testing/demo/reset`);
+    await resetDemoData();
+    const request = await demoApi();
 
     const txns: ApiTxn[] = await (
       await request.get(`${API_BASE}/transactions/`)
@@ -171,8 +164,6 @@ test.describe("Refunds view", () => {
     await request.dispose();
   });
 
-  // Demo Mode itself is per-page (localStorage), so it's seeded per-test
-  // here rather than alongside the beforeAll seeding above.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
@@ -385,7 +376,7 @@ test.describe("Refunds view", () => {
     const amount = dialog.getByLabel(/Amount to link/);
     await expect(amount).toBeInViewport();
     expect(Number(await amount.inputValue())).toBeGreaterThan(0);
-    await expect(dialog.getByRole("button", { name: "Link Refund" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Link refund" })).toBeEnabled();
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
     // --- closing lives in the labelled menu, and says what it does ---
@@ -422,6 +413,6 @@ test.describe("Refunds view", () => {
       `transaction-row-${closed.source_table}_${closed.source_id}`,
     );
     await expect(purchase.getByTestId("refund-closed")).toBeVisible();
-    await expect(purchase.getByTitle("Cancel Pending Refund Request")).toHaveCount(0);
+    await expect(purchase.getByTitle("Cancel pending refund request")).toHaveCount(0);
   });
 });

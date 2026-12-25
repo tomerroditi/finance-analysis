@@ -727,6 +727,8 @@ export const handlers = [
         { date: "2024-02-01", expected_payment: 2900, actual_payment: 2900, difference: 0 },
         { date: "2024-03-01", expected_payment: 2900, actual_payment: 0, difference: -2900 },
       ],
+      recorded_payments: [],
+      missing_payments: [{ payment_number: 2, date: "2024-03-01", amount: 2900 }],
       summary: {
         total_receipts: 500000,
         total_payments: 2900,
@@ -759,10 +761,7 @@ export const handlers = [
     }),
   ),
   http.get("/api/credentials/fields/:provider", () =>
-    HttpResponse.json([
-      { name: "username", type: "text", label: "Username" },
-      { name: "password", type: "password", label: "Password" },
-    ]),
+    HttpResponse.json({ fields: ["username", "password"], optional: [] }),
   ),
   http.post("/api/credentials", () =>
     HttpResponse.json({ status: "ok" }),

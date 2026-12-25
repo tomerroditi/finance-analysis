@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoAndWait } from "./_helpers";
-import { enableDemoMode, resetDemoData } from "../helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Renames the Food category via the panel's click-to-rename heading, verifies
@@ -8,18 +7,8 @@ import { enableDemoMode, resetDemoData } from "../helpers";
  * payload, and confirms the new name appears in the UI.
  * Renames back to "Food" for cleanup, then adds a new tag to Food (formerly
  * flows/categories-add-tag.spec.ts) — both mutations share one page load.
- *
- * Demo Mode is seeded per-page via `enableDemoMode` in `beforeEach` rather
- * than a `beforeAll` — the flag lives in the test's own browser context
- * (localStorage), which doesn't exist yet in `beforeAll` (no `page`
- * fixture there), and wouldn't carry over from a separately-created page
- * even if it did.
  */
 test.describe("Categories rename + add-tag flow", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -38,7 +27,7 @@ test.describe("Categories rename + add-tag flow", () => {
     const timestamp = Date.now();
     const inputName = `e2e-cat-${timestamp}`;
     const storedName = `E2e-Cat-${timestamp}`;
-    await gotoAndWait(page, "/categories");
+    await navigateTo(page, "/categories");
 
     // Click the Food card to open the detail panel.
     const foodCard = page.locator('[data-testid="category-card-Food"]');
@@ -145,8 +134,8 @@ test.describe("Categories rename + add-tag flow", () => {
     const tagPanel = page.locator('[data-testid="category-panel"]');
     await expect(tagPanel).toBeVisible({ timeout: 5_000 });
 
-    // Click the "Add Tag" button inside the panel.
-    const addTagBtn = tagPanel.locator('button[title="Add Tag"]').first();
+    // Click the "Add tag" button inside the panel.
+    const addTagBtn = tagPanel.locator('button[title="Add tag"]').first();
     await expect(addTagBtn).toBeVisible({ timeout: 5_000 });
     await addTagBtn.click();
 

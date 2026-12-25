@@ -15,7 +15,7 @@ import { formatDate, formatMonthYearShort } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { AmortizationTable } from "./AmortizationTable";
-import { PaymentHistory } from "./PaymentHistory";
+import { PaymentHistory, type PaymentActions } from "./PaymentHistory";
 import { RateHistory } from "./RateHistory";
 import { paymentRows, rateHistory, type AnalysisData } from "./analysisView";
 import { isPrimeBased } from "./loanTypes";
@@ -32,15 +32,14 @@ const TAB_LABELS: Record<AnalysisTab, string> = {
 interface Props {
   liability: Liability;
   data: AnalysisData;
-  onGenerate: () => void;
-  isGenerating: boolean;
+  paymentActions: PaymentActions;
 }
 
 /**
  * One loan in depth: what is left and until when, where the money goes, the
  * planned balance, and then the detail — what was paid, or the full plan.
  */
-export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }: Props) {
+export function LiabilityAnalysis({ liability, data, paymentActions }: Props) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<AnalysisTab>("payments");
   const { schedule, summary } = data;
@@ -72,7 +71,8 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
     { date: liability.start_date, balance: liability.principal_amount },
     ...schedule.map((entry) => ({ date: entry.date, balance: entry.remaining_balance })),
   ];
-  const paidUpTo = balanceRows[Math.min(summary.payments_made, schedule.length)];
+  const position = summary.schedule_position ?? summary.payments_made;
+  const paidUpTo = balanceRows[Math.min(position, schedule.length)];
 
   return (
     <div className="space-y-5">
@@ -177,7 +177,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
                   fillOpacity={0.15}
                   isAnimationActive={false}
                 />
-                {!isPaidOff && summary.payments_made > 0 && (
+                {!isPaidOff && position > 0 && (
                   <ReferenceLine
                     x={paidUpTo.date}
                     stroke="var(--text-muted)"
@@ -211,7 +211,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
               onClick={() => setTab(key)}
               className={`flex-1 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${
                 tab === key
-                  ? "bg-[var(--primary)] text-white"
+                  ? "bg-[var(--primary-solid)] text-white"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
             >
@@ -225,8 +225,9 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
               data.actual_vs_expected,
               isPaidOff ? liability.paid_off_date : null,
             )}
-            onGenerate={onGenerate}
-            isGenerating={isGenerating}
+            missing={data.missing_payments ?? []}
+            recorded={data.recorded_payments ?? []}
+            actions={paymentActions}
           />
         ) : tab === "schedule" ? (
           <AmortizationTable schedule={schedule} paymentsMade={summary.payments_made} />

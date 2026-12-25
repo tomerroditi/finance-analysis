@@ -111,11 +111,6 @@ class TestRestoreBackupSuccess:
         assert rows == [("from backup",)]
 
 
-# ---------------------------------------------------------------------------
-# backup_db / list_backups / restore validation / post-restore migration
-# ---------------------------------------------------------------------------
-
-
 def _install_live_db(tmp_path: Path) -> Path:
     """Point AppConfig at ``tmp_path`` and create a real SQLite ``data.db`` there."""
     config = AppConfig()

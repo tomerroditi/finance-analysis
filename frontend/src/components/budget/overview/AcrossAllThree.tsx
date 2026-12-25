@@ -54,7 +54,7 @@ export const AcrossAllThree: React.FC<AcrossAllThreeProps> = ({
         <span className="type-label text-[var(--text-muted)]">
           {t("budget.overview.leftYourAccounts", { month: monthLabel })}
         </span>
-        <span data-testid="overview-total-out" className="type-stat font-mono">
+        <span data-testid="overview-total-out" className="type-stat tabular-nums">
           {formatCurrency(totalOut)}
         </span>
       </div>
@@ -68,9 +68,9 @@ export const AcrossAllThree: React.FC<AcrossAllThreeProps> = ({
             data-testid={`overview-pool-${tab}`}
             className="flex items-center gap-2.5 min-w-0 px-3 py-2 rounded-xl border border-[var(--surface-light)] text-start hover:bg-[var(--surface-light)]/40 transition-colors"
           >
-            <Icon size={16} className="shrink-0 text-[var(--primary)]" />
+            <Icon size={16} className="shrink-0 text-[var(--primary-text)]" />
             <span className="flex flex-col min-w-0">
-              <span className="text-sm font-mono font-bold">{formatCurrency(amount)}</span>
+              <span className="text-sm tabular-nums font-bold">{formatCurrency(amount)}</span>
               <span className="text-2xs text-[var(--text-muted)] truncate">{label}</span>
             </span>
           </button>

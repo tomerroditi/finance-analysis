@@ -11,10 +11,9 @@ import { useCategories } from "../../hooks/useCategories";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { useNotify } from "../../context/DialogContext";
-import { patchBudgetForRetag, widenForCascade, UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
-import { patchTransactionLists } from "../../writePlans";
-import { qkPrefix } from "../../services/queryKeys";
-import type { RefreshPlan } from "../../queryInvalidation";
+import { patchBudgetForRetag, widenForCascade } from "../budget/budgetOptimistic";
+import { RULE_SAVE_PLAN, patchTransactionLists } from "../../writePlans";
+import { serverMessage } from "../../utils/serverMessage";
 import {
   appendDescriptionConditions,
   evalConditionTree,
@@ -43,14 +42,6 @@ interface TagReviewQueueProps {
   transactions: Transaction[];
   categoryIcons?: Record<string, string>;
 }
-
-/** Saving a rule applies it at once, so every tag-fed read refreshes, the rule list first. */
-const RULE_SAVE_PLAN: { refresh: RefreshPlan } = {
-  refresh: {
-    first: [qkPrefix.taggingRules],
-    skip: UNCHANGED_BY_RETAG.filter((key) => key[0] !== qkPrefix.taggingRules[0]),
-  },
-};
 
 const RESOLVE_BUTTON =
   "block w-full rounded-lg border border-[var(--surface-light)] bg-[var(--surface)] px-2.5 py-2 text-start transition-colors hover:border-[var(--primary)]/60";
@@ -229,11 +220,8 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
         conditions: { type: "OR", subconditions: [branch] },
       });
     },
-    onMutate: () => RULE_SAVE_PLAN,
-    onError: (err: unknown) => {
-      const detail = (err as { response?: { data?: { detail?: string } } }).response?.data?.detail;
-      notify.error(detail || t("transactions.review.ruleFailed"));
-    },
+    onMutate: () => ({ refresh: RULE_SAVE_PLAN }),
+    onError: (err) => notify.error(serverMessage(err) ?? t("transactions.review.ruleFailed")),
   });
 
   const canMakeRule =
@@ -435,7 +423,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
+              className="mt-2 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-solid-hover)]"
             >
               {t("common.done")}
             </button>
@@ -505,7 +493,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                       data-testid="tag-review-suggestion"
                       onClick={() => apply(s.category, s.tag)}
                       disabled={always && canMakeRule && !matchValid}
-                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
+                      className="flex items-center gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/10 px-3 py-2 text-sm font-semibold text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-40"
                     >
                       <kbd className="hidden rounded border border-[var(--primary)]/40 px-1.5 text-2xs font-bold md:inline">
                         {i + 1}
@@ -592,7 +580,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                         className={`min-w-0 flex-1 rounded-lg border bg-[var(--background)] px-2.5 py-1.5 text-sm outline-none ${
                           matchValid
                             ? "border-[var(--surface-light)] focus:border-[var(--primary)]"
-                            : "border-rose-500/60"
+                            : "border-rose-500/60 focus:border-rose-500"
                         }`}
                       />
                       {matchText !== describe(current) && (
@@ -748,7 +736,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                   type="button"
                   onClick={() => apply(category, tag)}
                   disabled={!category || !tag || ruleBlocked}
-                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:opacity-40"
                 >
                   <Check size={16} /> {t("transactions.review.apply")}
                   <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-2xs md:inline">↵</kbd>

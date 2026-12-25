@@ -39,7 +39,7 @@ interface Props {
 
 const inputClass =
   "w-full px-2.5 py-1.5 text-sm rounded-lg bg-[var(--surface)] border " +
-  "border-[var(--surface-light)] text-[var(--text-primary)] " +
+  "border-[var(--surface-light)] text-[var(--text)] " +
   "focus:outline-none focus:ring-1 focus:ring-[var(--primary)]";
 
 function LinkMark({ name, links }: { name: string; links?: TrackedLinks }) {
@@ -107,7 +107,7 @@ function Field({ field, name, suffix, fields, onChange, links }: {
           checked={value === "on"}
           onChange={(e) => onChange(name, e.target.checked ? "on" : "")}
         />
-        <label htmlFor={id} className="text-sm text-[var(--text-primary)] cursor-pointer">
+        <label htmlFor={id} className="text-sm text-[var(--text)] cursor-pointer">
           {label}
         </label>
         <Help field={field} name={name} />
@@ -137,7 +137,7 @@ function Field({ field, name, suffix, fields, onChange, links }: {
         <input
           id={id}
           className={inputClass}
-          type={field.kind === "number" ? "number" : field.kind}
+          type={field.kind}
           value={value}
           min={field.min}
           max={field.max}
@@ -176,7 +176,7 @@ function sectionHintKey(section: SectionSpec, fields: Record<string, string>): s
 }
 
 const rowButtonClass =
-  "shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors " +
+  "shrink-0 p-1 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors " +
   "disabled:opacity-30 disabled:hover:text-[var(--text-muted)]";
 
 export function ScenarioSection({
@@ -316,7 +316,7 @@ export function ScenarioSection({
           ))}
           <button
             type="button"
-            className="flex items-center gap-2 px-4 py-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--surface-light)] rounded-lg transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-4 py-2 text-sm text-[var(--text-muted)] hover:text-[var(--text)] border border-[var(--surface-light)] rounded-lg transition-colors disabled:opacity-50"
             disabled={rowCount >= repeatable.max}
             onClick={() => onAddRow(section)}
           >

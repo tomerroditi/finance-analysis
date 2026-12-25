@@ -140,7 +140,7 @@ export function SpendingHeatmap({
     <div className={`bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] ${twoMonths ? "p-3 md:p-4" : "p-4 md:p-6"}`}>
       <div className={`flex items-center justify-between gap-2 ${twoMonths ? "mb-2" : "mb-4"}`}>
         <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
+          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)]">
             <CalendarDays size={16} />
           </div>
           <p className="type-card-title">{t("dashboard.heatmap.title")}</p>
@@ -240,7 +240,7 @@ function MonthCalendar({
                     selectedDay === cell.day ? "ring-2 ring-[var(--primary)]" : "hover:ring-1 hover:ring-[var(--text-muted)]"
                   }`}
                 >
-                  <span className="text-2xs text-[var(--text-primary)]/70">{cell.day}</span>
+                  <span className="text-2xs text-[var(--text)]/70">{cell.day}</span>
                 </button>
               ),
             )}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useId } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
@@ -18,21 +18,9 @@ import { findConflicts, findLikelyOverlaps } from "./ruleConflicts";
 import type { Transaction } from "../../types/transaction";
 import { PossibleOverlapNote } from "./PossibleOverlapNote";
 import { formatCurrency } from "../../utils/numberFormatting";
-import { qkPrefix } from "../../services/queryKeys";
-import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
-import type { RefreshPlan } from "../../queryInvalidation";
-
-/**
- * Saving a rule applies it at once, retagging rows in months nothing here
- * knows — so every tag-fed read refreshes, the rule list first; only the
- * reads a retag never changes (`UNCHANGED_BY_RETAG`) are left alone.
- */
-const RULE_SAVE_PLAN: { refresh: RefreshPlan } = {
-  refresh: {
-    first: [qkPrefix.taggingRules],
-    skip: UNCHANGED_BY_RETAG.filter((key) => key[0] !== qkPrefix.taggingRules[0]),
-  },
-};
+import { rowKey } from "../../utils/rowAddress";
+import { serverMessage } from "../../utils/serverMessage";
+import { RULE_SAVE_PLAN } from "../../writePlans";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { PendingButton } from "../common/PendingButton";
 
@@ -95,10 +83,11 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
             .map(r => `${r.category}::${r.tag}`)
     );
 
-    // Filter categories to only those with at least one available (unruled) tag
+    // Filter categories to only those with at least one available (unruled) tag,
+    // plus the one picked: a category just created has no tag at all yet.
     const availableCategories = categories
         ? Object.keys(categories).filter(cat =>
-            (categories[cat] || []).some(t => !takenTags.has(`${cat}::${t}`))
+            cat === category || (categories[cat] || []).some(t => !takenTags.has(`${cat}::${t}`))
         )
         : [];
 
@@ -144,36 +133,26 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     const { data: preview, isLoading: previewLoading } = useQuery({
         queryKey: qk.tagging.rulePreview(debouncedConditions),
         queryFn: () => taggingApi.previewRule(debouncedConditions).then(res => res.data),
-        enabled: isOpen && hasValidCondition(debouncedConditions),
+        enabled: isOpen && isComplete(debouncedConditions),
         staleTime: 5000,
     });
 
-    // Mutations
-    const createMutation = useMutation({
-        mutationFn: (payload: Omit<TaggingRule, "id">) => taggingApi.createRule(payload),
-        onMutate: () => RULE_SAVE_PLAN,
+    const saveMutation = useMutation({
+        mutationFn: async (rule: Omit<TaggingRule, "id">) =>
+            editingRule
+                ? taggingApi.updateRule(editingRule.id, rule)
+                : taggingApi.createRule(rule),
+        onMutate: () => ({ refresh: RULE_SAVE_PLAN }),
         onSuccess: () => {
             onSaved?.();
             onClose();
         },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.createRuleFailed"));
-        }
-    });
-
-    const updateMutation = useMutation({
-        mutationFn: (payload: { id: number; data: Partial<TaggingRule> }) =>
-            taggingApi.updateRule(payload.id, payload.data),
-        onMutate: () => RULE_SAVE_PLAN,
-        onSuccess: () => {
-            onSaved?.();
-            onClose();
-        },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.updateRuleFailed"));
-        }
+        onError: (err) => setError(
+            serverMessage(err) ??
+                t(editingRule
+                    ? "transactions.autoTagging.updateRuleFailed"
+                    : "transactions.autoTagging.createRuleFailed"),
+        ),
     });
 
     const handleSave = () => {
@@ -183,16 +162,10 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
             return;
         }
 
-        const payload = { name, category, tag, conditions };
-
-        if (editingRule) {
-            updateMutation.mutate({ id: editingRule.id, data: payload });
-        } else {
-            createMutation.mutate(payload);
-        }
+        saveMutation.mutate({ name, category, tag, conditions });
     };
 
-    const isSaving = createMutation.isPending || updateMutation.isPending;
+    const isSaving = saveMutation.isPending;
 
     // Other rules this one runs into, once it has a pair to disagree with:
     // those already matching one of its transactions (the save will be
@@ -243,7 +216,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     );
 
     const previewCount = preview?.count ?? 0;
-    const showPreviewBadge = !previewLoading && hasValidCondition(debouncedConditions);
+    const showPreviewBadge = !previewLoading && isComplete(debouncedConditions);
 
     return (
         <div className="modal-overlay fixed inset-0 z-50 flex items-stretch sm:items-center justify-center">
@@ -272,7 +245,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("rule")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 ${
                             mobileTab === "rule"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -282,7 +255,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("matches")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
                             mobileTab === "matches"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -290,7 +263,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         {showPreviewBadge && (
                             <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                 mobileTab === "matches"
-                                    ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+                                    ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
                                     : "bg-[var(--surface-light)] text-[var(--text-muted)]"
                             }`} dir="ltr">{previewCount}</span>
                         )}
@@ -350,7 +323,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                             onClick={handleSave}
                             disabled={!category || !tag}
                             className={`flex-1 sm:flex-initial px-6 py-2.5 text-white rounded-xl font-bold transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none ${
-                                error ? "bg-red-500 hover:bg-red-600 animate-[shake_0.3s_ease-in-out]" : "bg-[var(--primary)] hover:bg-[var(--primary-dark)]"
+                                error ? "bg-red-500 hover:bg-red-600 animate-[shake_0.3s_ease-in-out]" : "bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)]"
                             }`}
                             icon={<Save size={18} />}
                             spinnerSize={18}
@@ -364,20 +337,32 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     );
 }
 
-// Helper to check if conditions have any value
+const isFilled = (value: unknown) => value != null && String(value).trim() !== "";
+const isNumber = (value: unknown) => isFilled(value) && Number.isFinite(Number(value));
+
+/** Whether a condition's value is one the backend accepts: a number (0 included), a full range, or some text. */
+function hasValue({ field, operator, value }: ConditionNode): boolean {
+    if (field !== "amount") return isFilled(value);
+    if (operator === "between") return Array.isArray(value) && value.length === 2 && value.every(isNumber);
+    return isNumber(value);
+}
+
+/** At least one condition is filled in, so there is something to compare with other rules. */
 function hasValidCondition(node: ConditionNode): boolean {
-    if (node.type === "CONDITION") {
-        return !!node.value;
-    }
-    if (node.subconditions) {
-        return node.subconditions.some(hasValidCondition);
-    }
-    return false;
+    if (node.type === "CONDITION") return hasValue(node);
+    return (node.subconditions ?? []).some(hasValidCondition);
+}
+
+/** Every condition is filled in: the backend refuses a tree with a blank one. */
+function isComplete(node: ConditionNode): boolean {
+    if (node.type === "CONDITION") return hasValue(node);
+    return !!node.subconditions?.length && node.subconditions.every(isComplete);
 }
 
 // Transaction Preview Component
 interface PreviewTransaction {
     unique_id?: string;
+    source?: string;
     date?: string;
     description?: string;
     amount?: number;
@@ -415,13 +400,13 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                     <>
                         {/* Mobile: card list */}
                         <ul className="md:hidden divide-y divide-[var(--surface-light)]/50">
-                            {matches.map((tx, i) => (
-                                <li key={tx.unique_id || i} className="px-4 py-3 hover:bg-[var(--surface-light)]/20">
+                            {matches.map((tx) => (
+                                <li key={rowKey(tx)} className="px-4 py-3 hover:bg-[var(--surface-light)]/20">
                                     <div className="flex items-start justify-between gap-3 mb-1">
                                         <span className="text-xs text-[var(--text-muted)] whitespace-nowrap" dir="ltr">
                                             {tx.date?.split("T")[0] || "—"}
                                         </span>
-                                        <span className={`text-sm font-mono font-semibold whitespace-nowrap ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`} dir="ltr">
+                                        <span className={`text-sm tabular-nums font-semibold whitespace-nowrap ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`} dir="ltr">
                                             {formatCurrency(tx.amount ?? 0, 2)}
                                         </span>
                                     </div>
@@ -448,20 +433,20 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                                 <tr className="text-start text-[var(--text-muted)]">
                                     <th className="px-4 py-2 font-medium text-start whitespace-nowrap">{t("common.date")}</th>
                                     <th className="px-4 py-2 font-medium text-start">{t("common.description")}</th>
-                                    <th className="px-4 py-2 font-medium text-end whitespace-nowrap">{t("common.amount")}</th>
+                                    <th className="px-4 py-2 font-medium text-right whitespace-nowrap">{t("common.amount")}</th>
                                     <th className="px-4 py-2 font-medium text-start whitespace-nowrap">{t("transactions.autoTagging.currentTag")}</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {matches.map((tx, i) => (
-                                    <tr key={tx.unique_id || i} className="border-b border-[var(--surface-light)]/50 hover:bg-[var(--surface-light)]/20">
+                                {matches.map((tx) => (
+                                    <tr key={rowKey(tx)} className="border-b border-[var(--surface-light)]/50 hover:bg-[var(--surface-light)]/20">
                                         <td className="px-4 py-2 text-[var(--text-muted)] whitespace-nowrap">
                                             {tx.date?.split("T")[0] || "—"}
                                         </td>
                                         <td className="px-4 py-2 truncate max-w-xs" title={tx.description} dir="auto">
                                             {tx.description}
                                         </td>
-                                        <td className={`px-4 py-2 text-end whitespace-nowrap font-mono ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`}>
+                                        <td className={`px-4 py-2 text-right whitespace-nowrap tabular-nums ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`}>
                                             <span dir="ltr">{formatCurrency(tx.amount ?? 0, 2)}</span>
                                         </td>
                                         <td className="px-4 py-2">
@@ -508,6 +493,7 @@ function RuleForm({
     onCreateTag: (name: string) => Promise<void>;
 }) {
     const { t } = useTranslation();
+    const fieldId = useId();
     return (
         <div className="space-y-6">
             {/* Basic Info */}
@@ -521,9 +507,10 @@ function RuleForm({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label className="type-label text-[var(--text-muted)]">{t("common.category")}</label>
+                        <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)]">{t("common.category")}</label>
                         <div className="mt-1">
                         <SelectDropdown
+                            id={`${fieldId}-category`}
                             options={availableCategories.map((c) => ({ label: c, value: c }))}
                             value={category}
                             onChange={(val) => setCategory(val)}
@@ -534,9 +521,10 @@ function RuleForm({
                         </div>
                     </div>
                     <div>
-                        <label className="type-label text-[var(--text-muted)]">{t("common.tag")}</label>
+                        <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)]">{t("common.tag")}</label>
                         <div className="mt-1">
                         <SelectDropdown
+                            id={`${fieldId}-tag`}
                             options={availableTags.map((tagName: string) => ({ label: tagName, value: tagName }))}
                             value={tag}
                             onChange={(val) => setTag(val)}

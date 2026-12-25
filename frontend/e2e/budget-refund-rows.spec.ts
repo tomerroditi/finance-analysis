@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
 
 /**
  * Rows under a budget pool explain how a refund changed its total.
@@ -43,6 +43,34 @@ test.describe("Budget — refund-netted rows", () => {
       .filter({ has: page.getByTestId("tx-net-amount") });
     return (await scrollFeedUntil(feed, row)) ? row.first() : null;
   }
+
+  test("the awaiting-refunds section lists partly returned refunds at what is still owed", async ({
+    page,
+  }) => {
+    const ctx = await demoApi();
+    const refunds = (await (await ctx.get(`${API_BASE}/pending-refunds/`)).json()) as {
+      status: string;
+      remaining: number;
+    }[];
+    await ctx.dispose();
+    const open = refunds.filter((r) => r.status === "pending" || r.status === "partial");
+    expect(open.some((r) => r.status === "partial")).toBe(true);
+    const owed = open.reduce((sum, r) => sum + r.remaining, 0);
+    const amount = (text: string | null) => Number((text ?? "").replace(/[^\d.]/g, ""));
+
+    await navigateTo(page, "/budget");
+    await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
+    const header = page.getByRole("button", { name: /Pending Refunds/i });
+    await expect(header).toBeVisible({ timeout: 30_000 });
+    const total = amount(await header.getByText(/₪/).textContent());
+    expect(Math.abs(total - owed)).toBeLessThan(1);
+
+    await header.click();
+    const figures = page.getByTestId("budget-pending-refund-owed");
+    await expect(figures).toHaveCount(open.length);
+    const shown = (await figures.allTextContents()).map(amount);
+    open.forEach((refund, i) => expect(Math.abs(shown[i] - refund.remaining)).toBeLessThan(1));
+  });
 
   test("a refunded charge names its net amount and shows its date", async ({
     page,

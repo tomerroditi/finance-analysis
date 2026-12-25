@@ -1,5 +1,5 @@
 import React, { Fragment, useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   ArrowUp,
@@ -23,10 +23,10 @@ import {
 import { SplitTransactionModal } from "./modals/SplitTransactionModal";
 import { LinkRefundModal } from "./modals/LinkRefundModal";
 import { TransactionEditorModal } from "./modals/TransactionEditorModal";
-import { tagRow, taggingApi, transactionsApi } from "../services/api";
+import { tagRow, transactionsApi } from "../services/api";
 import { formatDate } from "../utils/dateFormatting";
 import { humanizeProvider, humanizeService } from "../utils/textFormatting";
-import { RowActionsMenu, ROW_MENU_ITEM } from "./transactions/RowActionsMenu";
+import { RowActionsMenu, ROW_MENU_ITEM, ROW_MENU_ITEM_DELETE } from "./transactions/RowActionsMenu";
 import {
   DEFAULT_FILTERS,
   useTransactionFilters,
@@ -46,7 +46,7 @@ import { TransactionNoteModal } from "./modals/TransactionNoteModal";
 import { isSplitPart } from "../utils/splitParts";
 import { bulkBatches, isManualEntry, isOfSplit, rowKey } from "../utils/rowAddress";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
-import { useCategories } from "../hooks/useCategories";
+import { useCategories, useCategoryIcons } from "../hooks/useCategories";
 import { useTaggingRules } from "../hooks/useTaggingRules";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { useTranslation } from "react-i18next";
@@ -54,7 +54,6 @@ import { formatCurrency } from "../utils/numberFormatting";
 import type { Transaction } from "../types/transaction";
 import { useConfirm, useNotify } from "../context/DialogContext";
 import { useEntryState } from "../hooks/useEntryState";
-import { useQueryKeys } from "../hooks/useQueryKeys";
 import {
   budgetRefresh,
   patchBudgetForDelete,
@@ -131,7 +130,8 @@ const EMPTY_BULK_EDIT: BulkEditData = {
 interface SortHeaderProps {
   label: string;
   sortKey: string;
-  align?: "left" | "right" | "center";
+  /** An amount column: its digits line up at the right edge in both directions. */
+  numeric?: boolean;
   width?: string;
   compact: boolean;
   sortConfig: SortConfig;
@@ -151,16 +151,16 @@ function SortIcon({ columnKey, sortConfig }: { columnKey: string; sortConfig: So
     );
   }
   return sortConfig.direction === "asc" ? (
-    <ArrowUp size={14} className="ms-1 text-[var(--primary)]" />
+    <ArrowUp size={14} className="ms-1 text-[var(--primary-text)]" />
   ) : (
-    <ArrowDown size={14} className="ms-1 text-[var(--primary)]" />
+    <ArrowDown size={14} className="ms-1 text-[var(--primary-text)]" />
   );
 }
 
 function SortableHeader({
   label,
   sortKey,
-  align = "left",
+  numeric = false,
   width,
   compact,
   sortConfig,
@@ -176,7 +176,7 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className={`group flex w-full items-center px-4 ${compact ? "py-2" : "py-3"} transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] ${align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start"}`}
+        className={`group flex w-full items-center px-4 ${compact ? "py-2" : "py-3"} transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] justify-start ${numeric ? "ltr:flex-row-reverse gap-1" : ""}`}
       >
         <span className="truncate">{label}</span>
         <SortIcon columnKey={sortKey} sortConfig={sortConfig} />
@@ -207,7 +207,6 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
 }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const qk = useQueryKeys();
   const { createCategory, createTag } = useCategoryTagCreate();
   const confirm = useConfirm();
   const notify = useNotify();
@@ -227,11 +226,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   const [columnDropdownOpen, setColumnDropdownOpen] = useState(false);
   const columnDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Category icons
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-  });
+  const { data: categoryIcons } = useCategoryIcons();
 
   // Close column dropdown on outside click
   useEffect(() => {
@@ -279,9 +274,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     applyFilters(updates);
     setCurrentPage(1);
   };
-  const resetFilters = () => {
+  const clearAllFilters = () => {
     clearFilters();
     setCurrentPage(1);
+    onOnlyUntaggedChange?.(false);
   };
 
   // The host's filter and search are applied when they change, not on every
@@ -554,17 +550,20 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     [sortedTransactions, selectedIds],
   );
 
-  const toggleSelectAll = () => {
-    if (selectedTransactions.length > 0) {
-      clearSelection();
-    } else {
-      setSelectedIds(new Set(paginatedTransactions.map(rowKey)));
-    }
-  };
-
   const isAllSelected =
     paginatedTransactions.length > 0 &&
     paginatedTransactions.every((tx) => selectedIds.has(rowKey(tx)));
+
+  // Only this page's rows: ones ticked on another page keep their tick.
+  const toggleSelectAll = () => {
+    const next = new Set(selectedIds);
+    for (const key of paginatedTransactions.map(rowKey)) {
+      if (isAllSelected) next.delete(key);
+      else next.add(key);
+    }
+    if (next.size === 0) clearSelection();
+    else setSelectedIds(next);
+  };
 
   // The parts of a split add up to it, so its details are not edited in bulk.
   const allSelectedAreManual = selectedTransactions.every(
@@ -655,14 +654,14 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               onClick={() => setFiltersOpen(!filtersOpen)}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors shrink-0 ${
                 filtersOpen || activeFilterCount > 0
-                  ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary)]"
+                  ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary-text)]"
                   : "bg-[var(--surface-base)] border-[var(--surface-light)] text-[var(--text-muted)] hover:border-[var(--primary)]/50"
               }`}
             >
               <Filter size={14} />
               {t("transactions.filters.title")}
               {activeFilterCount > 0 && (
-                <span className="ms-0.5 px-1.5 py-0.5 text-2xs font-bold rounded-full bg-[var(--primary)] text-white leading-none">
+                <span className="ms-0.5 px-1.5 py-0.5 text-2xs font-bold rounded-full bg-[var(--primary-solid)] text-white leading-none">
                   {activeFilterCount}
                 </span>
               )}
@@ -700,7 +699,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                 onClick={() => setColumnDropdownOpen(!columnDropdownOpen)}
                 className={`flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border transition-colors shrink-0 ${
                   columnDropdownOpen
-                    ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary)]"
+                    ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary-text)]"
                     : "bg-[var(--surface-base)] border-[var(--surface-light)] text-[var(--text-muted)] hover:border-[var(--primary)]/50"
                 }`}
                 title={t("tooltips.toggleColumns")}
@@ -793,7 +792,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
             {onAddTransaction && (
               <button
                 onClick={onAddTransaction}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-hover)] transition-colors text-xs font-medium shrink-0"
+                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors text-xs font-medium shrink-0"
               >
                 <Plus size={14} />
                 <span>{t("transactions.addTransaction")}</span>
@@ -811,10 +810,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               filters={filters}
               options={filterOptions}
               onFilterChange={updateFilters}
-              onReset={() => {
-                resetFilters();
-                onOnlyUntaggedChange?.(false);
-              }}
+              onReset={clearAllFilters}
               activeFilterCount={activeFilterCount}
               compact={compact}
             />
@@ -826,7 +822,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
           scroller's scrollbar; a scroll container cannot round its own. */}
       <div className="rounded-lg border border-[var(--surface-light)] overflow-hidden">
         <div className="overflow-x-auto">
-        <table className="w-full min-w-[950px] text-sm text-start table-fixed">
+        <table className="w-full min-w-[980px] text-sm text-start table-fixed">
           <thead className="bg-[var(--surface-light)] text-[var(--text-muted)] font-medium">
             <tr>
               {showSelection && (
@@ -844,10 +840,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                 </th>
               )}
               {visibleColumns.has("date") && (
-                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.date")} sortKey="date" align="center" width="120px" />
+                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.date")} sortKey="date" width="120px" />
               )}
               {visibleColumns.has("description") && (
-                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.description")} sortKey="desc" align="center" width="150px" />
+                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.description")} sortKey="desc" />
               )}
               {visibleColumns.has("category") && (
                 <SortableHeader
@@ -856,8 +852,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   onSort={handleSort}
                   label={t("transactions.table.category")}
                   sortKey="category"
-                  align="center"
-                  width="180px"
+                  width="200px"
                 />
               )}
               {visibleColumns.has("amount") && (
@@ -867,12 +862,12 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   onSort={handleSort}
                   label={t("transactions.table.amount")}
                   sortKey="amount"
-                  align="center"
-                  width="120px"
+                  numeric
+                  width="160px"
                 />
               )}
               {visibleColumns.has("account") && (
-                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.account")} sortKey="account" align="center" width="180px" />
+                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.account")} sortKey="account" width="160px" />
               )}
               {showActions && (
                 // The table is `table-fixed`, so this width IS the column, not
@@ -934,23 +929,28 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   )}
                   {visibleColumns.has("date") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} whitespace-nowrap text-center text-[var(--text-muted)]`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} whitespace-nowrap text-start tabular-nums text-[var(--text-muted)]`}
                     >
                       {formatDate(tx.date)}
                     </td>
                   )}
                   {visibleColumns.has("description") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} text-center text-[var(--text-default)] font-medium overflow-hidden`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} text-start text-[var(--text-default)] font-medium overflow-hidden`}
                     >
-                      <div className="truncate" dir="auto" title={getDescription(tx)}>
+                      <div
+                        className="truncate text-left [html[dir=rtl]_&]:text-right"
+                        dir="auto"
+                        title={getDescription(tx)}
+                        data-testid="tx-description"
+                      >
                         {getDescription(tx)}
                       </div>
                     </td>
                   )}
                   {visibleColumns.has("category") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} text-center text-[var(--text-muted)] overflow-hidden`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} text-start text-[var(--text-muted)] overflow-hidden`}
                     >
                       <div className="inline-flex items-center gap-1 max-w-full">
                         <span
@@ -969,10 +969,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   )}
                   {visibleColumns.has("amount") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} text-center font-bold whitespace-nowrap ${tx.amount > 0 ? "text-emerald-500" : "text-red-500"}`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} text-right tabular-nums font-semibold whitespace-nowrap ${tx.amount > 0 ? "text-emerald-400" : "text-[var(--text-default)]"}`}
                       dir="ltr"
                     >
-                      {formatCurrency(tx.amount, 2)}
+                      <span data-testid="tx-amount">{formatCurrency(tx.amount, 2, 2)}</span>
                       {tx.net_amount != null && (
                         <div
                           className="text-2xs font-normal text-[var(--text-muted)]"
@@ -982,7 +982,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                           {tx.amount > 0
                             ? t("transactions.table.refundNetted")
                             : t("transactions.table.afterRefunds", {
-                                amount: formatCurrency(tx.net_amount, 2),
+                                amount: formatCurrency(tx.net_amount, 2, 2),
                               })}
                         </div>
                       )}
@@ -990,10 +990,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   )}
                   {visibleColumns.has("account") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} overflow-hidden text-center`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} overflow-hidden text-start`}
                       title={`${accountOwner} - ${tx.account_name}${tx.source === "credit_card_transactions" && tx.account_number ? ` (${tx.account_number.slice(-4)})` : ""}`}
                     >
-                      <div className="flex flex-col items-center min-w-0">
+                      <div className="flex flex-col items-start min-w-0">
                         <span className="type-label text-[var(--text-muted)] leading-none mb-1 truncate" dir="auto">
                           {accountOwner}
                         </span>
@@ -1132,7 +1132,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                                 <button
                                   type="button"
                                   role="menuitem"
-                                  className={`${ROW_MENU_ITEM} text-red-400`}
+                                  className={`${ROW_MENU_ITEM} ${ROW_MENU_ITEM_DELETE}`}
                                   onClick={() => {
                                     close();
                                     void requestDelete(tx);
@@ -1150,9 +1150,8 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   )}
                 </tr>
                 {/* The note gets a line of its own under the description,
-                    which is too narrow to show one in full: a short note sits
-                    centred under it like the cell above, a long one runs on
-                    across the (empty) cells after it. */}
+                    which is too narrow to show one in full: a short note lines
+                    up with the cell above, a long one runs on across the (empty) cells after it. */}
                 {!!tx.note && (
                   <tr
                     data-testid="transaction-note-row"
@@ -1162,7 +1161,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                     {visibleColumns.has("date") && <td />}
                     <td
                       colSpan={visibleColumns.has("description") ? 1 : noteColSpan}
-                      className="whitespace-nowrap px-4 pb-2 pt-0 text-center text-xs leading-4"
+                      className="whitespace-nowrap px-4 pb-2 pt-0 text-start text-xs leading-4"
                     >
                       <button
                         type="button"
@@ -1191,6 +1190,15 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   {filters.filterText || activeFilterCount > 0
                     ? t("transactions.noMatchingTransactions")
                     : t("transactions.noTransactionsFound")}
+                  {(!!filters.filterText || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="mx-auto mt-2 block rounded-lg px-3 py-1.5 font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+                    >
+                      {t("transactions.filters.clearAll")}
+                    </button>
+                  )}
                 </td>
               </tr>
             )}

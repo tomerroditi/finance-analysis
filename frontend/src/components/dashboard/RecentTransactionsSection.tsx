@@ -1,4 +1,4 @@
-import { Fragment, useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { Fragment, useState, useMemo, useRef, useCallback, useEffect, useId } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -79,9 +79,10 @@ import {
 import { isUncategorized } from "../../utils/uncategorized";
 import { Skeleton } from "../common/Skeleton";
 import { useTranslation } from "react-i18next";
-import { formatShortDate } from "../../utils/dateFormatting";
+import { formatMonthYear, formatRecentDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
-import { isToday, isYesterday } from "date-fns";
+import { isToday } from "date-fns/isToday";
+import { isYesterday } from "date-fns/isYesterday";
 import i18n from "../../i18n";
 import { usePendingRows } from "../../hooks/usePendingRows";
 import { useConfirm, useNotify } from "../../context/DialogContext";
@@ -89,12 +90,13 @@ import { useScrollCap } from "../../hooks/useScrollCap";
 import { PageScrollEdges } from "../common/PageScrollEdges";
 import { ScrollToTopButton } from "../common/ScrollToTopButton";
 import { ForwardArrow } from "../common/ForwardArrow";
+import { ActionDivider } from "../common/ActionDivider";
 
 function formatTransactionDate(dateStr: string): string {
   const d = new Date(dateStr);
   if (isToday(d)) return i18n.t("common.today");
   if (isYesterday(d)) return i18n.t("common.yesterday");
-  return formatShortDate(d);
+  return formatRecentDate(d);
 }
 
 const TRANSACTIONS_PAGE_SIZE = 20;
@@ -110,10 +112,7 @@ const SOURCE_ICONS: Record<string, typeof CreditCard> = {
 };
 
 const monthIndexLabel = (idx: number) =>
-  new Date(Math.floor(idx / 12), idx % 12).toLocaleString(
-    i18n.language === "he" ? "he-IL" : "en-US",
-    { month: "long", year: "numeric" },
-  );
+  formatMonthYear(new Date(Math.floor(idx / 12), idx % 12));
 
 const ACTION_BUTTON_CLASS =
   "flex items-center gap-1 px-1.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap";
@@ -155,6 +154,7 @@ export function RecentTransactionsFeed({
   onOnlyUntaggedChange,
 }: RecentTransactionsFeedProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   const confirm = useConfirm();
@@ -481,6 +481,17 @@ export function RecentTransactionsFeed({
     resetFeedPosition();
   };
 
+  const clearFeedFilters = () => {
+    setSourceFilter("");
+    setSearchText("");
+    setOnlyWithoutRule(false);
+    if (onlyUntagged) {
+      setOnlyUntagged(false);
+      onOnlyUntaggedChange?.(false);
+    }
+    resetFeedPosition();
+  };
+
   const emptyFilterMessage =
     activeSource || searchText.trim() || (onlyUntagged && onlyWithoutRule)
       ? t("dashboard.noFilteredTransactions")
@@ -496,19 +507,17 @@ export function RecentTransactionsFeed({
   const filterButtonClass = (active: boolean) =>
     `flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
       active
-        ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+        ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
         : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
     }`;
 
-  // Group by date label
+  // Group by calendar day: "20 Dec" alone would run two years together.
   const grouped = useMemo(() => {
-    const groups: { label: string; items: Transaction[] }[] = [];
-    let currentLabel = "";
+    const groups: { day: string; label: string; items: Transaction[] }[] = [];
     for (const tx of visible) {
-      const label = formatTransactionDate(tx.date);
-      if (label !== currentLabel) {
-        groups.push({ label, items: [] });
-        currentLabel = label;
+      const day = tx.date.slice(0, 10);
+      if (groups[groups.length - 1]?.day !== day) {
+        groups.push({ day, label: formatTransactionDate(tx.date), items: [] });
       }
       groups[groups.length - 1].items.push(tx);
     }
@@ -548,7 +557,7 @@ export function RecentTransactionsFeed({
           </p>
           <Link
             to="/transactions"
-            className="text-sm font-medium text-[var(--primary)] hover:underline whitespace-nowrap shrink-0"
+            className="text-sm font-medium text-[var(--primary-text)] hover:underline whitespace-nowrap shrink-0"
           >
             {t("dashboard.viewAll")} <ForwardArrow />
           </Link>
@@ -601,7 +610,7 @@ export function RecentTransactionsFeed({
                 panelAlignTo={headerRef}
                 panelMaxWidth={SOURCE_PANEL_MAX_WIDTH}
                 triggerClassName={`whitespace-nowrap !text-xs font-medium ${
-                  activeSource ? "!border-[var(--primary)] text-[var(--primary)]" : ""
+                  activeSource ? "!border-[var(--primary)] text-[var(--primary-text)]" : ""
                 }`}
               />
             </div>
@@ -621,9 +630,16 @@ export function RecentTransactionsFeed({
         }`}
       >
         {filtered.length === 0 && (
-          <p className="py-6 text-center text-sm text-[var(--text-muted)]">
-            {emptyFilterMessage}
-          </p>
+          <div className="py-6 text-center">
+            <p className="text-sm text-[var(--text-muted)]">{emptyFilterMessage}</p>
+            <button
+              type="button"
+              onClick={clearFeedFilters}
+              className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+            >
+              {t("transactions.filters.clearAll")}
+            </button>
+          </div>
         )}
         {/* Date headers are direct children of the scroll root, not of a
             per-group wrapper. A sticky element only stays pinned while its
@@ -649,7 +665,7 @@ export function RecentTransactionsFeed({
             covered date showing through. `stickyDateHeader.test.ts` pins all
             three numbers together. */}
         {grouped.map((group, groupIndex) => (
-          <Fragment key={group.label}>
+          <Fragment key={group.day}>
             <p
               data-testid="recent-tx-date"
               className={`text-xs font-semibold text-[var(--text-muted)] pt-1 pb-2 ${
@@ -743,7 +759,7 @@ export function RecentTransactionsFeed({
                           Everything else lives behind the "more" toggle. */}
                       <div className="hidden sm:grid grid-cols-4 flex-shrink-0 w-[128px]">
                         <button
-                          className={`w-[32px] h-[32px] flex items-center justify-center rounded-md transition-colors ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)]/40 hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`w-[32px] h-[32px] flex items-center justify-center rounded-md transition-colors ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)]/40 hover:text-white hover:bg-[var(--surface-light)]"}`}
                           title={t("tooltips.editCategoryTag")}
                           onClick={(e) => { e.stopPropagation(); if (isEditing) closeEditor(); else openEditor(tx); }}
                         >
@@ -873,7 +889,7 @@ export function RecentTransactionsFeed({
                           </div>
                         )}
                         <button
-                          className={`${ACTION_BUTTON_CLASS} ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`${ACTION_BUTTON_CLASS} ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
                           onClick={(e) => { e.stopPropagation(); if (isEditing) closeEditor(); else openEditor(tx); }}
                         >
                           <Tag size={13} className="shrink-0" />
@@ -983,7 +999,7 @@ export function RecentTransactionsFeed({
                           </>
                         )}
                         <button
-                          className={`${ACTION_BUTTON_CLASS} ${detailsOpen ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`${ACTION_BUTTON_CLASS} ${detailsOpen ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
                           aria-expanded={detailsOpen}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1017,6 +1033,7 @@ export function RecentTransactionsFeed({
                               <Pencil size={13} className="shrink-0" />
                               {t("common.edit")}
                             </button>
+                            <ActionDivider />
                             <button
                               className={`${ACTION_BUTTON_CLASS} text-rose-400/70 hover:text-rose-400 hover:bg-rose-500/20`}
                               title={t("tooltips.delete")}
@@ -1048,8 +1065,9 @@ export function RecentTransactionsFeed({
                       >
                         <div className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-end sm:gap-3">
                           <div className="min-w-0 sm:flex-1">
-                            <label className="type-label text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
+                            <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
                             <SelectDropdown
+                              id={`${fieldId}-category`}
                               options={Object.keys(categories).map((c) => ({ label: c, value: c }))}
                               value={stagedCategory}
                               onChange={(cat) => {
@@ -1068,8 +1086,9 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <div className="min-w-0 sm:flex-1">
-                            <label className="type-label text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
+                            <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
                             <SelectDropdown
+                              id={`${fieldId}-tag`}
                               options={
                                 stagedCategory && categories[stagedCategory]
                                   ? categories[stagedCategory].map((tagName: string) => ({ label: tagName, value: tagName }))
@@ -1090,7 +1109,7 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <button
-                            className="self-end shrink-0 px-2.5 py-1 text-2xs font-medium rounded-md bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 transition-colors sm:mb-0.5"
+                            className="self-end shrink-0 px-2.5 py-1 text-2xs font-medium rounded-md bg-[var(--primary-solid)] text-white hover:bg-[var(--primary-solid-hover)] transition-colors sm:mb-0.5"
                             onClick={() => commitEdit(tx)}
                           >
                             {t("dashboard.done")}

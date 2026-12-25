@@ -21,7 +21,7 @@ frontend/src/components/
 ├── investments/         # Investment page sub-components
 ├── fire/                # Early-retirement calculator: form schema, sections, results, tracked-data links
 ├── layout/              # App layout shell (Layout, Sidebar, TopBar)
-├── modals/              # Shared modals used across multiple features (ConfirmationModal, LinkRefundModal, SplitTransactionModal, etc.)
+├── modals/              # Shared modals used across multiple features (LinkRefundModal, SplitTransactionModal, etc.)
 ├── ErrorBoundary.tsx          # Error boundary wrapper
 └── TransactionsTable.tsx      # Core transaction table (used by Transactions page + budget views)
 ```
@@ -204,14 +204,41 @@ Never inline `new Intl.NumberFormat("he-IL", ...)` in components.
 ## Styling
 
 ### Design System (CSS Custom Properties)
-All colors use CSS custom properties defined in `index.css` (dark theme):
+All colors use CSS custom properties defined in `index.css` (an undefined one
+fails silently; `designRules.test.ts` catches it, see `frontend_design.md`):
 ```
 --background, --surface, --surface-light    (backgrounds)
---text-primary, --text-muted                (text)
---accent, --accent-hover                    (interactive elements)
+--text, --text-muted                        (text)
+--primary, --primary-dark                   (blue text, icons, borders, bars)
+--primary-solid, --primary-solid-hover      (blue behind white text)
 --success, --danger, --warning              (semantic colors)
 ```
 Use as: `bg-[var(--surface)]`, `text-[var(--text-muted)]`, `border-[var(--surface-light)]`
+
+### Blue Has Three Jobs
+No single blue is readable at all of them, so each has its own variable:
+
+| Variable | Job |
+|---|---|
+| `--primary` | Marks: bars, dots, borders, focus rings, `/10`–`/20` tints |
+| `--primary-solid` (+ `-hover`) | A solid fill under white text: buttons, the active nav item |
+| `--primary-text` (+ `-hover`) | Blue text and icons on a surface or a tint: links, active tabs |
+
+White text on a fill that is a *separate* element (a sliding toggle pill) is
+`text-[var(--on-solid)]`: the light theme turns `text-white` dark unless the
+same element carries one of the solid backgrounds listed in `index.css`.
+Coloured text is a `-400` shade, never `-500` — only the `-400`s are remapped
+for the light theme. Muted text is `--text-muted` at full strength.
+`src/colorContrast.test.ts` holds the palette to WCAG AA (4.5:1) in both themes.
+
+### Column Alignment
+Table text starts at the start edge. A cell's inner `dir="auto"` element that is
+block-level needs `text-left [html[dir=rtl]_&]:text-right` (`rtl:` would follow the
+text's own direction), or an English description in the Hebrew UI sits at the far side from its header. Amounts are right-aligned in both
+directions (`text-right` with `dir="ltr"`, header `justify-end
+rtl:justify-start`), `tabular-nums`, with fixed decimals
+(`formatCurrency(x, 2, 2)`), so digits line up. Only income is coloured: a
+column where every expense is red says nothing.
 
 ### Type Scale
 Pick text by its **role**, never by a size that looks right in the one card.

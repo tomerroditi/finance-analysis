@@ -444,6 +444,47 @@ class TestMonthlyBudgetService:
         assert analysis["pending_refunds"]["items"] == []
         assert analysis["pending_refunds"]["total_expected"] == 0.0
 
+    def test_partly_returned_refunds_are_listed_beside_the_total(self, db_session):
+        """Verify every open refund is listed and the total is what they still owe."""
+        from backend.models.transaction import BankTransaction
+        from backend.services.pending_refunds_service import PendingRefundsService
+
+        def bank_row(name: str, amount: float) -> int:
+            """Store one bank transaction and return its unique_id."""
+            row = BankTransaction(
+                id=name, date="2024-01-10", amount=amount, description=name,
+                account_name="Main", provider="hapoalim", account_number="1",
+                source="bank_transactions", type="normal", status="completed",
+            )
+            db_session.add(row)
+            db_session.commit()
+            return row.unique_id
+
+        refunds = PendingRefundsService(db_session)
+        for name, returned in [("open", 0), ("partly", 300), ("back", 500), ("shut", 100)]:
+            pending = refunds.mark_as_pending_refund(
+                source_type="transaction", source_id=bank_row(name, -500.0),
+                source_table="banks", expected_amount=500.0,
+            )
+            if returned:
+                refunds.link_refund(
+                    pending_refund_id=pending["id"],
+                    refund_transaction_id=bank_row(f"{name}-money", float(returned)),
+                    refund_source="banks", amount=float(returned),
+                )
+            if name == "shut":
+                refunds.close_pending_refund(pending["id"])
+
+        section = MonthlyBudgetService(db_session).get_monthly_analysis(2024, 1)[
+            "pending_refunds"
+        ]
+
+        assert {r["description"]: r["remaining"] for r in section["items"]} == {
+            "open": 500.0,
+            "partly": 200.0,
+        }
+        assert section["total_expected"] == 700.0
+
     def test_delete_rules_by_month(self, db_session, seed_budget_rules):
         """Verify all rules for a month are deleted."""
         service = MonthlyBudgetService(db_session)

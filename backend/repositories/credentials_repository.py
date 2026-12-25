@@ -16,6 +16,7 @@ import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.constants.providers import CredentialStorage
 from backend.errors import EntityNotFoundException, ValidationException
 from backend.models.credential import Credential
 from backend.utils import keyring_store
@@ -24,6 +25,15 @@ from backend.utils.crypto import decrypt_fields, encrypt_fields, is_encrypted
 logger = logging.getLogger(__name__)
 
 _SENSITIVE_FIELDS = ("password", "otpLongTermToken")
+
+
+def _may_store(field: str, storage_mode: str) -> bool:
+    """Return whether an account's storage mode lets a field be saved."""
+    if storage_mode == CredentialStorage.NOTHING.value:
+        return False
+    return not (
+        storage_mode == CredentialStorage.NO_PASSWORD.value and field == "password"
+    )
 
 
 class CredentialsRepository:
@@ -79,6 +89,35 @@ class CredentialsRepository:
         return cred
 
     @staticmethod
+    def _mode_of(row: Credential) -> str:
+        """Return a row's storage mode, reading an unset one as "all"."""
+        return row.storage_mode or CredentialStorage.ALL.value
+
+    def get_storage_mode(self, service: str, provider: str, account_name: str) -> str:
+        """Get which of an account's login details may be saved.
+
+        Parameters
+        ----------
+        service : str
+            Financial service name (e.g. "credit_cards", "banks").
+        provider : str
+            Provider name within the service (e.g. "isracard", "hapoalim").
+        account_name : str
+            Identifier of the account.
+
+        Returns
+        -------
+        str
+            A ``CredentialStorage`` value.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no credential row for the given account is found in the database.
+        """
+        return self._mode_of(self._find_credential(service, provider, account_name))
+
+    @staticmethod
     def _try_decrypt(row: Credential) -> dict[str, Any] | None:
         """Decrypt a row's fields, or return None when they cannot be read.
 
@@ -86,8 +125,11 @@ class CredentialsRepository:
         keyring is not the one it was written with — typically a data
         directory copied from another machine, whose keyring held the
         original key. One such row must not make every other account (or
-        the account list itself) unreachable.
+        the account list itself) unreachable. An account that saves nothing
+        has nothing to decrypt.
         """
+        if CredentialsRepository._mode_of(row) == CredentialStorage.NOTHING.value:
+            return {}
         try:
             return decrypt_fields(row.fields)
         except ValidationException:
@@ -146,7 +188,11 @@ class CredentialsRepository:
             If no credential row for the given account is found in the database.
         """
         cred = self._find_credential(service, provider, account_name)
-        result = decrypt_fields(cred.fields)
+        result = (
+            {}
+            if self._mode_of(cred) == CredentialStorage.NOTHING.value
+            else decrypt_fields(cred.fields)
+        )
         result["password"] = self._get_password(service, provider, account_name)
         token = self._get_secret(service, provider, account_name, "otpLongTermToken")
         if token:
@@ -159,6 +205,7 @@ class CredentialsRepository:
         provider: str,
         account_name: str,
         credentials: dict[str, Any],
+        storage_mode: str | None = None,
     ) -> None:
         """Persist credentials for an account, routing sensitive fields to the OS Keyring.
 
@@ -172,19 +219,44 @@ class CredentialsRepository:
             Identifier of the account.
         credentials : dict[str, Any]
             All credential fields for the account, including the password.
+        storage_mode : str, optional
+            A ``CredentialStorage`` value to switch the account to. ``None``
+            keeps the account's current mode ("all" for a new account).
 
         Notes
         -----
+        A field the storage mode excludes is never written, whoever the caller
+        is, and any value saved for it earlier is deleted.
+
         Fields matching ``_SENSITIVE_FIELDS`` (password, otpLongTermToken) are
         stored in the OS Keyring; all remaining fields are persisted to the
         database. This method upserts: it creates a new credential row if one
         does not exist, or updates the fields on the existing row.
         """
-        fields = dict(credentials)
+        existing = self.db.execute(
+            select(Credential).where(
+                Credential.service == service,
+                Credential.provider == provider,
+                Credential.account_name == account_name,
+            )
+        ).scalar_one_or_none()
+        mode = storage_mode or (
+            self._mode_of(existing)
+            if existing is not None
+            else CredentialStorage.ALL.value
+        )
+        fields = {k: v for k, v in credentials.items() if _may_store(k, mode)}
 
         for sensitive_field in _SENSITIVE_FIELDS:
             value = fields.pop(sensitive_field, None)
-            if value is not None:
+            if not _may_store(sensitive_field, mode):
+                keyring_store.delete_secret(
+                    keyring_store.active_credentials_service(),
+                    keyring_store.credential_secret_name(
+                        service, provider, account_name, sensitive_field
+                    ),
+                )
+            elif value is not None:
                 keyring_store.set_secret(
                     keyring_store.active_credentials_service(),
                     keyring_store.credential_secret_name(
@@ -193,17 +265,10 @@ class CredentialsRepository:
                     value or "",
                 )
 
-        existing = self.db.execute(
-            select(Credential).where(
-                Credential.service == service,
-                Credential.provider == provider,
-                Credential.account_name == account_name,
-            )
-        ).scalar_one_or_none()
-
         stored_fields = encrypt_fields(fields)
         if existing is not None:
             existing.fields = stored_fields
+            existing.storage_mode = mode
         else:
             self.db.add(
                 Credential(
@@ -211,6 +276,7 @@ class CredentialsRepository:
                     provider=provider,
                     account_name=account_name,
                     fields=stored_fields,
+                    storage_mode=mode,
                 )
             )
         self.db.commit()
@@ -280,8 +346,9 @@ class CredentialsRepository:
         list[dict[str, Any]]
             One dict per credential row with ``service``, ``provider``,
             ``account_name``, ``fields_readable`` (False when the encrypted
-            fields cannot be decrypted with the current keyring key) and
-            ``has_password`` (whether the OS keyring holds a password).
+            fields cannot be decrypted with the current keyring key),
+            ``has_password`` (whether the OS keyring holds a password) and
+            ``storage_mode`` (a ``CredentialStorage`` value).
         """
         rows = self.db.execute(select(Credential)).scalars().all()
         return [
@@ -293,6 +360,7 @@ class CredentialsRepository:
                 "has_password": bool(
                     self._get_password(row.service, row.provider, row.account_name)
                 ),
+                "storage_mode": self._mode_of(row),
             }
             for row in rows
         ]

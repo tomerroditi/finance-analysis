@@ -1,12 +1,12 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "2.31.1",
+  "version": "2.34.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -21,20 +21,22 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@fontsource-variable/heebo": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.2",
     "@tanstack/query-async-storage-persister": "^5.102.8",
     "@tanstack/react-query": "^5.102.8",
     "@tanstack/react-query-persist-client": "^5.102.8",
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "date-fns": "^4.4.0",
     "i18next": "^26.4.0",
     "idb-keyval": "^6.3.0",
-    "lucide-react": "^0.562.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-i18next": "^17.0.12",
     "react-router": "^8.3.1",
     "recharts": "^3.10.1",
-    "vite-plugin-pwa": "^1.3.0",
+    "vite-plugin-pwa": "^2.0.0",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
@@ -69,6 +71,9 @@
     "fast-uri": "^3.1.4",
     "form-data": "^4.0.6",
     "js-yaml": "^4.3.0",
-    "postcss": "^8.5.23"
+    "postcss": "^8.5.23",
+    "workbox-build": {
+      "glob": "^14.0.9"
+    }
   }
 }

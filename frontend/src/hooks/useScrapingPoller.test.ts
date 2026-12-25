@@ -3,6 +3,7 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createElement } from "react";
+import { DialogProvider } from "../context/DialogContext";
 import { useScraping } from "./useScraping";
 import {
   useScrapingPoller,
@@ -14,7 +15,12 @@ import {
 import { useScrapingStore } from "../stores/scrapingStore";
 import { scrapingApi } from "../services/api";
 
+vi.mock("../context/DemoModeContext", () => ({
+  useDemoMode: () => ({ isDemoMode: false }),
+}));
+
 vi.mock("../services/api", () => ({
+  credentialsApi: { getAccounts: vi.fn().mockResolvedValue({ data: [] }) },
   scrapingApi: {
     start: vi.fn().mockResolvedValue({ data: 1 }),
     getStatus: vi.fn().mockResolvedValue({ data: { status: "in_progress" } }),
@@ -30,7 +36,11 @@ vi.mock("../services/api", () => ({
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = new QueryClient();
-  return createElement(QueryClientProvider, { client: qc }, children);
+  return createElement(
+    QueryClientProvider,
+    { client: qc },
+    createElement(DialogProvider, null, children),
+  );
 }
 
 const acc = { service: "banks", provider: "onezero", account_name: "Acc" };
@@ -225,7 +235,11 @@ describe("useScrapingPoller — syncs this tab never saw running", () => {
       invalidate.mock.calls.filter(([arg]) => arg?.queryKey?.[0] === "transactions").length;
     const view = renderHook(({ isDemo }: { isDemo: boolean }) => useScrapingPoller(isDemo), {
       wrapper: ({ children }: { children: ReactNode }) =>
-        createElement(QueryClientProvider, { client: qc }, children),
+        createElement(
+    QueryClientProvider,
+    { client: qc },
+    createElement(DialogProvider, null, children),
+  ),
       initialProps: { isDemo: false },
     });
     await act(async () => {

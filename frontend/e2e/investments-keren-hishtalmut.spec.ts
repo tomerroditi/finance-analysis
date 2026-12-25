@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Creating a Keren Hishtalmut investment by hand, plus the scraped-policy
@@ -9,18 +9,12 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * read-only project runs fully parallel against a shared demo DB, and a
  * single backend write there corrupts every parallel sibling).
  *
- * The `request` fixture is Playwright's own HTTP client — it does not run
- * the app's JS, so the axios interceptor that attaches `X-FAD-Demo` from
- * localStorage never runs for it. Every call below declares the header
- * itself to read/write the same database the UI (seeded via
- * `enableDemoMode(page)`) is showing, instead of the real one.
- *
  * Demo data ships all three of the "Investments" category's tags already
  * claimed by existing investments (two manual + a corporate bond), so a
  * brand-new tag is seeded via the tagging API first, exactly what a user would
  * do from the Categories page.
  */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+
 const SEED_TAG_NAME = "E2E Manual KH Fund";
 const INVESTMENT_NAME = "E2E Manual KH Investment";
 const LIQUIDITY_DATE = "2029-01-15";
@@ -36,7 +30,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
     await enableDemoMode(page);
   });
 
-  test("creates a manual KH investment with its policy metadata", async ({
+  test("creates a manual KH investment, then clears some of its policy metadata", async ({
     page,
     request,
   }) => {
@@ -64,7 +58,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
     try {
       await navigateTo(page, "/investments");
 
-      await page.getByRole("button", { name: "New Investment" }).click();
+      await page.getByRole("button", { name: "New investment" }).click();
 
       const modal = page.getByRole("dialog");
       await expect(modal).toBeVisible();
@@ -74,10 +68,10 @@ test.describe("Investments — Keren Hishtalmut", () => {
       // Category and Tag are custom SelectDropdown components whose option
       // lists render through a React portal onto document.body, so the
       // trigger button is scoped to the modal but the option itself is not.
-      await modal.getByRole("button", { name: "Select Category" }).click();
+      await modal.getByRole("button", { name: "Select category" }).click();
       await page.getByRole("option", { name: "Investments" }).click();
 
-      await modal.getByRole("button", { name: "Select Tag" }).click();
+      await modal.getByRole("button", { name: "Select tag" }).click();
       await page.getByRole("option", { name: seededTag! }).click();
 
       // Type defaults to "Stocks". Switching it to Keren Hishtalmut reveals
@@ -101,7 +95,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
       await feeInputs.nth(0).fill(DEPOSIT_FEE);
       await feeInputs.nth(1).fill(MANAGEMENT_FEE);
 
-      await modal.getByRole("button", { name: "Create Investment" }).click();
+      await modal.getByRole("button", { name: "Create investment" }).click();
       await expect(modal).not.toBeVisible();
 
       const card = page
@@ -124,6 +118,18 @@ test.describe("Investments — Keren Hishtalmut", () => {
       );
       expect(record).toBeTruthy();
       createdId = record.id;
+
+      // Emptying the date and a fee in the edit form removes them.
+      await chooseCardAction(page, card, "Edit");
+      await expect(modal).toBeVisible();
+      await expect(modal.locator('input[type="date"]')).toHaveValue(LIQUIDITY_DATE);
+      await modal.locator('input[type="date"]').fill("");
+      await modal.locator('input[type="number"]').nth(0).fill("");
+      await modal.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(modal).not.toBeVisible();
+      await expect(card.getByText(`Liquid ${LIQUIDITY_DATE}`)).toHaveCount(0);
+      await expect(card.getByText(`${DEPOSIT_FEE}%`)).toHaveCount(0);
+      await expect(card.getByText(`${MANAGEMENT_FEE}%`)).toBeVisible();
     } finally {
       if (createdId != null) {
         await request.delete(`${API_BASE}/investments/${createdId}`, {
@@ -160,7 +166,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
       .first();
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    await card.getByTitle("Edit").click();
+    await chooseCardAction(page, card, "Edit");
 
     const modal = page.getByRole("dialog");
     const typeButton = modal.getByRole("button", { name: "Keren Hishtalmut" });

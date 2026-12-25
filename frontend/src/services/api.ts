@@ -10,31 +10,34 @@ const api = axios.create({
   },
 });
 
-// Remote-access API token. When the backend is exposed beyond localhost
-// (./start.sh prod's tailnet share, or BIND_HOST set), non-local clients must send
-// `Authorization: Bearer <token>` on /api requests. The token is handed
-// over once via a `?apiToken=` URL parameter, persisted to localStorage,
-// and stripped from the URL so it doesn't linger in the address bar or
-// browser history. Local (loopback) clients never need it — the backend
-// trusts same-machine connections.
-const API_TOKEN_STORAGE_KEY = "fad_api_token";
+// Where builds before the session cookie kept the remote-access token. The
+// server now swaps the token in a `/?apiToken=` link for an HttpOnly cookie
+// (backend/middleware/security.py), which no script on this page can read.
+const LEGACY_API_TOKEN_KEY = "fad_api_token";
 
-export function captureApiTokenFromUrl(): void {
+/**
+ * Trade a token an earlier build left in localStorage for the cookie, then
+ * forget it. Until that has worked the token is still sent as a header, so a
+ * browser that is offline at its first start after the update keeps access.
+ */
+export async function exchangeStoredApiToken(): Promise<void> {
   if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  const token = url.searchParams.get("apiToken");
+  const token = localStorage.getItem(LEGACY_API_TOKEN_KEY);
   if (!token) return;
-  localStorage.setItem(API_TOKEN_STORAGE_KEY, token);
-  url.searchParams.delete("apiToken");
-  window.history.replaceState(null, "", url.toString());
+  try {
+    const response = await fetch(`/?${new URLSearchParams({ apiToken: token })}`);
+    if (response.ok) localStorage.removeItem(LEGACY_API_TOKEN_KEY);
+  } catch {
+    // Offline: the next start tries again.
+  }
 }
 
-captureApiTokenFromUrl();
+void exchangeStoredApiToken();
 
 api.interceptors.request.use((config) => {
   const token =
     typeof window !== "undefined"
-      ? localStorage.getItem(API_TOKEN_STORAGE_KEY)
+      ? localStorage.getItem(LEGACY_API_TOKEN_KEY)
       : null;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -447,6 +450,15 @@ export const taggingApi = {
 };
 
 // Credentials API
+/** Which of an account's login details are saved between syncs. */
+export type CredentialStorageMode = "all" | "no_password" | "nothing";
+
+/** A login detail an account does not save, typed at every sync. */
+export interface AskedField {
+  name: string;
+  required: boolean;
+}
+
 export interface CredentialAccount {
   service: string;
   provider: string;
@@ -454,6 +466,9 @@ export interface CredentialAccount {
   /** Stored details are unreadable on this machine or the keyring has no
    * password — the account cannot scrape until they are re-entered. */
   needs_reentry?: boolean;
+  storage_mode?: CredentialStorageMode;
+  /** Empty when everything is saved; otherwise the account never syncs by itself. */
+  ask_at_sync?: AskedField[];
 }
 
 export interface CredentialDeleteResult {
@@ -466,12 +481,14 @@ export const credentialsApi = {
   getAccounts: () => api.get<CredentialAccount[]>("/credentials/accounts"),
   getProviders: () => api.get<Record<string, string[]>>("/credentials/providers"),
   getFields: (provider: string) =>
-    api.get<{ fields: string[] }>(`/credentials/fields/${encodeURIComponent(provider)}`),
+    api.get<{ fields: string[]; optional?: string[] }>(`/credentials/fields/${encodeURIComponent(provider)}`),
   create: (data: {
     service: string;
     provider: string;
     account_name: string;
     credentials: Record<string, string>;
+    /** Left out, an existing account keeps its mode. */
+    storage_mode?: CredentialStorageMode;
   }) => api.post("/credentials/", data),
   getAccountDetails: (service: string, provider: string, accountName: string) =>
     api.get(
@@ -509,6 +526,8 @@ export const scrapingApi = {
     account: string;
     scraping_period_days?: number;
     force_2fa?: boolean;
+    /** Details the account does not save, for this scrape alone. */
+    credentials?: Record<string, string>;
   }) => {
     return api.post("/scraping/start", payload);
   },
@@ -725,6 +744,15 @@ export interface Liability {
   insurance_loan_key?: string | null;
 }
 
+/** A payment to record on a loan. */
+export interface NewLoanPayment {
+  date: string;
+  /** Positive, in shekels. */
+  amount: number;
+  /** The scheduled payment it fills in, when it comes from the plan. */
+  payment_number?: number;
+}
+
 export const liabilitiesApi = {
   getAll: (includePaidOff = false) =>
     api.get<Liability[]>("/liabilities/", { params: { include_paid_off: includePaidOff } }),
@@ -741,8 +769,12 @@ export const liabilitiesApi = {
   getAnalysis: (id: number) => api.get(`/liabilities/${id}/analysis`),
   detectTransactions: (tag: string) =>
     api.get("/liabilities/detect-transactions", { params: { tag } }),
-  generateTransactions: (id: number) =>
-    api.post(`/liabilities/${id}/generate-transactions`),
+  addPayments: (id: number, payments: NewLoanPayment[]) =>
+    api.post(`/liabilities/${id}/payments`, { payments }),
+  updatePayment: (id: number, paymentId: number, payment: { date: string; amount: number }) =>
+    api.put(`/liabilities/${id}/payments/${paymentId}`, payment),
+  deletePayment: (id: number, paymentId: number) =>
+    api.delete(`/liabilities/${id}/payments/${paymentId}`),
 };
 
 // Interest rates API
@@ -1323,8 +1355,6 @@ export const savingsGoalsApi = {
   getFreeCash: () => api.get<SavingsGoalFreeCash>("/savings-goals/free-cash"),
   /** Applies the current `cover_plan`. */
   cover: () => api.post<SavingsGoal[]>("/savings-goals/free-cash/cover"),
-  getMonth: (year: number, month: number) =>
-    api.get<SavingsGoalMonth>(`/savings-goals/month/${year}/${month}`),
   getYearly: () => api.get<YearlyGrowth>("/savings-goals/yearly"),
   /** `null` clears the year's target. */
   setYearlyTarget: (year: number, targetAmount: number | null) =>
