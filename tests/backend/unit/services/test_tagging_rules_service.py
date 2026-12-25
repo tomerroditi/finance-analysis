@@ -1058,11 +1058,13 @@ class TestAutoTagCreditCardsBills:
         return TaggingRulesService(db_session)
 
     @staticmethod
-    def _bank_bill(db_session, id_: str, amount: float, category=None, tag=None):
-        """Insert one bank debit dated January 2024."""
+    def _bank_bill(
+        db_session, id_: str, amount: float, category=None, tag=None, date="2024-01-10"
+    ):
+        """Insert one bank debit, dated January 2024 unless told otherwise."""
         db_session.add(BankTransaction(
             id=id_,
-            date="2024-01-10",
+            date=date,
             amount=amount,
             description="Credit Card Bill",
             account_name="MyBank",
@@ -1074,11 +1076,14 @@ class TestAutoTagCreditCardsBills:
         db_session.commit()
 
     @staticmethod
-    def _cc_charge(db_session, id_: str, amount: float, provider="Visa", account_name="Gold"):
-        """Insert one CC charge dated December 2023 (billed in January 2024)."""
+    def _cc_charge(
+        db_session, id_: str, amount: float, provider="Visa", account_name="Gold",
+        date="2023-12-01",
+    ):
+        """Insert one CC charge, by default from December 2023 (billed in January)."""
         db_session.add(CreditCardTransaction(
             id=id_,
-            date="2023-12-01",
+            date=date,
             amount=amount,
             description="Store",
             account_name=account_name,
@@ -1100,6 +1105,29 @@ class TestAutoTagCreditCardsBills:
             select(BankTransaction).where(BankTransaction.category == "Credit Cards")
         ).scalar_one()
         assert tagged.tag == "Visa - Gold - 1234"
+
+    @pytest.mark.parametrize(
+        "purchase, bill, next_bill",
+        [
+            ("2025-01-28", "2025-02-10", "2025-03-10"),
+            ("2025-01-31", "2025-02-10", "2025-03-10"),
+            ("2025-03-30", "2025-04-10", "2025-05-11"),
+            ("2025-04-30", "2025-05-11", "2025-06-10"),
+            ("2025-07-31", "2025-08-10", "2025-09-10"),
+            ("2025-12-31", "2026-01-11", "2026-02-10"),
+        ],
+    )
+    def test_a_month_end_purchase_is_on_next_months_bill(
+        self, service, db_session, purchase, bill, next_bill
+    ):
+        """It counts on the bill right after it, and not on the one after that."""
+        self._cc_charge(db_session, "early", -100.0, date=f"{purchase[:7]}-05")
+        self._cc_charge(db_session, "month-end", -40.0, date=purchase)
+        self._cc_charge(db_session, "later", -70.0, date=f"{bill[:7]}-05")
+        self._bank_bill(db_session, "bill", -140.0, date=bill)
+        self._bank_bill(db_session, "next", -70.0, date=next_bill)
+
+        assert service.auto_tag_credit_cards_bills() == 2
 
     def test_auto_tag_no_untagged_bank_transactions(self, service, db_session):
         """Verify returns 0 when all bank transactions are already tagged."""
