@@ -408,7 +408,7 @@ export function Liabilities() {
                   }))}
                   sorted
                   showLegend
-                  labelMode="percent"
+                  showPercent
                   centerLabel={
                     <span className="text-base font-semibold text-[var(--text)]">
                       {formatCurrency(totalDebt)}

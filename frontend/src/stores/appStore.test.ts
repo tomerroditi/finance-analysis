@@ -6,8 +6,6 @@ describe("appStore", () => {
     // Reset store to initial state between tests
     useAppStore.setState({
       sidebarOpen: true,
-      selectedYear: new Date().getFullYear(),
-      selectedMonth: new Date().getMonth() + 1,
       selectedService: "all",
     });
   });
@@ -23,24 +21,6 @@ describe("appStore", () => {
 
       useAppStore.getState().toggleSidebar();
       expect(useAppStore.getState().sidebarOpen).toBe(true);
-    });
-  });
-
-  describe("year/month selection", () => {
-    it("defaults to current year and month", () => {
-      const now = new Date();
-      expect(useAppStore.getState().selectedYear).toBe(now.getFullYear());
-      expect(useAppStore.getState().selectedMonth).toBe(now.getMonth() + 1);
-    });
-
-    it("sets year", () => {
-      useAppStore.getState().setSelectedYear(2025);
-      expect(useAppStore.getState().selectedYear).toBe(2025);
-    });
-
-    it("sets month", () => {
-      useAppStore.getState().setSelectedMonth(6);
-      expect(useAppStore.getState().selectedMonth).toBe(6);
     });
   });
 

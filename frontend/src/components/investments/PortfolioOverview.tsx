@@ -226,7 +226,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
                   }))}
                 sorted
                 showLegend
-                labelMode="percent"
+                showPercent
                 centerLabel={
                   <span className="text-base font-semibold text-[var(--text)]">
                     {formatCurrency(portfolioAnalysis.total_value)}
