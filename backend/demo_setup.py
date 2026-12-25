@@ -24,6 +24,7 @@ from typing import Any
 
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Session
 
 from backend import database
 from backend.config import AppConfig
@@ -169,6 +170,19 @@ def _backfill_liability_loan_type(engine: Engine) -> None:
             )
         )
         conn.commit()
+
+
+def _backfill_reported_loan_balances(engine: Engine) -> None:
+    """Give the snapshot's pension loan the balance stored with its policy.
+
+    Mirrors the ``apply_reported_loan_balances`` data fix, which never runs on
+    the demo database. Must run before the dates are shifted: a loan is matched
+    by a key that holds its original start date.
+    """
+    from backend.services.liabilities_service import LiabilitiesService
+
+    with Session(engine) as db:
+        LiabilitiesService(db).apply_stored_loan_balances()
 
 
 # Transaction tables an override's source_id can point into.
@@ -435,7 +449,12 @@ def _shift_dates(engine: Engine, offset_days: int) -> None:
             {"offset": offset_str},
         )
 
-        for col in ["start_date", "paid_off_date", "created_date"]:
+        for col in [
+            "start_date",
+            "paid_off_date",
+            "created_date",
+            "reported_balance_date",
+        ]:
             conn.execute(
                 text(
                     f"UPDATE liabilities SET {col} = date({col}, :offset) WHERE {col} IS NOT NULL"
@@ -595,6 +614,7 @@ def prepare_demo_database() -> None:
         _drop_retired_columns(engine)
         _backfill_budget_rule_period_type(engine)
         _backfill_liability_loan_type(engine)
+        _backfill_reported_loan_balances(engine)
 
         offset_days = (date.today() - DEMO_REFERENCE_DATE).days
         _shift_dates(engine, offset_days)

@@ -32,6 +32,8 @@ export interface AnalysisData {
     remaining_balance: number;
     percent_paid: number;
     payments_made: number;
+    /** How many scheduled payments the balance stands for. */
+    schedule_position?: number;
   };
 }
 
