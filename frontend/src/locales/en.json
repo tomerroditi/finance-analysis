@@ -2094,6 +2094,7 @@
       "no_living_portfolio": "No account is available to fund living costs — opening one would let the plan work.",
       "surplus_sits_in_cash": "Your monthly surplus is piling up in the checking account earning nothing. Give a portfolio a target balance so it can be invested.",
       "monthsSaved": "This would bring retirement forward by {{months}} months.",
+      "meetsGoals": "With this change, your plan meets every goal.",
       "noBenefit": "This would not bring retirement any closer."
     },
     "chart": {
