@@ -1,3 +1,9 @@
+## v2.32.5 (2026-12-25)
+
+### Fix
+
+- **frontend**: place dropdown panels before they are first drawn (#526)
+
 ## v2.32.4 (2026-12-25)
 
 ### Fix
