@@ -1,26 +1,27 @@
-"""
-Liabilities repository with SQLAlchemy ORM.
-"""
+"""Liabilities repository with SQLAlchemy ORM."""
 
 from datetime import datetime
-from typing import Optional
+from typing import Any
 
 import pandas as pd
-from sqlalchemy import select, update, delete
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.constants.categories import LIABILITIES_CATEGORY
-from backend.errors import EntityNotFoundException
+from backend.errors import EntityAlreadyExistsException, EntityNotFoundException
 from backend.models.liability import Liability, LiabilityTransaction
+from backend.repositories._sql import TagTrackedMixin, orm_rows_to_frame
 
 
-class LiabilitiesRepository:
-    """
-    Repository for managing liability tracking records using ORM.
-    """
+class LiabilitiesRepository(TagTrackedMixin):
+    """Repository for managing liability tracking records using ORM."""
 
-    def __init__(self, db: Session):
-        """
+    model = Liability
+
+    def __init__(self, db: Session) -> None:
+        """Initialize the repository.
+
         Parameters
         ----------
         db : Session
@@ -36,8 +37,13 @@ class LiabilitiesRepository:
         interest_rate: float,
         term_months: int,
         start_date: str,
-        lender: Optional[str] = None,
-        notes: Optional[str] = None,
+        loan_type: str = "fixed_unlinked",
+        amortization_method: str = "shpitzer",
+        rate_spread: float | None = None,
+        rate_reset_months: int | None = None,
+        lender: str | None = None,
+        notes: str | None = None,
+        insurance_loan_key: str | None = None,
     ) -> None:
         """Create a new liability record.
 
@@ -55,14 +61,27 @@ class LiabilitiesRepository:
             Loan duration in months.
         start_date : str
             Date the loan was taken, in YYYY-MM-DD format.
+        loan_type : str, optional
+            Rate behavior — a ``backend.constants.loans.LoanType`` value.
+        amortization_method : str, optional
+            Payment structure — a
+            ``backend.constants.loans.AmortizationMethod`` value.
+        rate_spread : float, optional
+            Spread over prime in percentage points.
+        rate_reset_months : int, optional
+            Months between rate resets for variable loans.
         lender : str, optional
             Name of the lending institution.
         notes : str, optional
             Free-text notes about the liability.
+        insurance_loan_key : str, optional
+            Key of the pension/Keren Hishtalmut loan the row mirrors.
 
-        Returns
-        -------
-        None
+        Raises
+        ------
+        EntityAlreadyExistsException
+            If a liability already uses ``tag`` — the ``(category, tag)``
+            pair is unique because it is how payments are matched.
         """
         new_liability = Liability(
             name=name,
@@ -72,12 +91,39 @@ class LiabilitiesRepository:
             interest_rate=interest_rate,
             term_months=term_months,
             start_date=start_date,
+            loan_type=loan_type,
+            amortization_method=amortization_method,
+            rate_spread=rate_spread,
+            rate_reset_months=rate_reset_months,
             lender=lender,
             notes=notes,
+            insurance_loan_key=insurance_loan_key,
             created_date=datetime.today().strftime("%Y-%m-%d"),
         )
         self.db.add(new_liability)
-        self.db.commit()
+        try:
+            self.db.commit()
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise EntityAlreadyExistsException(
+                f"A liability tagged '{tag}' already exists"
+            ) from exc
+
+    def get_by_insurance_loan_key(self, key: str) -> Liability | None:
+        """Return the liability mirroring a pension/KH loan, if any.
+
+        Parameters
+        ----------
+        key : str
+            The loan's ``insurance_loan_key``.
+
+        Returns
+        -------
+        Liability or None
+            The linked row, or ``None`` when the loan was never synced.
+        """
+        stmt = select(Liability).where(Liability.insurance_loan_key == key)
+        return self.db.execute(stmt).scalars().first()
 
     def get_all_liabilities(self, include_paid_off: bool = False) -> pd.DataFrame:
         """Get all liabilities, optionally including paid-off ones.
@@ -98,10 +144,7 @@ class LiabilitiesRepository:
             stmt = stmt.where(Liability.is_paid_off == 0)
 
         records = self.db.execute(stmt).scalars().all()
-        if not records:
-            return pd.DataFrame()
-        df = pd.DataFrame([r.__dict__ for r in records])
-        return df.drop(columns=["_sa_instance_state"], errors="ignore")
+        return orm_rows_to_frame(records)
 
     def get_by_id(self, liability_id: int) -> pd.DataFrame:
         """Get a liability by its ID.
@@ -124,13 +167,10 @@ class LiabilitiesRepository:
         stmt = select(Liability).where(Liability.id == liability_id)
         records = self.db.execute(stmt).scalars().all()
         if not records:
-            raise EntityNotFoundException(
-                f"No liability found with ID {liability_id}"
-            )
-        df = pd.DataFrame([r.__dict__ for r in records])
-        return df.drop(columns=["_sa_instance_state"], errors="ignore")
+            raise EntityNotFoundException(f"No liability found with ID {liability_id}")
+        return orm_rows_to_frame(records)
 
-    def update_liability(self, liability_id: int, **fields) -> None:
+    def update_liability(self, liability_id: int, **fields: Any) -> None:
         """Update a liability by ID.
 
         Parameters
@@ -153,9 +193,7 @@ class LiabilitiesRepository:
 
         if result.rowcount == 0:
             self.db.rollback()
-            raise EntityNotFoundException(
-                f"No liability found with ID {liability_id}"
-            )
+            raise EntityNotFoundException(f"No liability found with ID {liability_id}")
 
         self.db.commit()
 
@@ -174,20 +212,7 @@ class LiabilitiesRepository:
         EntityNotFoundException
             If no liability with the given ID exists.
         """
-        stmt = (
-            update(Liability)
-            .where(Liability.id == liability_id)
-            .values(is_paid_off=1, paid_off_date=paid_off_date)
-        )
-        result = self.db.execute(stmt)
-
-        if result.rowcount == 0:
-            self.db.rollback()
-            raise EntityNotFoundException(
-                f"No liability found with ID {liability_id}"
-            )
-
-        self.db.commit()
+        self.update_liability(liability_id, is_paid_off=1, paid_off_date=paid_off_date)
 
     def reopen(self, liability_id: int) -> None:
         """Reopen a paid-off liability.
@@ -202,23 +227,12 @@ class LiabilitiesRepository:
         EntityNotFoundException
             If no liability with the given ID exists.
         """
-        stmt = (
-            update(Liability)
-            .where(Liability.id == liability_id)
-            .values(is_paid_off=0, paid_off_date=None)
-        )
-        result = self.db.execute(stmt)
+        self.update_liability(liability_id, is_paid_off=0, paid_off_date=None)
 
-        if result.rowcount == 0:
-            self.db.rollback()
-            raise EntityNotFoundException(
-                f"No liability found with ID {liability_id}"
-            )
-
-        self.db.commit()
-
-    def get_liability_transactions(self, liability_id: int) -> list[LiabilityTransaction]:
-        """Get all auto-generated transactions for a liability.
+    def get_liability_transactions(
+        self, liability_id: int
+    ) -> list[LiabilityTransaction]:
+        """Get the payments the user recorded on a liability.
 
         Parameters
         ----------
@@ -228,17 +242,19 @@ class LiabilitiesRepository:
         Returns
         -------
         list[LiabilityTransaction]
-            All generated transactions for this liability, ordered by date.
+            The recorded payments of this liability, ordered by date.
         """
         stmt = (
             select(LiabilityTransaction)
             .where(LiabilityTransaction.liability_id == liability_id)
-            .order_by(LiabilityTransaction.date)
+            .order_by(LiabilityTransaction.date, LiabilityTransaction.id)
         )
         return list(self.db.execute(stmt).scalars().all())
 
-    def add_liability_transaction(self, **fields) -> None:
-        """Create an auto-generated liability transaction.
+    def add_liability_transaction(self, **fields: Any) -> None:
+        """Stage a recorded payment without committing.
+
+        Callers add every payment and then call :meth:`commit` once.
 
         Parameters
         ----------
@@ -246,6 +262,81 @@ class LiabilitiesRepository:
             Fields for the LiabilityTransaction model.
         """
         self.db.add(LiabilityTransaction(**fields))
+
+    def get_liability_transaction(
+        self, liability_id: int, payment_id: int
+    ) -> LiabilityTransaction:
+        """Return one payment recorded on a liability.
+
+        Parameters
+        ----------
+        liability_id : int
+            FK of the owning liability.
+        payment_id : int
+            Primary key of the payment.
+
+        Returns
+        -------
+        LiabilityTransaction
+            The recorded payment.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the liability has no such payment.
+        """
+        stmt = select(LiabilityTransaction).where(
+            LiabilityTransaction.id == payment_id,
+            LiabilityTransaction.liability_id == liability_id,
+        )
+        payment = self.db.execute(stmt).scalars().first()
+        if payment is None:
+            raise EntityNotFoundException(
+                f"Liability {liability_id} has no recorded payment {payment_id}"
+            )
+        return payment
+
+    def update_liability_transaction(
+        self, liability_id: int, payment_id: int, **fields: Any
+    ) -> None:
+        """Change a payment recorded on a liability.
+
+        Parameters
+        ----------
+        liability_id : int
+            FK of the owning liability.
+        payment_id : int
+            Primary key of the payment.
+        **fields
+            New column values.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the liability has no such payment.
+        """
+        payment = self.get_liability_transaction(liability_id, payment_id)
+        for name, value in fields.items():
+            setattr(payment, name, value)
+        self.db.commit()
+
+    def delete_liability_transaction(self, liability_id: int, payment_id: int) -> None:
+        """Remove a payment recorded on a liability.
+
+        Parameters
+        ----------
+        liability_id : int
+            FK of the owning liability.
+        payment_id : int
+            Primary key of the payment.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the liability has no such payment.
+        """
+        self.db.delete(self.get_liability_transaction(liability_id, payment_id))
+        self.db.commit()
 
     def commit(self) -> None:
         """Commit the current transaction."""
@@ -275,8 +366,6 @@ class LiabilitiesRepository:
 
         if result.rowcount == 0:
             self.db.rollback()
-            raise EntityNotFoundException(
-                f"No liability found with ID {liability_id}"
-            )
+            raise EntityNotFoundException(f"No liability found with ID {liability_id}")
 
         self.db.commit()

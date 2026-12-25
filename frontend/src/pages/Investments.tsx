@@ -1,374 +1,256 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useScrollLock } from "../hooks/useScrollLock";
-import {
-  Plus,
-  Trash2,
-  Power,
-  PowerOff,
-  TrendingUp,
-  BarChart2,
-  DollarSign,
-  Pencil,
-  Settings,
-} from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import { investmentsApi } from "../services/api";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Plus, TrendingUp } from "lucide-react";
+import { useNavigate } from "react-router";
+import { investmentsApi, ratesApi, type Investment } from "../services/api";
+import { Modal } from "../components/common/Modal";
 import { SelectDropdown } from "../components/common/SelectDropdown";
+import { LoadError } from "../components/common/LoadError";
 import { Skeleton } from "../components/common/Skeleton";
-import { Sparkline } from "../components/common/Sparkline";
-import { InfoTooltip } from "../components/common/InfoTooltip";
 import { EmptyState } from "../components/common/EmptyState";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 import { PortfolioOverview } from "../components/investments/PortfolioOverview";
 import { InvestmentAnalysisModal } from "../components/investments/InvestmentAnalysisModal";
+import { InvestmentCard, type AllocationItem } from "../components/investments/InvestmentCard";
 import { useCategories } from "../hooks/useCategories";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
-import { useConfirm } from "../context/DialogContext";
-import { formatCurrency, formatChange, formatPercentChange } from "../utils/numberFormatting";
+import { todayISO } from "../utils/dateFormatting";
+import { serverMessage } from "../utils/serverMessage";
+import { useQueryKeys } from "../hooks/useQueryKeys";
+import { investmentPlan, PAGE_FIRST } from "../components/investments/investmentPlans";
+import {
+  INVESTMENT_TYPES,
+  RATE_TYPES,
+  withInvestmentType,
+} from "../components/investments/investmentTypes";
+import { PendingButton } from "../components/common/PendingButton";
+import { NumberInput } from "../components/common/NumberInput";
 
-interface Investment {
-  id: number;
+const KH_TYPES = new Set(["hishtalmut"]);
+
+export type InvestmentFormState = {
   name: string;
   category: string;
   tag: string;
   type: string;
-  is_closed: boolean;
-  closed_date?: string;
-  interest_rate?: number;
-  interest_rate_type?: string;
-  notes?: string;
-  latest_snapshot_date?: string;
-  latest_snapshot_balance?: number;
-  current_balance?: number;
-  sparkline?: number[];
-  first_transaction_date?: string;
-  created_date?: string;
-}
-
-interface AllocationItem {
-  id: number;
-  name: string;
-  balance: number;
-  percentage: number;
-  profit_loss?: number;
-  roi?: number;
-  history?: number[];
-  total_deposits?: number;
-  total_withdrawals?: number;
-  cagr?: number;
-}
-
-
-const RATE_TYPES = new Set(["bonds", "pension", "p2p_lending"]);
-
-const TYPE_KEY_MAP: Record<string, string> = {
-  stocks: "stocks",
-  crypto: "crypto",
-  bonds: "bonds",
-  real_estate: "realEstate",
-  pension: "pension",
-  brokerage_account: "brokerageAccount",
-  p2p_lending: "p2pLending",
-  other: "other",
+  interest_rate: number;
+  interest_rate_type: string;
+  rate_spread: number;
+  notes: string;
+  liquidity_date: string;
+  commission_deposit: string;
+  commission_management: string;
 };
 
-function InvestmentCard({
-  inv,
-  onViewAnalysis,
-  onClose,
-  onReopen,
-  onDelete,
-  onUpdateBalance,
-  onEditCloseDate,
-  onEdit,
-  analysisData,
-}: {
-  inv: Investment;
-  onViewAnalysis: (id: number) => void;
-  onClose: (id: number) => void;
-  onReopen: (id: number) => void;
-  onDelete: (id: number) => void;
-  onUpdateBalance: (id: number) => void;
-  onEditCloseDate: (id: number, closedDate?: string) => void;
-  onEdit: (inv: Investment) => void;
-  analysisData?: AllocationItem;
-}) {
-  const { t } = useTranslation();
-  const confirm = useConfirm();
-  const snapshotAgeDays = inv.latest_snapshot_date
-    ? Math.floor(
-        (new Date().getTime() - new Date(inv.latest_snapshot_date).getTime()) /
-          (1000 * 60 * 60 * 24)
-      )
-    : 0;
+/**
+ * Shape the Keren Hishtalmut-only fields (liquidity date, commission
+ * fields) for a request body. Empty for non-KH types. `liquidity_date`
+ * omits on empty string (the backend validates it as an ISO date and
+ * rejects `""` with a 422). `commission_deposit`/`commission_management`
+ * are empty-by-default strings, not numbers, so a genuine 0% fee — a
+ * non-empty `"0"` — is distinguishable from a field the user never
+ * touched: an emptiness check (not truthiness) decides omission, and a
+ * non-empty value is sent as a number.
+ *
+ * With `clearEmpty` an empty field is sent as `null`, which the update
+ * endpoint reads as "remove the stored value"; omitting it would keep it.
+ */
+function khFields(
+  type: string,
+  liquidity_date: string,
+  commission_deposit: string,
+  commission_management: string,
+  clearEmpty = false,
+): Record<string, unknown> {
+  if (!KH_TYPES.has(type)) return {};
+  const fields = {
+    liquidity_date: liquidity_date || null,
+    commission_deposit: commission_deposit !== "" ? Number(commission_deposit) : null,
+    commission_management: commission_management !== "" ? Number(commission_management) : null,
+  };
+  if (clearEmpty) return fields;
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
+}
 
-  return (
-    <div
-      className={`group bg-[var(--surface)] rounded-2xl border ${inv.is_closed ? "border-red-500/10" : "border-[var(--surface-light)]"} p-4 md:p-6 shadow-sm hover:shadow-xl transition-all flex flex-col`}
-    >
-      <div className="flex items-start justify-between mb-3 md:mb-4">
-        <div className="flex items-center gap-2 md:gap-4">
-          <div
-            className={`p-3 rounded-xl ${inv.is_closed ? "bg-red-500/10 text-red-400" : "bg-emerald-500/10 text-emerald-400"}`}
-          >
-            <TrendingUp size={24} />
-          </div>
-          <div>
-            <h3 className="font-bold text-lg text-white">{inv.name}</h3>
-            <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
-                {t(`investments.types.${TYPE_KEY_MAP[inv.type] || "other"}`)}
-              </span>
-              <span className="text-[var(--text-muted)]">•</span>
-              <span className="text-xs text-[var(--text-muted)] font-medium">
-                {inv.tag}
-              </span>
-            </div>
-          </div>
-        </div>
-        {!!inv.is_closed && (
-          <div className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-tighter bg-red-500/20 text-red-400">
-            {t("investments.closed")}
-          </div>
-        )}
-      </div>
+/**
+ * Build the create request body from the create form's state.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function buildInvestmentPayload(
+  form: InvestmentFormState,
+): Record<string, unknown> {
+  const { liquidity_date, commission_deposit, commission_management, ...rest } = form;
+  return { ...rest, ...khFields(form.type, liquidity_date, commission_deposit, commission_management) };
+}
 
-      {/* Balance + Sparkline */}
-      <div className="flex items-center justify-between mb-3 md:mb-4 p-3 md:p-4 rounded-xl bg-[var(--surface-base)] border border-[var(--surface-light)]">
-        <div>
-          {analysisData ? (
-            inv.is_closed ? (
-              <>
-                <p
-                  className={`text-2xl font-black ${(analysisData.profit_loss ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}
-                  dir="ltr"
-                >
-                  {formatChange(analysisData.profit_loss ?? 0, { compact: false })}
-                </p>
-                <p className="text-sm font-semibold mt-1 text-[var(--text-muted)]" dir="ltr">
-                  {analysisData.roi != null &&
-                    `ROI: ${formatPercentChange(analysisData.roi)}`}
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="text-2xl font-black text-white" dir="ltr">
-                  {formatCurrency(analysisData.balance)}
-                </p>
-                <p
-                  className={`text-sm font-semibold mt-1 ${(analysisData.profit_loss ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}
-                  dir="ltr"
-                >
-                  {formatChange(analysisData.profit_loss ?? 0, { compact: false })}
-                  {analysisData.roi != null &&
-                    ` (${formatPercentChange(analysisData.roi)})`}
-                </p>
-              </>
-            )
-          ) : (
-            <div className="space-y-2">
-              <Skeleton variant="card" className="h-7 w-28" />
-              <Skeleton variant="card" className="h-4 w-20" />
-            </div>
-          )}
-        </div>
-        <div className="flex-shrink-0 ms-4">
-          {(analysisData?.history?.length ?? 0) >= 2 ? (
-            <Sparkline
-              data={analysisData!.history!}
-              width={100}
-              height={40}
-              color={(analysisData!.profit_loss ?? 0) >= 0 ? "#10b981" : "#f43f5e"}
-            />
-          ) : !analysisData ? (
-            <Skeleton variant="card" className="w-[100px] h-[40px]" />
-          ) : null}
-        </div>
-      </div>
+export type InvestmentEditFormState = {
+  name: string;
+  type: string;
+  interest_rate: number;
+  interest_rate_type: string;
+  rate_spread: number;
+  notes: string;
+  insurancePolicyId: string | null;
+  liquidity_date: string;
+  commission_deposit: string;
+  commission_management: string;
+};
 
-      {/* Metrics Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 md:gap-3 mb-3 md:mb-4">
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.deposits")}</p>
-          <p className="text-sm font-bold text-white mt-0.5">
-            {analysisData ? formatCurrency(analysisData.total_deposits ?? 0) : "—"}
-          </p>
-        </div>
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.withdrawals")}</p>
-          <p className="text-sm font-bold text-white mt-0.5">
-            {analysisData ? formatCurrency(analysisData.total_withdrawals ?? 0) : "—"}
-          </p>
-        </div>
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.cagr")}</p>
-          <p className="text-sm font-bold text-white mt-0.5" dir="ltr">
-            {analysisData?.cagr != null ? formatPercentChange(analysisData.cagr) : "—"}
-          </p>
-        </div>
-      </div>
+/**
+ * Build the update request body from the edit form's state.
+ *
+ * `type` is omitted entirely when the investment is owned by the scraped
+ * insurance pipeline (`insurancePolicyId != null`) — the backend rejects a
+ * `type` change on those records with a 400, and this keeps an unrelated
+ * rename from tripping that guard. An emptied KH-only field is sent as `null`
+ * so the stored value goes (see `khFields`); on a scraped policy those fields
+ * are locked, and an empty one is omitted.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function buildInvestmentUpdatePayload(
+  form: InvestmentEditFormState,
+): Record<string, unknown> {
+  return {
+    name: form.name,
+    interest_rate: form.interest_rate,
+    interest_rate_type: form.interest_rate_type,
+    rate_spread: form.rate_spread,
+    notes: form.notes,
+    ...(form.insurancePolicyId == null ? { type: form.type } : {}),
+    ...khFields(
+      form.type,
+      form.liquidity_date,
+      form.commission_deposit,
+      form.commission_management,
+      form.insurancePolicyId == null,
+    ),
+  };
+}
 
-      {/* Metadata */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--text-muted)] font-medium mb-4 px-1">
-        <span>{t("investments.opened")} {inv.first_transaction_date || inv.created_date}</span>
-        {inv.latest_snapshot_date && (
-          <>
-            <span>·</span>
-            <span className={snapshotAgeDays > 30 ? "text-amber-400" : ""}>
-              {t("investments.updated")} {inv.latest_snapshot_date}
-              {snapshotAgeDays > 30 ? ` (${t("investments.daysAgo", { count: snapshotAgeDays })})` : ""}
-            </span>
-          </>
-        )}
-        {!!inv.is_closed && inv.closed_date && (
-          <>
-            <span>·</span>
-            <span className="text-red-400 inline-flex items-center gap-1">
-              {t("investments.closed")} {inv.closed_date}
-              <button
-                onClick={() => onEditCloseDate(inv.id, inv.closed_date)}
-                className="hover:text-white transition-all"
-                title={t("tooltips.editCloseDate")}
-              >
-                <Pencil size={10} />
-              </button>
-            </span>
-          </>
-        )}
-      </div>
+const EMPTY_INVESTMENT: InvestmentFormState = {
+  name: "",
+  category: "",
+  tag: "",
+  type: "stocks",
+  interest_rate: 0,
+  interest_rate_type: "fixed",
+  rate_spread: 0,
+  notes: "",
+  liquidity_date: "",
+  commission_deposit: "",
+  commission_management: "",
+};
 
-      <div className="mt-auto flex items-center justify-between pt-4 border-t border-[var(--surface-light)]">
-        <div className="flex gap-2">
-          {!inv.is_closed ? (
-            <button
-              onClick={() => onClose(inv.id)}
-              className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-all"
-              title={t("common.close")}
-            >
-              <PowerOff size={16} />
-            </button>
-          ) : (
-            <button
-              onClick={() => onReopen(inv.id)}
-              className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-all"
-              title={t("investments.reopen")}
-            >
-              <Power size={16} />
-            </button>
-          )}
-          <button
-            onClick={async () => {
-              const ok = await confirm({
-                title: t("common.deleteTitle"),
-                message: t("investments.confirmDelete"),
-                confirmLabel: t("common.delete"),
-                isDestructive: true,
-              });
-              if (ok) onDelete(inv.id);
-            }}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-red-400 transition-all"
-            title={t("common.delete")}
-          >
-            <Trash2 size={16} />
-          </button>
-          {inv.notes && (
-            <div className="p-2 rounded-lg bg-[var(--surface-light)] flex items-center">
-              <InfoTooltip text={inv.notes} iconSize={16} width={192} />
-            </div>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => onEdit(inv)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("common.edit")}
-          >
-            <Settings size={16} />
-          </button>
-          {!inv.is_closed && (
-            <button
-              onClick={() => onUpdateBalance(inv.id)}
-              className="p-2 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 transition-all"
-              title={t("investments.updateBalance")}
-            >
-              <DollarSign size={16} />
-            </button>
-          )}
-          <button
-            onClick={() => onViewAnalysis(inv.id)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("investments.viewAnalysis")}
-          >
-            <BarChart2 size={16} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+const EDIT_FORM_RESET: InvestmentEditFormState & { investmentId: number | null } = {
+  investmentId: null,
+  name: "",
+  type: "",
+  interest_rate: 0,
+  interest_rate_type: "variable",
+  rate_spread: 0,
+  notes: "",
+  insurancePolicyId: null,
+  liquidity_date: "",
+  commission_deposit: "",
+  commission_management: "",
+};
+
+/**
+ * Seed the edit form from an investment when the edit modal is opened.
+ *
+ * `commission_deposit`/`commission_management` use an emptiness check
+ * (`!= null`), not truthiness, so a stored genuine `0` seeds as the string
+ * `"0"` rather than `""` — mirroring `khFields`' distinction between "the
+ * user set this to 0%" and "this was never set". A truthiness-based seed
+ * (`inv.commission_deposit || ""`) would silently turn a stored `0` back
+ * into `""`, and the next save would clear the fee.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function seedEditForm(
+  inv: Investment,
+): InvestmentEditFormState & { investmentId: number } {
+  return {
+    investmentId: inv.id,
+    name: inv.name,
+    type: inv.type || "",
+    interest_rate: inv.interest_rate || 0,
+    interest_rate_type: inv.interest_rate_type || "variable",
+    rate_spread: inv.rate_spread ?? 0,
+    notes: inv.notes || "",
+    insurancePolicyId: inv.insurance_policy_id ?? null,
+    liquidity_date: inv.liquidity_date ?? "",
+    commission_deposit: inv.commission_deposit != null ? String(inv.commission_deposit) : "",
+    commission_management:
+      inv.commission_management != null ? String(inv.commission_management) : "",
+  };
 }
 
 export function Investments() {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
+  const fieldId = useId();
+  const qk = useQueryKeys();
   const navigate = useNavigate();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<number | null>(
     null,
   );
 
   // Form state
-  const [newInvestment, setNewInvestment] = useState({
-    name: "",
-    category: "",
-    tag: "",
-    type: "stocks",
-    interest_rate: 0,
-    notes: "",
-  });
+  const [newInvestment, setNewInvestment] = useState(EMPTY_INVESTMENT);
 
-  const [editForm, setEditForm] = useState<{
-    investmentId: number | null;
-    name: string;
-    type: string;
-    interest_rate: number;
-    interest_rate_type: string;
-    notes: string;
-  }>({ investmentId: null, name: "", type: "", interest_rate: 0, interest_rate_type: "variable", notes: "" });
+  const [editForm, setEditForm] = useState<
+    InvestmentEditFormState & { investmentId: number | null }
+  >(EDIT_FORM_RESET);
 
   const [balanceForm, setBalanceForm] = useState<{
     investmentId: number | null;
     date: string;
     balance: string;
-  }>({ investmentId: null, date: new Date().toISOString().split("T")[0], balance: "" });
+  }>({ investmentId: null, date: todayISO(), balance: "" });
 
   const [closeForm, setCloseForm] = useState<{
     investmentId: number | null;
     date: string;
     mode: "close" | "edit";
-  }>({ investmentId: null, date: new Date().toISOString().split("T")[0], mode: "close" });
+  }>({ investmentId: null, date: todayISO(), mode: "close" });
 
-  useScrollLock(isAddOpen || !!selectedAnalysisId || !!editForm.investmentId || !!balanceForm.investmentId || !!closeForm.investmentId);
+  const dismissBalanceForm = () =>
+    setBalanceForm({ investmentId: null, date: todayISO(), balance: "" });
+  const dismissCloseForm = () =>
+    setCloseForm({ investmentId: null, date: todayISO(), mode: "close" });
 
   // Queries
   const {
     data: investments,
     isLoading,
+    isLoadingError: listFailed,
     error,
+    refetch: refetchInvestments,
   } = useQuery({
-    queryKey: ["investments"],
+    queryKey: qk.investments.list(true),
     queryFn: () => investmentsApi.getAll(true).then((res) => res.data),
   });
 
-  const { data: categories } = useCategories();
+  const { data: categories, isPending: isCategoriesLoading } = useCategories();
   const { createTag } = useCategoryTagCreate();
 
+  const { data: currentRates } = useQuery({
+    queryKey: qk.rates.current(),
+    queryFn: () => ratesApi.getCurrent().then((res) => res.data),
+    enabled: isAddOpen || editForm.investmentId != null,
+  });
+
   const { data: portfolioAnalysis } = useQuery({
-    queryKey: ["portfolio-analysis"],
+    queryKey: qk.investments.portfolio(),
     queryFn: () =>
       investmentsApi.getPortfolioAnalysis().then((res) => res.data),
+  });
+
+  // The balance chart's default series, started beside the portfolio rather
+  // than once PortfolioOverview mounts — which waits for the portfolio.
+  useQuery({
+    queryKey: qk.investments.balanceHistory(true),
+    queryFn: () => investmentsApi.getPortfolioBalanceHistory(true).then((res) => res.data),
   });
 
 
@@ -376,70 +258,58 @@ export function Investments() {
   const editMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: object }) =>
       investmentsApi.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["investments"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
-      queryClient.invalidateQueries({ queryKey: ["investment-analysis"] });
-      queryClient.invalidateQueries({ queryKey: ["insurance-accounts"] });
-      setEditForm({ investmentId: null, name: "", type: "", interest_rate: 0, interest_rate_type: "variable", notes: "" });
-    },
+    // An edit can rename a synced fund, so the insurance accounts refresh too.
+    onMutate: () => investmentPlan(PAGE_FIRST, { insurance: true }),
+    onSuccess: () => setEditForm(EDIT_FORM_RESET),
   });
 
   const createMutation = useMutation({
+    meta: { reportsOwnError: true },
     mutationFn: (data: Record<string, unknown>) => investmentsApi.create(data),
+    onMutate: () => investmentPlan(PAGE_FIRST, { onboarding: true }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["investments"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
       setIsAddOpen(false);
-      setNewInvestment({
-        name: "",
-        category: "",
-        tag: "",
-        type: "stocks",
-        interest_rate: 0,
-        notes: "",
-      });
+      setNewInvestment(EMPTY_INVESTMENT);
     },
   });
+
+  const closeAdd = () => {
+    setIsAddOpen(false);
+    // A refusal is about the attempt it answered, not the next one.
+    if (createMutation.isError) createMutation.reset();
+  };
 
   const closeMutation = useMutation({
     mutationFn: ({ id, closedDate }: { id: number; closedDate: string }) =>
       investmentsApi.close(id, closedDate),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["investments"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
-      queryClient.invalidateQueries({ queryKey: ["investment-analysis"] });
-      queryClient.invalidateQueries({ queryKey: ["investment-snapshots"] });
-      setCloseForm({ investmentId: null, date: new Date().toISOString().split("T")[0], mode: "close" });
-    },
+    onMutate: () => investmentPlan(PAGE_FIRST),
+    onSuccess: dismissCloseForm,
   });
 
   const updateCloseDateMutation = useMutation({
     mutationFn: ({ id, closedDate }: { id: number; closedDate: string }) =>
       investmentsApi.update(id, { closed_date: closedDate }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["investments"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
-      queryClient.invalidateQueries({ queryKey: ["investment-analysis"] });
-      setCloseForm({ investmentId: null, date: new Date().toISOString().split("T")[0], mode: "close" });
-    },
+    onMutate: () => investmentPlan(PAGE_FIRST, { insurance: true }),
+    onSuccess: dismissCloseForm,
   });
 
   const reopenMutation = useMutation({
     mutationFn: (id: number) => investmentsApi.reopen(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["investments"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
-    },
+    onMutate: () => investmentPlan(PAGE_FIRST),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => investmentsApi.delete(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["investments"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
-    },
+    onMutate: () => investmentPlan(PAGE_FIRST, { onboarding: true }),
   });
+
+  /** The card write waiting on the server for one investment, if any. */
+  const cardWrite = (id: number) =>
+    reopenMutation.isPending && reopenMutation.variables === id
+      ? "reopen"
+      : deleteMutation.isPending && deleteMutation.variables === id
+        ? "delete"
+        : null;
 
   const balanceSnapshotMutation = useMutation({
     mutationFn: (data: { investmentId: number; date: string; balance: number }) =>
@@ -447,13 +317,9 @@ export function Investments() {
         date: data.date,
         balance: data.balance,
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["investments"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
-      queryClient.invalidateQueries({ queryKey: ["investment-analysis"] });
-      queryClient.invalidateQueries({ queryKey: ["investment-snapshots"] });
-      setBalanceForm({ investmentId: null, date: new Date().toISOString().split("T")[0], balance: "" });
-    },
+    onMutate: ({ investmentId }) =>
+      investmentPlan([...PAGE_FIRST, ["investments", "snapshots", investmentId]]),
+    onSuccess: dismissBalanceForm,
   });
 
 
@@ -466,12 +332,10 @@ export function Investments() {
     ? Object.keys(categories)
         .filter((cat) => ["Investments"].includes(cat))
         .reduce((obj, key) => {
-          const availableTags = categories[key].filter(
+          // Kept even with every tag taken: the form can create a new one.
+          obj[key] = categories[key].filter(
             (tag: string) => !usedTagsSet.has(`${key}:${tag}`),
           );
-          if (availableTags.length > 0) {
-            obj[key] = availableTags;
-          }
           return obj;
         }, {} as Record<string, string[]>)
     : {};
@@ -489,44 +353,47 @@ export function Investments() {
     return map;
   }, [portfolioAnalysis]);
 
-  const getAllocationData = (invId: number) => allocationById.get(invId);
+  const renderCard = (inv: Investment) => (
+    <InvestmentCard
+      key={inv.id}
+      inv={inv}
+      onViewAnalysis={setSelectedAnalysisId}
+      onClose={(id) => setCloseForm({ investmentId: id, date: todayISO(), mode: "close" })}
+      onReopen={reopenMutation.mutate}
+      onDelete={deleteMutation.mutate}
+      writing={cardWrite(inv.id)}
+      onUpdateBalance={(id) =>
+        setBalanceForm({ investmentId: id, date: todayISO(), balance: "" })
+      }
+      onEditCloseDate={(id, closedDate) =>
+        setCloseForm({ investmentId: id, date: closedDate || "", mode: "edit" })
+      }
+      onEdit={(edited) => setEditForm(seedEditForm(edited))}
+      analysisData={allocationById.get(inv.id)}
+    />
+  );
 
-  if (isLoading)
+  if (isLoading || isCategoriesLoading)
     return (
-      <div className="space-y-4 md:space-y-8 p-4 md:p-8">
+      <div className="space-y-1.5">
         <Skeleton variant="text" lines={2} className="w-48 md:w-64" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
           <Skeleton variant="card" className="h-24" />
           <Skeleton variant="card" className="h-24" />
           <Skeleton variant="card" className="h-24" />
           <Skeleton variant="card" className="h-24" />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
           <Skeleton variant="card" className="h-40" />
           <Skeleton variant="card" className="h-40" />
         </div>
       </div>
     );
 
-  return (
-    <div className="space-y-4 md:space-y-8 animate-in fade-in duration-500 pb-20">
-      <div className="flex items-center justify-end gap-3">
-        <div className="flex gap-3 md:gap-4">
-          <button
-            onClick={() => setIsAddOpen(true)}
-            disabled={Object.keys(filteredCategories).length === 0}
-            className="flex items-center gap-2 px-4 md:px-6 py-2 bg-[var(--primary)] text-white rounded-xl font-bold hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm md:text-base"
-            title={
-              Object.keys(filteredCategories).length === 0
-                ? t("investments.allTagsInUse")
-                : ""
-            }
-          >
-            <Plus size={18} /> {t("investments.newInvestment")}
-          </button>
-        </div>
-      </div>
+  if (listFailed) return <LoadError onRetry={refetchInvestments} />;
 
+  return (
+    <div className="space-y-1.5 pb-20">
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm font-medium">
           {t("investments.failedToLoad")}
@@ -539,45 +406,31 @@ export function Investments() {
       )}
 
       {/* Active Investments */}
-      <div>
+      <div className="pt-4">
         {activeInvestments.length > 0 ? (
           <>
-            <h2 className="text-lg md:text-xl font-bold mb-4 md:mb-6 flex items-center gap-2">
-              {t("investments.activeInvestments")}
-              <span className="text-[10px] font-black bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
-                {activeInvestments.length}
-              </span>
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6">
-              {activeInvestments.map((inv: Investment) => (
-                <InvestmentCard
-                  key={inv.id}
-                  inv={inv}
-                  onViewAnalysis={setSelectedAnalysisId}
-                  onClose={(id: number) =>
-                    setCloseForm({ investmentId: id, date: new Date().toISOString().split("T")[0], mode: "close" })
-                  }
-                  onReopen={reopenMutation.mutate}
-                  onDelete={deleteMutation.mutate}
-                  onUpdateBalance={(id: number) =>
-                    setBalanceForm({
-                      investmentId: id,
-                      date: new Date().toISOString().split("T")[0],
-                      balance: "",
-                    })
-                  }
-                  onEditCloseDate={() => {}}
-                  onEdit={(inv: Investment) => setEditForm({
-                    investmentId: inv.id,
-                    name: inv.name,
-                    type: inv.type || "",
-                    interest_rate: inv.interest_rate || 0,
-                    interest_rate_type: inv.interest_rate_type || "variable",
-                    notes: inv.notes || "",
-                  })}
-                  analysisData={getAllocationData(inv.id)}
-                />
-              ))}
+            <div className="flex items-center justify-between gap-2 mb-3 md:mb-4">
+              <h2 className="type-section-title flex items-center gap-2">
+                {t("investments.activeInvestments")}
+                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
+                  {activeInvestments.length}
+                </span>
+              </h2>
+              <button
+                onClick={() => setIsAddOpen(true)}
+                disabled={Object.keys(filteredCategories).length === 0}
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 md:gap-2 md:px-6 py-2 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
+                title={
+                  Object.keys(filteredCategories).length === 0
+                    ? t("investments.allTagsInUse")
+                    : ""
+                }
+              >
+                <Plus size={18} /> {t("investments.newInvestment")}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1.5">
+              {activeInvestments.map(renderCard)}
             </div>
           </>
         ) : (
@@ -603,70 +456,28 @@ export function Investments() {
                     onClick: () => setIsAddOpen(true),
                   }
             }
-            secondary={
-              Object.keys(filteredCategories).length > 0
-                ? {
-                    label: t("emptyStates.tryDemoMode"),
-                    onClick: () => setShowDemoConfirm(true),
-                  }
-                : undefined
-            }
-            footer={
-              showDemoConfirm ? (
-                <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-              ) : undefined
-            }
+            demoOffer={Object.keys(filteredCategories).length > 0}
           />
         )}
       </div>
 
       {/* Closed Investments */}
       {closedInvestments.length > 0 && (
-        <div className="pt-8 border-t border-[var(--surface-light)]">
-          <h2 className="text-lg md:text-xl font-bold mb-4 md:mb-6 flex items-center gap-2 text-[var(--text-muted)]">
+        <div className="pt-6">
+          <h2 className="type-section-title mb-3 md:mb-4 flex items-center gap-2 text-[var(--text-muted)]">
             {t("investments.closedInvestments")}
-            <span className="text-[10px] font-black bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
+            <span className="text-2xs font-bold bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
               {closedInvestments.length}
             </span>
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6 opacity-75 grayscale-[0.5]">
-            {closedInvestments.map((inv: Investment) => (
-              <InvestmentCard
-                key={inv.id}
-                inv={inv}
-                onViewAnalysis={setSelectedAnalysisId}
-                onClose={(id: number) =>
-                  setCloseForm({ investmentId: id, date: new Date().toISOString().split("T")[0], mode: "close" })
-                }
-                onReopen={reopenMutation.mutate}
-                onDelete={deleteMutation.mutate}
-                onUpdateBalance={(id: number) =>
-                  setBalanceForm({
-                    investmentId: id,
-                    date: new Date().toISOString().split("T")[0],
-                    balance: "",
-                  })
-                }
-                onEditCloseDate={(id: number, closedDate?: string) =>
-                  setCloseForm({ investmentId: id, date: closedDate || "", mode: "edit" })
-                }
-                onEdit={(inv: Investment) => setEditForm({
-                  investmentId: inv.id,
-                  name: inv.name,
-                  type: inv.type || "",
-                  interest_rate: inv.interest_rate || 0,
-                  interest_rate_type: inv.interest_rate_type || "variable",
-                  notes: inv.notes || "",
-                })}
-                analysisData={getAllocationData(inv.id)}
-              />
-            ))}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1.5 opacity-75 grayscale-[0.5]">
+            {closedInvestments.map(renderCard)}
           </div>
         </div>
       )}
 
       {/* Analysis Modal */}
-      {selectedAnalysisId && (
+      {selectedAnalysisId != null && (
         <InvestmentAnalysisModal
           investmentId={selectedAnalysisId}
           investment={investments?.find((i: Investment) => i.id === selectedAnalysisId)}
@@ -675,16 +486,20 @@ export function Investments() {
       )}
 
       {/* Update Balance Modal */}
-      {balanceForm.investmentId && (
-        <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-6 shadow-2xl w-full max-w-sm animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold mb-4">{t("investments.updateBalance")}</h3>
+      <Modal
+        isOpen={balanceForm.investmentId != null}
+        onClose={dismissBalanceForm}
+        title={t("investments.updateBalance")}
+        maxWidth="sm"
+      >
+        <div className="p-4 md:p-6 overflow-y-auto">
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-date`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.date")}
                 </label>
                 <input
+                  id={`${fieldId}-date`}
                   type="date"
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                   value={balanceForm.date}
@@ -694,10 +509,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-current-market-value`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.currentMarketValue")}
                 </label>
                 <input
+                  id={`${fieldId}-current-market-value`}
                   type="number"
                   step="0.01"
                   placeholder={t("investments.currentMarketValuePlaceholder")}
@@ -711,19 +527,14 @@ export function Investments() {
             </div>
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() =>
-                  setBalanceForm({
-                    investmentId: null,
-                    date: new Date().toISOString().split("T")[0],
-                    balance: "",
-                  })
-                }
+                onClick={dismissBalanceForm}
                 className="flex-1 py-3 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
               >
                 {t("common.cancel")}
               </button>
-              <button
-                disabled={!balanceForm.balance || balanceSnapshotMutation.isPending}
+              <PendingButton
+                pending={balanceSnapshotMutation.isPending}
+                disabled={!balanceForm.balance}
                 onClick={() =>
                   balanceSnapshotMutation.mutate({
                     investmentId: balanceForm.investmentId!,
@@ -734,24 +545,29 @@ export function Investments() {
                 className="flex-[2] py-3 bg-blue-500 rounded-xl text-white font-bold hover:bg-blue-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {balanceSnapshotMutation.isPending ? t("investments.saving") : t("common.save")}
-              </button>
+              </PendingButton>
             </div>
-          </div>
         </div>
-      )}
+      </Modal>
 
       {/* Close / Edit Close Date Modal */}
-      {closeForm.investmentId && (
-        <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-6 shadow-2xl w-full max-w-sm animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold mb-4">
-              {closeForm.mode === "close" ? t("investments.closeInvestment") : t("investments.editCloseDate")}
-            </h3>
+      <Modal
+        isOpen={closeForm.investmentId != null}
+        onClose={dismissCloseForm}
+        title={
+          closeForm.mode === "close"
+            ? t("investments.closeInvestment")
+            : t("investments.editCloseDate")
+        }
+        maxWidth="sm"
+      >
+        <div className="p-4 md:p-6 overflow-y-auto">
             <div>
-              <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+              <label htmlFor={`${fieldId}-close-date`} className="type-label block text-[var(--text-muted)] mb-2">
                 {t("investments.closeDate")}
               </label>
               <input
+                id={`${fieldId}-close-date`}
                 type="date"
                 className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                 value={closeForm.date}
@@ -762,15 +578,14 @@ export function Investments() {
             </div>
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() =>
-                  setCloseForm({ investmentId: null, date: new Date().toISOString().split("T")[0], mode: "close" })
-                }
+                onClick={dismissCloseForm}
                 className="flex-1 py-3 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
               >
                 {t("common.cancel")}
               </button>
-              <button
-                disabled={!closeForm.date || closeMutation.isPending || updateCloseDateMutation.isPending}
+              <PendingButton
+                pending={closeMutation.isPending || updateCloseDateMutation.isPending}
+                disabled={!closeForm.date}
                 onClick={() => {
                   if (closeForm.mode === "close") {
                     closeMutation.mutate({ id: closeForm.investmentId!, closedDate: closeForm.date });
@@ -778,70 +593,180 @@ export function Investments() {
                     updateCloseDateMutation.mutate({ id: closeForm.investmentId!, closedDate: closeForm.date });
                   }
                 }}
-                className="flex-[2] py-3 bg-red-500 rounded-xl text-white font-bold hover:bg-red-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-3 bg-red-600 rounded-xl text-white font-bold hover:bg-red-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {closeMutation.isPending || updateCloseDateMutation.isPending
                   ? t("investments.saving")
                   : closeForm.mode === "close"
                     ? t("investments.closeInvestment")
                     : t("investments.updateDate")}
-              </button>
+              </PendingButton>
             </div>
-          </div>
         </div>
-      )}
+      </Modal>
 
       {/* Edit Investment Modal */}
-      {editForm.investmentId && (
-        <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-6 shadow-2xl w-full max-w-sm animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold mb-4">{t("investments.editInvestment")}</h3>
+      <Modal
+        isOpen={editForm.investmentId != null}
+        onClose={() => setEditForm(EDIT_FORM_RESET)}
+        title={t("investments.editInvestment")}
+        maxWidth="sm"
+      >
+        <div className="p-4 md:p-6 overflow-y-auto">
             <div className="space-y-4">
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-name`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.name")}
                 </label>
                 <input
+                  id={`${fieldId}-name`}
                   type="text"
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                   value={editForm.name}
                   onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
                 />
               </div>
-              {RATE_TYPES.has(editForm.type) && (
-                <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label id={`${fieldId}-type-label`} htmlFor={`${fieldId}-type`} className="type-label block text-[var(--text-muted)] mb-2">
+                  {t("investments.type")}
+                </label>
+                <SelectDropdown
+                  id={`${fieldId}-type`}
+                  options={INVESTMENT_TYPES.map(([value, key]) => ({
+                    label: t(`investments.types.${key}`),
+                    value,
+                  }))}
+                  value={editForm.type}
+                  onChange={(val) => setEditForm(withInvestmentType(editForm, val))}
+                  placeholder={t("investments.selectType")}
+                  disabled={editForm.insurancePolicyId != null}
+                />
+              </div>
+              {KH_TYPES.has(editForm.type) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
-                      {t("investments.interestRatePct")}
+                    <label htmlFor={`${fieldId}-liquidity-date`} className="type-label block text-[var(--text-muted)] mb-2">
+                      {t("investments.liquidityDate")}
                     </label>
                     <input
-                      type="number"
-                      step="0.01"
-                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-                      value={editForm.interest_rate}
-                      onChange={(e) => setEditForm({ ...editForm, interest_rate: parseFloat(e.target.value) || 0 })}
+                      id={`${fieldId}-liquidity-date`}
+                      type="date"
+                      disabled={editForm.insurancePolicyId != null}
+                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium disabled:opacity-60 disabled:cursor-not-allowed"
+                      value={editForm.liquidity_date}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, liquidity_date: e.target.value })
+                      }
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
-                      {t("investments.rateType")}
+                    <label htmlFor={`${fieldId}-deposit-fee`} className="type-label block text-[var(--text-muted)] mb-2">
+                      {t("investments.depositFee")}
                     </label>
-                    <select
-                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-                      value={editForm.interest_rate_type}
-                      onChange={(e) => setEditForm({ ...editForm, interest_rate_type: e.target.value })}
-                    >
-                      <option value="variable">{t("investments.variableRate")}</option>
-                      <option value="fixed">{t("investments.fixedRate")}</option>
-                    </select>
+                    <input
+                      id={`${fieldId}-deposit-fee`}
+                      type="number"
+                      step="0.01"
+                      dir="ltr"
+                      disabled={editForm.insurancePolicyId != null}
+                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium disabled:opacity-60 disabled:cursor-not-allowed"
+                      value={editForm.commission_deposit}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          commission_deposit: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${fieldId}-management-fee`} className="type-label block text-[var(--text-muted)] mb-2">
+                      {t("investments.managementFee")}
+                    </label>
+                    <input
+                      id={`${fieldId}-management-fee`}
+                      type="number"
+                      step="0.01"
+                      dir="ltr"
+                      disabled={editForm.insurancePolicyId != null}
+                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium disabled:opacity-60 disabled:cursor-not-allowed"
+                      value={editForm.commission_management}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          commission_management: e.target.value,
+                        })
+                      }
+                    />
                   </div>
                 </div>
               )}
+              {editForm.insurancePolicyId != null && (
+                <p className="text-2xs text-[var(--text-muted)] font-medium">
+                  {t("investments.typeLockedByPolicy")}
+                </p>
+              )}
+              {RATE_TYPES.has(editForm.type) && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    {editForm.interest_rate_type === "prime_linked" ? (
+                      <div>
+                        <label htmlFor={`${fieldId}-spread-vs-prime`} className="type-label block text-[var(--text-muted)] mb-2">
+                          {t("investments.spreadVsPrime")}
+                        </label>
+                        <NumberInput
+                          id={`${fieldId}-spread-vs-prime`}
+                          step="0.01"
+                          placeholder={t("investments.spreadPlaceholder")}
+                          dir={editForm.rate_spread ? "ltr" : undefined}
+                          className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium rtl:text-right"
+                          value={editForm.rate_spread}
+                          onValueChange={(rate_spread) => setEditForm({ ...editForm, rate_spread })}
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label htmlFor={`${fieldId}-interest-rate-pct`} className="type-label block text-[var(--text-muted)] mb-2">
+                          {t("investments.interestRatePct")}
+                        </label>
+                        <NumberInput
+                          id={`${fieldId}-interest-rate-pct`}
+                          step="0.01"
+                          className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
+                          value={editForm.interest_rate}
+                          onValueChange={(interest_rate) => setEditForm({ ...editForm, interest_rate })}
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label htmlFor={`${fieldId}-rate-type`} className="type-label block text-[var(--text-muted)] mb-2">
+                        {t("investments.rateType")}
+                      </label>
+                      <select
+                        id={`${fieldId}-rate-type`}
+                        className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
+                        value={editForm.interest_rate_type}
+                        onChange={(e) => setEditForm({ ...editForm, interest_rate_type: e.target.value })}
+                      >
+                        <option value="variable">{t("investments.variableRate")}</option>
+                        <option value="fixed">{t("investments.fixedRate")}</option>
+                        <option value="prime_linked">{t("investments.primeLinkedRate")}</option>
+                      </select>
+                    </div>
+                  </div>
+                  {editForm.interest_rate_type === "prime_linked" && !!currentRates?.prime && (
+                    <p className="text-xs text-sky-400 font-medium">
+                      {t("investments.currentPrimeHint", { prime: currentRates.prime })}
+                    </p>
+                  )}
+                </>
+              )}
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-notes`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.notes")}
                 </label>
                 <textarea
+                  id={`${fieldId}-notes`}
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium resize-none"
                   rows={3}
                   value={editForm.notes}
@@ -851,58 +776,50 @@ export function Investments() {
             </div>
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() => setEditForm({ investmentId: null, name: "", type: "", interest_rate: 0, interest_rate_type: "variable", notes: "" })}
+                onClick={() => setEditForm(EDIT_FORM_RESET)}
                 className="flex-1 py-3 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
               >
                 {t("common.cancel")}
               </button>
-              <button
-                disabled={!editForm.name || editMutation.isPending}
+              <PendingButton
+                pending={editMutation.isPending}
+                disabled={!editForm.name}
                 onClick={() =>
                   editMutation.mutate({
                     id: editForm.investmentId!,
-                    data: {
-                      name: editForm.name,
-                      interest_rate: editForm.interest_rate,
-                      interest_rate_type: editForm.interest_rate_type,
-                      notes: editForm.notes,
-                    },
+                    data: buildInvestmentUpdatePayload(editForm),
                   })
                 }
-                className="flex-[2] py-3 bg-[var(--primary)] rounded-xl text-white font-bold hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-3 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {editMutation.isPending ? t("investments.saving") : t("common.save")}
-              </button>
+              </PendingButton>
             </div>
-          </div>
         </div>
-      )}
+      </Modal>
 
-      {/* Add Modal (Existing) */}
-      {isAddOpen && (
-        <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-4 md:p-8 shadow-2xl w-full max-w-lg animate-in zoom-in-95 duration-200">
-            {/* ... Existing Add Modal Code ... */}
-            <div className="flex items-center gap-3 mb-4 md:mb-6">
-              <div className="p-3 rounded-2xl bg-[var(--primary)] text-white shadow-lg shadow-[var(--primary)]/20">
-                <TrendingUp size={24} />
-              </div>
-              <h2 className="text-xl md:text-2xl font-bold">{t("investments.newInvestment")}</h2>
-            </div>
-
+      {/* Add Modal */}
+      <Modal
+        isOpen={isAddOpen}
+        onClose={closeAdd}
+        title={t("investments.newInvestment")}
+        titleIcon={<TrendingUp size={20} />}
+        maxWidth="lg"
+      >
+        <div className="p-4 md:p-8 overflow-y-auto">
             {createMutation.isError && (
               <div className="mb-4 md:mb-6 p-3 md:p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm font-medium animate-in slide-in-from-top-2">
-                {(createMutation.error as unknown as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-                  t("investments.failedToCreate")}
+                {serverMessage(createMutation.error) ?? t("investments.failedToCreate")}
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 mb-4 md:mb-6">
               <div className="sm:col-span-2">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-investment-name`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.investmentName")}
                 </label>
                 <input
+                  id={`${fieldId}-investment-name`}
                   type="text"
                   placeholder={t("investments.investmentNamePlaceholder")}
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
@@ -913,10 +830,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.category")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-category`}
                   options={Object.keys(filteredCategories).map((cat) => ({ label: cat, value: cat }))}
                   value={newInvestment.category}
                   onChange={(val) =>
@@ -930,10 +848,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.tag")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-tag`}
                   options={newInvestment.category && filteredCategories[newInvestment.category] ? filteredCategories[newInvestment.category].map((tag: string) => ({ label: tag, value: tag })) : []}
                   value={newInvestment.tag}
                   onChange={(val) =>
@@ -942,57 +861,149 @@ export function Investments() {
                   placeholder={t("investments.selectTag")}
                   disabled={!newInvestment.category}
                   onCreateNew={async (name) => {
-                    const formatted = await createTag(newInvestment.category, name);
-                    setNewInvestment({ ...newInvestment, tag: formatted });
+                    const { category } = newInvestment;
+                    const formatted = await createTag(category, name);
+                    // The rest of the form can change while the tag is saved.
+                    setNewInvestment((form) =>
+                      form.category === category ? { ...form, tag: formatted } : form,
+                    );
                   }}
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-type-2-label`} htmlFor={`${fieldId}-type-2`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.type")}
                 </label>
                 <SelectDropdown
-                  options={[
-                    { label: t("investments.types.stocks"), value: "stocks" },
-                    { label: t("investments.types.crypto"), value: "crypto" },
-                    { label: t("investments.types.bonds"), value: "bonds" },
-                    { label: t("investments.types.realEstate"), value: "real_estate" },
-                    { label: t("investments.types.pension"), value: "pension" },
-                    { label: t("investments.types.brokerageAccount"), value: "brokerage_account" },
-                    { label: t("investments.types.other"), value: "other" },
-                  ]}
+                  id={`${fieldId}-type-2`}
+                  options={INVESTMENT_TYPES.map(([value, key]) => ({
+                    label: t(`investments.types.${key}`),
+                    value,
+                  }))}
                   value={newInvestment.type}
                   onChange={(val) =>
-                    setNewInvestment({ ...newInvestment, type: val })
+                    setNewInvestment(withInvestmentType(newInvestment, val))
                   }
                   placeholder={t("investments.selectType")}
                 />
               </div>
+              {KH_TYPES.has(newInvestment.type) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor={`${fieldId}-liquidity-date-2`} className="type-label block text-[var(--text-muted)] mb-2">
+                      {t("investments.liquidityDate")}
+                    </label>
+                    <input
+                      id={`${fieldId}-liquidity-date-2`}
+                      type="date"
+                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
+                      value={newInvestment.liquidity_date}
+                      onChange={(e) =>
+                        setNewInvestment({ ...newInvestment, liquidity_date: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${fieldId}-deposit-fee-2`} className="type-label block text-[var(--text-muted)] mb-2">
+                      {t("investments.depositFee")}
+                    </label>
+                    <input
+                      id={`${fieldId}-deposit-fee-2`}
+                      type="number"
+                      step="0.01"
+                      dir="ltr"
+                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
+                      value={newInvestment.commission_deposit}
+                      onChange={(e) =>
+                        setNewInvestment({
+                          ...newInvestment,
+                          commission_deposit: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${fieldId}-management-fee-2`} className="type-label block text-[var(--text-muted)] mb-2">
+                      {t("investments.managementFee")}
+                    </label>
+                    <input
+                      id={`${fieldId}-management-fee-2`}
+                      type="number"
+                      step="0.01"
+                      dir="ltr"
+                      className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
+                      value={newInvestment.commission_management}
+                      onChange={(e) =>
+                        setNewInvestment({
+                          ...newInvestment,
+                          commission_management: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
               {RATE_TYPES.has(newInvestment.type) && (
+              <>
               <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
-                  {t("investments.intRate")}
+                <label id={`${fieldId}-rate-type-2-label`} htmlFor={`${fieldId}-rate-type-2`} className="type-label block text-[var(--text-muted)] mb-2">
+                  {t("investments.rateType")}
                 </label>
-                <input
-                  type="number"
-                  step="0.1"
-                  className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
-                  value={newInvestment.interest_rate}
-                  onChange={(e) =>
-                    setNewInvestment({
-                      ...newInvestment,
-                      interest_rate:
-                        e.target.value === "" ? 0 : parseFloat(e.target.value),
-                    })
+                <SelectDropdown
+                  id={`${fieldId}-rate-type-2`}
+                  options={[
+                    { label: t("investments.fixedRate"), value: "fixed" },
+                    { label: t("investments.variableRate"), value: "variable" },
+                    { label: t("investments.primeLinkedRate"), value: "prime_linked" },
+                  ]}
+                  value={newInvestment.interest_rate_type}
+                  onChange={(interest_rate_type) =>
+                    setNewInvestment({ ...newInvestment, interest_rate_type })
                   }
                 />
               </div>
+              {newInvestment.interest_rate_type === "prime_linked" ? (
+                <div>
+                  <label htmlFor={`${fieldId}-spread-vs-prime-2`} className="type-label block text-[var(--text-muted)] mb-2">
+                    {t("investments.spreadVsPrime")}
+                  </label>
+                  <NumberInput
+                    id={`${fieldId}-spread-vs-prime-2`}
+                    step="0.1"
+                    placeholder={t("investments.spreadPlaceholder")}
+                    dir={newInvestment.rate_spread ? "ltr" : undefined}
+                    className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium rtl:text-right"
+                    value={newInvestment.rate_spread}
+                    onValueChange={(rate_spread) => setNewInvestment({ ...newInvestment, rate_spread })}
+                  />
+                  {!!currentRates?.prime && (
+                    <p className="mt-2 text-xs text-sky-400 font-medium">
+                      {t("investments.currentPrimeHint", { prime: currentRates.prime })}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor={`${fieldId}-int-rate`} className="type-label block text-[var(--text-muted)] mb-2">
+                    {t("investments.intRate")}
+                  </label>
+                  <NumberInput
+                    id={`${fieldId}-int-rate`}
+                    step="0.1"
+                    className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
+                    value={newInvestment.interest_rate}
+                    onValueChange={(interest_rate) => setNewInvestment({ ...newInvestment, interest_rate })}
+                  />
+                </div>
+              )}
+              </>
               )}
               <div className="sm:col-span-2">
-                <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-notes-2`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.notes")}
                 </label>
                 <textarea
+                  id={`${fieldId}-notes-2`}
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all h-24 font-medium"
                   value={newInvestment.notes}
                   onChange={(e) =>
@@ -1007,27 +1018,26 @@ export function Investments() {
 
             <div className="flex gap-3">
               <button
-                onClick={() => setIsAddOpen(false)}
+                onClick={closeAdd}
                 className="flex-1 py-4 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
               >
                 {t("common.cancel")}
               </button>
-              <button
+              <PendingButton
+                pending={createMutation.isPending}
                 disabled={
                   !newInvestment.name ||
                   !newInvestment.category ||
-                  !newInvestment.tag ||
-                  createMutation.isPending
+                  !newInvestment.tag
                 }
-                onClick={() => createMutation.mutate(newInvestment)}
-                className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-black hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={() => createMutation.mutate(buildInvestmentPayload(newInvestment))}
+                className="flex-[2] py-4 bg-[var(--primary-solid)] rounded-2xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {createMutation.isPending ? t("investments.creating") : t("investments.createInvestment")}
-              </button>
+              </PendingButton>
             </div>
-          </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

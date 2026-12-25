@@ -1,15 +1,15 @@
-"""
-Investment balance snapshots repository with SQLAlchemy ORM.
-"""
+"""Investment balance snapshots repository with SQLAlchemy ORM."""
 
-from typing import Optional
+from typing import Any
 
 import pandas as pd
-from sqlalchemy import select, update, delete
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.errors import EntityNotFoundException
+from backend.errors import EntityAlreadyExistsException, EntityNotFoundException
 from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
+from backend.utils.session_cache import session_cache_get, session_cache_set
 
 
 class InvestmentSnapshotsRepository:
@@ -20,8 +20,9 @@ class InvestmentSnapshotsRepository:
     date via upsert semantics.
     """
 
-    def __init__(self, db: Session):
-        """
+    def __init__(self, db: Session) -> None:
+        """Initialize the repository.
+
         Parameters
         ----------
         db : Session
@@ -52,26 +53,82 @@ class InvestmentSnapshotsRepository:
             Market value of the investment on this date.
         source : str
             How the snapshot was created (``"manual"``, ``"scraped"``,
-            or ``"calculated"``). Defaults to ``"manual"``.
+            ``"calculated"`` or ``"closed"``). Defaults to ``"manual"``.
         """
-        existing = (
-            self.db.query(InvestmentBalanceSnapshot)
-            .filter_by(investment_id=investment_id, date=date)
-            .first()
-        )
 
-        if existing:
-            existing.balance = balance
-            existing.source = source
-        else:
-            snapshot = InvestmentBalanceSnapshot(
-                investment_id=investment_id,
-                date=date,
-                balance=balance,
-                source=source,
+        def _try_update() -> int:
+            stmt = (
+                update(InvestmentBalanceSnapshot)
+                .where(
+                    InvestmentBalanceSnapshot.investment_id == investment_id,
+                    InvestmentBalanceSnapshot.date == date,
+                )
+                .values(balance=balance, source=source)
             )
-            self.db.add(snapshot)
+            return self.db.execute(stmt).rowcount
 
+        # Atomic upsert: try the UPDATE first; only INSERT when no row matched.
+        # The (investment_id, date) UniqueConstraint guards against a concurrent
+        # INSERT racing in between (NullPool gives each request its own
+        # connection with no shared isolation). If that happens the INSERT trips
+        # IntegrityError, so we roll back and re-run the UPDATE to win the race.
+        if _try_update() == 0:
+            try:
+                self.db.add(
+                    InvestmentBalanceSnapshot(
+                        investment_id=investment_id,
+                        date=date,
+                        balance=balance,
+                        source=source,
+                    )
+                )
+                self.db.commit()
+                return
+            except IntegrityError:
+                self.db.rollback()
+                _try_update()
+
+        self.db.commit()
+
+    def replace_snapshots_from_source(
+        self, investment_id: int, source: str, balances: dict[str, float]
+    ) -> None:
+        """Swap an investment's snapshots from one source for a new set.
+
+        The old rows and the new ones change over in a single commit, so no
+        reader sees the investment without either. A date held by a snapshot
+        from another source keeps it.
+
+        Parameters
+        ----------
+        investment_id : int
+            Primary key of the investment.
+        source : str
+            The source being replaced, also stamped on the new rows.
+        balances : dict[str, float]
+            New balances keyed by date in ``YYYY-MM-DD`` format. Empty just
+            clears the source.
+        """
+        self.db.execute(
+            delete(InvestmentBalanceSnapshot).where(
+                InvestmentBalanceSnapshot.investment_id == investment_id,
+                InvestmentBalanceSnapshot.source == source,
+            )
+        )
+        held = set(
+            self.db.scalars(
+                select(InvestmentBalanceSnapshot.date).where(
+                    InvestmentBalanceSnapshot.investment_id == investment_id
+                )
+            )
+        )
+        self.db.add_all(
+            InvestmentBalanceSnapshot(
+                investment_id=investment_id, date=date, balance=balance, source=source
+            )
+            for date, balance in balances.items()
+            if date not in held
+        )
         self.db.commit()
 
     def get_snapshots_for_investment(self, investment_id: int) -> pd.DataFrame:
@@ -87,52 +144,94 @@ class InvestmentSnapshotsRepository:
         pd.DataFrame
             All snapshot records for the investment, sorted by date.
         """
+        cache_key = ("investment_snapshots.for_investment", investment_id)
+        cached = session_cache_get(self.db, cache_key)
+        if cached is not None:
+            return cached
+
         stmt = (
             select(InvestmentBalanceSnapshot)
             .where(InvestmentBalanceSnapshot.investment_id == investment_id)
             .order_by(InvestmentBalanceSnapshot.date.asc())
         )
-        return pd.read_sql(stmt, self.db.bind)
+        df = pd.read_sql(stmt, self.db.bind)
+        # Request-scoped memoization (auto-invalidated on commit/rollback) —
+        # the portfolio overview fetches each investment's snapshots twice.
+        session_cache_set(self.db, cache_key, df)
+        return df
 
-    def get_latest_snapshot_on_or_before(
-        self, investment_id: int, target_date: str
-    ) -> Optional[dict]:
-        """Find the most recent snapshot on or before a target date.
+    def get_all_by_investment(self) -> dict[int, pd.DataFrame]:
+        """Get every investment's snapshots in one query.
+
+        Returns
+        -------
+        dict[int, pd.DataFrame]
+            Investment id to its snapshots, shaped and ordered exactly as
+            :meth:`get_snapshots_for_investment` returns them; investments
+            without snapshots are absent.
+        """
+        stmt = select(InvestmentBalanceSnapshot).order_by(
+            InvestmentBalanceSnapshot.investment_id.asc(),
+            InvestmentBalanceSnapshot.date.asc(),
+        )
+        df = pd.read_sql(stmt, self.db.bind)
+        return {
+            int(investment_id): rows.reset_index(drop=True)
+            for investment_id, rows in df.groupby("investment_id", sort=False)
+        }
+
+    def get_latest_snapshot_dates(self, target_date: str) -> dict[int, str]:
+        """Get the most recent snapshot date on or before a target date, per investment.
 
         Parameters
         ----------
-        investment_id : int
-            Primary key of the investment to query.
         target_date : str
             Upper bound date in ``YYYY-MM-DD`` format (inclusive).
 
         Returns
         -------
-        dict or None
-            A dictionary with snapshot fields if found, otherwise ``None``.
+        dict[int, str]
+            Mapping of ``investment_id`` to its latest snapshot date.
+            Investments without snapshots are absent from the mapping.
         """
-        snapshot = (
-            self.db.query(InvestmentBalanceSnapshot)
-            .filter(
-                InvestmentBalanceSnapshot.investment_id == investment_id,
-                InvestmentBalanceSnapshot.date <= target_date,
+        rows = (
+            self.db.query(
+                InvestmentBalanceSnapshot.investment_id,
+                func.max(InvestmentBalanceSnapshot.date),
             )
-            .order_by(InvestmentBalanceSnapshot.date.desc())
-            .first()
+            .filter(InvestmentBalanceSnapshot.date <= target_date)
+            .group_by(InvestmentBalanceSnapshot.investment_id)
+            .all()
         )
+        return dict(rows)
 
-        if snapshot is None:
-            return None
+    def require_snapshot(self, investment_id: int, snapshot_id: int) -> None:
+        """Check that a snapshot belongs to an investment.
 
-        return {
-            "id": snapshot.id,
-            "investment_id": snapshot.investment_id,
-            "date": snapshot.date,
-            "balance": snapshot.balance,
-            "source": snapshot.source,
-        }
+        Parameters
+        ----------
+        investment_id : int
+            Primary key of the investment.
+        snapshot_id : int
+            Primary key of the snapshot.
 
-    def update_snapshot(self, snapshot_id: int, **fields) -> None:
+        Raises
+        ------
+        EntityNotFoundException
+            If the investment has no snapshot with that ID.
+        """
+        found = self.db.execute(
+            select(InvestmentBalanceSnapshot.id).where(
+                InvestmentBalanceSnapshot.id == snapshot_id,
+                InvestmentBalanceSnapshot.investment_id == investment_id,
+            )
+        ).first()
+        if found is None:
+            raise EntityNotFoundException(
+                f"Investment {investment_id} has no snapshot with ID {snapshot_id}"
+            )
+
+    def update_snapshot(self, snapshot_id: int, **fields: Any) -> None:
         """Update a snapshot by its ID.
 
         Parameters
@@ -146,6 +245,8 @@ class InvestmentSnapshotsRepository:
         ------
         EntityNotFoundException
             If no snapshot with the given ID exists.
+        EntityAlreadyExistsException
+            If the new date already holds another snapshot of the investment.
         """
         if not fields:
             return
@@ -155,13 +256,17 @@ class InvestmentSnapshotsRepository:
             .where(InvestmentBalanceSnapshot.id == snapshot_id)
             .values(**fields)
         )
-        result = self.db.execute(stmt)
-        self.db.commit()
+        try:
+            result = self.db.execute(stmt)
+            self.db.commit()
+        except IntegrityError:
+            self.db.rollback()
+            raise EntityAlreadyExistsException(
+                "This investment already has a balance on that date"
+            ) from None
 
         if result.rowcount == 0:
-            raise EntityNotFoundException(
-                f"No snapshot found with ID {snapshot_id}"
-            )
+            raise EntityNotFoundException(f"No snapshot found with ID {snapshot_id}")
 
     def delete_snapshot(self, snapshot_id: int) -> None:
         """Delete a snapshot by its ID.
@@ -183,29 +288,4 @@ class InvestmentSnapshotsRepository:
         self.db.commit()
 
         if result.rowcount == 0:
-            raise EntityNotFoundException(
-                f"No snapshot found with ID {snapshot_id}"
-            )
-
-    def delete_snapshots_for_investment(
-        self, investment_id: int, source: Optional[str] = None
-    ) -> None:
-        """Delete all snapshots for an investment, optionally filtered by source.
-
-        Parameters
-        ----------
-        investment_id : int
-            Primary key of the investment whose snapshots should be removed.
-        source : str, optional
-            When provided, only snapshots with this source value are deleted.
-            When ``None``, all snapshots for the investment are removed.
-        """
-        stmt = delete(InvestmentBalanceSnapshot).where(
-            InvestmentBalanceSnapshot.investment_id == investment_id
-        )
-
-        if source is not None:
-            stmt = stmt.where(InvestmentBalanceSnapshot.source == source)
-
-        self.db.execute(stmt)
-        self.db.commit()
+            raise EntityNotFoundException(f"No snapshot found with ID {snapshot_id}")

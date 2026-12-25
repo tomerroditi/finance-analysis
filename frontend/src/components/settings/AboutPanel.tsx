@@ -1,11 +1,11 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useUpdateCheck } from "../../hooks/useUpdateCheck";
 import { useVersionInfo } from "../../hooks/useVersionInfo";
 import { updatesApi, type UpdateInfo } from "../../services/api";
-import { queryClient } from "../../queryClient";
+import { PendingButton } from "../common/PendingButton";
 
 function formatRelative(iso: string | null | undefined, lang: string): string {
   if (!iso) return "";
@@ -21,17 +21,22 @@ function formatRelative(iso: string | null | undefined, lang: string): string {
 
 /**
  * About panel inside Settings: shows current vs latest version with a
- * manual "Check now" button. Falls back to the `versionInfo` query when
- * the update check is disabled (dev) or errored.
+ * manual "Check now" button. Falls back to the `versionInfo` query for the
+ * current version when the update check is disabled (dev) or errored, and
+ * only calls the app up to date once a check has said so.
  */
 export function AboutPanel() {
   const { t, i18n } = useTranslation();
   const { data: version } = useVersionInfo();
-  const { data: update } = useUpdateCheck();
+  const { data: update, isLoading: isChecking, isError: checkErrored } = useUpdateCheck();
   const [pending, setPending] = useState<UpdateInfo | null>(null);
+  const queryClient = useQueryClient();
 
   const refreshMutation = useMutation({
     mutationFn: () => updatesApi.refresh().then((res) => res.data),
+    // Re-checking for an update changes no app data; its answer is written
+    // into the cache below, so nothing else needs refreshing.
+    onMutate: () => ({ refresh: { only: [] } }),
     onSuccess: (data) => {
       setPending(data);
       queryClient.setQueryData(["updateCheck"], data);
@@ -46,17 +51,17 @@ export function AboutPanel() {
   const checkedAt = effective?.checked_at ?? null;
   const probeFailed = effective?.error === "unavailable";
 
-  const statusLine = probeFailed
-    ? t("updates.checkFailed")
-    : isOutdated
-      ? t("updates.outdated")
-      : t("updates.upToDate");
+  // Nothing has been checked in a dev build, so there is nothing to say.
+  let statusLine: string | null = null;
+  if (probeFailed || (!effective && checkErrored)) statusLine = t("updates.checkFailed");
+  else if (effective) statusLine = t(isOutdated ? "updates.outdated" : "updates.upToDate");
+  else if (isChecking) statusLine = t("updates.checking");
 
   return (
     <div>
-      <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+      <p className="type-label text-[var(--text-muted)] mb-2 block">
         {t("updates.aboutTitle")}
-      </label>
+      </p>
       <div className="space-y-2 rounded-lg bg-[var(--surface-light)]/40 p-3">
         <div className="flex items-center justify-between text-xs">
           <span className="text-[var(--text-muted)]">{t("updates.currentVersion")}</span>
@@ -72,32 +77,35 @@ export function AboutPanel() {
             </span>
           </div>
         )}
-        <div className="text-xs text-[var(--text)] pt-1" dir="auto">
-          {statusLine}
-        </div>
+        {statusLine && (
+          <div className="text-xs text-[var(--text)] pt-1" dir="auto">
+            {statusLine}
+          </div>
+        )}
         {checkedAt && (
-          <div className="text-[10px] text-[var(--text-muted)]" dir="auto">
+          <div className="text-2xs text-[var(--text-muted)]" dir="auto">
             {t("updates.lastCheckedAt", {
               when: formatRelative(checkedAt, i18n.language),
             })}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <button
+          <PendingButton
+            pending={refreshMutation.isPending}
             type="button"
             onClick={() => refreshMutation.mutate()}
-            disabled={refreshMutation.isPending}
             className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--surface-light)] text-[var(--text)] hover:bg-[var(--surface-light)]/70 transition-colors disabled:opacity-50"
+            icon={<RefreshCw size={12} />}
+            spinnerSize={12}
           >
-            <RefreshCw size={12} className={refreshMutation.isPending ? "animate-spin" : ""} />
             {refreshMutation.isPending ? t("updates.checking") : t("updates.checkNow")}
-          </button>
+          </PendingButton>
           {isOutdated && downloadHref && (
             <a
               href={downloadHref}
               target="_blank"
               rel="noreferrer noopener"
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
             >
               {t("updates.download")}
             </a>
@@ -106,7 +114,7 @@ export function AboutPanel() {
             href="https://github.com/tomerroditi/finance-analysis/releases"
             target="_blank"
             rel="noreferrer noopener"
-            className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+            className="inline-flex items-center gap-1 text-2xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
           >
             {t("updates.openReleases")}
             <ExternalLink size={10} />

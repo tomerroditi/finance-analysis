@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDemoMode } from "../../context/DemoModeContext";
+import { useNotify } from "../../context/DialogContext";
+import { PendingButton } from "./PendingButton";
 
 interface DemoModeConfirmPopoverProps {
   onClose: () => void;
@@ -11,6 +13,7 @@ export function DemoModeConfirmPopover({
 }: DemoModeConfirmPopoverProps) {
   const { toggleDemoMode } = useDemoMode();
   const { t } = useTranslation();
+  const notify = useNotify();
   const [isPending, setIsPending] = useState(false);
 
   const handleConfirm = async () => {
@@ -18,6 +21,8 @@ export function DemoModeConfirmPopover({
     try {
       await toggleDemoMode(true);
       onClose();
+    } catch {
+      notify.error(t("settings.demoModeToggleFailed"));
     } finally {
       setIsPending(false);
     }
@@ -29,14 +34,14 @@ export function DemoModeConfirmPopover({
         {t("emptyStates.demoConfirmDescription")}
       </p>
       <div className="flex items-center justify-center gap-3">
-        <button
+        <PendingButton
+          pending={isPending}
           type="button"
           onClick={handleConfirm}
-          disabled={isPending}
-          className="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-white font-medium hover:bg-[var(--primary)]/90 transition-colors disabled:opacity-50"
+          className="px-4 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white font-medium hover:bg-[var(--primary-solid-hover)] transition-colors disabled:opacity-50"
         >
           {t("emptyStates.demoConfirmEnable")}
-        </button>
+        </PendingButton>
         <button
           type="button"
           onClick={onClose}

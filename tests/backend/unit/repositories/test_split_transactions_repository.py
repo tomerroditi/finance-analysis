@@ -2,6 +2,7 @@
 Unit tests for SplitTransactionsRepository CRUD operations.
 """
 
+import pandas as pd
 from sqlalchemy.orm import Session
 
 from backend.repositories.split_transactions_repository import SplitTransactionsRepository
@@ -68,30 +69,19 @@ class TestSplitTransactionsRepository:
         assert row["category"] == "Transport"
         assert row["tag"] == "Gas"
 
-    def test_delete_split(self, db_session: Session):
-        """Verify deleting a single split."""
+    def test_update_tagging_writes_only_the_named_splits(self, db_session: Session):
+        """Verify a bulk retag touches the given slices and columns only."""
         repo = SplitTransactionsRepository(db_session)
-        split_id_1 = repo.add_split(100, "credit_card_transactions", -30.0, "Food", "Groceries")
+        first = repo.add_split(100, "credit_card_transactions", -30.0, "Food", "Groceries")
         repo.add_split(100, "credit_card_transactions", -20.0, "Food", "Restaurants")
 
-        repo.delete_split(split_id_1)
+        repo.update_tagging([first], {"tag": "Snacks"})
 
         result = repo.get_data()
-        assert len(result) == 1
-        assert result.iloc[0]["tag"] == "Restaurants"
-
-    def test_delete_all_splits_for_transaction(self, db_session: Session):
-        """Verify deleting all splits for a transaction."""
-        repo = SplitTransactionsRepository(db_session)
-        repo.add_split(100, "credit_card_transactions", -30.0, "Food", "Groceries")
-        repo.add_split(100, "credit_card_transactions", -20.0, "Food", "Restaurants")
-        repo.add_split(200, "credit_card_transactions", -80.0, "Transport", "Gas")
-
-        repo.delete_all_splits_for_transaction(100, "credit_card_transactions")
-
-        result = repo.get_data()
-        assert len(result) == 1
-        assert result.iloc[0]["transaction_id"] == 200
+        assert list(zip(result["category"], result["tag"])) == [
+            ("Food", "Snacks"),
+            ("Food", "Restaurants"),
+        ]
 
     def test_nullify_category_and_tag(self, db_session: Session):
         """Verify nullifying category and tag for splits matching both category and tag."""
@@ -104,8 +94,13 @@ class TestSplitTransactionsRepository:
 
         result = repo.get_data()
         groceries_row = result[result["transaction_id"] == 100].iloc[0]
-        assert groceries_row["category"] is None
-        assert groceries_row["tag"] is None
+        # Assert pandas-native nullness rather than `is None`: pandas 3
+        # materialises SQL NULL as NaN in these object columns. Every consumer
+        # of get_data() treats the frame with pandas semantics (groupby, isin,
+        # boolean masks), and services normalise to None at the API boundary,
+        # so NaN here is correct — only the assertion was version-specific.
+        assert pd.isna(groceries_row["category"])
+        assert pd.isna(groceries_row["tag"])
 
         # "Food/Restaurants" should be untouched (different tag)
         restaurants_row = result[result["transaction_id"] == 101].iloc[0]

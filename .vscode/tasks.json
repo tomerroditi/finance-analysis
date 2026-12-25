@@ -2,43 +2,22 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Backend (Remote)",
-      "type": "shell",
-      "command": "source .venv/bin/activate && CORS_ORIGINS=\"http://localhost:5173,http://127.0.0.1:5173,http://$(/Applications/Tailscale.app/Contents/MacOS/Tailscale ip -4):5173\" uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000",
-      "isBackground": true,
-      "problemMatcher": [],
-      "presentation": {
-        "group": "dev-remote",
-        "reveal": "always",
-        "panel": "dedicated"
-      }
-    },
-    {
-      "label": "Frontend (Remote)",
-      "type": "shell",
-      "command": "npm run dev -- --host 0.0.0.0",
-      "options": {
-        "cwd": "${workspaceFolder}/frontend"
-      },
-      "isBackground": true,
-      "problemMatcher": [],
-      "presentation": {
-        "group": "dev-remote",
-        "reveal": "always",
-        "panel": "dedicated"
-      }
-    },
-    {
-      "label": "Dev Remote (Backend + Frontend)",
-      "dependsOn": ["Backend (Remote)", "Frontend (Remote)"],
-      "problemMatcher": []
-    },
-    {
       "label": "Backend",
       "type": "shell",
-      "command": "source .venv/bin/activate && uvicorn backend.main:app --reload --port 8000",
+      "command": "npm run backend",
+      "windows": {
+        "command": "./.claude/scripts/bootstrap_venv.sh && .venv/Scripts/uvicorn backend.main:app --reload --reload-dir backend --reload-dir scraper --port ${BACKEND_PORT:-8000} --loop backend.utils.event_loop:reload_loop_factory"
+      },
       "isBackground": true,
-      "problemMatcher": [],
+      "problemMatcher": {
+        "owner": "uvicorn",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "Will watch for changes|Started reloader process",
+          "endsPattern": "Waiting for application startup|Application startup complete"
+        }
+      },
       "presentation": {
         "group": "dev",
         "reveal": "always",
@@ -53,7 +32,15 @@
         "cwd": "${workspaceFolder}/frontend"
       },
       "isBackground": true,
-      "problemMatcher": [],
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "VITE v",
+          "endsPattern": "Local.*http://"
+        }
+      },
       "presentation": {
         "group": "dev",
         "reveal": "always",

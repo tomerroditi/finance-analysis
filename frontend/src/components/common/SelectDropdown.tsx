@@ -2,28 +2,54 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { ChevronDown, Check, Search, Plus, X } from "lucide-react";
-import { isTouchDevice } from "../../utils/plotlyLocale";
+import { isTouchDevice } from "../../utils/chartStyle";
+import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
+import { useBackToClose } from "../../hooks/useBackToClose";
+import { PendingButton } from "./PendingButton";
+
+interface SelectDropdownOption {
+  label: string;
+  value: string;
+  /** Shown before the label, in the list and on the trigger. */
+  icon?: React.ReactNode;
+}
 
 interface SelectDropdownProps {
-  options: { label: string; value: string }[];
+  options: SelectDropdownOption[];
+  /** Ties the trigger to its `<label id={`${id}-label`} htmlFor={id}>`. */
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   required?: boolean;
   disabled?: boolean;
   size?: "default" | "sm";
+  /** Extra classes for the trigger button — e.g. to match a control row's height. */
+  triggerClassName?: string;
   onCreateNew?: (value: string) => Promise<void> | void;
+  /**
+   * Open the panel across this element (e.g. the card the trigger sits in),
+   * capped at `panelMaxWidth`, with labels shown whole and the list scrolling
+   * sideways when one is still longer — instead of a trigger-wide panel that
+   * truncates them.
+   */
+  panelAlignTo?: React.RefObject<HTMLElement | null>;
+  panelMaxWidth?: number;
 }
 
 export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   options,
+  id,
   value,
   onChange,
   placeholder = "Select...",
   required,
   disabled,
   size = "default",
+  triggerClassName = "",
   onCreateNew,
+  panelAlignTo,
+  panelMaxWidth,
 }) => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -33,9 +59,13 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0, openUp: false });
+  // Only scroll the highlighted item into view when keyboard nav moved it —
+  // mouse hover already implies the item is visible, and scrolling on hover
+  // creates a feedback loop (items shift under the cursor → new mouseenter).
+  const scrollOnNextHighlight = useRef(false);
   const [isCreating, setIsCreating] = useState(false);
   const [createValue, setCreateValue] = useState("");
+  const [isSavingNew, setIsSavingNew] = useState(false);
   const createInputRef = useRef<HTMLInputElement>(null);
 
   const showSearch = options.length > 5;
@@ -46,23 +76,16 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
       )
     : options;
 
-  const updatePosition = useCallback(() => {
-    if (!buttonRef.current) return;
-    const rect = buttonRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 200 && rect.top > spaceBelow;
-    // On mobile, ensure minimum dropdown width and clamp to viewport
-    const viewportMax = window.innerWidth - 16;
-    const minWidth = onCreateNew ? Math.min(260, viewportMax) : Math.min(180, viewportMax);
-    const dropdownWidth = Math.min(Math.max(rect.width, minWidth), viewportMax);
-    const maxLeft = window.innerWidth - dropdownWidth - 8;
-    setPos({
-      top: openUp ? rect.top : rect.bottom,
-      left: Math.max(8, Math.min(rect.left, maxLeft)),
-      width: dropdownWidth,
-      openUp,
-    });
-  }, [onCreateNew]);
+  const panelStyle = useAnchoredPanel(buttonRef, isOpen && !disabled, {
+    maxHeight: 256,
+    // On mobile, ensure a usable width; the hook clamps it to the screen.
+    minWidth: onCreateNew ? 260 : 180,
+    maxWidth: panelMaxWidth,
+    alignTo: panelAlignTo,
+  });
+  // On a phone the panel is most of the screen: Back closes it, not the page.
+  useBackToClose(isOpen && !disabled, () => setIsOpen(false));
+  const fullLabels = !!panelAlignTo;
 
    
   useEffect(() => {
@@ -74,22 +97,17 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
       setCreateValue("");
       return;
     }
-    updatePosition();
-    requestAnimationFrame(() => {
+    // No keyboard on a phone until the user taps the search box: popping it
+    // on every open shoved the screen around before anything was chosen.
+    const frame = requestAnimationFrame(() => {
       if (showSearch && !isTouchDevice) {
-        searchRef.current?.focus();
+        searchRef.current?.focus({ preventScroll: true });
       } else {
-        dropdownRef.current?.focus();
+        dropdownRef.current?.focus({ preventScroll: true });
       }
     });
-    const onScroll = () => updatePosition();
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onScroll);
-    return () => {
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [isOpen, updatePosition, showSearch]);
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, showSearch]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,8 +131,13 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     setHighlightIndex(-1);
   }, [search]);
 
-  // Scroll highlighted item into view
+  // Scroll highlighted item into view — only for keyboard nav (Arrow keys).
+  // Mouse hover sets highlightIndex too, but scrolling then creates a feedback
+  // loop: the listbox scrolls, items shift under the cursor, a new mouseenter
+  // fires on the now-hovered item, and the list keeps walking to the bottom.
   useEffect(() => {
+    if (!scrollOnNextHighlight.current) return;
+    scrollOnNextHighlight.current = false;
     if (highlightIndex < 0 || !listRef.current) return;
     const items = listRef.current.children;
     if (items[highlightIndex]) {
@@ -129,23 +152,30 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
       switch (e.key) {
         case "ArrowDown":
           e.preventDefault();
+          scrollOnNextHighlight.current = true;
           setHighlightIndex((prev) =>
             prev < filteredOptions.length - 1 ? prev + 1 : 0,
           );
           break;
         case "ArrowUp":
           e.preventDefault();
+          scrollOnNextHighlight.current = true;
           setHighlightIndex((prev) =>
             prev > 0 ? prev - 1 : filteredOptions.length - 1,
           );
           break;
-        case "Enter":
+        case "Enter": {
+          // A focused button ("Create new", or an option reached with Tab) is
+          // pressed by Enter itself; the highlight is for the arrow keys.
+          const button = (e.target as HTMLElement).closest("button");
+          if (button && (highlightIndex < 0 || button.getAttribute("role") !== "option")) return;
           e.preventDefault();
           if (highlightIndex >= 0 && filteredOptions[highlightIndex]) {
             onChange(filteredOptions[highlightIndex].value);
             setIsOpen(false);
           }
           break;
+        }
         case "Escape":
           e.preventDefault();
           setIsOpen(false);
@@ -164,7 +194,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
 
   const handleConfirmCreate = async () => {
     const trimmed = createValue.trim();
-    if (!trimmed) return;
+    if (!trimmed || isSavingNew) return;
+    setIsSavingNew(true);
     try {
       await onCreateNew?.(trimmed);
       setIsCreating(false);
@@ -172,15 +203,20 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
       setIsOpen(false);
     } catch {
       // Stay in creation mode so user can retry
+    } finally {
+      setIsSavingNew(false);
     }
   };
 
   const handleCancelCreate = () => {
     setIsCreating(false);
     setCreateValue("");
+    // The box that had the focus is going; the panel keeps the keyboard.
+    dropdownRef.current?.focus({ preventScroll: true });
   };
 
-  const selectedLabel = options.find((o) => o.value === value)?.label;
+  const selectedOption = options.find((o) => o.value === value);
+  const selectedLabel = selectedOption?.label;
 
   const sizeClasses =
     size === "sm"
@@ -191,27 +227,40 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
     <div className="relative">
       <button
         ref={buttonRef}
+        id={id}
+        aria-labelledby={id && `${id}-label ${id}-value`}
         onClick={() => !disabled && setIsOpen(!isOpen)}
         onKeyDown={(e) => {
+          // Focus moves into the panel a frame after it opens, so an Escape
+          // pressed in between lands here and must still close it.
+          if (isOpen && e.key === "Escape") {
+            handleKeyDown(e);
+            return;
+          }
           if (!isOpen && (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             setIsOpen(true);
           }
         }}
         type="button"
-        className={`w-full flex items-center justify-between bg-[var(--surface-base)] border border-[var(--surface-light)] outline-none transition-all text-start ${sizeClasses} ${
+        className={`w-full flex items-center justify-between bg-[var(--surface-base)] border border-[var(--surface-light)] outline-none transition-all text-start ${sizeClasses} ${triggerClassName} ${
           disabled
             ? "opacity-50 cursor-not-allowed"
             : "hover:border-[var(--primary)] focus:border-[var(--primary)] cursor-pointer"
         }`}
       >
         <span
-          className={
+          id={id && `${id}-value`}
+          className={`truncate ${
             selectedLabel
               ? "text-[var(--text-default)]"
               : "text-[var(--text-muted)]"
-          }
+          }`}
+          title={selectedLabel || placeholder}
         >
+          {selectedOption?.icon && (
+            <span className="inline-flex align-[-2px] me-1.5">{selectedOption.icon}</span>
+          )}
           {selectedLabel || placeholder}
         </span>
         <ChevronDown
@@ -239,16 +288,8 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
             ref={dropdownRef}
             tabIndex={-1}
             onKeyDown={handleKeyDown}
-            className="fixed max-h-64 bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl shadow-xl flex flex-col outline-none"
-            style={{
-              top: pos.openUp ? undefined : pos.top + 4,
-              bottom: pos.openUp
-                ? window.innerHeight - pos.top + 4
-                : undefined,
-              left: pos.left,
-              width: pos.width,
-              zIndex: 9999,
-            }}
+            className="fixed bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl shadow-xl flex flex-col outline-none overflow-hidden"
+            style={{ ...panelStyle, zIndex: 9999 }}
           >
             {showSearch && (
               <div className="p-1.5 border-b border-[var(--surface-light)]">
@@ -260,6 +301,9 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                   <input
                     ref={searchRef}
                     type="text"
+                    inputMode="search"
+                    enterKeyHint="search"
+                    autoComplete="off"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder={t("common.search") + "..."}
@@ -268,7 +312,15 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                 </div>
               </div>
             )}
-            <div ref={listRef} role="listbox" className="overflow-y-auto flex-1">
+            <div
+              ref={listRef}
+              role="listbox"
+              className={`overscroll-contain flex-1 min-h-0 ${
+                fullLabels
+                  ? "overflow-auto grid content-start grid-cols-[minmax(100%,max-content)]"
+                  : "overflow-y-auto"
+              }`}
+            >
               {filteredOptions.map((opt, idx) => (
                 <button
                   key={opt.value}
@@ -286,13 +338,21 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                       : "hover:bg-[var(--surface-light)]"
                   }`}
                 >
-                  <span className="text-[var(--text-default)]">
-                    {opt.label}
+                  <span className="flex items-center gap-2 min-w-0">
+                    {opt.icon && (
+                      <span className="shrink-0 text-[var(--text-muted)]">{opt.icon}</span>
+                    )}
+                    <span
+                      className={`text-[var(--text-default)] ${fullLabels ? "whitespace-nowrap" : "truncate"}`}
+                      title={opt.label}
+                    >
+                      {opt.label}
+                    </span>
                   </span>
                   {value === opt.value && (
                     <Check
                       size={14}
-                      className="text-[var(--primary)] shrink-0"
+                      className="text-[var(--primary-text)] shrink-0"
                     />
                   )}
                 </button>
@@ -314,6 +374,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                           ref={createInputRef}
                           type="text"
                           value={createValue}
+                          readOnly={isSavingNew}
                           onChange={(e) => setCreateValue(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
@@ -328,14 +389,14 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                           placeholder={t("common.enterName")}
                           className="flex-1 min-w-0 px-3 py-2 text-sm bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-lg outline-none focus:border-[var(--primary)] text-[var(--text-default)] placeholder:text-[var(--text-muted)]"
                         />
-                        <button
-                          type="button"
+                        <PendingButton
+                          pending={isSavingNew}
                           onClick={handleConfirmCreate}
                           aria-label={t("common.save")}
                           className="p-2 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-colors shrink-0"
-                        >
-                          <Check size={16} />
-                        </button>
+                          icon={<Check size={16} />}
+                          spinnerSize={16}
+                        />
                         <button
                           type="button"
                           onClick={handleCancelCreate}
@@ -350,7 +411,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
                     <button
                       type="button"
                       onClick={handleStartCreate}
-                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--primary)] hover:bg-[var(--surface-light)] transition-colors"
+                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--primary-text)] hover:bg-[var(--surface-light)] transition-colors"
                     >
                       <Plus size={14} />
                       {t("common.createNew")}

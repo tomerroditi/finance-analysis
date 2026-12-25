@@ -2,27 +2,62 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+from typing import Optional
 from urllib.parse import quote
 
 from scraper.base import BrowserScraper
+from scraper.base.base_scraper import describe_exception
+from scraper.exceptions import ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
-from scraper.utils import wait_until_element_found
+from scraper.utils import parse_provider_date, wait_until_element_found
+from scraper.utils.policy_ids import normalize_policy_id, policy_id_key
 
 logger = logging.getLogger(__name__)
 
 LOGIN_URL = "https://my.fnx.co.il/"
 SAVINGS_URL = "https://my.fnx.co.il/savings"
 
-# Step 1: Login form selectors (Angular SPA on my.fnx.co.il)
-ID_FIELD_SELECTOR = "#fnx-id"
+# Step 1: Login form selectors. Since ~2026-08 my.fnx.co.il redirects to an
+# Auth0 Universal Login page on auth.fnx.co.il whose inputs carry no ids
+# (the old Angular form exposed ``#fnx-id``), so fields are located by
+# placeholder. The legacy id is kept as a fallback alternative.
+ID_FIELD_SELECTOR = '#fnx-id, input[placeholder="מספר ת.ז*"]'
 PHONE_FIELD_SELECTOR = 'input[placeholder="טלפון נייד או כתובת מייל*"]'
 
-# Step 2: OTP page selectors (on login.fnx.co.il)
-OTP_FIELD_SELECTOR = "#otp"
-OTP_SUBMIT_SELECTOR = "#login-btn"
+# Step 2: OTP page (auth.fnx.co.il/u/mfa-sms-challenge). The page renders no
+# stable ids and still shows the ID input, so the OTP field is found
+# structurally: the first visible input that is not the ID/phone field.
+# ``_TAG_OTP_INPUT_JS`` stamps it with this attribute so the typing helpers
+# can address it with a plain selector.
+OTP_FIELD_SELECTOR = "input[data-fad-otp]"
+OTP_SUBMIT_SELECTOR = '#login-btn, button[type="submit"]'
+_LOGIN_PLACEHOLDERS = ["מספר ת.ז*", "טלפון נייד או כתובת מייל*"]
+
+_TAG_OTP_INPUT_JS = """
+(loginPlaceholders) => {
+    const visible = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    const candidates = Array.from(document.querySelectorAll('input'))
+        .filter(i => visible(i) && !i.disabled && !i.readOnly)
+        .filter(i => ['text', 'tel', 'number', 'password', ''].includes(i.type))
+        .filter(i => !loginPlaceholders.includes(i.placeholder));
+    const preferred = candidates.find(i =>
+        i.id === 'otp' || i.autocomplete === 'one-time-code'
+        || (i.placeholder || '').includes('קוד') || i.inputMode === 'numeric');
+    const otp = preferred || candidates[0];
+    if (!otp) return false;
+    otp.setAttribute('data-fad-otp', '1');
+    return true;
+}
+"""
+
+_DUMP_INPUTS_JS = """
+() => Array.from(document.querySelectorAll('input')).map(i => ({
+    id: i.id, type: i.type, placeholder: i.placeholder, inputmode: i.inputMode,
+    maxlength: i.maxLength, visible: !!(i.offsetWidth || i.offsetHeight),
+}))
+"""
 
 # JS to click the send-code button (no stable CSS selector)
 _CLICK_SEND_CODE_JS = """
@@ -67,7 +102,7 @@ _EXTRACT_PENSION_DETAIL_JS = """
 }
 """
 
-# JS: Extract hishtalmut detail from sessionStorage (used in Task 6)
+# JS: Extract hishtalmut detail from sessionStorage
 _EXTRACT_HISHTALMUT_DETAIL_JS = """
 () => {
     const appState = JSON.parse(sessionStorage.getItem('appState') || '{}');
@@ -102,8 +137,12 @@ def _safe_float(val) -> float:
         return 0.0
 
 
-def _parse_date(date_str: str) -> str:
+def _parse_date(date_str: str) -> Optional[str]:
     """Parse date from HaPhoenix format to ISO format.
+
+    Returning the raw string on failure wrote non-ISO text straight into
+    the DB date column, so an unreadable value now yields ``None`` and the
+    caller drops (or blanks) the value instead.
 
     Parameters
     ----------
@@ -112,15 +151,13 @@ def _parse_date(date_str: str) -> str:
 
     Returns
     -------
-    str
-        Date in YYYY-MM-DD format.
+    Optional[str]
+        Date in YYYY-MM-DD format, or ``None`` when unparseable.
     """
-    if "T" in date_str:
+    if date_str and "T" in date_str:
         return date_str.split("T")[0]
-    try:
-        return datetime.strptime(date_str, "%d.%m.%Y").strftime("%Y-%m-%d")
-    except ValueError:
-        return date_str
+    parsed = parse_provider_date(date_str, "%d.%m.%Y")
+    return parsed.strftime("%Y-%m-%d") if parsed else None
 
 
 class HaPhoenixScraper(BrowserScraper):
@@ -134,9 +171,10 @@ class HaPhoenixScraper(BrowserScraper):
     async def login(self) -> LoginResult:
         """Authenticate with HaPhoenix personal area.
 
-        Two-step browser login:
-        1. Fill ID number and phone number on my.fnx.co.il, submit.
-        2. Redirected to login.fnx.co.il OTP page, fill code, submit.
+        Two-step browser login (Auth0 Universal Login on auth.fnx.co.il):
+        1. Fill ID number and phone number, request an SMS code.
+        2. Fill the OTP code on the next step, submit, wait for the
+           redirect back to my.fnx.co.il.
 
         Returns
         -------
@@ -180,22 +218,40 @@ class HaPhoenixScraper(BrowserScraper):
             await self._wait_for_submit_enabled()
             await self.page.evaluate(_CLICK_SEND_CODE_JS)
 
-            # Step 2: Wait for OTP page (redirects to login.fnx.co.il)
+            # Step 2: Wait for the MFA challenge step, then locate its input.
             self._emit_progress("waiting for OTP page")
-            await wait_until_element_found(
-                self.page, OTP_FIELD_SELECTOR, only_visible=True, timeout=30000
+            await self.page.wait_for_url(
+                lambda url: "mfa" in url or "challenge" in url or "login.fnx.co.il" in url,
+                timeout=30000,
             )
+            try:
+                await self.page.wait_for_function(
+                    _TAG_OTP_INPUT_JS, arg=_LOGIN_PLACEHOLDERS, timeout=30000
+                )
+            except Exception:
+                inputs = await self.page.evaluate(_DUMP_INPUTS_JS)
+                raise RuntimeError(
+                    f"could not find the OTP input on {self.page.url}; "
+                    f"inputs on page: {inputs}"
+                )
 
             # Request OTP from user
             if self.on_otp_request is None:
                 logger.error("on_otp_request callback not set")
-                return LoginResult.UNKNOWN_ERROR
+                return self._fail_login(
+                    LoginResult.UNKNOWN_ERROR,
+                    "the site asked for a 2FA code but no code prompt was "
+                    "available (on_otp_request callback not set)",
+                )
 
             self._emit_progress("waiting for OTP code")
             otp_code = await self.on_otp_request()
 
             if otp_code == "cancel":
-                return LoginResult.UNKNOWN_ERROR
+                return self._fail_login(
+                    LoginResult.UNKNOWN_ERROR,
+                    "two-factor authentication canceled by the user",
+                )
 
             # Fill OTP with human-like typing
             self._emit_progress("submitting OTP code")
@@ -204,16 +260,26 @@ class HaPhoenixScraper(BrowserScraper):
             await self._human_delay(0.2, 0.5)
             await self._type_like_human(OTP_FIELD_SELECTOR, otp_code)
             await self._human_delay(0.3, 0.8)
-            await self.page.wait_for_selector(
-                f"{OTP_SUBMIT_SELECTOR}:not([disabled])", timeout=10000
-            )
-            await self.page.click(OTP_SUBMIT_SELECTOR)
+            submit = self.page.locator(OTP_SUBMIT_SELECTOR).first
+            try:
+                await submit.wait_for(state="visible", timeout=5000)
+                await self.page.wait_for_function(
+                    "sel => !document.querySelector(sel)?.disabled",
+                    arg=OTP_SUBMIT_SELECTOR,
+                    timeout=10000,
+                )
+                await submit.click()
+            except Exception:
+                # Some OTP forms auto-submit or only accept Enter.
+                await self.page.keyboard.press("Enter")
 
             # Wait for post-login redirect back to my.fnx.co.il
-            # Flow: login.fnx.co.il -> my.fnx.co.il/redirect?code=... -> my.fnx.co.il/
+            # Flow: auth.fnx.co.il/u/... (or legacy login.fnx.co.il)
+            #   -> my.fnx.co.il/redirect?code=... -> my.fnx.co.il/
             self._emit_progress("waiting for login to complete")
             await self.page.wait_for_url(
-                lambda url: "login.fnx.co.il" not in url,
+                lambda url: "login.fnx.co.il" not in url
+                and "auth.fnx.co.il" not in url,
                 timeout=30000,
             )
             # Wait for the dashboard nav to render (confirms login succeeded)
@@ -225,7 +291,7 @@ class HaPhoenixScraper(BrowserScraper):
 
         except Exception as e:
             logger.error("HaPhoenix login failed: %s", e)
-            return LoginResult.UNKNOWN_ERROR
+            return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
 
     async def _wait_for_submit_enabled(self, timeout: float = 10000) -> None:
         """Wait for the 'send code' button to drop its disabled state."""
@@ -234,7 +300,8 @@ class HaPhoenixScraper(BrowserScraper):
             () => {
                 const btn = Array.from(document.querySelectorAll('button'))
                     .find(b => b.textContent.includes('שלחו לי קוד כניסה'));
-                return btn && btn.getAttribute('aria-disabled') !== 'true';
+                return btn && !btn.disabled
+                    && btn.getAttribute('aria-disabled') !== 'true';
             }
             """,
             timeout=timeout,
@@ -251,6 +318,12 @@ class HaPhoenixScraper(BrowserScraper):
         -------
         list[AccountResult]
             One AccountResult per policy with transactions and metadata.
+
+        Raises
+        ------
+        ScraperError
+            If a policy's page could not be read: a success would leave its
+            balance and deposits stale with nothing said.
         """
         # Step 1: Navigate to savings page to discover accounts
         self._emit_progress("discovering accounts")
@@ -291,6 +364,13 @@ class HaPhoenixScraper(BrowserScraper):
                     account_info.get("productDescription", ""),
                     e,
                 )
+                name = account_info.get("productDescription") or account_info.get(
+                    "policyType", ""
+                )
+                raise ScraperError(
+                    f"the page of policy '{name}' could not be read "
+                    f"({describe_exception(e)})"
+                ) from e
 
         return results
 
@@ -342,15 +422,21 @@ class HaPhoenixScraper(BrowserScraper):
         AccountResult
             Pension account data with deposit transactions and metadata.
         """
-        policy_id = account_info["policyId"]
+        # ``policyId`` is a provider display string and is NOT stable — HaPhoenix
+        # reformatted the parenthesised internal ID in September 2026 without
+        # any account changing. Keep the raw value for the detail URL, but
+        # derive every persisted identity from the normalized form.
+        raw_policy_id = account_info["policyId"]
+        policy_id = normalize_policy_id(raw_policy_id)
+        policy_key = policy_id_key(raw_policy_id)
         pension_type = account_info.get("pensionType", "makifa").lower()
         balance = _safe_float(account_info.get("balance", 0))
-        balance_date = _parse_date(account_info.get("balanceDate", ""))
+        balance_date = _parse_date(account_info.get("balanceDate", "")) or ""
 
         self._emit_progress(f"scraping pension {policy_id}")
 
         # Navigate to pension detail page
-        url = f"https://my.fnx.co.il/policies/pension/{policy_id}/{pension_type}/info"
+        url = f"https://my.fnx.co.il/policies/pension/{raw_policy_id}/{pension_type}/info"
         await self.navigate_to(url, wait_until="domcontentloaded")
         await self._human_delay(1.0, 2.0)
 
@@ -371,8 +457,7 @@ class HaPhoenixScraper(BrowserScraper):
 
         detail = await self.page.evaluate(_EXTRACT_PENSION_DETAIL_JS)
         if not detail:
-            logger.warning("No pension detail for %s", policy_id)
-            return AccountResult(account_number=policy_id, balance=balance)
+            raise ScraperError("its details disappeared while being read")
 
         # Extract investment tracks
         tracks = []
@@ -401,9 +486,12 @@ class HaPhoenixScraper(BrowserScraper):
             })
 
         # Build deposit transactions (only deposits/withdrawals, not internal costs)
-        transactions = self._build_pension_deposits(policy_id, detail)
+        transactions = self._build_pension_deposits(policy_key, detail)
 
-        # Extract insurance costs as metadata (not transactions — they're internal deductions)
+        # Store the provider's whole year-to-date movement statement. It is NOT
+        # a cost list — it carries opening/closing balance, deposits and gains
+        # too. The frontend classifies the rows; keeping the raw statement here
+        # means a classification change needs no re-scrape.
         insurance_costs = []
         for item in detail.get("accountTransactions", []):
             item_title = item.get("title", "")
@@ -453,16 +541,19 @@ class HaPhoenixScraper(BrowserScraper):
         AccountResult
             Hishtalmut account data with deposit transactions and metadata.
         """
-        policy_id = account_info["policyId"]
+        # See ``_scrape_pension`` — the raw ``policyId`` drives the URL only.
+        raw_policy_id = account_info["policyId"]
+        policy_id = normalize_policy_id(raw_policy_id)
+        policy_key = policy_id_key(raw_policy_id)
         balance = _safe_float(account_info.get("balance", 0))
-        balance_date = _parse_date(account_info.get("balanceDate", ""))
+        balance_date = _parse_date(account_info.get("balanceDate", "")) or ""
 
         self._emit_progress(f"scraping hishtalmut {policy_id}")
 
         # Navigate to hishtalmut detail page
         # Policy IDs like "007-916-407357 (8296857)" need full URL encoding
         # (spaces AND parentheses) or Angular routing fails
-        encoded_id = quote(policy_id, safe="-")
+        encoded_id = quote(raw_policy_id, safe="-")
         url = f"https://my.fnx.co.il/policies/hishtalmut/{encoded_id}/info"
         await self.navigate_to(url, wait_until="domcontentloaded")
         await self._human_delay(1.0, 2.0)
@@ -478,7 +569,7 @@ class HaPhoenixScraper(BrowserScraper):
                 """,
                 timeout=30000,
             )
-        except Exception:
+        except Exception as exc:
             # Dump gemelPolicies keys to help debug
             keys = await self.page.evaluate(
                 """
@@ -493,10 +584,9 @@ class HaPhoenixScraper(BrowserScraper):
                 """
             )
             logger.warning(
-                "Hishtalmut %s: sessionStorage structure: %s — returning balance-only result",
-                policy_id, keys,
+                "Hishtalmut %s: sessionStorage structure: %s", policy_id, keys
             )
-            return AccountResult(account_number=policy_id, balance=balance)
+            raise ScraperError("its details never loaded") from exc
 
         await self._human_delay(1.0, 2.0)
 
@@ -505,8 +595,7 @@ class HaPhoenixScraper(BrowserScraper):
 
         detail = await self.page.evaluate(_EXTRACT_HISHTALMUT_DETAIL_JS)
         if not detail:
-            logger.warning("No hishtalmut detail for %s", policy_id)
-            return AccountResult(account_number=policy_id, balance=balance)
+            raise ScraperError("its details disappeared while being read")
 
         # Extract investment tracks (hishtalmut has allocation %)
         tracks = []
@@ -533,7 +622,7 @@ class HaPhoenixScraper(BrowserScraper):
                 break
 
         # Build deposit transactions
-        transactions = self._build_hishtalmut_deposits(policy_id, detail)
+        transactions = self._build_hishtalmut_deposits(policy_key, detail)
 
         account_name = detail.get("general", {}).get("policyName", f"Hishtalmut {policy_id}")
 
@@ -591,14 +680,16 @@ class HaPhoenixScraper(BrowserScraper):
             logger.debug("Year iteration not available: %s", e)
 
     def _build_pension_deposits(
-        self, policy_id: str, detail: dict
+        self, policy_key: str, detail: dict
     ) -> list[Transaction]:
         """Build Transaction objects from pension deposit records.
 
         Parameters
         ----------
-        policy_id : str
-            The policy ID.
+        policy_key : str
+            Reformat-insensitive policy key (see ``scraper.utils.policy_ids``);
+            prefixes each transaction's dedup identifier so a provider-side
+            policy-ID reformat cannot re-report the whole deposit history.
         detail : dict
             Pension detail data from sessionStorage.
 
@@ -614,6 +705,14 @@ class HaPhoenixScraper(BrowserScraper):
             for deposit in year_data.get("list", []):
                 date_raw = deposit.get("depositDate", "")
                 date_str = _parse_date(date_raw)
+                if date_str is None:
+                    logger.warning(
+                        "HaPhoenix: dropping deposit with unparseable "
+                        "depositDate %r for policy %s",
+                        date_raw,
+                        policy_key,
+                    )
+                    continue
                 total = _safe_float(deposit.get("totalDeposit", 0))
                 employer_name = deposit.get("employerName", "")
                 employee = _safe_float(deposit.get("employeeDeposit", 0))
@@ -641,7 +740,7 @@ class HaPhoenixScraper(BrowserScraper):
                         charged_amount=total,
                         charged_currency="ILS",
                         description=description,
-                        identifier=f"{policy_id}_{date_str}_{total}",
+                        identifier=f"{policy_key}_{date_str}_{total}",
                         memo=memo,
                     )
                 )
@@ -650,14 +749,16 @@ class HaPhoenixScraper(BrowserScraper):
 
 
     def _build_hishtalmut_deposits(
-        self, policy_id: str, detail: dict
+        self, policy_key: str, detail: dict
     ) -> list[Transaction]:
         """Build Transaction objects from hishtalmut deposit records.
 
         Parameters
         ----------
-        policy_id : str
-            The policy ID.
+        policy_key : str
+            Reformat-insensitive policy key (see ``scraper.utils.policy_ids``);
+            prefixes each transaction's dedup identifier so a provider-side
+            policy-ID reformat cannot re-report the whole deposit history.
         detail : dict
             Hishtalmut detail data from sessionStorage.
 
@@ -673,6 +774,14 @@ class HaPhoenixScraper(BrowserScraper):
             for deposit in year_data.get("list", []):
                 date_raw = deposit.get("depositDate", "")
                 date_str = _parse_date(date_raw)
+                if date_str is None:
+                    logger.warning(
+                        "HaPhoenix: dropping deposit with unparseable "
+                        "depositDate %r for policy %s",
+                        date_raw,
+                        policy_key,
+                    )
+                    continue
                 total = _safe_float(deposit.get("totalDeposit", 0))
 
                 transactions.append(
@@ -686,7 +795,7 @@ class HaPhoenixScraper(BrowserScraper):
                         charged_amount=total,
                         charged_currency="ILS",
                         description="הפקדה",
-                        identifier=f"{policy_id}_{date_str}_{total}",
+                        identifier=f"{policy_key}_{date_str}_{total}",
                         memo=None,
                     )
                 )

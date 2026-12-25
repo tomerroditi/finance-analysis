@@ -1,34 +1,23 @@
-"""
-Budget repository with SQLAlchemy ORM.
-"""
+"""Budget rule repository (monthly, yearly and project rules)."""
 
-from typing import Optional
+from typing import Any
 
 import pandas as pd
-from sqlalchemy import select, update, delete
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from backend.constants.budget import PERIOD_PROJECT, TOTAL_BUDGET
+from backend.errors import EntityNotFoundException
 from backend.models.budget import BudgetRule
-from backend.constants.budget import AMOUNT, CATEGORY, ID, MONTH, NAME, TAGS, YEAR
-from backend.constants.tables import Tables
+from backend.utils.session_cache import session_cache_get, session_cache_set
 
 
 class BudgetRepository:
-    """
-    Repository for budget rule CRUD operations using ORM.
-    """
+    """Repository for budget rule CRUD operations using ORM."""
 
-    table = Tables.BUDGET_RULES.value
-    id_col = ID
-    name_col = NAME
-    amount_col = AMOUNT
-    category_col = CATEGORY
-    tags_col = TAGS
-    year_col = YEAR
-    month_col = MONTH
+    def __init__(self, db: Session) -> None:
+        """Initialize the repository.
 
-    def __init__(self, db: Session):
-        """
         Parameters
         ----------
         db : Session
@@ -42,29 +31,30 @@ class BudgetRepository:
         amount: float,
         category: str,
         tags: str,
-        month: Optional[int],
-        year: Optional[int],
+        month: int | None,
+        year: int | None,
+        *,
+        period_type: str,
     ) -> None:
         """Create a new budget rule.
 
         Parameters
         ----------
         name : str
-            Display name for the budget rule.
+            Human-readable rule name.
         amount : float
-            Budget amount limit.
+            Budget limit.
         category : str
             Category the rule applies to.
         tags : str
-            Semicolon-separated list of tags (e.g. "tag1;tag2;tag3").
-        month : Optional[int]
-            Calendar month (1-12). None for project rules.
-        year : Optional[int]
+            Semicolon-separated tag names within the category.
+        month : int or None
+            Calendar month (1-12). None for yearly/project rules.
+        year : int or None
             Calendar year. None for project rules.
-
-        Returns
-        -------
-        None
+        period_type : str
+            One of ``"monthly"``/``"yearly"``/``"project"`` — always explicit,
+            never derived from which of ``month``/``year`` are null.
         """
         new_rule = BudgetRule(
             name=name,
@@ -73,6 +63,7 @@ class BudgetRepository:
             tags=tags,
             month=month,
             year=year,
+            period_type=period_type,
         )
         self.db.add(new_rule)
         self.db.commit()
@@ -84,62 +75,44 @@ class BudgetRepository:
         -------
         pd.DataFrame
             All budget rules with columns: id, name, amount, category, tags,
-            month, year, created_at, updated_at.
+            month, year, period_type, is_closed, created_at, updated_at.
         """
+        # Cached for the request: the budget overview asks its rule set a
+        # dozen times over while assembling one month (monthly totals, the
+        # long envelopes, the yearly envelopes), and every ask re-read the
+        # whole table.
+        cache_key = ("budget_rules.read_all",)
+        cached = session_cache_get(self.db, cache_key)
+        if cached is not None:
+            return cached
+
         stmt = select(BudgetRule)
-        return pd.read_sql(stmt, self.db.bind)
+        df = pd.read_sql(stmt, self.db.bind)
+        session_cache_set(self.db, cache_key, df)
+        return df
 
-    def read_by_id(self, id_: int) -> pd.DataFrame:
-        """Read a specific budget rule by ID.
+    def read_project_category_names(self) -> list[str]:
+        """List the categories that own project budget rules.
 
-        Parameters
-        ----------
-        id_ : int
-            Primary key of the budget rule to retrieve.
-
-        Returns
-        -------
-        pd.DataFrame
-            Single-row DataFrame for the matching rule, or empty DataFrame if
-            not found.
-        """
-        stmt = select(BudgetRule).where(BudgetRule.id == id_)
-        return pd.read_sql(stmt, self.db.bind)
-
-    def read_by_month(self, year: int, month: int) -> pd.DataFrame:
-        """Read budget rules for a specific month.
-
-        Parameters
-        ----------
-        year : int
-            Calendar year to filter by.
-        month : int
-            Calendar month (1-12) to filter by.
+        Reads through the request-cached ``read_all``, so asking repeatedly
+        within one request costs one table read.
 
         Returns
         -------
-        pd.DataFrame
-            Budget rules matching the given year and month.
+        list[str]
+            Distinct categories of every ``period_type == "project"`` rule,
+            closed projects included, in first-seen (table) order.
         """
-        stmt = select(BudgetRule).where(
-            BudgetRule.year == year, BudgetRule.month == month
+        rules = self.read_all()
+        if rules.empty:
+            return []
+        return (
+            rules.loc[rules["period_type"] == PERIOD_PROJECT, "category"]
+            .unique()
+            .tolist()
         )
-        return pd.read_sql(stmt, self.db.bind)
 
-    def read_project_rules(self) -> pd.DataFrame:
-        """Read project budget rules (no year/month set).
-
-        Returns
-        -------
-        pd.DataFrame
-            Budget rules where both year and month are NULL.
-        """
-        stmt = select(BudgetRule).where(
-            BudgetRule.year.is_(None), BudgetRule.month.is_(None)
-        )
-        return pd.read_sql(stmt, self.db.bind)
-
-    def update(self, id_: int, **fields) -> None:
+    def update(self, id_: int, **fields: Any) -> None:
         """Update a budget rule by ID.
 
         Parameters
@@ -151,16 +124,24 @@ class BudgetRepository:
 
         Raises
         ------
-        ValueError
-            If no rule with the given ID exists.
+        EntityNotFoundException
+            If no rule with the given ID exists — even when ``fields`` is
+            empty, so an empty update never reports success for a missing row.
         """
         if not fields:
+            if self.db.get(BudgetRule, id_) is None:
+                raise EntityNotFoundException(
+                    f"No rule found with ID {id_}. Update failed."
+                )
             return
 
         stmt = update(BudgetRule).where(BudgetRule.id == id_).values(**fields)
         result = self.db.execute(stmt)
         if result.rowcount == 0:
-            raise ValueError(f"No rule found with ID {id_}. Update failed.")
+            self.db.rollback()
+            raise EntityNotFoundException(
+                f"No rule found with ID {id_}. Update failed."
+            )
         self.db.commit()
 
     def delete(self, id_: int) -> None:
@@ -170,9 +151,17 @@ class BudgetRepository:
         ----------
         id_ : int
             Primary key of the budget rule to delete.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no budget rule with that ID exists.
         """
         stmt = delete(BudgetRule).where(BudgetRule.id == id_)
-        self.db.execute(stmt)
+        result = self.db.execute(stmt)
+        if result.rowcount == 0:
+            self.db.rollback()
+            raise EntityNotFoundException(f"No rule found with ID {id_}.")
         self.db.commit()
 
     def delete_by_month(self, year: int, month: int) -> None:
@@ -201,37 +190,74 @@ class BudgetRepository:
 
         Notes
         -----
-        Only deletes project rules, i.e. rows where both year and month are NULL.
+        Only deletes project rules (``period_type == "project"``).
         """
         stmt = delete(BudgetRule).where(
             BudgetRule.category == category,
-            BudgetRule.year.is_(None),
-            BudgetRule.month.is_(None),
+            BudgetRule.period_type == PERIOD_PROJECT,
         )
         self.db.execute(stmt)
         self.db.commit()
 
-    def delete_by_category_and_tags(self, category: str, tags: str) -> None:
-        """Delete budget rules by category and tags (project rules only).
+    def set_closed_by_category(self, category: str, closed: bool) -> None:
+        """Flag every project rule of ``category`` as closed or open.
+
+        The flag is set on all of the project's rules rather than only its
+        ``all_tags`` anchor: projects that predate the anchor (the demo
+        database among them) have no such row, so anchor-only state would
+        leave them permanently open.
 
         Parameters
         ----------
         category : str
-            Category name to match for deletion.
-        tags : str
-            Semicolon-separated tag string to match exactly.
+            Project category name to flag.
+        closed : bool
+            ``True`` closes the project, ``False`` reopens it.
 
         Notes
         -----
-        Only deletes project rules where both year and month are NULL.
+        Only touches project rules (``period_type == "project"``).
         """
-        stmt = delete(BudgetRule).where(
-            BudgetRule.category == category,
-            BudgetRule.tags == tags,
-            BudgetRule.year.is_(None),
-            BudgetRule.month.is_(None),
+        stmt = (
+            update(BudgetRule)
+            .where(
+                BudgetRule.category == category,
+                BudgetRule.period_type == PERIOD_PROJECT,
+            )
+            .values(is_closed=1 if closed else 0)
         )
         self.db.execute(stmt)
+        self.db.commit()
+
+    def set_closed_by_id(self, id_: int, closed: bool, period_type: str) -> None:
+        """Flag a single rule of ``period_type`` as closed or open.
+
+        Scoped by ``period_type`` as well as id so a yearly endpoint can never
+        flag a monthly or project row that happens to share the id space.
+
+        Parameters
+        ----------
+        id_ : int
+            Primary key of the budget rule to flag.
+        closed : bool
+            ``True`` closes the rule, ``False`` reopens it.
+        period_type : str
+            The kind the rule must be, e.g. ``"yearly"``.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no rule of that id and period type exists.
+        """
+        stmt = (
+            update(BudgetRule)
+            .where(BudgetRule.id == id_, BudgetRule.period_type == period_type)
+            .values(is_closed=1 if closed else 0)
+        )
+        result = self.db.execute(stmt)
+        if result.rowcount == 0:
+            self.db.rollback()
+            raise EntityNotFoundException(f"No rule found with ID {id_}.")
         self.db.commit()
 
     def rename_category(self, old_name: str, new_name: str) -> None:
@@ -244,23 +270,89 @@ class BudgetRepository:
         self.db.execute(stmt)
         self.db.commit()
 
-    def rename_tag(self, old_tag: str, new_tag: str) -> None:
-        """Rename tag across all budget rules.
+    def _rules_naming(self, category: str, tag: str) -> list[BudgetRule]:
+        """Return the rules of ``category`` whose tag list names ``tag``.
 
-        Budget tags are semicolon-separated strings. This finds all rules
-        containing old_tag and replaces it with new_tag.
+        ``LIKE`` only narrows the candidates: it also hits substrings
+        (``"food"`` inside ``"fastfood"``), which the split rejects.
         """
-        rules = self.db.query(BudgetRule).filter(
-            BudgetRule.tags.isnot(None)
-        ).all()
-        for rule in rules:
-            tags = rule.tags.split(";") if rule.tags else []
-            if old_tag in tags:
-                tags = [new_tag if t == old_tag else t for t in tags]
-                rule.tags = ";".join(tags)
+        candidates = (
+            self.db.query(BudgetRule)
+            .filter(
+                BudgetRule.category == category,
+                BudgetRule.tags.isnot(None),
+                BudgetRule.tags.like(f"%{tag}%"),
+            )
+            .all()
+        )
+        return [rule for rule in candidates if tag in rule.tags.split(";")]
+
+    def rename_tag(self, category: str, old_tag: str, new_tag: str) -> None:
+        """Rename a tag in the budget rules of one category.
+
+        Tags are scoped to their category (``Home/Rent`` and ``Other/Rent``
+        are different tags), so only rules whose ``category`` matches are
+        touched. Budget tags are semicolon-separated strings (``"tag1;tag2"``),
+        so a bulk SQL ``REPLACE`` is unsafe: renaming ``"food"`` would also
+        hit ``"fastfood"``.
+        """
+        for rule in self._rules_naming(category, old_tag):
+            rule.tags = ";".join(
+                new_tag if t == old_tag else t for t in rule.tags.split(";")
+            )
         self.db.commit()
 
-    def _assure_table_exists(self) -> None:
-        # Kept for interface compatibility but does nothing as models handle schema
-        # Though ideally we rely on Base.metadata.create_all(bind=engine) called at app startup
-        pass
+    def drop_category(self, category: str) -> None:
+        """Delete every rule on a deleted category, whatever its kind.
+
+        A month's Total Budget is stored under its own reserved category name
+        and is never a rule on a user's category.
+
+        Parameters
+        ----------
+        category : str
+            Category being deleted.
+        """
+        if category == TOTAL_BUDGET:
+            return
+        self.db.execute(delete(BudgetRule).where(BudgetRule.category == category))
+        self.db.commit()
+
+    def drop_tag(self, category: str, tag: str) -> None:
+        """Remove a deleted tag from every rule on ``category``.
+
+        A rule that budgets only this tag is deleted; one that budgets
+        several keeps its amount for the tags it has left.
+
+        Parameters
+        ----------
+        category : str
+            Category the tag belonged to.
+        tag : str
+            Tag being deleted.
+        """
+        for rule in self._rules_naming(category, tag):
+            remaining = [t for t in rule.tags.split(";") if t != tag]
+            if remaining:
+                rule.tags = ";".join(remaining)
+            else:
+                self.db.delete(rule)
+        self.db.commit()
+
+    def reallocate_tag(self, old_category: str, new_category: str, tag: str) -> None:
+        """Follow a tag that moved from ``old_category`` to ``new_category``.
+
+        A rule that budgets only this tag moves with it (its ``category``
+        becomes ``new_category``). A rule that budgets several tags keeps its
+        envelope under ``old_category`` and simply drops the moved tag — the
+        amount cannot be split between two categories without the user
+        deciding how, and leaving a tag the category no longer owns would
+        make the rule reference a tag that matches nothing.
+        """
+        for rule in self._rules_naming(old_category, tag):
+            tags = rule.tags.split(";")
+            if tags == [tag]:
+                rule.category = new_category
+            else:
+                rule.tags = ";".join(t for t in tags if t != tag)
+        self.db.commit()

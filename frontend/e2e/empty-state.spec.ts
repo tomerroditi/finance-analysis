@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { API_BASE } from "./helpers";
 
 /**
  * Empty-database smoke test.
@@ -33,7 +34,7 @@ test.describe("Empty database smoke", () => {
   );
 
   test.beforeAll(async ({ request }) => {
-    const res = await request.get("http://localhost:8000/api/onboarding/status");
+    const res = await request.get(`${API_BASE}/onboarding/status`);
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
     if (!body.is_first_run) {
@@ -47,7 +48,6 @@ test.describe("Empty database smoke", () => {
   test("onboarding wizard renders for fresh users", async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.goto("/onboarding");
-    await page.waitForLoadState("networkidle");
 
     await expect(
       page.getByRole("heading", { level: 1 }).first(),
@@ -76,6 +76,7 @@ test.describe("Empty database smoke", () => {
   // page handles the "no data" case without throwing.
   for (const route of [
     "/transactions",
+    "/refunds",
     "/budget",
     "/categories",
     "/investments",
@@ -90,7 +91,6 @@ test.describe("Empty database smoke", () => {
     }) => {
       const errors = collectPageErrors(page);
       await page.goto(route);
-      await page.waitForLoadState("networkidle");
 
       // The Layout shell mounted — Sidebar's <nav> proves React got
       // past the top-level page component without throwing. Most
@@ -103,6 +103,15 @@ test.describe("Empty database smoke", () => {
       expect(errors, errors.join("\n")).toHaveLength(0);
     });
   }
+
+  test("an empty page outside demo mode offers to try it", async ({ page }) => {
+    await page.goto("/liabilities");
+    // The empty state owns the offer and hides it only in Demo Mode, so a
+    // real, empty database must still show it.
+    await expect(page.getByRole("button", { name: /Try demo mode/i })).toBeVisible({
+      timeout: 10_000,
+    });
+  });
 });
 
 /** Capture every uncaught browser-side error for the duration of a test. */

@@ -8,11 +8,6 @@ from backend.models.category import Category
 from backend.repositories.tagging_repository import TaggingRepository
 
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def seeded_repo(db_session):
     """Create a TaggingRepository with two seeded categories."""
@@ -26,11 +21,6 @@ def seeded_repo(db_session):
 def empty_repo(db_session):
     """Create a TaggingRepository with no categories."""
     return TaggingRepository(db_session)
-
-
-# ---------------------------------------------------------------------------
-# Class 1: Read operations
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositoryRead:
@@ -62,11 +52,6 @@ class TestTaggingRepositoryRead:
     def test_get_categories_icons_empty(self, empty_repo):
         """Verify get_categories_icons returns empty dict when no categories."""
         assert empty_repo.get_categories_icons() == {}
-
-
-# ---------------------------------------------------------------------------
-# Class 2: Category operations
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositoryCategoryOperations:
@@ -110,11 +95,6 @@ class TestTaggingRepositoryCategoryOperations:
             seeded_repo.delete_category("NonExistent")
 
 
-# ---------------------------------------------------------------------------
-# Class 3: Tag operations
-# ---------------------------------------------------------------------------
-
-
 class TestTaggingRepositoryTagOperations:
     """Tests for adding and deleting tags within categories."""
 
@@ -150,11 +130,6 @@ class TestTaggingRepositoryTagOperations:
         """Verify deleting a tag from a nonexistent category raises EntityNotFoundException."""
         with pytest.raises(EntityNotFoundException, match="NonExistent"):
             seeded_repo.delete_tag("NonExistent", "SomeTag")
-
-
-# ---------------------------------------------------------------------------
-# Class 4: Relocate tag
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositoryRelocate:
@@ -195,11 +170,6 @@ class TestTaggingRepositoryRelocate:
         assert result["Shopping"].count("Groceries") == 1
 
 
-# ---------------------------------------------------------------------------
-# Class 5: Icon operations
-# ---------------------------------------------------------------------------
-
-
 class TestTaggingRepositoryIcons:
     """Tests for category icon loading and updating."""
 
@@ -232,11 +202,6 @@ class TestTaggingRepositoryIcons:
         """Verify updating icon for nonexistent category raises EntityNotFoundException."""
         with pytest.raises(EntityNotFoundException, match="NonExistent"):
             seeded_repo.update_category_icon("NonExistent", "❓")
-
-
-# ---------------------------------------------------------------------------
-# Class 6: Seeding from YAML
-# ---------------------------------------------------------------------------
 
 
 class TestTaggingRepositorySeeding:
@@ -274,3 +239,82 @@ class TestTaggingRepositorySeeding:
         result = seeded_repo.get_categories()
         assert "NewCat" not in result
         assert "Food" in result
+
+
+class TestTaggingRepositoryRename:
+    """Tests for renaming categories and tags in place."""
+
+    def test_rename_category_keeps_tags(self, seeded_repo):
+        """The renamed category carries its tag list; the old name is gone."""
+        seeded_repo.rename_category("Food", "Dining")
+
+        categories = seeded_repo.get_categories()
+        assert "Food" not in categories
+        assert categories["Dining"] == ["Groceries", "Restaurants"]
+
+    def test_rename_category_not_found(self, seeded_repo):
+        """Renaming a missing category raises EntityNotFoundException."""
+        with pytest.raises(EntityNotFoundException):
+            seeded_repo.rename_category("Nope", "Whatever")
+
+    def test_rename_category_to_existing_name(self, seeded_repo):
+        """Renaming onto another category's name raises before anything changes."""
+        with pytest.raises(EntityAlreadyExistsException):
+            seeded_repo.rename_category("Food", "Transport")
+        assert set(seeded_repo.get_categories()) == {"Food", "Transport"}
+
+    def test_rename_category_to_its_own_name_is_a_no_op(self, seeded_repo):
+        """Renaming a category to its own name succeeds and changes nothing.
+
+        The uniqueness check used to fire on the row being renamed itself, so
+        a "rename" that only changed nothing raised a 409.
+        """
+        seeded_repo.rename_category("Food", "Food")
+
+        assert seeded_repo.get_categories()["Food"] == ["Groceries", "Restaurants"]
+
+    def test_rename_missing_category_to_its_own_name_still_raises(self, seeded_repo):
+        """The no-op shortcut does not paper over a category that is absent."""
+        with pytest.raises(EntityNotFoundException):
+            seeded_repo.rename_category("Nope", "Nope")
+
+    def test_rename_tag_to_its_own_name_is_a_no_op(self, seeded_repo):
+        """Renaming a tag to its own name succeeds and leaves the list intact."""
+        seeded_repo.rename_tag("Food", "Groceries", "Groceries")
+
+        assert seeded_repo.get_categories()["Food"] == ["Groceries", "Restaurants"]
+
+    def test_rename_tag_preserves_position(self, seeded_repo):
+        """The new tag replaces the old one at the same index."""
+        seeded_repo.rename_tag("Food", "Groceries", "Supermarket")
+
+        assert seeded_repo.get_categories()["Food"] == ["Supermarket", "Restaurants"]
+
+    def test_rename_tag_only_touches_the_named_category(self, db_session):
+        """A tag name shared by two categories is renamed in one of them only."""
+        db_session.add(Category(name="A", tags=["Shared", "OnlyA"]))
+        db_session.add(Category(name="B", tags=["Shared"]))
+        db_session.commit()
+        repo = TaggingRepository(db_session)
+
+        repo.rename_tag("A", "Shared", "Renamed")
+
+        categories = repo.get_categories()
+        assert categories["A"] == ["Renamed", "OnlyA"]
+        assert categories["B"] == ["Shared"]
+
+    def test_rename_tag_category_not_found(self, seeded_repo):
+        """A missing category raises EntityNotFoundException."""
+        with pytest.raises(EntityNotFoundException):
+            seeded_repo.rename_tag("Nope", "Groceries", "X")
+
+    def test_rename_tag_not_found(self, seeded_repo):
+        """A tag the category does not have raises EntityNotFoundException."""
+        with pytest.raises(EntityNotFoundException, match="Tag 'Nope' not found"):
+            seeded_repo.rename_tag("Food", "Nope", "X")
+
+    def test_rename_tag_to_existing_tag(self, seeded_repo):
+        """Renaming onto a sibling tag raises and leaves the list intact."""
+        with pytest.raises(EntityAlreadyExistsException):
+            seeded_repo.rename_tag("Food", "Groceries", "Restaurants")
+        assert seeded_repo.get_categories()["Food"] == ["Groceries", "Restaurants"]

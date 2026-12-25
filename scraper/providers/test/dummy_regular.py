@@ -2,7 +2,7 @@ import asyncio
 import random
 from datetime import date, timedelta
 
-from scraper.base import BaseScraper, ScraperOptions
+from scraper.base import BaseScraper
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
@@ -29,14 +29,6 @@ class DummyRegularScraper(BaseScraper):
     Useful for testing the scraping pipeline without needing a browser or
     actual bank credentials.
     """
-
-    def __init__(
-        self,
-        provider: str,
-        credentials: dict,
-        options: ScraperOptions | None = None,
-    ):
-        super().__init__(provider, credentials, options)
 
     async def initialize(self) -> None:
         """No-op initialization for dummy scraper."""
@@ -88,18 +80,10 @@ class DummyRegularScraper(BaseScraper):
                 )
             )
 
-        total = round(sum(t.charged_amount for t in transactions), 2)
+        # No balance: a made-up one would overwrite the demo account's real
+        # balance on every demo scrape.
         account = AccountResult(
             account_number="DEMO-000000",
             transactions=transactions,
-            balance=round(10000 + total, 2),
         )
         return [account]
-
-
-class DummyCreditCardScraper(DummyRegularScraper):
-    """Dummy credit card scraper for testing.
-
-    Identical behavior to DummyRegularScraper; exists as a separate class
-    for type distinction in the scraper registry.
-    """

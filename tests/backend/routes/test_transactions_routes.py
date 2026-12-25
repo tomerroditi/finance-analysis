@@ -3,17 +3,27 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
+from backend.errors import ValidationException
+
 
 class TestTransactionsRoutes:
     """Tests for transaction API endpoints."""
 
-    def test_get_transactions(self, test_client, seed_base_transactions):
-        """GET /api/transactions returns 200 with transaction list."""
+    def test_get_transactions_list_shape(
+        self, test_client, seed_base_transactions, seed_split_transactions
+    ):
+        """The list carries no audit timestamps, nulls for missing values, plain dates."""
         response = test_client.get("/api/transactions/")
         assert response.status_code == 200
+        assert response.headers["content-type"].startswith("application/json")
         data = response.json()
-        assert isinstance(data, list)
-        assert len(data) > 0
+        assert all("created_at" not in tx and "updated_at" not in tx for tx in data)
+        assert all(tx["source"] != "insurance_transactions" for tx in data)
+        assert all(len(tx["date"]) == 10 for tx in data)
+        parts = [tx for tx in data if tx["split_id"] is not None]
+        assert parts and all(tx["parent_unique_id"] is not None for tx in parts)
+        whole = [tx for tx in data if tx["split_id"] is None]
+        assert whole and all(tx["parent_amount"] is None for tx in whole)
 
     def test_get_transactions_filter_service(self, test_client, seed_base_transactions):
         """GET /api/transactions?service=credit_cards filters correctly."""
@@ -70,6 +80,76 @@ class TestTransactionsRoutes:
             },
         )
         assert response.status_code == 200
+        assert response.json()["status"] == "success"
+
+        persisted = test_client.get(
+            f"/api/transactions/{uid}", params={"source": "credit_card_transactions"}
+        ).json()
+        assert (persisted["category"], persisted["tag"]) == ("Entertainment", "Movies")
+
+    def test_note_round_trips_and_clears(self, test_client, seed_base_transactions):
+        """PUT with only a note writes it; the list serves it; "" clears it."""
+        tx = test_client.get("/api/transactions/?service=credit_cards").json()[0]
+        uid = tx["unique_id"]
+        assert tx["note"] is None
+
+        response = test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "Team lunch, expensed", "source": "credit_card_transactions"},
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "success"
+
+        listed = {
+            t["unique_id"]: t
+            for t in test_client.get("/api/transactions/?service=credit_cards").json()
+        }
+        assert listed[uid]["note"] == "Team lunch, expensed"
+        assert (listed[uid]["category"], listed[uid]["tag"]) == (
+            tx["category"],
+            tx["tag"],
+        )
+
+        test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "", "source": "credit_card_transactions"},
+        )
+        persisted = test_client.get(
+            f"/api/transactions/{uid}", params={"source": "credit_card_transactions"}
+        ).json()
+        assert persisted["note"] is None
+
+    def test_note_over_the_limit_is_a_400(self, test_client, seed_base_transactions):
+        """A note longer than 100 characters is refused, not truncated."""
+        uid = test_client.get("/api/transactions/?service=credit_cards").json()[0][
+            "unique_id"
+        ]
+
+        response = test_client.put(
+            f"/api/transactions/{uid}",
+            json={"note": "x" * 101, "source": "credit_card_transactions"},
+        )
+
+        assert response.status_code == 400
+
+    def test_create_cash_transaction_with_a_note(self, test_client):
+        """POST /api/transactions stores the note it is given."""
+        payload = {
+            "date": "2024-06-01",
+            "description": "Noted cash purchase",
+            "amount": -50.0,
+            "account_name": "Wallet",
+            "service": "cash",
+            "note": "tip for the movers",
+        }
+        assert test_client.post("/api/transactions/", json=payload).status_code == 200
+
+        created = [
+            t
+            for t in test_client.get("/api/transactions/?service=cash").json()
+            if t["description"] == "Noted cash purchase"
+        ]
+        assert [t["note"] for t in created] == ["tip for the movers"]
 
     def test_update_cash_transaction_account_name(self, test_client):
         """PUT /api/transactions/{id} updates cash transaction account_name."""
@@ -105,7 +185,9 @@ class TestTransactionsRoutes:
         assert response.json()["status"] == "success"
 
         # Verify the update was applied
-        get_resp2 = test_client.get(f"/api/transactions/{uid}")
+        get_resp2 = test_client.get(
+            f"/api/transactions/{uid}", params={"source": "cash_transactions"}
+        )
         assert get_resp2.status_code == 200
         updated_tx = get_resp2.json()
         assert updated_tx["account_name"] == "Wallet B"
@@ -131,6 +213,12 @@ class TestTransactionsRoutes:
             f"/api/transactions/{uid}?source=cash_transactions"
         )
         assert response.status_code == 200
+
+        remaining = test_client.get("/api/transactions/?service=cash").json()
+        assert not any(t["unique_id"] == uid for t in remaining)
+        assert test_client.get(
+            f"/api/transactions/{uid}", params={"source": "cash_transactions"}
+        ).status_code == 404
 
     def test_delete_scraped_transaction_forbidden(
         self, test_client, seed_base_transactions
@@ -162,12 +250,18 @@ class TestTransactionsRoutes:
         )
         assert response.status_code == 200
 
+        after = test_client.get("/api/transactions/?service=credit_cards").json()
+        children = [t for t in after if t.get("split_id") is not None]
+        assert sorted(c["amount"] for c in children) == [-(amt / 2), -(amt / 2)]
+        assert {c["category"] for c in children} == {"Food", "Transport"}
+        # The parent is out of the merged view, replaced by its slices.
+        assert not any(t["unique_id"] == uid for t in after)
+
     def test_bulk_tag(self, test_client, seed_untagged_transactions):
         """POST /api/transactions/bulk-tag tags multiple transactions."""
         txns = test_client.get("/api/transactions/?service=credit_cards").json()
         untagged = [t for t in txns if t.get("category") is None]
-        if len(untagged) < 2:
-            pytest.skip("Need at least 2 untagged transactions")
+        assert len(untagged) >= 2, "seed_untagged_transactions seeds 4 untagged CC rows"
         ids = [t["unique_id"] for t in untagged[:2]]
         response = test_client.post(
             "/api/transactions/bulk-tag",
@@ -180,43 +274,73 @@ class TestTransactionsRoutes:
         )
         assert response.status_code == 200
 
-    def test_get_transaction_by_id(self, test_client, seed_base_transactions):
-        """GET /api/transactions/{id} returns single transaction.
+        after = test_client.get("/api/transactions/?service=credit_cards").json()
+        tagged = [t for t in after if t["unique_id"] in ids]
+        assert len(tagged) == 2
+        assert all((t["category"], t["tag"]) == ("Food", "Groceries") for t in tagged)
 
-        Uses a unique_id from the credit_cards service to avoid collisions
-        across tables (each table has its own autoincrement sequence).
-        """
+    def test_get_transaction_by_id(self, test_client, seed_base_transactions):
+        """GET /api/transactions/{id} returns the row from the requested source table."""
         cc_txns = test_client.get("/api/transactions/?service=credit_cards").json()
-        # Pick the last credit card transaction whose unique_id is higher
-        # than the count of bank/cash records, so it only exists in one table.
-        uid = max(t["unique_id"] for t in cc_txns)
-        response = test_client.get(f"/api/transactions/{uid}")
+        uid = min(t["unique_id"] for t in cc_txns)
+        response = test_client.get(
+            f"/api/transactions/{uid}", params={"source": "credit_card_transactions"}
+        )
         assert response.status_code == 200
         data = response.json()
         assert data["unique_id"] == uid
+        assert data["source"] == "credit_card_transactions"
+
+    def test_get_transaction_by_id_requires_source(self, test_client, seed_base_transactions):
+        """GET /api/transactions/{id} without a source param is a validation error."""
+        response = test_client.get("/api/transactions/1")
+        assert response.status_code == 422
 
     def test_get_transaction_not_found(self, test_client, seed_base_transactions):
         """GET /api/transactions/{id} for non-existent ID returns 404.
 
-        Seed data is required so the merged DataFrame is non-empty and the
-        repository can filter by unique_id without hitting an empty-frame
-        KeyError.
         """
-        response = test_client.get("/api/transactions/99999")
+        response = test_client.get(
+            "/api/transactions/99999", params={"source": "bank_transactions"}
+        )
         assert response.status_code == 404
 
     def test_get_latest_date(self, test_client, seed_base_transactions):
-        """GET /api/transactions/latest-date returns latest transaction date.
+        """GET /api/transactions/latest-date returns the latest transaction date.
 
-        Note: The route is defined after the /{transaction_id} path param
-        route, so FastAPI attempts to parse 'latest-date' as an int first.
-        This results in a 422 validation error. This test documents the
-        current behaviour; the route ordering would need to be fixed for
-        this endpoint to be reachable.
+        The literal ``/latest-date`` route is registered before the
+        ``/{transaction_id}`` path-param route so it is not shadowed (FastAPI
+        matches in registration order with ``redirect_slashes=False``).
         """
         response = test_client.get("/api/transactions/latest-date")
-        # Currently returns 422 because /{transaction_id:int} matches first
-        assert response.status_code == 422
+        assert response.status_code == 200
+        body = response.json()
+        assert "latest_date" in body
+        # get_latest_data_date returns the *minimum* of each table's latest
+        # date (so all sources have data up to at least this point); for the
+        # seeded data that is 2024-03-10.
+        assert body["latest_date"].startswith("2024-03-10")
+
+    def test_get_uncategorized_count(
+        self, test_client, seed_base_transactions, seed_untagged_transactions
+    ):
+        """GET /api/transactions/uncategorized-count returns a non-zero count.
+
+        The literal ``/uncategorized-count`` route is registered before the
+        ``/{transaction_id}`` path-param route so it is not shadowed (same
+        ordering concern as ``/latest-date``).
+        """
+        response = test_client.get("/api/transactions/uncategorized-count")
+        assert response.status_code == 200
+        body = response.json()
+        assert isinstance(body["count"], int)
+        assert body["count"] == len(seed_untagged_transactions)
+
+    def test_get_uncategorized_count_empty_db(self, test_client):
+        """GET /api/transactions/uncategorized-count returns 0 on a fresh DB."""
+        response = test_client.get("/api/transactions/uncategorized-count")
+        assert response.status_code == 200
+        assert response.json() == {"count": 0}
 
 
 class TestTransactionsRoutesErrors:
@@ -224,32 +348,96 @@ class TestTransactionsRoutesErrors:
 
     # -- POST / error paths --
 
-    def test_create_transaction_value_error(self, test_client):
-        """Verify 400 when create_transaction raises ValueError."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.create_transaction.side_effect = ValueError("Invalid service")
-            response = test_client.post(
+    @pytest.mark.parametrize(
+        "service_method, http_method, url, body",
+        [
+            (
+                "create_transaction",
+                "post",
                 "/api/transactions/",
-                json={
+                {
                     "date": "2024-01-01",
                     "description": "Test",
                     "amount": -50.0,
                     "account_name": "Cash",
                     "service": "invalid",
                 },
+            ),
+            (
+                "update_transaction",
+                "put",
+                "/api/transactions/1",
+                {
+                    "category": "Food",
+                    "tag": "Groceries",
+                    "source": "credit_card_transactions",
+                },
+            ),
+            (
+                "split_transaction",
+                "post",
+                "/api/transactions/1/split",
+                {
+                    "source": "credit_card_transactions",
+                    "splits": [
+                        {"amount": -25.0, "category": "Food", "tag": "Groceries"},
+                        {"amount": -25.0, "category": "Transport", "tag": "Gas"},
+                    ],
+                },
+            ),
+            (
+                "revert_split",
+                "delete",
+                "/api/transactions/1/split?source=credit_card_transactions",
+                None,
+            ),
+            (
+                "bulk_tag_transactions",
+                "post",
+                "/api/transactions/bulk-tag",
+                {
+                    "transaction_ids": [1, 2],
+                    "source": "credit_card_transactions",
+                    "category": "Food",
+                    "tag": "Groceries",
+                },
+            ),
+            (
+                "update_tagging_by_id",
+                "put",
+                "/api/transactions/1/tag?category=Food&tag=Groceries&service=credit_cards",
+                None,
+            ),
+        ],
+        ids=["create", "update", "split", "revert-split", "bulk-tag", "legacy-tag"],
+    )
+    def test_service_validation_error_returns_400(
+        self, test_client, service_method, http_method, url, body
+    ):
+        """Verify a ValidationException from the service maps to 400 with its message."""
+        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
+            mock_svc = MagicMock()
+            mock_cls.return_value = mock_svc
+            getattr(mock_svc, service_method).side_effect = ValidationException(
+                "Bad input"
             )
+            kwargs = {"json": body} if body is not None else {}
+            response = getattr(test_client, http_method)(url, **kwargs)
             assert response.status_code == 400
-            assert "Invalid service" in response.json()["detail"]
+            assert "Bad input" in response.json()["detail"]
 
-    def test_create_transaction_runtime_error(self, test_client):
-        """Verify 500 when create_transaction raises RuntimeError."""
+    def test_create_transaction_runtime_error(self, test_client_no_raise):
+        """Verify a RuntimeError 500s without echoing the exception text.
+
+        The message can carry SQL fragments, file paths, or credential
+        values, so the global handler keeps the response body opaque and
+        the detail goes to the server log instead.
+        """
         with patch("backend.routes.transactions.TransactionsService") as mock_cls:
             mock_svc = MagicMock()
             mock_cls.return_value = mock_svc
             mock_svc.create_transaction.side_effect = RuntimeError("DB write failed")
-            response = test_client.post(
+            response = test_client_no_raise.post(
                 "/api/transactions/",
                 json={
                     "date": "2024-01-01",
@@ -260,135 +448,26 @@ class TestTransactionsRoutesErrors:
                 },
             )
             assert response.status_code == 500
-            assert "DB write failed" in response.json()["detail"]
+            assert response.json()["detail"] == "Internal server error"
+            assert "DB write failed" not in response.text
 
-    # -- PUT /{unique_id} error path --
+    def test_internal_value_error_is_not_a_400(self, test_client_no_raise):
+        """Verify a bare ValueError from the service is an opaque 500, not a 400.
 
-    def test_update_transaction_internal_error(self, test_client):
-        """Verify unexpected exceptions propagate out of the route (no try/except)."""
+        Routes no longer translate ``ValueError``: an internal (e.g. pandas)
+        ``ValueError`` is a server bug, and echoing its text as a 400 would
+        both misreport it and leak its message.
+        """
         with patch("backend.routes.transactions.TransactionsService") as mock_cls:
             mock_svc = MagicMock()
             mock_cls.return_value = mock_svc
-            mock_svc.update_transaction.side_effect = RuntimeError("Update crashed")
-            with pytest.raises(RuntimeError, match="Update crashed"):
-                test_client.put(
-                    "/api/transactions/1",
-                    json={
-                        "category": "Food",
-                        "tag": "Groceries",
-                        "source": "credit_card_transactions",
-                    },
-                )
-
-    def test_update_transaction_value_error(self, test_client):
-        """Verify 400 when update_transaction raises ValueError."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.update_transaction.side_effect = ValueError("Bad source")
-            response = test_client.put(
+            mock_svc.update_transaction.side_effect = ValueError("secret detail")
+            response = test_client_no_raise.put(
                 "/api/transactions/1",
-                json={
-                    "category": "Food",
-                    "tag": "Groceries",
-                    "source": "credit_card_transactions",
-                },
+                json={"category": "Food", "source": "credit_card_transactions"},
             )
-            assert response.status_code == 400
-            assert "Bad source" in response.json()["detail"]
-
-    # -- DELETE /{unique_id} error paths --
-
-    def test_delete_transaction_permission_error(self, test_client):
-        """Verify 403 when delete_transaction raises PermissionError."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.delete_transaction.side_effect = PermissionError(
-                "Cannot delete scraped transactions"
-            )
-            response = test_client.delete(
-                "/api/transactions/1?source=credit_card_transactions"
-            )
-            assert response.status_code == 403
-            assert "Cannot delete" in response.json()["detail"]
-
-    def test_delete_transaction_value_error(self, test_client):
-        """Verify 404 when delete_transaction raises ValueError."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.delete_transaction.side_effect = ValueError(
-                "Transaction not found"
-            )
-            response = test_client.delete(
-                "/api/transactions/99999?source=cash_transactions"
-            )
-            assert response.status_code == 404
-            assert "not found" in response.json()["detail"]
-
-    # -- POST /{unique_id}/split error path --
-
-    def test_split_transaction_value_error(self, test_client):
-        """Verify 400 when split_transaction raises ValueError (e.g. failed commit)."""
-        with patch(
-            "backend.routes.transactions.TransactionsService"
-        ) as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.split_transaction.side_effect = ValueError(
-                "Failed to split transaction"
-            )
-            response = test_client.post(
-                "/api/transactions/1/split",
-                json={
-                    "source": "credit_card_transactions",
-                    "splits": [
-                        {"amount": -25.0, "category": "Food", "tag": "Groceries"},
-                        {"amount": -25.0, "category": "Transport", "tag": "Gas"},
-                    ],
-                },
-            )
-            assert response.status_code == 400
-            assert "Failed to split" in response.json()["detail"]
-
-    # -- DELETE /{unique_id}/split error path --
-
-    def test_revert_split_value_error(self, test_client):
-        """Verify 400 when revert_split raises ValueError (e.g. failed commit)."""
-        with patch(
-            "backend.routes.transactions.TransactionsService"
-        ) as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.revert_split.side_effect = ValueError("Failed to revert split")
-            response = test_client.delete(
-                "/api/transactions/1/split?source=credit_card_transactions"
-            )
-            assert response.status_code == 400
-            assert "Failed to revert" in response.json()["detail"]
-
-    # -- POST /bulk-tag error path --
-
-    def test_bulk_tag_value_error(self, test_client):
-        """Verify 400 when bulk_tag_transactions raises ValueError."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.bulk_tag_transactions.side_effect = ValueError(
-                "Bad input"
-            )
-            response = test_client.post(
-                "/api/transactions/bulk-tag",
-                json={
-                    "transaction_ids": [1, 2],
-                    "source": "credit_card_transactions",
-                    "category": "Food",
-                    "tag": "Groceries",
-                },
-            )
-            assert response.status_code == 400
-            assert "Bad input" in response.json()["detail"]
+        assert response.status_code == 500
+        assert "secret detail" not in response.text
 
 
 class TestTransactionsRoutesAdditional:
@@ -401,7 +480,7 @@ class TestTransactionsRoutesAdditional:
         with patch("backend.routes.transactions.TransactionsService") as mock_cls:
             mock_svc = MagicMock()
             mock_cls.return_value = mock_svc
-            mock_svc.update_tagging_by_id.return_value = None
+            mock_svc.update_tagging_by_id.return_value = 0
             response = test_client.put(
                 "/api/transactions/1/tag?category=Food&tag=Groceries&service=credit_cards"
             )
@@ -410,86 +489,3 @@ class TestTransactionsRoutesAdditional:
             mock_svc.update_tagging_by_id.assert_called_once_with(
                 "credit_cards", "1", "Food", "Groceries"
             )
-
-    def test_update_transaction_tag_value_error(self, test_client):
-        """Verify 400 when legacy tag update raises ValueError."""
-        with patch("backend.routes.transactions.TransactionsService") as mock_cls:
-            mock_svc = MagicMock()
-            mock_cls.return_value = mock_svc
-            mock_svc.update_tagging_by_id.side_effect = ValueError(
-                "Bad input"
-            )
-            response = test_client.put(
-                "/api/transactions/1/tag?category=Food&tag=Groceries&service=credit_cards"
-            )
-            assert response.status_code == 400
-            assert "Bad input" in response.json()["detail"]
-
-    # -- GET /{transaction_id} error path (already tested in main class, but
-    #    we test the mock path for completeness) --
-
-    def test_get_transaction_by_id_not_found_via_mock(self, test_client):
-        """Verify 404 when repository raises ValueError for missing transaction."""
-        with patch(
-            "backend.routes.transactions.TransactionsRepository"
-        ) as mock_cls:
-            mock_repo = MagicMock()
-            mock_cls.return_value = mock_repo
-            mock_repo.get_transaction_by_id.side_effect = ValueError(
-                "Transaction 99999 not found"
-            )
-            response = test_client.get("/api/transactions/99999")
-            assert response.status_code == 404
-            assert "not found" in response.json()["detail"]
-
-    # -- POST /{unique_id}/split returns false --
-
-    def test_split_transaction_repo_returns_false(self, test_client):
-        """Verify 400 when underlying repo returns False (service raises ValueError)."""
-        with patch(
-            "backend.services.transactions_service.TransactionsRepository"
-        ) as mock_cls:
-            mock_repo = MagicMock()
-            mock_cls.return_value = mock_repo
-            mock_repo.split_transaction.return_value = False
-            response = test_client.post(
-                "/api/transactions/1/split",
-                json={
-                    "source": "credit_card_transactions",
-                    "splits": [
-                        {"amount": -25.0, "category": "Food", "tag": "Groceries"},
-                        {"amount": -25.0, "category": "Transport", "tag": "Gas"},
-                    ],
-                },
-            )
-            assert response.status_code == 400
-            assert "Failed to split" in response.json()["detail"]
-
-    # -- DELETE /{unique_id}/split returns false --
-
-    def test_revert_split_repo_returns_false(self, test_client):
-        """Verify 400 when underlying repo returns False (service raises ValueError)."""
-        with patch(
-            "backend.services.transactions_service.TransactionsRepository"
-        ) as mock_cls:
-            mock_repo = MagicMock()
-            mock_cls.return_value = mock_repo
-            mock_repo.revert_split.return_value = False
-            response = test_client.delete(
-                "/api/transactions/1/split?source=credit_card_transactions"
-            )
-            assert response.status_code == 400
-            assert "Failed to revert" in response.json()["detail"]
-
-    # -- GET / internal error --
-
-    def test_get_transactions_internal_error(self, test_client):
-        """Verify unexpected exceptions propagate out of the GET route (no try/except)."""
-        with patch(
-            "backend.routes.transactions.TransactionsRepository"
-        ) as mock_cls:
-            mock_repo = MagicMock()
-            mock_cls.return_value = mock_repo
-            mock_repo.get_table.side_effect = RuntimeError("Read failed")
-            with pytest.raises(RuntimeError, match="Read failed"):
-                test_client.get("/api/transactions/")

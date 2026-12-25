@@ -1,11 +1,12 @@
-"""
-Investment tracking model.
-"""
+"""Investment tracking model."""
 
-from sqlalchemy import Column, Integer, String, Float, Text
+from sqlalchemy import Column, Float, Integer, String, Text
 
-from backend.models.base import Base, TimestampMixin
 from backend.constants.tables import Tables
+from backend.models.base import Base, TimestampMixin
+
+SYNC_CLOSED = "closed"
+SYNC_DECLINED = "declined"
 
 
 class Investment(Base, TimestampMixin):
@@ -27,9 +28,14 @@ class Investment(Base, TimestampMixin):
     name : str
         Human-readable name of the investment.
     interest_rate : float, optional
-        Annual interest/return rate as a decimal (e.g. ``0.05`` for 5 %).
+        Annual interest/return rate as a percentage (e.g. ``5`` for 5 %).
     interest_rate_type : str
-        Rate type: ``fixed`` or ``variable``.
+        Rate type: ``fixed``, ``variable``, or ``prime_linked`` (rate =
+        Israeli prime + ``rate_spread``, tracks Bank of Israel decisions).
+    rate_spread : float, optional
+        Spread over the prime rate in percentage points (may be
+        negative, e.g. ``-1.5`` for a savings account paying prime − 1.5).
+        Only meaningful for ``prime_linked`` investments.
     commission_deposit : float, optional
         Commission charged on deposits (percentage).
     commission_management : float, optional
@@ -50,6 +56,14 @@ class Investment(Base, TimestampMixin):
         Free-text notes.
     prior_wealth_amount : float
         Total amount invested before the app started tracking (non-negative).
+    insurance_policy_id : str, optional
+        Policy ID of the scraped insurance account (e.g. a Keren Hishtalmut)
+        this investment was auto-synced from; ``NULL`` for user-created ones.
+    sync_closure : str, optional
+        What the sync did about this policy being empty: ``SYNC_CLOSED`` when
+        it closed the investment (so it may reopen it), ``SYNC_DECLINED`` when
+        the user reopened it by hand (so it may not close it again until the
+        policy holds money); ``NULL`` otherwise, a closure by hand included.
     """
 
     __tablename__ = Tables.INVESTMENTS.value
@@ -60,20 +74,20 @@ class Investment(Base, TimestampMixin):
     type = Column(String, nullable=False)
     name = Column(String, nullable=False)
 
-    # Financial details
     interest_rate = Column(Float, nullable=True)
     interest_rate_type = Column(String, default="fixed")
+    rate_spread = Column(Float, nullable=True)
     commission_deposit = Column(Float, nullable=True)
     commission_management = Column(Float, nullable=True)
     commission_withdrawal = Column(Float, nullable=True)
 
-    # Dates stored as text YYYY-MM-DD
     liquidity_date = Column(String, nullable=True)
     maturity_date = Column(String, nullable=True)
 
     is_closed = Column(Integer, default=0)
-    created_date = Column(String, nullable=False)  # Original creation date
+    created_date = Column(String, nullable=False)
     closed_date = Column(String, nullable=True)
     notes = Column(Text, nullable=True)
     prior_wealth_amount = Column(Float, nullable=False, default=0.0)
     insurance_policy_id = Column(String, nullable=True, unique=True)
+    sync_closure = Column(String, nullable=True)

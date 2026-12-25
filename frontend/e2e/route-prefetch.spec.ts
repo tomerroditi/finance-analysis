@@ -1,0 +1,53 @@
+import { test, expect } from "@playwright/test";
+import { enableDemoMode } from "./helpers";
+
+/**
+ * Pages share one bundle, so navigation lag is the destination page's first
+ * data fetch. Route prefetching warms that data when the user shows intent to
+ * navigate (hover / focus / press a nav link), so the click lands on an
+ * already-fetched page. Verified by observing the request fire on hover —
+ * without navigating — and then that the page renders without a fresh fetch.
+ */
+test.describe("Route data prefetching", () => {
+  test.beforeEach(async ({ page }) => {
+    await enableDemoMode(page);
+  });
+
+  test("hovering a nav link prefetches that route's data, and the click uses it", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByText(/Net Worth/i).first()).toBeVisible({
+      timeout: 45_000,
+    });
+
+    // The dashboard never fetches the liabilities endpoint, so a liabilities
+    // request right after hovering the link is the hover prefetch firing.
+    const liabilitiesRequest = page.waitForRequest(
+      (req) => /\/api\/liabilities/.test(req.url()),
+      { timeout: 15_000 },
+    );
+    await page.locator('a[href="/liabilities"]').first().hover();
+    await liabilitiesRequest;
+
+    // --- The budget page is warmed too: its Overview tab's trend (the
+    // dashboard never reads it; its month overview is already cached) ---
+    const trendRequest = page.waitForRequest(
+      (req) => /\/api\/budget\/trend\//.test(req.url()),
+      { timeout: 15_000 },
+    );
+    await page.locator('a[href="/budget"]').first().hover();
+    await trendRequest;
+
+    // Hovering must not navigate.
+    await expect(page).toHaveURL(/\/$/);
+
+    // --- The click paints from what the hover fetched, without asking again ---
+    const listReads: string[] = [];
+    page.on("request", (req) => {
+      if (/\/api\/liabilities\/(\?|$)/.test(req.url())) listReads.push(req.url());
+    });
+    await page.locator('a[href="/liabilities"]').first().click();
+    await expect(page).toHaveURL(/\/liabilities$/);
+    await expect(page.getByText("Home Mortgage").first()).toBeVisible();
+    expect(listReads).toEqual([]);
+  });
+});

@@ -1,160 +1,75 @@
 """
 FastAPI main application entry point.
 
-This module sets up the FastAPI application with CORS, routes, and exception handlers.
+Builds the app and wires together its middleware, routers, exception
+handlers and the production frontend. ``backend.main:app`` is what uvicorn,
+``index.py`` (Vercel) and ``build/app_entry.py`` (desktop bundle) serve.
 """
 
 import logging
 import os
 import sys
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI
 
-from backend.config import AppConfig
-from backend.database import get_db_context, get_engine
-from backend.errors import (
-    EntityAlreadyExistsException,
-    EntityNotFoundException,
-    ValidationException,
-)
-from backend.models import Base
-from backend.routes import (
-    analytics,
-    backup,
-    bank_balances,
-    budget,
-    cash_balances,
-    imported_accounts as imported_accounts_route,
-    insurance_accounts,
-    investments,
-    liabilities,
-    onboarding,
-    pending_refunds,
-    retirement,
-    tagging,
-    tagging_rules,
-    transactions,
-    updates,
-    version as version_route,
-)
+from backend.exception_handlers import register_exception_handlers
+from backend.router_registry import register_routers
+from backend.runtime import is_vercel
+from backend.spa import mount_frontend
+from backend.startup import run_shutdown_tasks, run_startup_tasks
+from backend.utils.json_response import SafeJSONResponse
 from backend.utils.version import get_app_version
 
 load_dotenv()
 
-logger = logging.getLogger(__name__)
+# Imported after ``load_dotenv`` on purpose: the security middlewares read
+# CORS_ORIGINS, ALLOWED_HOSTS, TAILNET_ALLOWED_USERS and MAX_REQUEST_BYTES
+# when their module is imported.
+from backend.middleware import register_middleware  # noqa: E402
+
+# Without a logging config, app loggers fall through to Python's last-resort
+# WARNING handler and every logger.info is silently dropped. The packaged
+# binary configures its own rotating file handler (build/app_entry.py), so
+# only configure when not frozen.
+if not getattr(sys, "frozen", False):
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+
+# One "setup plugin ..." line per autogenerate plugin on every startup, and
+# the startup path never autogenerates.
+logging.getLogger("alembic.runtime.plugins").setLevel(logging.WARNING)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Application lifespan manager for startup/shutdown events."""
-    # Skip startup migrations in serverless (demo DB is pre-built)
-    if os.environ.get("VERCEL"):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Run startup migrations and seeding, then shut the scraper loop down on exit.
+
+    Parameters
+    ----------
+    app : FastAPI
+        The application being served.
+
+    Yields
+    ------
+    None
+        Control while the application serves requests.
+    """
+    # Skip startup migrations and scraper wiring in serverless (demo DB is
+    # pre-built, and there's no keyring/browser to scrape with). This guard
+    # MUST come before anything that transitively pulls in keyring-backed
+    # code: `keyring` is intentionally absent from the Vercel requirements.txt,
+    # so importing scraping_service here would crash cold start with
+    # ModuleNotFoundError → FUNCTION_INVOCATION_FAILED. backend.startup keeps
+    # those imports inside its functions for the same reason.
+    if is_vercel():
         yield
         return
 
-    from backend.repositories.credentials_repository import CredentialsRepository
-    from backend.repositories.tagging_repository import (
-        TaggingRepository,
-        DEFAULT_CATEGORIES_PATH,
-        DEFAULT_CATEGORIES_ICONS_PATH,
-    )
-
-    # Startup
-    print("Starting Finance Analysis API...")
-    Base.metadata.create_all(bind=get_engine())
-
-    # Seed categories and migrate credentials
-    with get_db_context() as db:
-        config = AppConfig()
-
-        # Seed categories from YAML if DB table is empty
-        tagging_repo = TaggingRepository(db)
-        user_categories_path = config.get_categories_path()
-        categories_path = (
-            user_categories_path
-            if os.path.exists(user_categories_path)
-            else DEFAULT_CATEGORIES_PATH
-        )
-        tagging_repo.seed_from_yaml(categories_path, DEFAULT_CATEGORIES_ICONS_PATH)
-
-        # Migrate credentials from YAML if DB table is empty
-        creds_repo = CredentialsRepository(db)
-        creds_repo.migrate_from_yaml(config.get_credentials_path())
-
-    # Migrate: seed Investment.prior_wealth_amount from transactions
-    # and clean up legacy manual_investments prior wealth offset transactions
-    with get_db_context() as db:
-        from sqlalchemy import text
-        from backend.repositories.investments_repository import InvestmentsRepository
-        from backend.repositories.transactions_repository import TransactionsRepository
-        from backend.constants.categories import PRIOR_WEALTH_TAG, IncomeCategories
-        from backend.constants.providers import Services
-        from backend.constants.tables import TransactionsTableFields
-
-        engine = get_engine()
-
-        # 1. Add the column if not present (SQLite doesn't auto-add columns)
-        with engine.connect() as conn:
-            cols = [
-                row[1]
-                for row in conn.execute(text("PRAGMA table_info(investments)")).fetchall()
-            ]
-            if "prior_wealth_amount" not in cols:
-                conn.execute(
-                    text(
-                        "ALTER TABLE investments ADD COLUMN prior_wealth_amount REAL NOT NULL DEFAULT 0.0"
-                    )
-                )
-                conn.commit()
-
-        investments_repo = InvestmentsRepository(db)
-        txns_repo = TransactionsRepository(db)
-
-        # 2. Seed prior_wealth_amount for every investment from its transactions
-        investments_df = investments_repo.get_all_investments(include_closed=True)
-        if not investments_df.empty:
-            txns_df = txns_repo.get_table(Services.MANUAL_INVESTMENTS.value)
-            for _, inv in investments_df.iterrows():
-                if not txns_df.empty:
-                    mask = (txns_df["category"] == inv["category"]) & (
-                        txns_df["tag"] == inv["tag"]
-                    )
-                    inv_txns = txns_df[mask]
-                    prior_wealth = (
-                        -float(inv_txns["amount"].sum())
-                        if not inv_txns.empty
-                        else 0.0
-                    )
-                else:
-                    prior_wealth = 0.0
-                investments_repo.update_prior_wealth(int(inv["id"]), prior_wealth)
-
-        # 3. Remove legacy manual_investments prior wealth offset transactions
-        manual_inv_repo = txns_repo.manual_investments_repo
-        inv_all_df = manual_inv_repo.get_table()
-        if not inv_all_df.empty:
-            tag_col = TransactionsTableFields.TAG.value
-            cat_col = TransactionsTableFields.CATEGORY.value
-            acct_col = TransactionsTableFields.ACCOUNT_NAME.value
-            uid_col = TransactionsTableFields.UNIQUE_ID.value
-
-            pw_mask = (
-                (inv_all_df[tag_col] == PRIOR_WEALTH_TAG)
-                & (inv_all_df[cat_col] == IncomeCategories.OTHER_INCOME.value)
-                & (inv_all_df[acct_col] == PRIOR_WEALTH_TAG)
-            )
-            for _, row in inv_all_df[pw_mask].iterrows():
-                manual_inv_repo.delete_transaction_by_unique_id(str(row[uid_col]))
-
+    run_startup_tasks()
     yield
-    # Shutdown
-    print("Shutting down Finance Analysis API...")
+    await run_shutdown_tasks()
 
 
 # Only expose OpenAPI/Swagger docs outside of production. ``ENVIRONMENT=production``
@@ -168,6 +83,11 @@ app = FastAPI(
     description="API for personal finance tracking and analysis",
     version=get_app_version(),
     lifespan=lifespan,
+    # Payloads here are largely DataFrame-derived, and pandas renders SQL
+    # NULL as NaN. Starlette's default JSONResponse dumps with
+    # allow_nan=False, so one NaN 500s the whole endpoint. Render those as
+    # null instead — see backend/utils/json_response.py.
+    default_response_class=SafeJSONResponse,
     docs_url=None if _docs_disabled else "/docs",
     redoc_url=None if _docs_disabled else "/redoc",
     openapi_url=None if _docs_disabled else "/openapi.json",
@@ -179,275 +99,25 @@ app = FastAPI(
     redirect_slashes=False,
 )
 
-# Configure CORS. A wildcard origin (``*``) may never be combined with
-# ``allow_credentials=True`` — browsers reject such responses, and the
-# combination would also permit any site to read authenticated responses.
-_cors_origins = [
-    origin.strip()
-    for origin in os.getenv(
-        "CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
-    ).split(",")
-    if origin.strip()
-]
-_cors_allow_credentials = "*" not in _cors_origins
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors_origins,
-    allow_credentials=_cors_allow_credentials,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
-)
-
-
-# Cap request body size to mitigate memory-exhaustion DoS. 10 MB comfortably
-# covers any JSON payload this app exchanges while blocking multi-GB bodies.
-_MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(10 * 1024 * 1024)))
-
-
-@app.middleware("http")
-async def limit_request_size(request: Request, call_next):
-    """Reject requests whose declared body exceeds ``MAX_REQUEST_BYTES``."""
-    content_length = request.headers.get("content-length")
-    if content_length is not None:
-        try:
-            if int(content_length) > _MAX_REQUEST_BYTES:
-                return JSONResponse(
-                    status_code=413,
-                    content={"detail": "Request body too large"},
-                )
-        except ValueError:
-            return JSONResponse(
-                status_code=400,
-                content={"detail": "Invalid Content-Length header"},
-            )
-    return await call_next(request)
-
-
-@app.middleware("http")
-async def add_security_headers(request: Request, call_next):
-    """Apply conservative security headers to every response."""
-    response = await call_next(request)
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("Referrer-Policy", "no-referrer")
-    response.headers.setdefault(
-        "Permissions-Policy",
-        "geolocation=(), microphone=(), camera=(), payment=()",
-    )
-    # HSTS is only meaningful over HTTPS; emit it when the request was TLS.
-    if request.url.scheme == "https":
-        response.headers.setdefault(
-            "Strict-Transport-Security",
-            "max-age=31536000; includeSubDomains",
-        )
-    return response
-
-
-# Include routers
-app.include_router(
-    transactions.router, prefix="/api/transactions", tags=["Transactions"]
-)
-app.include_router(budget.router, prefix="/api/budget", tags=["Budget"])
-app.include_router(tagging.router, prefix="/api/tagging", tags=["Tagging"])
-app.include_router(investments.router, prefix="/api/investments", tags=["Investments"])
-app.include_router(liabilities.router, prefix="/api/liabilities", tags=["Liabilities"])
-app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"])
-app.include_router(backup.router, prefix="/api/backups", tags=["Backups"])
-app.include_router(
-    pending_refunds.router, prefix="/api/pending-refunds", tags=["Pending Refunds"]
-)
-app.include_router(
-    tagging_rules.router, prefix="/api/tagging-rules", tags=["Tagging Rules"]
-)
-app.include_router(
-    bank_balances.router, prefix="/api/bank-balances", tags=["Bank Balances"]
-)
-app.include_router(
-    cash_balances.router, prefix="/api/cash-balances", tags=["Cash Balances"]
-)
-app.include_router(
-    imported_accounts_route.router,
-    prefix="/api/imported-accounts",
-    tags=["Imported Accounts"],
-)
-app.include_router(
-    insurance_accounts.router,
-    prefix="/api/insurance-accounts",
-    tags=["Insurance Accounts"],
-)
-app.include_router(
-    retirement.router,
-    prefix="/api/retirement",
-    tags=["Retirement"],
-)
-app.include_router(
-    onboarding.router,
-    prefix="/api/onboarding",
-    tags=["Onboarding"],
-)
-app.include_router(version_route.router, prefix="/api/version", tags=["Version"])
-app.include_router(updates.router, prefix="/api/updates", tags=["Updates"])
-
-# In-app uninstall is macOS-only. The route file itself is platform-aware
-# and 400s on non-darwin, but we register it everywhere so the OpenAPI
-# schema is stable across platforms.
-try:
-    from backend.routes import uninstall as uninstall_route
-
-    app.include_router(uninstall_route.router, prefix="/api/uninstall", tags=["Uninstall"])
-except ImportError:
-    pass
-
-# Optional routes — gated for serverless where keyring is absent
-try:
-    from backend.routes import credentials
-    app.include_router(credentials.router, prefix="/api/credentials", tags=["Credentials"])
-except ImportError:
-    pass
-
-try:
-    from backend.routes import scraping
-    app.include_router(scraping.router, prefix="/api/scraping", tags=["Scraping"])
-except ImportError:
-    pass
+register_middleware(app)
 
 # Testing routes expose demo-mode toggling and DB reset helpers. They must
 # never be reachable in production: ``ENABLE_TESTING_ROUTES=1`` or a non-
 # production ``ENVIRONMENT`` is required to mount them.
-_enable_testing_routes = (
-    os.getenv("ENABLE_TESTING_ROUTES") == "1" or _environment != "production"
+register_routers(
+    app,
+    include_testing=(
+        os.getenv("ENABLE_TESTING_ROUTES") == "1" or _environment != "production"
+    ),
 )
-if _enable_testing_routes:
-    try:
-        from backend.routes import testing
-        app.include_router(testing.router, prefix="/api/testing", tags=["Testing"])
-    except ImportError:
-        pass
 
-
-@app.exception_handler(EntityNotFoundException)
-async def entity_not_found_exception_handler(
-    request: Request, exc: EntityNotFoundException
-):
-    """Return a 404 JSON response for EntityNotFoundException."""
-    return JSONResponse(
-        status_code=404,
-        content={"detail": exc.message},
-    )
-
-
-@app.exception_handler(EntityAlreadyExistsException)
-async def entity_already_exists_exception_handler(
-    request: Request, exc: EntityAlreadyExistsException
-):
-    """Return a 409 JSON response for EntityAlreadyExistsException."""
-    return JSONResponse(
-        status_code=409,
-        content={"detail": exc.message},
-    )
-
-
-@app.exception_handler(ValidationException)
-async def validation_exception_handler(request: Request, exc: ValidationException):
-    """Return a 400 JSON response for ValidationException."""
-    return JSONResponse(
-        status_code=400,
-        content={"detail": exc.message},
-    )
-
-
-@app.exception_handler(OverflowError)
-async def overflow_error_handler(request: Request, exc: OverflowError):
-    """Map ``OverflowError`` to ``422 Unprocessable Entity``.
-
-    SQLite INTEGER is 64-bit signed (max 2**63 - 1). When a path parameter
-    exceeds that, SQLAlchemy raises ``OverflowError`` while binding the
-    statement. Treat it as a client input problem rather than a server bug
-    so the schemathesis fuzz job stays clean.
-    """
-    return JSONResponse(
-        status_code=422,
-        content={"detail": "Numeric path parameter exceeds supported range"},
-    )
-
-
-@app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception):
-    """Swallow unexpected exceptions with a generic 500 response.
-
-    Individual routes wrap ``ValueError`` / ``BadRequestException`` with their
-    own ``HTTPException(detail=str(e))`` calls, which is fine for messages the
-    service layer intentionally surfaced. Anything that reaches this handler
-    is an unhandled bug — returning ``str(exc)`` would leak stack frames,
-    SQL fragments, file paths, or secrets present in the exception message.
-    The real detail is kept in the server log for operators to inspect.
-    """
-    logger.exception(
-        "Unhandled exception handling %s %s", request.method, request.url.path
-    )
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error"},
-    )
+register_exception_handlers(app)
 
 
 @app.get("/health")
-async def health_check():
-    """Health check endpoint."""
+async def health_check() -> dict[str, str]:
+    """Report that the API process is up."""
     return {"status": "healthy"}
 
 
-# Serve frontend static build in production.
-#
-# Two layouts to support:
-#   1. Dev / pip-install / Vercel  → frontend/dist sits next to backend/
-#                                    in the repo tree.
-#   2. PyInstaller-frozen bundle   → frontend/dist lives inside
-#                                    sys._MEIPASS (the temp dir the
-#                                    bootloader extracts into at launch).
-#
-# We probe the frozen path first when sys.frozen is set and fall back to
-# the source-tree path so unit tests that import ``backend.main`` from a
-# checkout still work without setting any env var.
-def _resolve_frontend_dist() -> Path:
-    if getattr(sys, "frozen", False):
-        meipass = Path(getattr(sys, "_MEIPASS", ""))
-        bundled = meipass / "frontend" / "dist"
-        if bundled.is_dir():
-            return bundled
-    return Path(__file__).parent.parent / "frontend" / "dist"
-
-
-_frontend_dist = _resolve_frontend_dist()
-if _frontend_dist.is_dir():
-    app.mount("/assets", StaticFiles(directory=_frontend_dist / "assets"), name="static-assets")
-
-    _frontend_dist_resolved = _frontend_dist.resolve()
-
-    @app.exception_handler(404)
-    async def spa_fallback(request: Request, exc):
-        """Serve the React SPA for non-API 404s (client-side routing).
-
-        Resolves the requested path and verifies it lives inside the frontend
-        dist directory before serving to prevent path traversal (e.g.
-        ``GET /../../etc/passwd``).
-        """
-        if request.url.path.startswith("/api/"):
-            detail = getattr(exc, "detail", "Not found")
-            return JSONResponse(status_code=404, content={"detail": detail})
-
-        index_html = _frontend_dist_resolved / "index.html"
-        requested = request.url.path.lstrip("/")
-        if not requested:
-            return FileResponse(index_html)
-
-        candidate = (_frontend_dist_resolved / requested).resolve()
-        try:
-            candidate.relative_to(_frontend_dist_resolved)
-        except ValueError:
-            return FileResponse(index_html)
-
-        if candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(index_html)
+mount_frontend(app)

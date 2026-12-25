@@ -1,6 +1,10 @@
+import logging
+
 from playwright.async_api import Frame, Page
 
 from scraper.utils.waiting import wait_until
+
+logger = logging.getLogger(__name__)
 
 
 async def wait_until_element_found(
@@ -50,28 +54,10 @@ async def fill_input(
     await page_or_frame.type(selector, value)
 
 
-async def set_value(
-    page_or_frame: Page | Frame, selector: str, value: str
-) -> None:
-    """Set an input's value directly via JS (no keystrokes)."""
-    await page_or_frame.evaluate(
-        "([selector, value]) => { const el = document.querySelector(selector); if (el) el.value = value; }",
-        [selector, value],
-    )
-
-
 async def click_button(page_or_frame: Page | Frame, selector: str) -> None:
     """Click an element via JS click()."""
     await page_or_frame.evaluate(
         "(selector) => { const el = document.querySelector(selector); if (el) el.click(); }",
-        selector,
-    )
-
-
-async def click_link(page: Page, selector: str) -> None:
-    """Click a link element if it exists."""
-    await page.evaluate(
-        "(selector) => { const el = document.querySelector(selector); if (el && typeof el.click !== 'undefined') el.click(); }",
         selector,
     )
 
@@ -82,10 +68,17 @@ async def page_eval_all(
     expression: str,
     default_result=None,
 ):
-    """Evaluate a JS expression on all elements matching selector."""
+    """Evaluate a JS expression on all elements matching selector.
+
+    A failed evaluation answers ``default_result``, so this is for labels and
+    messages only. Read transactions with ``eval_on_selector_all`` directly: a
+    page that navigated mid-read must fail the scrape, not pass for an empty
+    table (no matching element already gives an empty list).
+    """
     try:
         return await page_or_frame.eval_on_selector_all(selector, expression)
-    except Exception:
+    except Exception as e:
+        logger.debug("page_eval_all failed for selector %r: %s", selector, e)
         return default_result
 
 
@@ -98,7 +91,8 @@ async def page_eval(
     """Evaluate a JS expression on first element matching selector."""
     try:
         return await page_or_frame.eval_on_selector(selector, expression)
-    except Exception:
+    except Exception as e:
+        logger.debug("page_eval failed for selector %r: %s", selector, e)
         return default_result
 
 

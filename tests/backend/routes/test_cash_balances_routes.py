@@ -129,3 +129,17 @@ class TestCashBalancesRoutes:
         wallet_txns = [t for t in txns if t["account_name"] == "Wallet"]
         assert len(savings_txns) == 0
         assert any(t["description"] == "Groceries" for t in wallet_txns)
+
+
+class TestCashBalanceDeleteErrors:
+    """Tests for error paths on the cash balance delete endpoint."""
+
+    def test_delete_nonexistent_account_returns_404(self, test_client):
+        """DELETE /api/cash-balances/{name} for an unknown envelope returns 404.
+
+        The endpoint used to report success for an account that was never
+        created.
+        """
+        response = test_client.delete("/api/cash-balances/nonexistent")
+        assert response.status_code == 404
+        assert "nonexistent" in response.json()["detail"]

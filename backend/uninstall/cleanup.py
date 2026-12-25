@@ -15,12 +15,13 @@ even though it can't import Python state.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,20 @@ KEYRING_SERVICE_NAMES = (
     "finance-analysis-app-demo",
 )
 
-CREDENTIAL_FIELDS = ("password", "secret", "otp_key", "otpLongTermToken")
+CREDENTIAL_FIELDS = ("password", "secret", "otp_key", "otpLongTermToken", "idToken")
+
+# Machine-wide keyring entries that exist once per service (not per
+# credential). ``field-encryption-key`` is the Fernet key that encrypts the
+# credentials table's non-sensitive fields at rest — it must be wiped so an
+# uninstalled machine holds no leftover key material.
+SERVICE_LEVEL_KEYS = ("field-encryption-key",)
+
+# A long secret is stored as numbered part entries behind a manifest (see
+# ``_CHUNK_CHARS`` in ``backend/utils/keyring_store.py``). Duplicated here
+# for the same reason as the service names; the drift-guard test stores a
+# long value through the store and checks this module leaves none of it.
+CHUNK_MARKER = "fad-keyring-chunked:v1:"
+CHUNK_NAME_INFIX = "::chunk"
 
 
 @dataclass
@@ -43,10 +57,10 @@ class CleanupReport:
     user_dir_removed: bool
     keyring_entries_deleted: int
     keyring_entries_attempted: int
-    errors: List[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
     dry_run: bool = False
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         """Return a plain-dict view suitable for ``json.dumps``."""
         return asdict(self)
 
@@ -64,25 +78,36 @@ def _resolve_user_dir() -> Path:
         from backend.config import AppConfig
 
         config = AppConfig()
-        # We always operate on the *base* user dir, never the demo subdir,
-        # so a wipe nukes both production and demo state.
-        base = Path(config._base_user_dir)  # noqa: SLF001
+        # Always the *base* user dir, never the demo subdir, so a wipe
+        # removes both production and demo state.
+        return Path(config._base_user_dir)
     except Exception:
-        base = Path.home() / ".finance-analysis"
-    return base
+        return Path.home() / ".finance-analysis"
 
 
 def _enumerate_credential_keys_from_db(
     user_dir: Path,
-) -> List[tuple[str, str, str]]:
-    """List ``(service, provider, account_name)`` triples from the credentials DB.
+) -> list[tuple[str, str, str]]:
+    """List ``(service, provider, account_name)`` triples from the credentials DBs.
 
-    Used to delete the Keychain entries we know about. Best-effort: if the
-    DB doesn't exist, isn't readable, or hasn't been initialised yet we
-    return an empty list and let the caller fall back to the
+    Used to delete the Keychain entries we know about. Demo Mode keeps its
+    accounts in databases of its own, so those are read too. Best-effort: a
+    DB that doesn't exist, isn't readable, or hasn't been initialised yet
+    contributes nothing, and the caller falls back to the
     ``finance-analysis-app`` service-level wipe.
     """
-    db_path = user_dir / "data.db"
+    demo_dir = user_dir / "demo_env"
+    db_paths = [
+        user_dir / "data.db",
+        demo_dir / "demo_data.db",
+        *sorted(demo_dir.glob("sessions/*/demo_data.db")),
+    ]
+    triples = [triple for path in db_paths for triple in _read_credential_keys(path)]
+    return list(dict.fromkeys(triples))
+
+
+def _read_credential_keys(db_path: Path) -> list[tuple[str, str, str]]:
+    """List one database's credential triples; empty when it can't be read."""
     if not db_path.is_file():
         return []
     try:
@@ -98,17 +123,29 @@ def _enumerate_credential_keys_from_db(
         return []
 
 
+def _chunk_keys(keyring_module: Any, service: str, key: str) -> list[str]:
+    """Names of the part entries behind ``key``; empty for a plain value."""
+    stored = keyring_module.get_password(service, key)
+    if not isinstance(stored, str) or not stored.startswith(CHUNK_MARKER):
+        return []
+    count = stored[len(CHUNK_MARKER) :]
+    if not (count.isascii() and count.isdigit()):
+        return []
+    return [f"{key}{CHUNK_NAME_INFIX}{index}" for index in range(int(count))]
+
+
 def _delete_keyring_entries(
-    triples: List[tuple[str, str, str]],
+    triples: list[tuple[str, str, str]],
     *,
     dry_run: bool,
-) -> tuple[int, int, List[str]]:
+) -> tuple[int, int, list[str]]:
     """Delete every keyring entry the credentials repository would create.
 
     Returns ``(deleted, attempted, errors)``. Treats both
     ``finance-analysis-app`` and the ``-demo`` namespace, and tries every
     sensitive field name that ``CredentialsRepository`` writes
-    (``password``, ``secret``, ``otp_key``, ``otpLongTermToken``).
+    (``password``, ``secret``, ``otp_key``, ``otpLongTermToken``,
+    ``idToken``).
 
     A non-existent entry is not an error — keyring's
     ``PasswordDeleteError`` is silently swallowed, matching the credential
@@ -116,7 +153,7 @@ def _delete_keyring_entries(
     """
     attempted = 0
     deleted = 0
-    errors: List[str] = []
+    errors: list[str] = []
 
     try:
         import keyring
@@ -125,21 +162,28 @@ def _delete_keyring_entries(
         errors.append(f"keyring unavailable: {exc}")
         return 0, 0, errors
 
+    keys = [
+        f"{svc}_{provider}_{account}_{field_name}"
+        for svc, provider, account in triples
+        for field_name in CREDENTIAL_FIELDS
+    ]
+    keys.extend(SERVICE_LEVEL_KEYS)
+
     for service in KEYRING_SERVICE_NAMES:
-        for triple in triples:
-            svc, provider, account = triple
-            for field_name in CREDENTIAL_FIELDS:
-                key = f"{svc}_{provider}_{account}_{field_name}"
-                attempted += 1
-                if dry_run:
-                    continue
-                try:
-                    keyring.delete_password(service, key)
-                    deleted += 1
-                except keyring.errors.PasswordDeleteError:
-                    pass
-                except Exception as exc:
-                    errors.append(f"{service}/{key}: {exc}")
+        for key in keys:
+            attempted += 1
+            if dry_run:
+                continue
+            try:
+                for chunk_key in _chunk_keys(keyring, service, key):
+                    with contextlib.suppress(keyring.errors.PasswordDeleteError):
+                        keyring.delete_password(service, chunk_key)
+                keyring.delete_password(service, key)
+                deleted += 1
+            except keyring.errors.PasswordDeleteError:
+                pass
+            except Exception as exc:
+                errors.append(f"{service}/{key}: {exc}")
     return deleted, attempted, errors
 
 
@@ -147,7 +191,7 @@ def run(
     *,
     wipe_data: bool,
     dry_run: bool = False,
-    user_dir: Optional[Path] = None,
+    user_dir: Path | None = None,
 ) -> CleanupReport:
     """Remove Keychain entries and (optionally) the user-data directory.
 
@@ -207,8 +251,8 @@ def run(
     )
 
 
-def cli(argv: Optional[List[str]] = None) -> int:
-    """Module entry point for ``python -m backend.uninstall``.
+def cli(argv: list[str] | None = None) -> int:
+    """Run the ``python -m backend.uninstall`` command line.
 
     Returns 0 on success, 1 if any non-fatal errors were collected.
     Always prints a JSON report to stdout so the calling installer can
@@ -239,5 +283,6 @@ def cli(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     report = run(wipe_data=args.wipe, dry_run=args.dry_run)
-    print(json.dumps(report.as_dict(), indent=2))
+    # The CLI's contract with the installer scripts is a JSON report on stdout.
+    print(json.dumps(report.as_dict(), indent=2))  # noqa: T201
     return 1 if report.errors else 0

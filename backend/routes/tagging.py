@@ -2,128 +2,188 @@
 Tagging API routes.
 
 Provides endpoints for category and tag management.
+
+Names are the user's own text and may contain a slash, which a server decodes
+before matching the path. A route naming one thing therefore takes it as a
+``:path`` parameter; one naming two (a tag within a category) takes them
+outside the path, where they cannot be split in the wrong place.
 """
 
-from typing import List
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.dependencies import get_database
+from backend.errors import EntityNotFoundException, ValidationException
 from backend.services.tagging_service import CategoriesTagsService
 
 router = APIRouter()
 
 
 class CategoryCreate(BaseModel):
+    """Request body for creating a category with optional initial tags."""
+
     name: str
-    tags: List[str] = []
+    tags: list[str] = []
 
 
 class TagCreate(BaseModel):
-    category: str
-    name: str
+    """Request body for adding a tag to a category."""
 
-
-class CategoryDelete(BaseModel):
-    name: str
-
-
-class TagDelete(BaseModel):
     category: str
     name: str
 
 
 class TagRelocate(BaseModel):
+    """Request body for moving a tag to another category."""
+
     old_category: str
     new_category: str
     tag: str
 
 
 class CategoryRename(BaseModel):
+    """Request body for renaming a category."""
+
     new_name: str
 
 
 class TagRename(BaseModel):
+    """Request body for renaming a tag."""
+
+    category: str
+    name: str
     new_name: str
 
 
 @router.get("/categories")
-async def get_categories(db: Session = Depends(get_database)):
+def get_categories(db: Session = Depends(get_database)) -> dict[str, list[str]]:
     """Get all categories and their tags."""
     return CategoriesTagsService(db).get_categories_and_tags()
 
 
+@router.get("/categories/usage")
+def get_category_usage(
+    db: Session = Depends(get_database),
+) -> dict[str, dict[str, Any]]:
+    """Get per-category last-used date and whether the category is unused.
+
+    A category is unused when it has had no transactions for six months, was
+    created longer ago than that, and is not protected. Display-only — no
+    other endpoint filters on this.
+    """
+    return CategoriesTagsService(db).get_category_usage()
+
+
 @router.post("/categories")
-async def add_category(category: CategoryCreate, db: Session = Depends(get_database)):
-    """Add a new category."""
-    try:
-        CategoriesTagsService(db).add_category(category.name, category.tags)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+def add_category(
+    category: CategoryCreate, db: Session = Depends(get_database)
+) -> dict[str, str]:
+    """Add a new category.
+
+    Raises
+    ------
+    ValidationException
+        400 if the name (or any tag) is blank or invalid, or the category
+        already exists.
+    """
+    if not CategoriesTagsService(db).add_category(category.name, category.tags):
+        raise ValidationException(
+            f"Cannot add category '{category.name}'. The name may be blank or "
+            "invalid, or the category may already exist."
+        )
+    return {"status": "success"}
 
 
-@router.delete("/categories/{name}")
-async def delete_category(name: str, db: Session = Depends(get_database)):
+@router.delete("/categories/{name:path}")
+def delete_category(name: str, db: Session = Depends(get_database)) -> dict[str, str]:
     """Delete a category and all its tags.
 
     Transactions that were assigned to this category or any of its tags
-    have their ``category`` and ``tag`` fields set to ``NULL`` in the DB.
+    have their ``category`` and ``tag`` fields set to ``NULL`` in the DB, and
+    its tagging and budget rules are deleted.
+
+    Raises
+    ------
+    EntityNotFoundException
+        404 if no such category exists.
+    ValidationException
+        400 if the category is protected, or an investment or liability is
+        tracked by one of its tags.
     """
-    try:
-        CategoriesTagsService(db).delete_category(name)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    CategoriesTagsService(db).delete_category(name)
+    return {"status": "success"}
 
 
 @router.post("/tags")
-async def create_tag(tag: TagCreate, db: Session = Depends(get_database)):
-    """Add a tag to a category."""
-    try:
-        CategoriesTagsService(db).add_tag(tag.category, tag.name)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+def create_tag(tag: TagCreate, db: Session = Depends(get_database)) -> dict[str, str]:
+    """Add a tag to a category.
+
+    Raises
+    ------
+    EntityNotFoundException
+        404 if the category does not exist.
+    ValidationException
+        400 if the tag name is blank or invalid, or already exists.
+    """
+    CategoriesTagsService(db).add_tag(tag.category, tag.name)
+    return {"status": "success"}
 
 
-@router.delete("/tags/{category}/{name}")
-async def delete_tag(category: str, name: str, db: Session = Depends(get_database)):
+@router.delete("/tags")
+def delete_tag(
+    category: str, name: str, db: Session = Depends(get_database)
+) -> dict[str, str]:
     """Delete a tag from a category.
 
-    Transactions tagged with this tag have their ``tag`` field (and optionally
-    ``category``) set to ``NULL`` in the DB.
+    Transactions tagged with this tag have their ``category`` and ``tag``
+    fields set to ``NULL`` in the DB, and the tag leaves every budget rule.
+
+    Raises
+    ------
+    EntityNotFoundException
+        404 if the category or tag does not exist.
+    ValidationException
+        400 if an investment or liability is tracked by the tag.
     """
-    try:
-        CategoriesTagsService(db).delete_tag(category, name)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    if not CategoriesTagsService(db).delete_tag(category, name):
+        raise EntityNotFoundException(
+            f"Tag '{name}' not found in category '{category}'"
+        )
+    return {"status": "success"}
 
 
 @router.post("/tags/relocate")
-async def relocate_tag(data: TagRelocate, db: Session = Depends(get_database)):
+def relocate_tag(
+    data: TagRelocate, db: Session = Depends(get_database)
+) -> dict[str, str]:
     """Move a tag from one category to another.
 
-    Updates the YAML config and re-categorises transactions that carry this
-    tag so their ``category`` field reflects the new parent category.
+    Re-categorises transactions, tagging rules and budget rules that carry
+    this tag so their ``category`` reflects the new parent category.
+
+    Raises
+    ------
+    EntityNotFoundException
+        404 if either category, or the tag under ``old_category``, does not
+        exist.
+    ValidationException
+        400 if both categories are the same, or an investment or liability
+        is tracked by the tag.
     """
-    try:
-        CategoriesTagsService(db).reallocate_tag(
-            data.old_category, data.new_category, data.tag
-        )
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    CategoriesTagsService(db).reallocate_tag(
+        data.old_category, data.new_category, data.tag
+    )
+    return {"status": "success"}
 
 
-@router.put("/categories/{name}")
-async def rename_category(name: str, data: CategoryRename, db: Session = Depends(get_database)):
+@router.put("/categories/{name:path}")
+def rename_category(
+    name: str, data: CategoryRename, db: Session = Depends(get_database)
+) -> dict[str, str]:
     """Rename a category and cascade the change across all tables."""
-    from backend.errors import ValidationException
-
     success = CategoriesTagsService(db).rename_category(name, data.new_name)
     if not success:
         raise ValidationException(
@@ -132,36 +192,39 @@ async def rename_category(name: str, data: CategoryRename, db: Session = Depends
     return {"status": "success"}
 
 
-@router.put("/tags/{category}/{name}")
-async def rename_tag(category: str, name: str, data: TagRename, db: Session = Depends(get_database)):
-    """Rename a tag and cascade the change across all tables."""
-    from backend.errors import ValidationException
+@router.put("/tags")
+def rename_tag(data: TagRename, db: Session = Depends(get_database)) -> dict[str, str]:
+    """Rename a tag and cascade the change across all tables.
 
-    success = CategoriesTagsService(db).rename_tag(category, name, data.new_name)
+    Investments and liabilities tracked by the tag follow it to the new name.
+    """
+    success = CategoriesTagsService(db).rename_tag(
+        data.category, data.name, data.new_name
+    )
     if not success:
         raise ValidationException(
-            f"Cannot rename tag '{name}'. It may be protected, not found, or '{data.new_name}' already exists in '{category}'."
+            f"Cannot rename tag '{data.name}'. It may be protected, not found, or '{data.new_name}' already exists in '{data.category}'."
         )
     return {"status": "success"}
 
 
 @router.get("/icons")
-async def get_category_icons(db: Session = Depends(get_database)):
+def get_category_icons(db: Session = Depends(get_database)) -> dict[str, str]:
     """Get category icons mapping."""
     return CategoriesTagsService(db).get_categories_icons()
 
 
-@router.put("/icons/{category}")
-async def update_category_icon(
+@router.put("/icons/{category:path}")
+def update_category_icon(
     category: str, icon: str, db: Session = Depends(get_database)
-):
+) -> dict[str, str | bool]:
     """Update a category's icon."""
     changed = CategoriesTagsService(db).update_category_icon(category, icon)
     return {"status": "success", "changed": changed}
 
 
 @router.post("/add-new-credit-card-tags")
-async def add_new_credit_card_tags(db: Session = Depends(get_database)):
+def add_new_credit_card_tags(db: Session = Depends(get_database)) -> dict[str, str]:
     """Discover credit card accounts from transaction data and register them as tags.
 
     Scans credit card transactions for unique provider/account combinations and

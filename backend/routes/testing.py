@@ -1,78 +1,128 @@
 """
 Testing / development utility routes.
 
-Provides endpoints for toggling demo mode, which switches the application
-to an isolated environment (separate DB, credentials, and categories) to
-allow safe testing without affecting production data.
+Demo Mode is per-client: a client declares it with the ``X-FAD-Demo``
+request header and the backend keeps no per-client state. These routes
+therefore do not *switch* anything — they only manage the demo database's
+lifecycle and report whether the deployment pins the mode.
 """
 
-from fastapi import APIRouter
-from pydantic import BaseModel
+import os
 
+from fastapi import APIRouter, Header, HTTPException
+
+from backend import demo_sessions
 from backend.config import AppConfig
-from backend import database
-from backend.database import get_db_context
-from backend.demo_setup import DEMO_REFERENCE_DATE, prepare_demo_database
-from backend.services.credentials_service import CredentialsService
-from backend.services.tagging_service import CategoriesTagsService
+from backend.demo_setup import (
+    build_demo_database,
+    demo_database_exists,
+    sync_demo_schema,
+)
+from backend.utils import auth
 
 router = APIRouter()
 
-# Re-exported for backwards compatibility with tests/integrations that
-# import this constant from the route module.
-__all__ = ["DEMO_REFERENCE_DATE", "router"]
 
+@router.post("/demo/prepare")
+def prepare_demo() -> dict[str, str | bool]:
+    """Build the demo database if it is not already present.
 
-class DemoModeRequest(BaseModel):
-    enabled: bool
-
-
-@router.post("/toggle_demo_mode")
-async def toggle_demo_mode(
-    request: DemoModeRequest,
-) -> dict[str, str | bool]:
-    """Toggle the application's demo mode on or off.
-
-    When enabled, the app switches to an isolated demo environment with a
-    separate SQLite database, demo credentials, and demo categories. The
-    database engine and credentials cache are reset so all subsequent
-    requests use the demo environment. When disabling, the engine resets
-    back to the production database.
-
-    Parameters
-    ----------
-    request : DemoModeRequest
-        ``enabled`` flag indicating the desired demo mode state.
+    Idempotent. A client switching Demo Mode on calls this; it deliberately
+    does **not** rebuild an existing demo database, because another client
+    may be browsing it — an existing one only has its schema brought up to
+    date, which keeps its data.
 
     Returns
     -------
     dict
-        ``{"status": "success", "demo_mode": bool}`` reflecting the new state.
+        ``{"status": "success", "created": bool}`` — ``created`` reports
+        whether this call actually built the database.
     """
-    config = AppConfig()
+    if AppConfig._forced_mode is not None:
+        return {"status": "success", "created": False}
 
-    # Only perform actions if the mode is actually changing
-    if config.is_demo_mode != request.enabled:
-        config.set_demo_mode(request.enabled)
+    if demo_database_exists():
+        sync_demo_schema()
+        return {"status": "success", "created": False}
 
-        # Reset database engine to pick up new path
-        database.reset_engine()
+    build_demo_database()
+    return {"status": "success", "created": True}
 
-        CredentialsService.clear_cache()
-        CategoriesTagsService.clear_cache()
 
-        # If enabling demo mode, copy source DB then ensure schema is up-to-date
-        if request.enabled:
-            prepare_demo_database()
+@router.post("/demo/reset")
+def reset_demo() -> dict[str, str]:
+    """Rebuild the demo database from the frozen snapshot, unconditionally.
 
-            with get_db_context() as demo_db:
-                creds_service = CredentialsService(demo_db)
-                creds_service.seed_demo_credentials()
+    Discards every change made in Demo Mode by every client and re-anchors
+    all dates to today. When the request is bound to a per-visitor sandbox
+    (the Vercel deployment), only that visitor's copy is discarded and
+    re-seeded from the pristine template.
 
-    return {"status": "success", "demo_mode": config.is_demo_mode}
+    Returns
+    -------
+    dict
+        ``{"status": "success"}``.
+    """
+    session_id = AppConfig().get_demo_session()
+    if session_id is not None:
+        demo_sessions.get_store().reset(session_id)
+        return {"status": "success"}
+
+    if AppConfig._forced_mode is not None:
+        return {"status": "success"}
+
+    build_demo_database()
+    return {"status": "success"}
+
+
+@router.get("/demo/prune")
+def prune_demo_sessions(
+    authorization: str | None = Header(default=None),
+) -> dict[str, int]:
+    """Delete persisted visitor sandboxes that have gone stale.
+
+    Invoked by the Vercel cron declared in ``vercel.json``; Vercel sends
+    ``Authorization: Bearer <CRON_SECRET>`` when that variable is set. The
+    route is absent (404) unless ``CRON_SECRET`` is configured, so it can
+    never be triggered on a deployment that did not opt in.
+
+    Returns
+    -------
+    dict
+        ``{"deleted": n}`` — number of sandbox blobs removed.
+    """
+    secret = os.environ.get("CRON_SECRET", "")
+    if not secret:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not auth.token_matches(auth.extract_bearer_token(authorization), secret):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return {"deleted": demo_sessions.get_store().prune()}
 
 
 @router.get("/demo_mode_status")
-async def get_demo_mode_status():
-    """Get the current demo mode status."""
-    return {"demo_mode": AppConfig().is_demo_mode}
+def get_demo_mode_status() -> dict[str, bool]:
+    """Report this request's demo mode and whether the deployment pins it.
+
+    Returns
+    -------
+    dict
+        ``{"demo_mode": bool, "forced": bool, "sandboxed": bool, "durable":
+        bool, "blob_configured": bool}``. When ``forced`` is true the deployment ignores
+        ``X-FAD-Demo`` and the client cannot opt out — this is how the
+        shared Vercel instance advertises itself. ``sandboxed`` is true when
+        this request was served from the caller's private per-visitor copy
+        of the demo database, and ``durable`` when that copy is mirrored to
+        Blob storage rather than living only on this instance.
+        ``blob_configured`` reports the deployment's Blob wiring regardless
+        of the caller, so an operator can check it with a bare ``curl``
+        (see :mod:`backend.demo_sessions`).
+    """
+    sandboxed = AppConfig().get_demo_session() is not None
+    blob_configured = demo_sessions.get_store().durable
+    return {
+        "demo_mode": AppConfig().is_demo_mode,
+        "forced": AppConfig._forced_mode is not None,
+        "sandboxed": sandboxed,
+        "durable": sandboxed and blob_configured,
+        "blob_configured": blob_configured,
+    }

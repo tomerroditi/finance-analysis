@@ -1,114 +1,103 @@
-"""Repository for ImportedAccount records (CRUD)."""
+"""Data access for accounts fed by uploaded files."""
 
-import pandas as pd
-from sqlalchemy import select
+from typing import Any
+
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.errors import EntityAlreadyExistsException, EntityNotFoundException
 from backend.models.imported_account import ImportedAccount
 
 
 class ImportedAccountsRepository:
-    """CRUD for file-import data source metadata."""
+    """CRUD for ``imported_accounts``."""
 
-    def __init__(self, db: Session):
-        """
+    def __init__(self, db: Session) -> None:
+        """Initialize the repository.
+
         Parameters
         ----------
         db : Session
-            SQLAlchemy session.
+            SQLAlchemy database session.
         """
         self.db = db
 
-    def get_all(self) -> pd.DataFrame:
-        """Return all imported accounts as a DataFrame.
+    def list_all(self) -> list[ImportedAccount]:
+        """Return every imported account, oldest first."""
+        stmt = select(ImportedAccount).order_by(ImportedAccount.id)
+        return list(self.db.execute(stmt).scalars())
 
-        Returns
-        -------
-        pd.DataFrame
-            Empty DataFrame if no rows; otherwise has columns
-            ``id, service, provider, account_name, mapping_json,
-            created_at, updated_at``.
+    def get(self, account_id: int) -> ImportedAccount:
+        """Return one account.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If there is no such account.
         """
-        stmt = select(ImportedAccount)
-        return pd.read_sql(stmt, self.db.bind)
+        record = self.db.get(ImportedAccount, account_id)
+        if record is None:
+            raise EntityNotFoundException(f"Imported account {account_id} not found")
+        return record
 
-    def get_by_id(self, account_id: int) -> ImportedAccount | None:
-        """Return the ORM row for ``account_id`` or ``None``."""
-        return self.db.get(ImportedAccount, account_id)
-
-    def exists_for_triple(
-        self, service: str, provider: str, account_name: str
-    ) -> bool:
-        """True if a row exists for the (service, provider, account_name) triple."""
-        stmt = select(ImportedAccount).where(
+    def exists(self, service: str, provider: str, account_name: str) -> bool:
+        """Whether an account goes by these names, whatever their case."""
+        stmt = select(ImportedAccount.id).where(
             ImportedAccount.service == service,
-            ImportedAccount.provider == provider,
-            ImportedAccount.account_name == account_name,
+            func.lower(ImportedAccount.provider) == provider.lower(),
+            func.lower(ImportedAccount.account_name) == account_name.lower(),
         )
         return self.db.execute(stmt).first() is not None
 
     def create(
-        self,
-        service: str,
-        provider: str,
-        account_name: str,
-        mapping_json: dict,
+        self, service: str, provider: str, account_name: str, mapping: dict[str, Any]
     ) -> ImportedAccount:
-        """Insert a new imported account.
+        """Add an account.
 
         Parameters
         ----------
-        mapping_json : dict
-            Column mapping; persisted as JSON.
+        service : str
+            ``banks``, ``credit_cards`` or ``cash``.
+        provider, account_name : str
+            What the account is called; its transactions carry both.
+        mapping : dict[str, Any]
+            The column mapping.
+
+        Returns
+        -------
+        ImportedAccount
+            The stored row.
 
         Raises
         ------
-        ValueError
-            If a row with the same (service, provider, account_name) triple
-            already exists.
+        EntityAlreadyExistsException
+            If an imported account already has these names.
         """
         record = ImportedAccount(
             service=service,
             provider=provider,
             account_name=account_name,
-            mapping_json=mapping_json,
+            mapping_json=mapping,
         )
         self.db.add(record)
         try:
             self.db.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             self.db.rollback()
-            raise ValueError(
-                f"Imported account ({service}, {provider}, {account_name}) "
-                "already exists"
-            )
-        self.db.refresh(record)
+            raise EntityAlreadyExistsException(
+                f"An imported account named '{account_name}' already exists"
+            ) from exc
         return record
 
-    def update_mapping(
-        self, account_id: int, mapping_json: dict
-    ) -> ImportedAccount:
-        """Replace ``mapping_json`` for ``account_id``.
-
-        Raises
-        ------
-        ValueError
-            If the row does not exist.
-        """
-        record = self.db.get(ImportedAccount, account_id)
-        if record is None:
-            raise ValueError(f"Imported account {account_id} not found")
-        record.mapping_json = mapping_json
+    def update(self, record: ImportedAccount, **values: Any) -> ImportedAccount:
+        """Write ``values`` onto a stored account and return it."""
+        for column, value in values.items():
+            setattr(record, column, value)
         self.db.commit()
-        self.db.refresh(record)
         return record
 
-    def delete(self, account_id: int) -> bool:
-        """Delete the row by id. Returns True if deleted, False if not found."""
-        record = self.db.get(ImportedAccount, account_id)
-        if record is None:
-            return False
+    def delete(self, record: ImportedAccount) -> None:
+        """Remove the account itself; its transactions are the caller's to purge."""
         self.db.delete(record)
         self.db.commit()
-        return True

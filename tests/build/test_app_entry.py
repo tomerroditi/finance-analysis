@@ -14,7 +14,6 @@ branches; the build-smoke workflow covers everything else.
 
 from __future__ import annotations
 
-import importlib
 import os
 import sys
 from pathlib import Path
@@ -22,13 +21,27 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Add build/ to sys.path so we can import app_entry as a module. It's
-# not a Python package; PyInstaller runs it as a script, but for tests
-# we need to import it directly.
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "build"))
 
-import app_entry  # noqa: E402
+
+@pytest.fixture(scope="module")
+def app_entry():
+    """Import ``build/app_entry.py`` as a module without mutating ``sys.path``.
+
+    It is not a Python package (PyInstaller runs it as a script), so it is
+    loaded from its file path here and dropped from ``sys.modules`` again
+    when the module's tests are done.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "app_entry", ROOT / "build" / "app_entry.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["app_entry"] = module
+    spec.loader.exec_module(module)
+    yield module
+    sys.modules.pop("app_entry", None)
 
 
 @pytest.fixture
@@ -40,22 +53,17 @@ def tmp_user_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-# ---------------------------------------------------------------------------
-# Helpers.
-# ---------------------------------------------------------------------------
-
-
 class TestResourceRoot:
     """Tests for ``_resource_root``."""
 
-    def test_returns_meipass_when_frozen(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def test_returns_meipass_when_frozen(self, app_entry, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """When ``sys.frozen`` is set, the resource root is ``sys._MEIPASS``."""
         monkeypatch.setattr(sys, "frozen", True, raising=False)
         monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
 
         assert app_entry._resource_root() == tmp_path
 
-    def test_returns_repo_root_when_not_frozen(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_returns_repo_root_when_not_frozen(self, app_entry, monkeypatch: pytest.MonkeyPatch) -> None:
         """When not frozen, the resource root is the project root (parent of build/)."""
         monkeypatch.delattr(sys, "frozen", raising=False)
         monkeypatch.delattr(sys, "_MEIPASS", raising=False)
@@ -67,7 +75,7 @@ class TestResourceRoot:
 class TestSetupEnv:
     """Tests for ``_setup_env``."""
 
-    def test_creates_user_dir_and_logs_subdir(self, tmp_user_dir: Path) -> None:
+    def test_creates_user_dir_and_logs_subdir(self, app_entry, tmp_user_dir: Path) -> None:
         """``_setup_env`` should create the user-data dir and its logs subdir."""
         # Pre-condition: tmp_user_dir exists (as a tmp_path fixture artifact)
         # but it's empty.
@@ -79,7 +87,7 @@ class TestSetupEnv:
         assert (tmp_user_dir / "logs").is_dir()
 
     def test_does_not_touch_playwright_browsers_path(
-        self, tmp_user_dir: Path, monkeypatch: pytest.MonkeyPatch
+        self, app_entry, tmp_user_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """We don't bundle Chromium, so we mustn't touch this env var.
 
@@ -96,7 +104,7 @@ class TestSetupEnv:
 class TestPickPort:
     """Tests for ``_pick_port``."""
 
-    def test_returns_a_usable_port(self) -> None:
+    def test_returns_a_usable_port(self, app_entry) -> None:
         """``_pick_port`` returns a port we can bind to immediately afterwards."""
         import socket
 
@@ -107,15 +115,51 @@ class TestPickPort:
             s.bind(("127.0.0.1", port))
 
 
-# ---------------------------------------------------------------------------
-# CLI dispatch.
-# ---------------------------------------------------------------------------
+class TestDefaultMode:
+    """Verify the packaged app's normal launch."""
+
+    def test_browser_waits_as_long_as_the_smoke_test_allows(
+        self, app_entry, tmp_user_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify a server that takes a minute to start still gets its browser tab.
+
+        The smoke test allows two minutes for the same startup; giving up after
+        ten seconds left a slow first launch running with no window at all.
+        """
+        clock = {"now": 0.0}
+        opened: list[str] = []
+
+        def connect(*_args, **_kwargs):
+            if clock["now"] < 60:
+                raise OSError("refused")
+            return MagicMock()
+
+        fake_time = MagicMock()
+        fake_time.time.side_effect = lambda: clock["now"]
+        fake_time.sleep.side_effect = lambda _s: clock.update(now=clock["now"] + 5)
+
+        def run_inline(target, daemon):
+            return MagicMock(start=target)
+
+        monkeypatch.setattr(app_entry, "time", fake_time)
+        monkeypatch.setattr(app_entry, "_configure_file_logging", lambda _user: None)
+        monkeypatch.setattr(app_entry, "_pick_port", lambda: 12345)
+        monkeypatch.setattr(app_entry, "_build_uvicorn_server", lambda _p: MagicMock())
+        monkeypatch.setattr(app_entry.socket, "create_connection", connect)
+        monkeypatch.setattr(app_entry.threading, "Thread", run_inline)
+        monkeypatch.setattr(app_entry.signal, "signal", lambda *_a: None)
+        monkeypatch.setattr(
+            app_entry.webbrowser, "open", lambda url: opened.append(url) or True
+        )
+
+        assert app_entry._run_default_mode() == 0
+        assert opened == ["http://127.0.0.1:12345"]
 
 
 class TestCli:
     """Tests for the ``main`` argv dispatcher."""
 
-    def test_default_runs_default_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_default_runs_default_mode(self, app_entry, monkeypatch: pytest.MonkeyPatch) -> None:
         """No flags → ``_run_default_mode``."""
         spy = MagicMock(return_value=0)
         monkeypatch.setattr(app_entry, "_run_default_mode", spy)
@@ -123,7 +167,7 @@ class TestCli:
         assert app_entry.main([]) == 0
         spy.assert_called_once()
 
-    def test_smoke_test_runs_smoke_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_smoke_test_runs_smoke_mode(self, app_entry, monkeypatch: pytest.MonkeyPatch) -> None:
         """``--smoke-test`` → ``_run_smoke_test``."""
         spy = MagicMock(return_value=0)
         monkeypatch.setattr(app_entry, "_run_smoke_test", spy)
@@ -131,43 +175,40 @@ class TestCli:
         assert app_entry.main(["--smoke-test"]) == 0
         spy.assert_called_once()
 
-    def test_uninstall_cleanup_wipe(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """``--uninstall-cleanup --wipe`` → cleanup with wipe_data=True."""
+    @pytest.mark.parametrize(
+        "flag,wipe_data",
+        [("--wipe", True), ("--keep-data", False)],
+    )
+    def test_uninstall_cleanup_forwards_the_wipe_choice(
+        self, app_entry, monkeypatch: pytest.MonkeyPatch, flag: str, wipe_data: bool
+    ) -> None:
+        """``--uninstall-cleanup --wipe|--keep-data`` → cleanup with the matching wipe_data."""
         spy = MagicMock(return_value=0)
         monkeypatch.setattr(app_entry, "_run_uninstall_cleanup", spy)
 
-        assert app_entry.main(["--uninstall-cleanup", "--wipe"]) == 0
-        spy.assert_called_once_with(wipe_data=True)
+        assert app_entry.main(["--uninstall-cleanup", flag]) == 0
+        spy.assert_called_once_with(wipe_data=wipe_data)
 
-    def test_uninstall_cleanup_keep_data(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """``--uninstall-cleanup --keep-data`` → cleanup with wipe_data=False."""
-        spy = MagicMock(return_value=0)
-        monkeypatch.setattr(app_entry, "_run_uninstall_cleanup", spy)
-
-        assert app_entry.main(["--uninstall-cleanup", "--keep-data"]) == 0
-        spy.assert_called_once_with(wipe_data=False)
-
-    def test_uninstall_cleanup_requires_wipe_or_keep_data(self) -> None:
-        """``--uninstall-cleanup`` without --wipe or --keep-data must error."""
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            pytest.param([], id="neither-flag"),
+            pytest.param(["--wipe", "--keep-data"], id="both-flags"),
+        ],
+    )
+    def test_uninstall_cleanup_requires_exactly_one_data_choice(
+        self, app_entry, extra: list[str]
+    ) -> None:
+        """``--uninstall-cleanup`` needs exactly one of --wipe / --keep-data."""
         with pytest.raises(SystemExit):
-            app_entry.main(["--uninstall-cleanup"])
-
-    def test_uninstall_cleanup_rejects_both_flags(self) -> None:
-        """``--uninstall-cleanup --wipe --keep-data`` is a contradiction."""
-        with pytest.raises(SystemExit):
-            app_entry.main(["--uninstall-cleanup", "--wipe", "--keep-data"])
-
-
-# ---------------------------------------------------------------------------
-# --uninstall-cleanup mode delegates to backend.uninstall.cleanup.run.
-# ---------------------------------------------------------------------------
+            app_entry.main(["--uninstall-cleanup", *extra])
 
 
 class TestRunUninstallCleanup:
     """Tests for ``_run_uninstall_cleanup``."""
 
     def test_delegates_to_cleanup_run_with_wipe_flag(
-        self, capsys: pytest.CaptureFixture[str], tmp_user_dir: Path
+        self, app_entry, capsys: pytest.CaptureFixture[str], tmp_user_dir: Path
     ) -> None:
         """``_run_uninstall_cleanup(True)`` calls ``cleanup.run(wipe_data=True)``."""
         from backend.uninstall.cleanup import CleanupReport
@@ -196,7 +237,7 @@ class TestRunUninstallCleanup:
         assert body["user_dir_removed"] is True
 
     def test_returns_1_on_cleanup_errors(
-        self, capsys: pytest.CaptureFixture[str], tmp_user_dir: Path
+        self, app_entry, capsys: pytest.CaptureFixture[str], tmp_user_dir: Path
     ) -> None:
         """A non-empty ``errors`` list flips the exit code to 1."""
         from backend.uninstall.cleanup import CleanupReport

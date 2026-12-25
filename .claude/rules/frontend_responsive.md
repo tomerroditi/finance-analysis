@@ -8,14 +8,15 @@ paths:
 ## Layout Architecture
 
 ### Sidebar & Navigation
-- **Desktop (`md:` and up):** Fixed sidebar (`hidden md:block`), collapsible between `w-64` (open) and `w-20` (icons). Main content uses `md:ms-64` / `md:ms-20` margin.
-- **Mobile (below `md:`):** Sidebar hidden. Top bar (`h-14`, `z-40`) with hamburger menu + page title. Sidebar opens as a full-screen overlay drawer (`z-50`) with backdrop.
-- **State:** `mobileSidebarOpen` in `appStore` controls the mobile drawer. Nav links call `setMobileSidebarOpen(false)` on click to auto-close.
-- **Parity with desktop:** every link/button in the desktop sidebar must also appear in the mobile drawer — including secondary entries like Budget Alerts, Settings, Data Flow. A user should never need to know that "the bell icon in the top bar opens X" to reach a feature; the mobile drawer is the canonical menu. When you add a new sidebar entry, edit BOTH the desktop sidebar and the mobile drawer in `frontend/src/components/layout/`.
+- **Four sections, one config.** `components/layout/navigation.ts` (`NAV_SECTIONS`) groups every page under Today, Spending, Wealth or Setup. Adding a page means adding it there — the desktop sidebar, the phone's tabs and the command palette all read it.
+- **Desktop (`md:` and up):** Fixed sidebar (`hidden md:flex`), collapsible between `w-64` (open) and `w-20` (icons), listing every page under its section heading. Main content uses `md:ms-64` / `md:ms-20` margin. The footer holds only the Budget Alerts bell, and is absent when alerts are turned off.
+- **Mobile (below `md:`):** No drawer. A bottom tab bar (`data-testid="mobile-tab-bar"`, `h-14`, `z-40`) has one tab per section, opening the section's first page; the top bar (`h-10`, auto-hides on scroll down) lists the current section's pages as tabs, beside Search and Budget Alerts. Settings is a page of the Setup section (`/settings`), not a popup. `Layout.tsx` pads the content `pt-10 pb-14` so neither bar covers it.
+- **DOM order matters to specs:** the desktop `<aside>` is rendered before the two phone bars, so `getByRole("link", { name }).first()` finds the sidebar link on desktop, as it always has.
+- **Command palette:** `CommandPalette.tsx` (Ctrl/Cmd+K, or the Search button in the sidebar / top bar) searches pages, actions and merchants. Its open state lives in `appStore` (`paletteOpen`) because it is opened from more than one place.
 
 ### Main Content
 - Padding: `p-2 sm:p-4 md:p-8` (tighter on mobile to maximize screen real estate)
-- Mobile top bar offset: `pt-14 md:pt-0`
+- Mobile bar offsets: `pt-10 pb-14 md:pt-0 md:pb-0` (top bar and bottom tab bar)
 
 ## Responsive Breakpoint Strategy
 
@@ -97,21 +98,21 @@ const [mobileActionsTxKey, setMobileActionsTxKey] = useState<string | null>(null
 <div className="overflow-x-auto">
   <table className="w-full min-w-[640px] text-sm">
     <thead>
-      <tr className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] border-b border-[var(--surface-light)]">
-        <th className="text-start  px-3 py-2 font-bold whitespace-nowrap">{t("common.date")}</th>
-        <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.balance")}</th>
-        <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.profit")}</th>
-        <th className="text-center px-3 py-2 font-bold w-px"></th>{/* actions: collapse to content */}
+      <tr className="type-label text-[var(--text-muted)] border-b border-[var(--surface-light)]">
+        <th className="text-start px-3 py-2 whitespace-nowrap">{t("common.date")}</th>
+        <th className="text-right px-3 py-2 whitespace-nowrap">{t("investments.balance")}</th>
+        <th className="text-right px-3 py-2 whitespace-nowrap">{t("investments.profit")}</th>
+        <th className="text-center px-3 py-2 w-px"></th>{/* actions: collapse to content */}
       </tr>
     </thead>
     <tbody>
       {rows.map((row) => (
         <tr key={row.key} className="border-b border-[var(--surface-light)]/50 hover:bg-[var(--surface-light)]/30">
           <td className="text-start  px-3 py-2 whitespace-nowrap">{row.date}</td>
-          <td className="text-center px-3 py-2 whitespace-nowrap">
+          <td className="text-right px-3 py-2 whitespace-nowrap tabular-nums">
             <span dir="ltr">{formatCurrency(row.balance)}</span>
           </td>
-          <td className="text-center px-3 py-2 whitespace-nowrap">…</td>
+          <td className="text-right px-3 py-2 whitespace-nowrap tabular-nums">…</td>
           <td className="text-center px-3 py-2 whitespace-nowrap">{actionButtons}</td>
         </tr>
       ))}
@@ -126,8 +127,8 @@ const [mobileActionsTxKey, setMobileActionsTxKey] = useState<string | null>(null
 - **Make sure the modal/card the table lives in has `overflow-x-hidden`** (or `overflow-hidden` / `overflow-auto`). Otherwise, even with `overflow-x-auto` on the wrapper, a wide table can leak past the parent and turn the whole modal into a sideways-scrollable sheet of empty space. **Do not use `-mx-*` to extend the wrapper past the card padding** — the negative margin propagates the overflow out of the parent and produces that exact bug.
 - **Every `<th>` and `<td>` must have `px-3 py-2`** — no padding = headers/cells run into each other.
 - **Every cell needs `whitespace-nowrap`** — dates, currency, badges, and action buttons must not wrap or get truncated mid-content. If a cell genuinely needs to wrap (long descriptions), opt out explicitly.
-- **Match alignment between `<th>` and `<td>`** — mixing `text-end` cells with `text-center` headers makes columns look misaligned. Pick one per column and apply it to both.
-  - Numeric columns (currency, percentages): `text-center` in both header and cell.
+- **Match alignment between `<th>` and `<td>`** — mixing `text-right` cells with `text-center` headers makes columns look misaligned. Pick one per column and apply it to both.
+  - Numeric columns (currency, percentages): `text-right` in both, in Hebrew too (see `frontend_design.md`), in header and cell, `tabular-nums`, one number of decimals per column, so digits line up. The Transactions table centres its text columns on purpose.
   - Date / identifier columns: `text-start`.
   - Action / button columns: `text-center` and `w-px` to collapse to content width.
 - **Wrap currency/numbers in `dir="ltr"`** so the shekel sign and minus stay in the right place under RTL.
@@ -162,12 +163,13 @@ All dropdowns that use `createPortal` or `absolute` positioning MUST:
 2. **Clamp to viewport:** `Math.min(width, window.innerWidth - 16)` and `Math.max(8, left)`
 3. **Fixed-width popovers:** Use `w-full max-w-[calc(100vw-2rem)] sm:max-w-80` instead of `w-80`
 
-### Charts (Plotly)
-- `plotlyConfig()` sets `responsive: true` — charts auto-resize
-- Use `style={{ width: "100%", height: "100%" }}` with `useResizeHandler`
-- **Legends:** Always horizontal (`orientation: "h"`). Default in `chartTheme`: `font: { size: 11 }, itemwidth: 30` — packs items into rows to save vertical space
-- **Hover:** `chartTheme` uses `hovermode: "closest"` on touch devices (vs `"x unified"` on desktop). On touch, tapping a different point moves the tooltip; tapping empty area dismisses it. For charts that override hovermode, use: `hovermode: isTouchDevice ? "closest" : "y unified"`
-- Reduce chart margins: `margin: { l: 80, r: 20 }` instead of large values
+### Charts (Recharts)
+- Wrap every chart in `<ResponsiveContainer width="100%" height="100%">` inside a sized div — charts auto-resize with their container
+- Shared style lives in `utils/chartStyle.ts` (spread `{...AXIS_DEFAULTS}` into every axis) and `components/charts/` (`ChartTooltip`, `DonutChart`, `AreaGradientDef`, `stackedBarShape`)
+- **Stacked bars round only at each column's outer end** — use `stackEnds` + `roundedStackShape` from `components/charts/stackedBarShape.tsx` rather than a per-`Bar` `radius`, which rounds every segment and renders a column as a string of beads. A single-series bar can keep `radius={BAR_RADIUS}`: Recharts applies `radius[0]`/`[1]` at the bar's *value* end for either sign, so a negative bar still rounds at its tip
+- **Legends:** horizontal by default; use `iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 11, color: CHART_TEXT_COLOR }}`
+- **Hover/touch:** Recharts tooltips follow taps natively; SVG charts never hijack page scroll, so no dragmode/touch workarounds are needed
+- Keep chart margins tight: `margin: { top: 8, bottom: 4, left: 0, right: 8 }`-style, YAxis `width` 48–56
 - Container height: use `min-h-[400px] md:h-[600px]`
 
 ## Required Patterns
@@ -184,11 +186,12 @@ space-y-4 md:space-y-6  (vertical stacks)
 
 ### Text Sizing
 ```
-text-2xl md:text-3xl    (page titles)
-text-lg md:text-xl      (section headings)
-text-xs md:text-sm      (tab buttons, labels)
-text-[10px] sm:text-xs  (KPI labels on small cards)
+type-page-title / type-section-title / type-hero / type-figure / type-stat
+                        (grow at md by themselves — never add a size beside one)
+type-card-title / type-item-title / type-label   (one size at every width)
+text-xs md:text-sm      (toolbar buttons that must fit a phone)
 ```
+The roles are listed in `frontend_components.md` → "Type Scale".
 
 ### Grids
 Always start with mobile-first column count:
@@ -232,13 +235,19 @@ w-full max-w-[calc(100vw-2rem)] md:max-w-2xl   (large modals)
 ```
 - Inner padding: `p-4 md:p-6`
 - Form grids: `grid-cols-1 sm:grid-cols-2`
-- Add `max-h-[90vh] flex flex-col` with `overflow-y-auto` on form body
+- Add `max-h-[90dvh] flex flex-col` with a `min-h-0 overflow-y-auto` block body (`dvh`: iOS Safari measures `vh` with its toolbar hidden)
+- The rounded panel also needs `overflow-hidden`, and the scrolling body
+  carries the padding: a scrollbar is painted in its element's border box and
+  `border-radius` does not clip it, so without that the body's scrollbar runs
+  over the panel's rounded corners (and a panel that scrolls *itself* is worse
+  — see `frontend_pitfalls.md` → Rounded Scroll Containers). `components/common/Modal.tsx`
+  already does this; prefer it over a hand-rolled panel.
 
 ### Floating Bars / Fixed Position Elements
 Floating action bars (bulk actions, FABs) must:
 - Use `inset-x-4` on mobile (not centered with `left-1/2 -translate-x-1/2`)
 - Have solid opaque backgrounds with `backdrop-blur-xl` and strong shadows
-- Account for mobile bottom navigation: `bottom-4 md:bottom-8`
+- Sit above the phone's bottom tab bar (`h-14`): `bottom-[4.5rem] md:bottom-8`
 
 ### Sidebar Panels (e.g., AutoTaggingPanel)
 Desktop sticky panels don't work on mobile. Pattern:
@@ -277,7 +286,6 @@ Body has `env(safe-area-inset-*)` padding for notched devices (iPhone X+, Dynami
 Use `h-dvh` instead of `h-screen` for full-height elements on mobile. `100dvh` accounts for the mobile browser address bar, `100vh` does not.
 - Body: `min-height: 100dvh`
 - Layout wrapper: `min-h-dvh`
-- Mobile sidebar drawer: `h-dvh`
 
 ### Modal Scroll Lock
 All modals/overlays MUST use the `useScrollLock(isOpen)` hook to prevent background scrolling on mobile:
@@ -287,13 +295,15 @@ import { useScrollLock } from "../../hooks/useScrollLock";
 useScrollLock(isOpen);
 ```
 Also add `modal-overlay` CSS class to the outermost `fixed inset-0` div for `overscroll-behavior: contain`.
+And beside the lock, `useBackToClose(isOpen, onClose)`: on a phone the back gesture must close the overlay, not navigate the page under it away — see `frontend_navigation.md` (guarded by `src/backButton.test.ts`).
+The lock is only half of it: the dialog must also cap its height and scroll its own body, or tall content is clipped and the gesture has nowhere to go. `<Modal>` does all of this; a hand-rolled overlay must do it by hand — see `frontend_pitfalls.md` → "Dialogs Scroll Themselves, Never the Page" (guarded by `src/modalScrolling.test.ts`).
 
-### Chart Hover on Touch (`plotlyLocale.ts`)
-`chartTheme.hovermode` switches to `"closest"` on touch devices automatically. For charts that override hovermode, import and use:
+### Touch Detection (`chartStyle.ts`)
+For UI that needs to branch on touch capability (e.g. dropdown behavior), import the shared constant:
 ```tsx
-import { isTouchDevice } from "../utils/plotlyLocale";
-hovermode: isTouchDevice ? "closest" : "y unified",
+import { isTouchDevice } from "../utils/chartStyle";
 ```
+Recharts tooltips handle taps natively — charts need no touch-specific configuration.
 
 ## Anti-Patterns (Do NOT)
 
@@ -310,7 +320,7 @@ hovermode: isTouchDevice ? "closest" : "y unified",
 - Checkbox columns in tables on mobile — waste space when row tap already selects
 - `<table className="w-full">` without `min-w-[…]` — columns squish on mobile, headers collide, dates wrap mid-token, badges/actions get clipped at the edge
 - Table cells without `px-3` and `whitespace-nowrap` — adjacent column content touches and labels like "BALANCEDEPOSITS" run together
-- Mixing `text-end` cells with `text-center` headers (or vice versa) — values look misaligned with their column header on narrow screens
+- Mixing `text-right` cells with `text-center` headers (or vice versa) — values look misaligned with their column header on narrow screens
 - Currency/numbers in tables without a `dir="ltr"` wrapper — shekel sign and minus drift around in RTL
 - `-mx-*` on a horizontally-scrollable table wrapper to "bleed to the edge" of the card — combined with a missing `overflow-x-hidden` on the modal/card, the whole modal becomes sideways-scrollable into empty space
 - Modal/card that hosts a wide table without `overflow-x-hidden` — same root cause; the table overflows the modal even though the wrapper has `overflow-x-auto`

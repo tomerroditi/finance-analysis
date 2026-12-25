@@ -1,241 +1,203 @@
-"""Unit tests for the pure file-import parser."""
+"""Tests for reading uploaded CSV and XLSX files."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from backend.services.file_import_parser import (
-    AmountMapping,
-    ColumnMapping,
-    FieldMapping,
-    parse_file,
-    parse_file_with_summary,
-)
+from backend.errors import ValidationException
+from backend.services import file_import_parser
+from backend.services.file_import_parser import ColumnMapping, parse_table, read_table
 
 FIXTURES = Path(__file__).parent / "fixtures" / "imports"
 
 
-def _signed_mapping(skip_rows: int = 0) -> ColumnMapping:
-    """Helper to build a basic single-signed-amount mapping."""
+def _single(**overrides: Any) -> ColumnMapping:
+    """Mapping of a file with date, description and one amount column."""
     return ColumnMapping(
-        skip_rows=skip_rows,
-        date=FieldMapping(column="date", format="iso"),
-        description=FieldMapping(column="description"),
-        amount=AmountMapping(
-            mode="single",
-            column="amount",
-            sign_convention="positive_is_income",
-        ),
+        **{
+            "date_column": "date",
+            "description_column": "description",
+            "amount_column": "amount",
+            **overrides,
+        }
     )
 
 
-class TestParseSimpleSignedCsv:
-    """Parsing a UTF-8 CSV with one signed amount column."""
+def _split(**overrides: Any) -> ColumnMapping:
+    """Mapping of a file that keeps money out and money in apart."""
+    return ColumnMapping(
+        **{
+            "date_column": "date",
+            "description_column": "description",
+            "debit_column": "out",
+            "credit_column": "in",
+            "split": True,
+            **overrides,
+        }
+    )
 
-    def test_csv_basic(self):
-        """All 4 rows parse with correct types and order."""
-        raw = (FIXTURES / "simple_signed.csv").read_bytes()
-        df = parse_file(raw, filename="simple_signed.csv", mapping=_signed_mapping())
-        assert len(df) == 4
-        assert list(df.columns) == ["date", "description", "amount"]
-        assert df.iloc[0]["date"] == "2026-03-01"
-        assert df.iloc[0]["description"] == "Coffee shop"
-        assert df.iloc[0]["amount"] == -12.50
-        assert df.iloc[1]["amount"] == 8500.00
 
-    def test_csv_with_banner_rows(self):
-        """skip_rows skips banner lines above the header."""
-        raw = (FIXTURES / "simple_signed_with_banner.csv").read_bytes()
-        df = parse_file(
-            raw,
-            filename="simple_signed_with_banner.csv",
-            mapping=_signed_mapping(skip_rows=4),
+def _parse(text: str, mapping: ColumnMapping) -> file_import_parser.ParsedFile:
+    """Parse CSV text."""
+    return parse_table(read_table(text.encode(), "f.csv", mapping.skip_rows), mapping)
+
+
+def _amounts(*cells: str, **overrides: Any) -> list[float]:
+    """Read quoted amount cells through a one-column mapping."""
+    lines = "\n".join(f'2026-03-01,x,"{cell}"' for cell in cells)
+    parsed = _parse(f"date,description,amount\n{lines}\n", _single(**overrides))
+    return [row["amount"] for row in parsed.rows]
+
+
+def _dates(*cells: str, date_format: str = "auto") -> list[str]:
+    """Read date cells."""
+    lines = "\n".join(f"{cell},x,1" for cell in cells)
+    parsed = _parse(
+        f"date,description,amount\n{lines}\n", _single(date_format=date_format)
+    )
+    return [row["date"] for row in parsed.rows]
+
+
+class TestFiles:
+    """Whole files, as banks and spreadsheets write them."""
+
+    @pytest.mark.parametrize("name", ["simple_signed.csv", "simple_signed.xlsx"])
+    def test_csv_and_workbook_read_alike(self, name: str) -> None:
+        """The same table gives the same rows in either format."""
+        table = read_table((FIXTURES / name).read_bytes(), name)
+        parsed = parse_table(table, _single())
+        assert [(r["date"], r["description"], r["amount"]) for r in parsed.rows] == [
+            ("2026-03-01", "Coffee shop", -12.5),
+            ("2026-03-03", "Salary", 8500.0),
+            ("2026-03-05", "Refund", 45.0),
+            ("2026-03-07", "Gym membership", -180.0),
+        ]
+        assert parsed.dropped_invalid == 0
+
+    def test_lines_above_the_header_are_skipped(self) -> None:
+        """A bank's banner does not become the header."""
+        name = "simple_signed_with_banner.csv"
+        raw = (FIXTURES / name).read_bytes()
+        table = read_table(raw, name, skip_rows=4)
+        assert list(table.columns) == ["date", "description", "amount"]
+        assert len(parse_table(table, _single(skip_rows=4)).rows) == 2
+
+    def test_hebrew_windows_encoding_with_debit_and_credit(self) -> None:
+        """An older Hebrew export reads, with money out negative."""
+        name = "hapoalim_style.csv"
+        table = read_table((FIXTURES / name).read_bytes(), name, skip_rows=2)
+        date, description, debit, credit = table.columns
+        assert date == "תאריך"
+        mapping = _split(
+            date_column=date,
+            description_column=description,
+            debit_column=debit,
+            credit_column=credit,
         )
-        assert len(df) == 2
-        assert df.iloc[0]["description"] == "Coffee shop"
+        rows = parse_table(table, mapping).rows
+        assert [r["date"] for r in rows] == ["2026-03-01", "2026-03-03", "2026-03-07"]
+        assert [r["amount"] for r in rows] == [-12.5, 8500.0, -180.0]
 
-    def test_sign_flip_positive_is_expense(self):
-        """When user picks positive_is_expense, signs invert."""
-        mapping = _signed_mapping()
-        mapping.amount.sign_convention = "positive_is_expense"
-        raw = (FIXTURES / "simple_signed.csv").read_bytes()
-        df = parse_file(raw, filename="simple_signed.csv", mapping=mapping)
-        assert df.iloc[0]["amount"] == 12.50
-        assert df.iloc[1]["amount"] == -8500.00
-
-    def test_xlsx_basic(self):
-        """An xlsx file parses with the same mapping shape."""
-        raw = (FIXTURES / "simple_signed.xlsx").read_bytes()
-        df = parse_file(raw, filename="simple_signed.xlsx", mapping=_signed_mapping())
-        assert len(df) == 3
-        assert df.iloc[0]["description"] == "Coffee shop"
-        assert df.iloc[0]["amount"] == -12.50
-
-
-class TestEncodingFallback:
-    """Windows-1255 (Hebrew) fallback when UTF-8 decode fails."""
-
-    def test_cp1255_csv_falls_back(self, tmp_path):
-        """A file written in CP1255 with Hebrew columns still parses."""
-        path = tmp_path / "cp1255.csv"
-        hebrew_header = "תאריך,תיאור,סכום\n"
-        rows = "2026-03-01,קפה,-12.50\n2026-03-03,משכורת,8500.00\n"
-        path.write_bytes((hebrew_header + rows).encode("cp1255"))
-
-        mapping = ColumnMapping(
-            skip_rows=0,
-            date=FieldMapping(column="תאריך", format="iso"),
-            description=FieldMapping(column="תיאור"),
-            amount=AmountMapping(
-                mode="single",
-                column="סכום",
-                sign_convention="positive_is_income",
-            ),
+    def test_unreadable_rows_are_counted(self) -> None:
+        """A row without an amount is left out and reported."""
+        name = "dd_mm_yyyy.csv"
+        parsed = parse_table(
+            read_table((FIXTURES / name).read_bytes(), name), _single()
         )
-        df = parse_file(path.read_bytes(), filename="cp1255.csv", mapping=mapping)
-        assert len(df) == 2
-        assert df.iloc[0]["description"] == "קפה"
-        assert df.iloc[0]["amount"] == -12.50
+        assert len(parsed.rows) == 2
+        assert parsed.dropped_invalid == 1
 
+    def test_semicolons_and_byte_order_mark(self) -> None:
+        """Excel's European CSV reads, and its first column keeps its name."""
+        raw = "﻿date;description;amount\n2026-03-01;a,b;-1,50\n".encode()
+        rows = parse_table(read_table(raw, "f.csv"), _single()).rows
+        assert (rows[0]["description"], rows[0]["amount"]) == ("a,b", -1.5)
 
-class TestParseFileValidation:
-    """Error cases for parse_file."""
+    def test_repeated_column_names_can_be_told_apart(self) -> None:
+        """Two columns of one name become two names."""
+        table = read_table(b"date,amount,amount\n2026-03-01,1,2\n", "f.csv")
+        assert len(set(table.columns)) == 3
 
-    def test_unknown_extension_raises(self):
-        """Unknown file extensions raise ValueError."""
-        with pytest.raises(ValueError, match="Unsupported file type"):
-            parse_file(b"x,y\n1,2\n", filename="foo.txt", mapping=_signed_mapping())
-
-    def test_missing_required_column_raises(self):
-        """If the mapping references a column the file doesn't have, raise."""
-        raw = (FIXTURES / "simple_signed.csv").read_bytes()
-        mapping = _signed_mapping()
-        mapping.description.column = "doesnotexist"
-        with pytest.raises(ValueError, match="doesnotexist"):
-            parse_file(raw, filename="simple_signed.csv", mapping=mapping)
-
-    def test_missing_date_format_raises(self):
-        """date.format=None raises ValueError so callers don't get silent ISO parsing."""
-        raw = (FIXTURES / "simple_signed.csv").read_bytes()
-        mapping = _signed_mapping()
-        mapping.date.format = None
-        with pytest.raises(ValueError, match="date.format is required"):
-            parse_file(raw, filename="simple_signed.csv", mapping=mapping)
-
-
-class TestSplitMode:
-    """Debit/credit split amount mode."""
-
-    def test_hapoalim_style(self):
-        """CP1255 file with banner rows, Hebrew headers, debit/credit columns."""
-        raw = (FIXTURES / "hapoalim_style.csv").read_bytes()
-        mapping = ColumnMapping(
-            skip_rows=2,
-            date=FieldMapping(column="תאריך", format="dd/mm/yyyy"),
-            description=FieldMapping(column="תיאור"),
-            amount=AmountMapping(
-                mode="split",
-                debit_column="חובה",
-                credit_column="זכות",
-            ),
+    def test_optional_columns_keep_leading_zeros(self) -> None:
+        """An account number stays text, and a blank one is None."""
+        parsed = _parse(
+            "date,description,amount,acc\n2026-03-01,x,1,0042\n2026-03-02,y,1,\n",
+            _single(account_number_column="acc"),
         )
-        df, dropped = parse_file_with_summary(
-            raw, filename="hapoalim_style.csv", mapping=mapping
+        assert [r["account_number"] for r in parsed.rows] == ["0042", None]
+
+
+class TestRefusals:
+    """Files and mappings that cannot be read say so as a 400."""
+
+    @pytest.mark.parametrize(
+        ("raw", "name"),
+        [(b"x", "f.pdf"), (b"not a workbook", "f.xlsx"), (b"", "f.csv")],
+    )
+    def test_unreadable_file(self, raw: bytes, name: str) -> None:
+        """A wrong type, a damaged workbook and an empty file are refused."""
+        with pytest.raises(ValidationException):
+            read_table(raw, name)
+
+    def test_too_many_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A file over the row cap is refused rather than cut short."""
+        monkeypatch.setattr(file_import_parser, "MAX_ROWS", 1)
+        with pytest.raises(ValidationException):
+            read_table(b"a,b\n1,2\n3,4\n", "f.csv")
+
+    def test_missing_column_is_named(self) -> None:
+        """The message names the column the file lacks."""
+        with pytest.raises(ValidationException, match="nope"):
+            _parse("date,description,amount\n", _single(amount_column="nope"))
+
+    def test_unfinished_mapping(self) -> None:
+        """A mapping with no amount column cannot be used."""
+        with pytest.raises(ValidationException):
+            _parse("date,description,amount\n", _single(amount_column=""))
+
+
+class TestAmounts:
+    """Amounts in the shapes files hold them."""
+
+    def test_written_forms(self) -> None:
+        """Separators, the shekel sign and every way to write a minus."""
+        cells = ("1,234.50", "₪ 20", "(30.00)", "40-", "−50", "+6", "7,5")
+        assert _amounts(*cells) == [1234.5, 20.0, -30.0, -40.0, -50.0, 6.0, 7.5]
+
+    def test_other_currencies_and_text_are_left_out(self) -> None:
+        """Dollars are not counted as shekels."""
+        assert _amounts("$5", "abc", "", "1") == [1.0]
+
+    def test_positive_is_expense(self) -> None:
+        """A file that writes spending as positive is flipped."""
+        assert _amounts("10", "-3", positive_is_expense=True) == [-10.0, 3.0]
+
+    @pytest.mark.parametrize("debit", ["12.5", "-12.5"])
+    def test_debits_come_out_negative_either_way(self, debit: str) -> None:
+        """A debit column is money out whether or not it carries a minus."""
+        parsed = _parse(
+            f"date,description,out,in\n2026-03-01,a,{debit},\n2026-03-02,b,,8\n",
+            _split(),
         )
-        assert dropped == 0
-        assert len(df) == 3
-        # Coffee: debit 12.50 → amount = 0 - 12.50 = -12.50
-        assert df.iloc[0]["amount"] == -12.50
-        # Salary: credit 8500 → amount = 8500 - 0 = 8500.00
-        assert df.iloc[1]["amount"] == 8500.00
-        # Gym: debit 180 → -180.00
-        assert df.iloc[2]["amount"] == -180.00
-        # Dates converted to ISO
-        assert df.iloc[0]["date"] == "2026-03-01"
-
-    def test_split_mode_drops_all_empty_rows(self, tmp_path):
-        """Rows with neither debit nor credit are dropped by parse_file_with_summary."""
-        path = tmp_path / "split_with_empties.csv"
-        path.write_text(
-            "date,description,debit,credit\n"
-            "2026-03-01,Coffee,12.50,\n"
-            "2026-03-02,Separator row,,\n"     # empty debit AND empty credit → drop
-            "2026-03-03,Salary,,8500\n"
-        )
-        mapping = ColumnMapping(
-            skip_rows=0,
-            date=FieldMapping(column="date", format="iso"),
-            description=FieldMapping(column="description"),
-            amount=AmountMapping(
-                mode="split",
-                debit_column="debit",
-                credit_column="credit",
-            ),
-        )
-        df, dropped = parse_file_with_summary(
-            path.read_bytes(), filename="split_with_empties.csv", mapping=mapping
-        )
-        assert dropped == 1
-        assert len(df) == 2
-        assert "Separator row" not in df["description"].values
+        assert [r["amount"] for r in parsed.rows] == [-12.5, 8.0]
 
 
-class TestDateFormats:
-    """Non-ISO date formats and auto-detect."""
+class TestDates:
+    """Dates in the shapes files hold them."""
 
-    def test_dd_mm_yyyy(self):
-        """01/03/2026 reads as 1 March, not 3 January."""
-        raw = (FIXTURES / "dd_mm_yyyy.csv").read_bytes()
-        mapping = _signed_mapping()
-        mapping.date.format = "dd/mm/yyyy"
-        df, dropped = parse_file_with_summary(
-            raw, filename="dd_mm_yyyy.csv", mapping=mapping
-        )
-        # 3 input rows; 1 has a non-numeric amount → dropped.
-        assert dropped == 1
-        assert len(df) == 2
-        assert df.iloc[0]["date"] == "2026-03-01"
+    def test_ambiguous_dates_are_day_first(self) -> None:
+        """Israeli exports write the day first."""
+        assert _dates("01/03/2026", "02/03/2026") == ["2026-03-01", "2026-03-02"]
 
-    def test_auto_detect(self):
-        """`format='auto'` detects DD/MM from the sample rows."""
-        raw = (FIXTURES / "dd_mm_yyyy.csv").read_bytes()
-        mapping = _signed_mapping()
-        mapping.date.format = "auto"
-        df, dropped = parse_file_with_summary(
-            raw, filename="dd_mm_yyyy.csv", mapping=mapping
-        )
-        assert dropped == 1
-        assert df.iloc[0]["date"] == "2026-03-01"
+    def test_the_whole_column_decides(self) -> None:
+        """One date that only fits month-first settles the rest."""
+        assert _dates("03/01/2026", "03/25/2026") == ["2026-03-01", "2026-03-25"]
 
-    def test_excel_serial(self, tmp_path):
-        """Excel serial dates (e.g., 45731 = 2025-03-15) parse correctly."""
-        import pandas as pd_local
-        df_xl = pd_local.DataFrame({
-            "date": [45731, 45733],
-            "description": ["A", "B"],
-            "amount": [-1, -2],
-        })
-        path = tmp_path / "excel_serial.xlsx"
-        df_xl.to_excel(path, index=False)
-        raw = path.read_bytes()
-        mapping = _signed_mapping()
-        mapping.date.format = "excel_serial"
-        df, dropped = parse_file_with_summary(raw, filename=str(path), mapping=mapping)
-        assert dropped == 0
-        # 1899-12-30 + 45731 days = 2025-03-15
-        assert df.iloc[0]["date"] == "2025-03-15"
+    def test_short_years_and_times(self) -> None:
+        """A two-digit year and a trailing time still read."""
+        assert _dates("01/03/26", "02/03/2026 14:30") == ["2026-03-01", "2026-03-02"]
 
-
-class TestRowValidation:
-    """Drop-invalid behaviour."""
-
-    def test_drops_unparseable_amount(self):
-        """Non-numeric amount rows are silently dropped and counted."""
-        raw = (FIXTURES / "dd_mm_yyyy.csv").read_bytes()
-        mapping = _signed_mapping()
-        mapping.date.format = "dd/mm/yyyy"
-        df, dropped = parse_file_with_summary(
-            raw, filename="dd_mm_yyyy.csv", mapping=mapping
-        )
-        assert dropped == 1
-        assert "foo" not in df["description"].values
+    def test_excel_day_number(self) -> None:
+        """Excel's day count converts from its own epoch."""
+        assert _dates("46082", date_format="excel_serial") == ["2026-03-01"]

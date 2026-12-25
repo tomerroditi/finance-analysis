@@ -1,11 +1,41 @@
-"""
-Transaction models for different financial services.
-"""
+"""Transaction models for different financial services."""
 
-from sqlalchemy import Column, Float, Integer, String
+from typing import ClassVar
 
-from backend.models.base import Base, TimestampMixin
+from sqlalchemy import Column, Float, Index, Integer, String
+
 from backend.constants.tables import Tables
+from backend.models.base import Base, TimestampMixin
+
+#: Longest note a transaction can carry. A note is a one-line reminder, not a
+#: journal entry; the cap keeps every list that carries it small.
+NOTE_MAX_LENGTH = 100
+
+
+def _transaction_indexes(table_name: str) -> tuple[Index, ...]:
+    """Build the standard index set for a transaction table.
+
+    Analytics filters/groups on ``date``, ``source``, ``provider``,
+    ``account_name``, ``category`` and ``tag``. Index names are prefixed with
+    the table name to stay globally unique across the transaction tables that
+    share :class:`TransactionBase`.
+
+    Parameters
+    ----------
+    table_name : str
+        Concrete table name used to namespace each index.
+
+    Returns
+    -------
+    tuple of Index
+        Tuple of :class:`sqlalchemy.Index` objects for ``__table_args__``.
+    """
+    return (
+        Index(f"ix_{table_name}_date", "date"),
+        Index(f"ix_{table_name}_source", "source"),
+        Index(f"ix_{table_name}_provider_account_name", "provider", "account_name"),
+        Index(f"ix_{table_name}_category_tag", "category", "tag"),
+    )
 
 
 class TransactionBase(TimestampMixin):
@@ -34,16 +64,19 @@ class TransactionBase(TimestampMixin):
     tag : str, optional
         User-assigned tag within the category (``NULL`` before tagging).
     source : str
-        Service source identifier (``bank``, ``credit_card``, ``cash``, etc.).
+        Table the row belongs to (e.g. ``bank_transactions``).
     type : str
         Transaction type: ``normal`` or ``split_parent``.
     status : str
         Transaction status (default ``completed``).
+    note : str, optional
+        The user's own one-line note, at most :data:`NOTE_MAX_LENGTH`
+        characters. Never written by a scraper.
     """
 
     unique_id = Column(Integer, primary_key=True, autoincrement=True)
-    id = Column(String)  # Original ID from source
-    date = Column(String)  # Stored as string YYYY-MM-DD
+    id = Column(String)
+    date = Column(String)
     provider = Column(String)
     account_name = Column(String)
     account_number = Column(String, nullable=True)
@@ -51,15 +84,28 @@ class TransactionBase(TimestampMixin):
     amount = Column(Float)
     category = Column(String, nullable=True)
     tag = Column(String, nullable=True)
-    source = Column(String)  # 'bank', 'credit_card', etc.
-    type = Column(String, default="normal")  # 'normal', 'split_parent'
+    source = Column(String)
+    type = Column(String, default="normal")
     status = Column(String, default="completed")
+    note = Column(String(NOTE_MAX_LENGTH), nullable=True)
 
     # Column names defined by this base mixin (excluding TimestampMixin).
     # Used by TransactionsRepository to detect model-specific extra columns.
-    BASE_COLUMN_NAMES = {
-        "unique_id", "id", "date", "provider", "account_name", "account_number",
-        "description", "amount", "category", "tag", "source", "type", "status",
+    BASE_COLUMN_NAMES: ClassVar[set[str]] = {
+        "unique_id",
+        "id",
+        "date",
+        "provider",
+        "account_name",
+        "account_number",
+        "description",
+        "amount",
+        "category",
+        "tag",
+        "source",
+        "type",
+        "status",
+        "note",
     }
 
 
@@ -67,24 +113,37 @@ class BankTransaction(Base, TransactionBase):
     """ORM model for bank account transactions (``bank_transactions`` table)."""
 
     __tablename__ = Tables.BANK.value
+    __table_args__ = _transaction_indexes(Tables.BANK.value)
 
 
 class CreditCardTransaction(Base, TransactionBase):
-    """ORM model for credit card transactions (``credit_card_transactions`` table)."""
+    """ORM model for credit card transactions (``credit_card_transactions`` table).
+
+    Extends TransactionBase with ``billing_date``: the day the card company
+    charged the purchase to the bank, as the card's site reports it. Every
+    scrape rewrites it on the rows it sees again, so a recent purchase the
+    site moved to another bill follows; rows scraped before it was stored
+    have none until a scrape sees them again.
+    """
 
     __tablename__ = Tables.CREDIT_CARD.value
+    __table_args__ = _transaction_indexes(Tables.CREDIT_CARD.value)
+
+    billing_date = Column(String, nullable=True)
 
 
 class CashTransaction(Base, TransactionBase):
     """ORM model for manually entered cash transactions (``cash_transactions`` table)."""
 
     __tablename__ = Tables.CASH.value
+    __table_args__ = _transaction_indexes(Tables.CASH.value)
 
 
 class ManualInvestmentTransaction(Base, TransactionBase):
     """ORM model for manually entered investment transactions (``manual_investment_transactions`` table)."""
 
     __tablename__ = Tables.MANUAL_INVESTMENT_TRANSACTIONS.value
+    __table_args__ = _transaction_indexes(Tables.MANUAL_INVESTMENT_TRANSACTIONS.value)
 
 
 class InsuranceTransaction(Base, TransactionBase):
@@ -95,6 +154,7 @@ class InsuranceTransaction(Base, TransactionBase):
     """
 
     __tablename__ = Tables.INSURANCE.value
+    __table_args__ = _transaction_indexes(Tables.INSURANCE.value)
 
     memo = Column(String, nullable=True)
 
@@ -122,10 +182,14 @@ class SplitTransaction(Base, TimestampMixin):
     """
 
     __tablename__ = Tables.SPLIT_TRANSACTIONS.value
+    __table_args__ = (
+        Index("ix_split_transactions_source", "source"),
+        Index("ix_split_transactions_transaction_id", "transaction_id"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    transaction_id = Column(Integer)  # References unique_id of parent
-    source = Column(String)  # Source table of parent
+    transaction_id = Column(Integer)
+    source = Column(String)
     amount = Column(Float)
     category = Column(String, nullable=True)
     tag = Column(String, nullable=True)

@@ -4,53 +4,76 @@ Investments API routes.
 Provides endpoints for investment tracking.
 """
 
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.dependencies import get_database
-from backend.services.investments_service import InvestmentsService
+from backend.routes.schemas import ApiRequestModel, IsoDateStr, require_iso_date
+from backend.services.investments import InvestmentsService
 
 router = APIRouter()
 
 
-class InvestmentCreate(BaseModel):
+class InvestmentCreate(ApiRequestModel):
+    """Request body for creating an investment."""
+
     category: str
     tag: str
     type: str
     name: str
-    interest_rate: Optional[float] = None
+    interest_rate: float | None = None
     interest_rate_type: str = "fixed"
-    commission_deposit: Optional[float] = None
-    commission_management: Optional[float] = None
-    commission_withdrawal: Optional[float] = None
-    liquidity_date: Optional[str] = None
-    maturity_date: Optional[str] = None
-    notes: Optional[str] = None
+    rate_spread: float | None = None
+    commission_deposit: float | None = None
+    commission_management: float | None = None
+    commission_withdrawal: float | None = None
+    liquidity_date: IsoDateStr | None = None
+    maturity_date: IsoDateStr | None = None
+    notes: str | None = None
 
 
-class InvestmentUpdate(BaseModel):
-    name: Optional[str] = None
-    interest_rate: Optional[float] = None
-    interest_rate_type: Optional[str] = None
-    closed_date: Optional[str] = None
-    notes: Optional[str] = None
+_CLEARABLE_FIELDS = frozenset(
+    {"commission_deposit", "commission_management", "liquidity_date"}
+)
 
 
-class BalanceSnapshotCreate(BaseModel):
-    date: str
+class InvestmentUpdate(ApiRequestModel):
+    """Partial update of an investment.
+
+    An omitted field is kept. An explicit ``null`` clears the liquidity date
+    or a commission, and is ignored for every other field.
+    """
+
+    name: str | None = None
+    type: str | None = None
+    interest_rate: float | None = None
+    interest_rate_type: str | None = None
+    rate_spread: float | None = None
+    closed_date: IsoDateStr | None = None
+    commission_deposit: float | None = None
+    commission_management: float | None = None
+    liquidity_date: IsoDateStr | None = None
+    notes: str | None = None
+
+
+class BalanceSnapshotCreate(ApiRequestModel):
+    """Request body for recording a balance snapshot."""
+
+    date: IsoDateStr
     balance: float
 
 
-class BalanceSnapshotUpdate(BaseModel):
-    date: Optional[str] = None
-    balance: Optional[float] = None
+class BalanceSnapshotUpdate(ApiRequestModel):
+    """Partial update of a balance snapshot; ``None`` fields are kept."""
+
+    date: IsoDateStr | None = None
+    balance: float | None = None
 
 
 @router.get("/")
-async def get_investments(
+def get_investments(
     include_closed: bool = False, db: Session = Depends(get_database)
 ) -> list[dict[str, Any]]:
     """Return all investment records.
@@ -66,7 +89,7 @@ async def get_investments(
 
 
 @router.get("/{investment_id}")
-async def get_investment(
+def get_investment(
     investment_id: int, db: Session = Depends(get_database)
 ) -> dict[str, Any]:
     """Get a specific investment by ID."""
@@ -75,7 +98,7 @@ async def get_investment(
 
 
 @router.get("/analysis/portfolio")
-async def get_portfolio_analysis(
+def get_portfolio_analysis(
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
     """Get portfolio-level analysis and metrics."""
@@ -84,7 +107,7 @@ async def get_portfolio_analysis(
 
 
 @router.get("/analysis/balance-history")
-async def get_portfolio_balance_history(
+def get_portfolio_balance_history(
     include_closed: bool = False,
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
@@ -94,10 +117,10 @@ async def get_portfolio_balance_history(
 
 
 @router.get("/{investment_id}/analysis")
-async def get_investment_analysis(
+def get_investment_analysis(
     investment_id: int,
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
     """Return detailed analysis for a specific investment.
@@ -111,12 +134,16 @@ async def get_investment_analysis(
     end_date : str, optional
         ISO date string (YYYY-MM-DD) to restrict the transaction history.
     """
+    if start_date is not None:
+        require_iso_date(start_date, "start_date")
+    if end_date is not None:
+        require_iso_date(end_date, "end_date")
     service = InvestmentsService(db)
     return service.get_investment_analysis(investment_id, start_date, end_date)
 
 
 @router.post("/")
-async def create_investment(
+def create_investment(
     investment: InvestmentCreate, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Create a new investment."""
@@ -128,6 +155,7 @@ async def create_investment(
         name=investment.name,
         interest_rate=investment.interest_rate,
         interest_rate_type=investment.interest_rate_type,
+        rate_spread=investment.rate_spread,
         commission_deposit=investment.commission_deposit,
         commission_management=investment.commission_management,
         commission_withdrawal=investment.commission_withdrawal,
@@ -139,20 +167,24 @@ async def create_investment(
 
 
 @router.put("/{investment_id}")
-async def update_investment(
+def update_investment(
     investment_id: int,
     investment: InvestmentUpdate,
     db: Session = Depends(get_database),
 ) -> dict[str, str]:
     """Update an investment."""
     service = InvestmentsService(db)
-    updates = {k: v for k, v in investment.model_dump().items() if v is not None}
+    updates = {
+        k: v
+        for k, v in investment.model_dump(exclude_unset=True).items()
+        if v is not None or k in _CLEARABLE_FIELDS
+    }
     service.update_investment(investment_id, **updates)
     return {"status": "success"}
 
 
 @router.post("/{investment_id}/close")
-async def close_investment(
+def close_investment(
     investment_id: int, closed_date: str, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Mark an investment as closed.
@@ -163,14 +195,20 @@ async def close_investment(
         ID of the investment to close.
     closed_date : str
         ISO date string (YYYY-MM-DD) recording when the investment was closed.
+
+    Raises
+    ------
+    ValidationException
+        If ``closed_date`` is not a valid ``YYYY-MM-DD`` date.
     """
+    require_iso_date(closed_date, "closed_date")
     service = InvestmentsService(db)
     service.close_investment(investment_id, closed_date)
     return {"status": "success"}
 
 
 @router.post("/{investment_id}/reopen")
-async def reopen_investment(
+def reopen_investment(
     investment_id: int, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Reopen a closed investment."""
@@ -180,7 +218,7 @@ async def reopen_investment(
 
 
 @router.delete("/{investment_id}")
-async def delete_investment(
+def delete_investment(
     investment_id: int, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Delete an investment."""
@@ -189,11 +227,8 @@ async def delete_investment(
     return {"status": "success"}
 
 
-# ── Balance Snapshot Routes ───────────────────────────────────────
-
-
 @router.get("/{investment_id}/balances")
-async def get_balance_snapshots(
+def get_balance_snapshots(
     investment_id: int, db: Session = Depends(get_database)
 ) -> list[dict[str, Any]]:
     """Get all balance snapshots for an investment."""
@@ -202,7 +237,7 @@ async def get_balance_snapshots(
 
 
 @router.post("/{investment_id}/balances")
-async def create_balance_snapshot(
+def create_balance_snapshot(
     investment_id: int,
     snapshot: BalanceSnapshotCreate,
     db: Session = Depends(get_database),
@@ -214,19 +249,21 @@ async def create_balance_snapshot(
 
 
 @router.post("/{investment_id}/balances/calculate")
-async def calculate_fixed_rate_snapshots(
+def calculate_fixed_rate_snapshots(
     investment_id: int,
-    end_date: Optional[str] = None,
+    end_date: str | None = None,
     db: Session = Depends(get_database),
 ) -> dict[str, str]:
     """Trigger fixed-rate auto-calculation of balance snapshots."""
+    if end_date is not None:
+        require_iso_date(end_date, "end_date")
     service = InvestmentsService(db)
     service.calculate_fixed_rate_snapshots(investment_id, end_date=end_date)
     return {"status": "success"}
 
 
 @router.put("/{investment_id}/balances/{snapshot_id}")
-async def update_balance_snapshot(
+def update_balance_snapshot(
     investment_id: int,
     snapshot_id: int,
     snapshot: BalanceSnapshotUpdate,
@@ -235,17 +272,17 @@ async def update_balance_snapshot(
     """Update an existing balance snapshot."""
     service = InvestmentsService(db)
     updates = {k: v for k, v in snapshot.model_dump().items() if v is not None}
-    service.update_balance_snapshot(snapshot_id, **updates)
+    service.update_balance_snapshot(investment_id, snapshot_id, **updates)
     return {"status": "success"}
 
 
 @router.delete("/{investment_id}/balances/{snapshot_id}")
-async def delete_balance_snapshot(
+def delete_balance_snapshot(
     investment_id: int,
     snapshot_id: int,
     db: Session = Depends(get_database),
 ) -> dict[str, str]:
     """Delete a balance snapshot."""
     service = InvestmentsService(db)
-    service.delete_balance_snapshot(snapshot_id)
+    service.delete_balance_snapshot(investment_id, snapshot_id)
     return {"status": "success"}

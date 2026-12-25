@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from scraper.base import BrowserScraper, LoginOptions
 from scraper.models.account import AccountResult
@@ -9,7 +9,8 @@ from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
 from scraper.utils import (
     fetch_get_within_page,
-    wait_for_navigation,
+    parse_provider_date,
+    to_amount,
     wait_until_element_found,
 )
 
@@ -44,25 +45,25 @@ def _convert_transactions(
         operation_date = txn.get("OperationDate", "")
         value_date = txn.get("ValueDate", "")
 
-        date_iso = ""
-        if operation_date:
-            try:
-                date_iso = datetime.strptime(
-                    str(operation_date), DATE_FORMAT
-                ).isoformat()
-            except ValueError:
-                date_iso = str(operation_date)
+        # A date that can't be parsed used to pass through verbatim, writing
+        # non-ISO text straight into the DB date column. Drop the row loudly
+        # instead of corrupting it.
+        parsed_date = parse_provider_date(operation_date, DATE_FORMAT)
+        if parsed_date is None:
+            logger.warning(
+                "Discount: dropping transaction with unparseable "
+                "OperationDate %r",
+                operation_date,
+            )
+            continue
+        date_iso = parsed_date.isoformat()
 
-        processed_date_iso = ""
-        if value_date:
-            try:
-                processed_date_iso = datetime.strptime(
-                    str(value_date), DATE_FORMAT
-                ).isoformat()
-            except ValueError:
-                processed_date_iso = str(value_date)
+        parsed_value_date = parse_provider_date(value_date, DATE_FORMAT)
+        processed_date_iso = (
+            parsed_value_date.isoformat() if parsed_value_date else date_iso
+        )
 
-        amount = txn.get("OperationAmount", 0)
+        amount = to_amount(txn.get("OperationAmount"))
         operation_number = txn.get("OperationNumber")
         identifier = str(operation_number) if operation_number is not None else None
 
@@ -175,23 +176,6 @@ async def _fetch_account_data(page, options) -> list[AccountResult]:
     return results
 
 
-async def _navigate_or_error_label(page) -> None:
-    """Wait for navigation or an error label to appear.
-
-    Parameters
-    ----------
-    page : Page
-        Playwright page instance.
-    """
-    try:
-        await wait_for_navigation(page)
-    except Exception:
-        try:
-            await wait_until_element_found(page, "#general-error", timeout=100)
-        except Exception:
-            pass
-
-
 def _get_possible_login_results() -> dict[LoginResult, list]:
     """Build the login result detection rules for Discount Bank.
 
@@ -205,6 +189,8 @@ def _get_possible_login_results() -> dict[LoginResult, list]:
             f"{BASE_URL}/apollo/retail/#/MY_ACCOUNT_HOMEPAGE",
             f"{BASE_URL}/apollo/retail2/#/MY_ACCOUNT_HOMEPAGE",
             f"{BASE_URL}/apollo/retail2/",
+            f"{BASE_URL}/apollo/retail3/#/MY_ACCOUNT_HOMEPAGE",
+            f"{BASE_URL}/apollo/retail3/",
         ],
         LoginResult.INVALID_PASSWORD: [
             f"{BASE_URL}/apollo/core/templates/lobby/masterPage.html#/LOGIN_PAGE",
@@ -262,7 +248,7 @@ class DiscountScraper(BrowserScraper):
             ),
             fields=_create_login_fields(credentials),
             submit_button_selector=".sendBtn",
-            post_action=lambda: _navigate_or_error_label(self.page),
+            login_refused=lambda: self.page.is_visible("#general-error"),
             possible_results=_get_possible_login_results(),
         )
 

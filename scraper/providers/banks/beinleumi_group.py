@@ -1,25 +1,34 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from playwright.async_api import Frame, Page
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from scraper.base import BrowserScraper, LoginOptions
+from scraper.exceptions import ScraperError, TimeoutError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
-from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
+from scraper.models.transaction import Transaction, TransactionStatus
 from scraper.utils import (
     click_button,
+    convert_credit_debit_rows,
     element_present_on_page,
     fill_input,
+    navigate_after,
     page_eval,
     page_eval_all,
+    parse_amount,
+    parse_int_identifier,
     sleep,
-    wait_for_navigation,
     wait_until_element_found,
 )
+
+# Pagination safety cap — pages beyond this indicate a stuck "next page" control.
+_MAX_PAGINATION_PAGES = 200
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +51,11 @@ SHOW_SEARCH_BY_DATES_BUTTON_VALUE = "\u05d4\u05e6\u05d2"
 COMPLETED_TRANSACTIONS_TABLE = "table#dataTable077"
 PENDING_TRANSACTIONS_TABLE = "table#dataTable023"
 NEXT_PAGE_LINK = "a#Npage.paging"
+TRANSACTIONS_CONTAINER = "div[id*='divTable']"
 CURRENT_BALANCE = ".main_balance"
 IFRAME_NAME = "iframe-old-pages"
 ELEMENT_RENDER_TIMEOUT_MS = 10000
+RESULTS_RENDER_TIMEOUT_MS = 30000
 
 
 def _get_possible_login_results() -> dict[LoginResult, list]:
@@ -86,46 +97,9 @@ def _create_login_fields(credentials: dict) -> list[dict[str, str]]:
     ]
 
 
-def _get_amount_data(amount_str: str) -> float:
-    """Parse a formatted amount string into a float.
-
-    Parameters
-    ----------
-    amount_str : str
-        Amount string potentially containing shekel symbol and commas.
-
-    Returns
-    -------
-    float
-        Parsed numeric value, or NaN if unparseable.
-    """
-    cleaned = amount_str.replace(SHEKEL_CURRENCY_SYMBOL, "").replace(",", "")
-    try:
-        return float(cleaned)
-    except ValueError:
-        return float("nan")
-
-
-def _get_txn_amount(credit: str, debit: str) -> float:
-    """Calculate net transaction amount from credit and debit strings.
-
-    Parameters
-    ----------
-    credit : str
-        Credit amount string.
-    debit : str
-        Debit amount string.
-
-    Returns
-    -------
-    float
-        Net amount (credit - debit).
-    """
-    credit_val = _get_amount_data(credit)
-    debit_val = _get_amount_data(debit)
-    credit_num = 0.0 if credit_val != credit_val else credit_val  # NaN check
-    debit_num = 0.0 if debit_val != debit_val else debit_val
-    return credit_num - debit_num
+def _parse_identifier(reference: str) -> str | None:
+    """Normalize a Beinleumi reference string into an identifier."""
+    return parse_int_identifier(reference, strip=True)
 
 
 def _convert_transactions(txns: list[dict]) -> list[Transaction]:
@@ -142,43 +116,14 @@ def _convert_transactions(txns: list[dict]) -> list[Transaction]:
     list[Transaction]
         Parsed transaction objects.
     """
-    results = []
-    for txn in txns:
-        date_str = txn.get("date", "")
-        if not date_str:
-            continue
-
-        try:
-            converted_date = datetime.strptime(date_str, DATE_FORMAT).isoformat()
-        except ValueError:
-            converted_date = date_str
-
-        amount = _get_txn_amount(txn.get("credit", ""), txn.get("debit", ""))
-
-        reference = txn.get("reference", "").strip()
-        identifier = None
-        if reference:
-            try:
-                identifier = str(int(reference))
-            except ValueError:
-                identifier = reference
-
-        results.append(
-            Transaction(
-                type=TransactionType.NORMAL,
-                identifier=identifier,
-                date=converted_date,
-                processed_date=converted_date,
-                original_amount=amount,
-                original_currency=SHEKEL_CURRENCY,
-                charged_amount=amount,
-                description=txn.get("description", ""),
-                memo=txn.get("memo"),
-                status=txn.get("status", TransactionStatus.COMPLETED),
-            )
-        )
-
-    return results
+    return convert_credit_debit_rows(
+        txns,
+        date_format=DATE_FORMAT,
+        parse_identifier=_parse_identifier,
+        strip_symbols=(SHEKEL_CURRENCY_SYMBOL,),
+        skip_empty_date=True,
+        currency=SHEKEL_CURRENCY,
+    )
 
 
 async def _get_transactions_cols_type_classes(
@@ -198,14 +143,12 @@ async def _get_transactions_cols_type_classes(
     dict[str, int]
         Mapping of column class name to column index.
     """
-    type_classes = await page_eval_all(
-        page_or_frame,
+    type_classes = await page_or_frame.eval_on_selector_all(
         f"{table_locator} tbody tr:first-of-type td",
         """tds => tds.map((td, index) => ({
             colClass: td.getAttribute('class'),
             index: index
         }))""",
-        [],
     )
     result: dict[str, int] = {}
     for item in type_classes:
@@ -282,13 +225,11 @@ async def _extract_transactions(
     """
     cols_types = await _get_transactions_cols_type_classes(page_or_frame, table_locator)
 
-    rows = await page_eval_all(
-        page_or_frame,
+    rows = await page_or_frame.eval_on_selector_all(
         f"{table_locator} tbody tr",
         """trs => trs.map(tr => ({
             innerTds: Array.from(tr.getElementsByTagName('td')).map(td => td.innerText)
         }))""",
-        [],
     )
 
     txns: list[dict] = []
@@ -335,6 +276,12 @@ async def _search_by_dates(page_or_frame: Page | Frame, start_date: date) -> Non
         Active page or iframe.
     start_date : date
         Start date for the transaction search.
+
+    Raises
+    ------
+    ScraperError
+        If the search loads no results page: the rows on screen would be the
+        bank's default window rather than the requested one.
     """
     await click_button(page_or_frame, "a#tabHeader4")
     await wait_until_element_found(page_or_frame, "div#fibi_dates")
@@ -345,11 +292,14 @@ async def _search_by_dates(page_or_frame: Page | Frame, start_date: date) -> Non
         page_or_frame,
         f"button[class*={CLOSE_SEARCH_BY_DATES_BUTTON_CLASS}]",
     )
-    await click_button(
+    searched = await navigate_after(
         page_or_frame,
-        f"input[value={SHOW_SEARCH_BY_DATES_BUTTON_VALUE}]",
+        lambda: click_button(
+            page_or_frame, f"input[value={SHOW_SEARCH_BY_DATES_BUTTON_VALUE}]"
+        ),
     )
-    await wait_for_navigation(page_or_frame)
+    if not searched:
+        raise ScraperError("The transaction search by dates loaded no results page")
 
 
 async def _get_account_number(page_or_frame: Page | Frame) -> str:
@@ -368,13 +318,13 @@ async def _get_account_number(page_or_frame: Page | Frame) -> str:
     await wait_until_element_found(
         page_or_frame, ACCOUNTS_NUMBER, only_visible=True, timeout=ELEMENT_RENDER_TIMEOUT_MS
     )
-    account_text = await page_eval(
-        page_or_frame, ACCOUNTS_NUMBER, "el => el.innerText", ""
+    account_text = await page_or_frame.eval_on_selector(
+        ACCOUNTS_NUMBER, "el => el.innerText"
     )
     return account_text.replace("/", "_").strip()
 
 
-async def _get_current_balance(page_or_frame: Page | Frame) -> float:
+async def _get_current_balance(page_or_frame: Page | Frame) -> float | None:
     """Extract the current balance from the page.
 
     Parameters
@@ -384,16 +334,17 @@ async def _get_current_balance(page_or_frame: Page | Frame) -> float:
 
     Returns
     -------
-    float
-        The current account balance.
+    float | None
+        The current account balance, or None when its text is not an amount.
     """
     await wait_until_element_found(
         page_or_frame, CURRENT_BALANCE, only_visible=True, timeout=ELEMENT_RENDER_TIMEOUT_MS
     )
-    balance_str = await page_eval(
-        page_or_frame, CURRENT_BALANCE, "el => el.innerText", "0"
+    balance_str = await page_or_frame.eval_on_selector(
+        CURRENT_BALANCE, "el => el.innerText"
     )
-    return _get_amount_data(balance_str)
+    balance = parse_amount(balance_str, strip_symbols=(SHEKEL_CURRENCY_SYMBOL,))
+    return None if math.isnan(balance) else balance
 
 
 async def _check_if_has_next_page(page_or_frame: Page | Frame) -> bool:
@@ -419,9 +370,17 @@ async def _navigate_to_next_page(page_or_frame: Page | Frame) -> None:
     ----------
     page_or_frame : Page | Frame
         Active page or iframe.
+
+    Raises
+    ------
+    ScraperError
+        If the link leads nowhere: reading on would repeat the current page.
     """
-    await click_button(page_or_frame, NEXT_PAGE_LINK)
-    await wait_for_navigation(page_or_frame)
+    moved = await navigate_after(
+        page_or_frame, lambda: click_button(page_or_frame, NEXT_PAGE_LINK)
+    )
+    if not moved:
+        raise ScraperError("The next page of transactions did not load")
 
 
 async def _scrape_transactions(
@@ -451,7 +410,8 @@ async def _scrape_transactions(
     txns: list[dict] = []
     has_next_page = False
 
-    while True:
+    # Hard cap: a site that keeps reporting a next page must not spin forever.
+    for _page_num in range(_MAX_PAGINATION_PAGES):
         current_page_txns = await _extract_transactions(
             page_or_frame, table_locator, transaction_status
         )
@@ -482,23 +442,40 @@ async def _get_account_transactions(
     -------
     list[Transaction]
         Combined pending and completed transactions.
+
+    Raises
+    ------
+    TimeoutError
+        If the results never rendered. The bank says so when a period holds no
+        transactions, so a page with neither a table nor that message was not
+        read.
     """
-    # Wait for either the transactions table or the error message
     try:
         await wait_until_element_found(
-            page_or_frame, "div[id*='divTable']", timeout=10000
+            page_or_frame,
+            f"{TRANSACTIONS_CONTAINER}, .{ERROR_MESSAGE_CLASS}",
+            timeout=RESULTS_RENDER_TIMEOUT_MS,
         )
-    except Exception:
-        try:
-            await wait_until_element_found(
-                page_or_frame, f".{ERROR_MESSAGE_CLASS}", timeout=1000
-            )
-        except Exception:
-            pass
+    except PlaywrightTimeoutError as exc:
+        raise TimeoutError(
+            "The transactions page showed neither a transactions table nor a "
+            "'no data' message"
+        ) from exc
 
-    no_data = await _is_no_transaction_in_date_range_error(page_or_frame)
-    if no_data:
+    if await _is_no_transaction_in_date_range_error(page_or_frame):
         return []
+
+    if not await element_present_on_page(
+        page_or_frame, f"{COMPLETED_TRANSACTIONS_TABLE}, {PENDING_TRANSACTIONS_TABLE}"
+    ):
+        message = await page_eval(
+            page_or_frame, f".{ERROR_MESSAGE_CLASS}", "el => el.innerText", ""
+        )
+        logger.warning(
+            "The transactions page has no known table; read as an account with "
+            "no activity. Its message: %r",
+            message.strip()[:200],
+        )
 
     pending_txns = await _scrape_transactions(
         page_or_frame,
@@ -775,6 +752,12 @@ async def _fetch_accounts(
     -------
     list[AccountResult]
         Account results with transactions and balances.
+
+    Raises
+    ------
+    ScraperError
+        If choosing another account left the previous one on the page: its
+        balance would count twice and the chosen account would be missing.
     """
     accounts_ids = await _get_account_ids_both_uis(page)
 
@@ -789,16 +772,20 @@ async def _fetch_accounts(
         ]
 
     results: list[AccountResult] = []
-    for account_id in accounts_ids:
+    for account_id in dict.fromkeys(accounts_ids):
         await _select_account_both_uis(page, account_id)
         account_data = await _fetch_account_data_both_uis(page, start_date)
-        results.append(
-            AccountResult(
-                account_number=account_data["accountNumber"],
-                transactions=account_data["txns"],
-                balance=account_data["balance"],
-            )
+        result = AccountResult(
+            account_number=account_data["accountNumber"],
+            transactions=account_data["txns"],
+            balance=account_data["balance"],
         )
+        if result.transactions and result in results:
+            raise ScraperError(
+                "Choosing another account did not change the page; the account "
+                f"ending {result.account_number[-4:]} was read twice"
+            )
+        results.append(result)
 
     return results
 

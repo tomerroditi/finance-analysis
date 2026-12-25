@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SelectDropdown } from "./SelectDropdown";
 import { renderWithProviders } from "../../test-utils";
@@ -56,6 +56,18 @@ describe("SelectDropdown", () => {
       await user.click(screen.getByRole("button"));
       // Options should not appear (they are rendered via portal)
       expect(screen.queryAllByText("Food")).toHaveLength(0);
+    });
+
+    it("closes on an Escape pressed before focus reaches the panel", () => {
+      renderDropdown();
+      const trigger = screen.getByRole("button");
+      fireEvent.click(trigger);
+      expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+      // Focus moves into the panel on the next animation frame; until then
+      // the trigger still holds it and receives the key.
+      fireEvent.keyDown(trigger, { key: "Escape" });
+      expect(screen.queryByRole("listbox")).toBeNull();
     });
   });
 
@@ -146,6 +158,68 @@ describe("SelectDropdown", () => {
       await user.type(input, "New Item");
       await user.keyboard("{Enter}");
       expect(onCreateNew).toHaveBeenCalledWith("New Item");
+    });
+
+    /** Open the panel, start a new option called `name`, and leave it unsaved. */
+    async function typeNewOption(user: ReturnType<typeof userEvent.setup>, name: string) {
+      await user.click(screen.getByRole("button"));
+      await user.click(screen.getByText("Create new"));
+      const input = screen.getByPlaceholderText("Enter name...");
+      await user.type(input, name);
+      return input;
+    }
+
+    it("creates once however many times Enter is pressed while it saves", async () => {
+      const user = userEvent.setup();
+      let finish = () => {};
+      const onCreateNew = vi.fn(
+        () => new Promise<void>((resolve) => (finish = resolve)),
+      );
+      renderDropdown({ onCreateNew });
+      const input = await typeNewOption(user, "New Item");
+
+      await user.keyboard("{Enter}{Enter}");
+      expect(onCreateNew).toHaveBeenCalledTimes(1);
+      expect(input).toHaveAttribute("readonly");
+      expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-busy", "true");
+
+      finish();
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    });
+
+    it("keeps the typed name when saving it fails", async () => {
+      const user = userEvent.setup();
+      const onCreateNew = vi.fn().mockRejectedValue(new Error("no"));
+      renderDropdown({ onCreateNew });
+      const input = await typeNewOption(user, "New Item");
+
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(input).not.toHaveAttribute("readonly"));
+      expect(input).toHaveValue("New Item");
+    });
+
+    it("Enter on the focused Create new button starts one, whatever is highlighted", async () => {
+      const user = userEvent.setup();
+      const { onChange } = renderDropdown({ onCreateNew: vi.fn() });
+      await user.click(screen.getByRole("button"));
+      await user.hover(screen.getByRole("option", { name: "Food" }));
+
+      screen.getByText("Create new").focus();
+      await user.keyboard("{Enter}");
+
+      expect(screen.getByPlaceholderText("Enter name...")).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("Escape gives up the new name, not the whole panel", async () => {
+      const user = userEvent.setup();
+      renderDropdown({ onCreateNew: vi.fn() });
+      await typeNewOption(user, "New Item");
+
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByPlaceholderText("Enter name...")).toBeNull();
+      expect(screen.getByRole("listbox")).toBeInTheDocument();
     });
   });
 

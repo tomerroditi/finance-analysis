@@ -74,6 +74,8 @@ export const mockBankBalances = [
     prior_wealth_amount: 30000,
     last_manual_update: "2026-03-01",
     last_scrape_update: "2026-03-15",
+    balance_source: "manual",
+    last_drift: 0,
   },
 ];
 
@@ -122,6 +124,27 @@ export const mockInvestments = [
     profit_loss: 0,
     roi: 0,
   },
+  {
+    id: 3,
+    name: "Migdal 007-916-407357",
+    type: "hishtalmut",
+    category: "Investments",
+    tag: null,
+    is_closed: 0,
+    closed_date: null,
+    interest_rate: null,
+    interest_rate_type: null,
+    notes: null,
+    insurance_policy_id: "007-916-407357",
+    liquidity_date: "2030-01-01",
+    commission_deposit: 1.5,
+    commission_management: 0.4,
+    current_balance: 15000,
+    total_deposits: 14000,
+    total_withdrawals: 0,
+    profit_loss: 1000,
+    roi: 7.14,
+  },
 ];
 
 export const mockLiabilities = [
@@ -129,9 +152,11 @@ export const mockLiabilities = [
     id: 1,
     name: "Home Mortgage",
     lender: "Bank Hapoalim",
-    principal: 500000,
+    principal_amount: 500000,
     interest_rate: 3.5,
-    interest_rate_type: "fixed",
+    current_rate: 3.5,
+    loan_type: "fixed_unlinked",
+    amortization_method: "shpitzer",
     term_months: 240,
     start_date: "2024-01-01",
     category: "Liabilities",
@@ -141,8 +166,11 @@ export const mockLiabilities = [
     notes: null,
     remaining_balance: 480000,
     monthly_payment: 2900,
-    total_interest_cost: 196000,
+    total_interest: 196000,
+    total_paid: 78300,
     payments_made: 27,
+    last_payment_date: "2026-03-01",
+    fully_repaid: false,
     percent_paid: 4,
   },
 ];
@@ -215,6 +243,25 @@ export const mockBudgetAnalysis = {
   total_spent: 1500,
 };
 
+export const mockImportedAccounts = [
+  {
+    id: 99,
+    service: "banks",
+    provider: "Revolut",
+    account_name: "Imported Checking",
+    mapping: {
+      skip_rows: 0,
+      date: { column: "date", format: "auto" },
+      description: { column: "description" },
+      amount: { mode: "single", column: "amount", sign_convention: "positive_is_income" },
+      category: { column: null },
+      tag: { column: null },
+      account_number: { column: null },
+    },
+    last_import_date: null,
+  },
+];
+
 export const mockCredentials = [
   {
     service: "banks",
@@ -228,82 +275,96 @@ export const mockCredentials = [
   },
 ];
 
-export const mockImportedAccounts = [
-  {
-    id: 99,
-    service: "banks",
-    provider: "Hapoalim Manual",
-    account_name: "Imported Checking",
-    mapping: {
-      skip_rows: 0,
-      date: { column: "Date", format: "auto" },
-      description: { column: "Description" },
-      amount: { mode: "single", column: "Amount", sign_convention: "positive_is_income" },
-      category: { column: null },
-      tag: { column: null },
-      account_number: { column: null },
+/** A saved plan following one tracked portfolio and the cash balance. */
+export const mockFirePlan = {
+  saved: true,
+  fields: {
+    dateOfBirth: "1990-01-01",
+    gender: "male",
+    base_problem: "retire_asap",
+    base_problem_max_age: "60",
+    balance: "50000",
+    num_expense_fields: "1",
+    expenseSum1: "12000",
+    num_income_fields: "1",
+    incomeSum1: "20000",
+    num_portfolio_fields: "1",
+    portfolioBalance1: "300000",
+    portfolioDescription1: "Index fund",
+    portfolioSource1: "investment:1",
+    num_keren_fields: "0",
+    num_loan_fields: "0",
+    num_realestate_fields: "0",
+  },
+  linked: ["balance"],
+  tracked: {
+    scalars: { balance: "50000" },
+    rows: {
+      portfolio: [
+        {
+          source: "investment:1",
+          label: "Index fund",
+          fields: { portfolioBalance: "300000" },
+          seed: { portfolioDescription: "Index fund" },
+        },
+        {
+          source: "investment:2",
+          label: "Bonds",
+          fields: { portfolioBalance: "80000" },
+          seed: { portfolioDescription: "Bonds" },
+        },
+      ],
     },
   },
+};
+
+/** The saved plan's projection: retire at 52.5, two goals met. */
+export const mockFireProjection = {
+  status: "success" as const,
+  retire_index: 200,
+  retire_age: 52.5,
+  retire_year: 2042,
+  retire_month: 7,
+  search_limit_months: 300,
+  inferred: false,
+  goals: [
+    { key: "living_expenses", label: "", met: true, shortfall: 0 },
+    { key: "bequest", label: "", met: true, shortfall: 0 },
+  ],
+  months: [
+    { index: 0, year: 2026, month: 10, age: 36.75, net_worth: 350000, cash: 50000, assets: {}, incomes: {}, expenses: {}, liabilities: 0 },
+    { index: 12, year: 2027, month: 10, age: 37.75, net_worth: 420000, cash: 50000, assets: {}, incomes: {}, expenses: {}, liabilities: 0 },
+  ],
+  recommendation: null,
+  annuities: [],
+  withdrawal_plan: [],
+  snapshots: [
+    { label: "now", year: 2026, month: 10, net_worth: 350000, breakdown: {}, shortfall_capital: 0 },
+    { label: "retirement", year: 2042, month: 7, net_worth: 2400000, breakdown: {}, shortfall_capital: 0 },
+  ],
+  pension_income: [{ owner: "", age: 67, monthly: 6500 }],
+};
+
+const debtPoints = [
+  { date: "2026-01-01", balance: 485000 },
+  { date: "2026-02-01", balance: 482000 },
+  { date: "2026-03-01", balance: 480000 },
 ];
-
-export const mockRetirementGoal = {
-  id: 1,
-  current_age: 35,
-  gender: "male",
-  target_retirement_age: 55,
-  life_expectancy: 90,
-  monthly_expenses_in_retirement: 12000,
-  inflation_rate: 2.5,
-  expected_return_rate: 7,
-  withdrawal_rate: 4,
-  pension_monthly_payout_estimate: 3000,
-  keren_hishtalmut_balance: 100000,
-  keren_hishtalmut_monthly_contribution: 2500,
-  bituach_leumi_eligible: true,
-  bituach_leumi_monthly_estimate: 4000,
-  other_passive_income: 0,
-};
-
-export const mockRetirementStatus = {
-  net_worth: 500000,
-  avg_monthly_expenses: 10000,
-  avg_monthly_income: 15000,
-  savings_rate: 33.3,
-  total_investments: 35000,
-  monthly_savings: 5000,
-};
-
-export const mockRetirementProjections = {
-  fire_number: 3600000,
-  years_to_fire: 18,
-  fire_age: 53,
-  earliest_possible_retirement_age: 50,
-  monthly_savings_needed: 8000,
-  progress_pct: 13.9,
-  readiness: "off_track" as const,
-  portfolio_depleted_age: 85,
-  target_retirement_age: 55,
-  net_worth_projection: [
-    { age: 35, net_worth_optimistic: 500000, net_worth_baseline: 500000, net_worth_conservative: 500000 },
-    { age: 45, net_worth_optimistic: 1500000, net_worth_baseline: 1200000, net_worth_conservative: 900000 },
-    { age: 55, net_worth_optimistic: 4000000, net_worth_baseline: 3000000, net_worth_conservative: 2000000 },
-  ],
-  income_projection: [
-    { age: 55, salary_savings: 0, portfolio_withdrawal: 10000, pension: 3000, bituach_leumi: 4000, passive_income: 0, total_income: 17000, expenses: 12000 },
-  ],
-};
-
-export const mockRetirementSuggestions = {
-  target_retirement_age: 58,
-  monthly_expenses_in_retirement: 10000,
-  expected_return_rate: 8,
-  life_expectancy: 85,
-};
 
 // ── Handlers ────────────────────────────────────────────────────────
 
 export const handlers = [
   // ── Tagging API ──
+  http.get("/api/tagging/categories/usage", () =>
+    HttpResponse.json(
+      Object.fromEntries(
+        Object.keys(mockCategories).map((name) => [
+          name,
+          { last_used: "2026-08-01", unused: false },
+        ]),
+      ),
+    ),
+  ),
   http.get("/api/tagging/categories", () =>
     HttpResponse.json(mockCategories),
   ),
@@ -316,13 +377,13 @@ export const handlers = [
   http.post("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
-  http.delete("/api/tagging/tags/:category/:name", () =>
+  http.delete("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
   http.put("/api/tagging/categories/:name", () =>
     HttpResponse.json({ status: "ok" }),
   ),
-  http.put("/api/tagging/tags/:category/:name", () =>
+  http.put("/api/tagging/tags", () =>
     HttpResponse.json({ status: "ok" }),
   ),
   http.post("/api/tagging/tags/relocate", () =>
@@ -344,9 +405,6 @@ export const handlers = [
   // ── Transactions API ──
   http.get("/api/transactions/", () =>
     HttpResponse.json(mockTransactions),
-  ),
-  http.get("/api/transactions/:id", () =>
-    HttpResponse.json(mockTransactions[0]),
   ),
   http.post("/api/transactions/", () =>
     HttpResponse.json({ status: "ok" }),
@@ -389,10 +447,87 @@ export const handlers = [
   http.get("/api/budget/analysis/:year/:month", () =>
     HttpResponse.json(mockBudgetAnalysis),
   ),
+  // The budget page fires these on mount. Unhandled, MSW passes them to the
+  // real network, they fail, and the axios interceptor `console.error`s — a
+  // log that can land after the test file's worker has closed its RPC, which
+  // fails the whole vitest run with an EnvironmentTeardownError.
+  http.get("/api/savings-goals/", () => HttpResponse.json([])),
+  http.get("/api/savings-goals/links", () => HttpResponse.json([])),
+  http.get("/api/savings-goals/free-cash", () =>
+    HttpResponse.json({
+      free_cash: 0,
+      earmarked: 0,
+      liquid: 0,
+      has_goals: false,
+      shortfall: 0,
+      cover_plan: [],
+    }),
+  ),
+  http.get("/api/budget/category-conflicts", () =>
+    HttpResponse.json({ conflicts: [] }),
+  ),
+  // The dashboard's recurring, budget-overview and savings cards — the same
+  // teardown race as above.
+  http.get("/api/analytics/recurring", () =>
+    HttpResponse.json({
+      items: [],
+      total_monthly: 0,
+      pending_monthly: 0,
+      pending_count: 0,
+      confirmed_count: 0,
+      dismissed_count: 0,
+    }),
+  ),
+  http.get("/api/savings-goals/yearly", () => {
+    const year = new Date().getFullYear();
+    return HttpResponse.json({
+      current_year: year,
+      years: [
+        {
+          year,
+          growth: 0,
+          put_aside: 0,
+          investment_growth: 0,
+          target: null,
+          is_current: true,
+        },
+      ],
+      in_goals: 0,
+      left_after_goals: 0,
+      pace: null,
+    });
+  }),
+  http.get("/api/budget/overview/:year/:month", ({ params }) =>
+    HttpResponse.json({
+      year: Number(params.year),
+      month: Number(params.month),
+      is_current_month: true,
+      days_in_month: 30,
+      days_elapsed: 1,
+      days_left: 29,
+      monthly_budget: 0,
+      monthly_spent: 0,
+      fixed_spent: 0,
+      fixed_charge_count: 0,
+      variable_spent: 0,
+      committed_remaining: 0,
+      free_to_spend: 0,
+      variable_per_day: 0,
+      charges_due: [],
+      projects_month_spent: 0,
+      yearly_month_spent: 0,
+      total_out: 0,
+      long_envelopes: [],
+    }),
+  ),
+  http.get("/api/budget-month-overrides/", () => HttpResponse.json([])),
   http.get("/api/budget/projects", () => HttpResponse.json([])),
   http.get("/api/budget/projects/available", () =>
     HttpResponse.json([]),
   ),
+  // Ahead of the "/:name" handler below, which would otherwise swallow the
+  // literal path and answer a project-details object where a list is expected.
+  http.get("/api/budget/projects/status", () => HttpResponse.json([])),
   http.post("/api/budget/projects", () =>
     HttpResponse.json({ status: "ok" }),
   ),
@@ -401,6 +536,9 @@ export const handlers = [
   ),
   http.delete("/api/budget/projects/:name", () =>
     HttpResponse.json({ status: "ok" }),
+  ),
+  http.put("/api/budget/projects/:name/closed", () =>
+    HttpResponse.json({ status: "success", name: "Test", closed: true }),
   ),
   http.get("/api/budget/projects/:name", () =>
     HttpResponse.json({ name: "Test", rules: [], transactions: [] }),
@@ -427,21 +565,6 @@ export const handlers = [
     HttpResponse.json([
       { month: "2026-03", categories: { Food: 1200, Transport: 300 } },
     ]),
-  ),
-  http.get("/api/analytics/by-category", () =>
-    HttpResponse.json({
-      expenses: [
-        { category: "Food", amount: -1200 },
-        { category: "Transport", amount: -300 },
-      ],
-      refunds: [],
-    }),
-  ),
-  http.get("/api/analytics/sankey", () =>
-    HttpResponse.json({
-      nodes: [],
-      links: [],
-    }),
   ),
   http.get("/api/analytics/net-worth-over-time", () =>
     HttpResponse.json([
@@ -477,6 +600,8 @@ export const handlers = [
   http.get("/api/bank-balances/", () =>
     HttpResponse.json(mockBankBalances),
   ),
+  http.get("/api/card-billing/", () => HttpResponse.json([])),
+  http.get("/api/imported-accounts/", () => HttpResponse.json([])),
   http.post("/api/bank-balances/", () =>
     HttpResponse.json(mockBankBalances[0]),
   ),
@@ -522,16 +647,22 @@ export const handlers = [
   ),
   http.get("/api/investments/analysis/balance-history", () =>
     HttpResponse.json({
-      investments: [
+      series: [
         {
           id: 1,
           name: "S&P 500 ETF",
+          tag: "Stocks",
           data: [
             { date: "2026-01-01", balance: 20000 },
             { date: "2026-02-01", balance: 22000 },
             { date: "2026-03-01", balance: 25000 },
           ],
         },
+      ],
+      total: [
+        { date: "2026-01-01", balance: 20000 },
+        { date: "2026-02-01", balance: 22000 },
+        { date: "2026-03-01", balance: 25000 },
       ],
     }),
   ),
@@ -559,6 +690,16 @@ export const handlers = [
   http.get("/api/liabilities/", () =>
     HttpResponse.json(mockLiabilities),
   ),
+  // Ahead of `/:id`, which would answer for them.
+  http.get("/api/liabilities/debt-over-time", () =>
+    HttpResponse.json({
+      series: [{ name: "Home Mortgage", points: debtPoints }],
+      total: debtPoints,
+    }),
+  ),
+  http.get("/api/liabilities/detect-transactions", () =>
+    HttpResponse.json({ has_receipt: false, receipt: null, payments: [] }),
+  ),
   http.get("/api/liabilities/:id", () =>
     HttpResponse.json(mockLiabilities[0]),
   ),
@@ -577,30 +718,53 @@ export const handlers = [
   http.post("/api/liabilities/:id/reopen", () =>
     HttpResponse.json({ status: "ok" }),
   ),
+  http.get("/api/rates/current", () =>
+    HttpResponse.json({ boi_rate: 3.25, prime: 4.75, as_of: "2026-09-01" }),
+  ),
   http.get("/api/liabilities/:id/analysis", () =>
     HttpResponse.json({
-      amortization_schedule: [],
-      payment_history: [],
-      actual_vs_expected: [],
-      total_interest_paid: 5000,
-      total_interest_remaining: 191000,
-      monthly_payment: 2900,
-      percent_paid: 4,
-      payments_made: 27,
+      schedule: [
+        {
+          payment_number: 1,
+          date: "2024-02-01",
+          payment: 2900,
+          principal_portion: 1442,
+          interest_portion: 1458,
+          remaining_balance: 498558,
+          annual_rate: 3.5,
+        },
+        {
+          payment_number: 2,
+          date: "2024-03-01",
+          payment: 2900,
+          principal_portion: 1446,
+          interest_portion: 1454,
+          remaining_balance: 497112,
+          annual_rate: 3.5,
+        },
+      ],
+      transactions: [],
+      actual_vs_expected: [
+        { date: "2024-02-01", expected_payment: 2900, actual_payment: 2900, difference: 0 },
+        { date: "2024-03-01", expected_payment: 2900, actual_payment: 0, difference: -2900 },
+      ],
+      recorded_payments: [],
+      missing_payments: [{ payment_number: 2, date: "2024-03-01", amount: 2900 }],
+      summary: {
+        total_receipts: 500000,
+        total_payments: 2900,
+        total_interest_cost: 2912,
+        interest_paid: 1458,
+        interest_remaining: 1454,
+        monthly_payment: 2900,
+        remaining_balance: 498558,
+        percent_paid: 0.6,
+        payments_made: 1,
+      },
     }),
   ),
   http.get("/api/liabilities/:id/transactions", () =>
     HttpResponse.json([]),
-  ),
-  http.get("/api/liabilities/debt-over-time", () =>
-    HttpResponse.json([
-      { month: "2026-01", liabilities: { "Home Mortgage": 485000 } },
-      { month: "2026-02", liabilities: { "Home Mortgage": 482000 } },
-      { month: "2026-03", liabilities: { "Home Mortgage": 480000 } },
-    ]),
-  ),
-  http.get("/api/liabilities/detect-transactions", () =>
-    HttpResponse.json({ receipt: null, payments: [] }),
   ),
 
   // ── Credentials API ──
@@ -614,14 +778,11 @@ export const handlers = [
     HttpResponse.json({
       banks: ["hapoalim", "leumi", "discount"],
       credit_cards: ["max", "visa_cal", "isracard"],
-      insurances: ["hafenix"],
+      insurances: ["mislaka"],
     }),
   ),
   http.get("/api/credentials/fields/:provider", () =>
-    HttpResponse.json([
-      { name: "username", type: "text", label: "Username" },
-      { name: "password", type: "password", label: "Password" },
-    ]),
+    HttpResponse.json({ fields: ["username", "password"], optional: [] }),
   ),
   http.post("/api/credentials", () =>
     HttpResponse.json({ status: "ok" }),
@@ -643,6 +804,7 @@ export const handlers = [
   http.post("/api/scraping/abort", () =>
     HttpResponse.json({ status: "ok" }),
   ),
+  http.get("/api/scraping/active", () => HttpResponse.json([])),
   http.get("/api/scraping/last-scrapes", () =>
     HttpResponse.json([
       {
@@ -654,69 +816,52 @@ export const handlers = [
     ]),
   ),
 
-  // ── Imported Accounts API ──
-  http.get("/api/imported-accounts/", () =>
-    HttpResponse.json(mockImportedAccounts),
-  ),
-  http.post("/api/imported-accounts/", () =>
-    HttpResponse.json(mockImportedAccounts[0]),
-  ),
-  http.put("/api/imported-accounts/:id", () =>
-    HttpResponse.json(mockImportedAccounts[0]),
-  ),
-  http.delete("/api/imported-accounts/:id", () =>
-    HttpResponse.json({ status: "ok" }),
-  ),
-  http.post("/api/imported-accounts/:id/upload", () =>
-    HttpResponse.json({ inserted: 5, skipped_duplicates: 0, dropped_invalid: 0 }),
-  ),
-
   // ── Pending Refunds API ──
   http.get("/api/pending-refunds/", () => HttpResponse.json([])),
   http.get("/api/pending-refunds/budget-adjustment", () =>
     HttpResponse.json({ total: 0 }),
   ),
+  http.get("/api/pending-refunds/refund-sources", () =>
+    HttpResponse.json([]),
+  ),
   http.post("/api/pending-refunds/", () =>
     HttpResponse.json({ id: 1, status: "ok" }),
   ),
 
-  // ── Retirement API ──
-  http.get("/api/retirement/goal", () =>
-    HttpResponse.json(mockRetirementGoal),
+  // ── Early-retirement plan API ──
+  http.get("/api/fire/plan", () => HttpResponse.json(mockFirePlan)),
+  http.put("/api/fire/plan", () => HttpResponse.json(mockFirePlan)),
+  http.delete("/api/fire/plan", () =>
+    HttpResponse.json({ ...mockFirePlan, saved: false }),
   ),
-  http.put("/api/retirement/goal", () =>
-    HttpResponse.json(mockRetirementGoal),
+  http.get("/api/fire/plan/projection", () =>
+    HttpResponse.json(mockFireProjection),
   ),
-  http.get("/api/retirement/status", () =>
-    HttpResponse.json(mockRetirementStatus),
-  ),
-  http.get("/api/retirement/projections", () =>
-    HttpResponse.json(mockRetirementProjections),
-  ),
-  http.post("/api/retirement/projections", () =>
-    HttpResponse.json(mockRetirementProjections),
-  ),
-  http.get("/api/retirement/suggestions", () =>
-    HttpResponse.json(mockRetirementSuggestions),
-  ),
-  http.post("/api/retirement/suggestions", () =>
-    HttpResponse.json(mockRetirementSuggestions),
-  ),
-  http.get("/api/retirement/keren-hishtalmut-balance", () =>
-    HttpResponse.json({ balance: 100000 }),
-  ),
+  http.post("/api/fire/calculate", () => HttpResponse.json(mockFireProjection)),
 
   // ── Insurance Accounts API ──
   http.get("/api/insurance-accounts/", () => HttpResponse.json([])),
+  http.get("/api/insurance-accounts/clearing-house-reports", () =>
+    HttpResponse.json([]),
+  ),
 
   // ── Backups API ──
   http.get("/api/backups/", () => HttpResponse.json([])),
 
   // ── Testing/Demo Mode API ──
   http.get("/api/testing/demo_mode_status", () =>
-    HttpResponse.json({ demo_mode: false }),
+    HttpResponse.json({
+      demo_mode: false,
+      forced: false,
+      sandboxed: false,
+      durable: false,
+      blob_configured: false,
+    }),
   ),
-  http.post("/api/testing/toggle_demo_mode", () =>
-    HttpResponse.json({ status: "ok", demo_mode: true }),
+  http.post("/api/testing/demo/prepare", () =>
+    HttpResponse.json({ status: "success", created: false }),
+  ),
+  http.post("/api/testing/demo/reset", () =>
+    HttpResponse.json({ status: "success" }),
   ),
 ];

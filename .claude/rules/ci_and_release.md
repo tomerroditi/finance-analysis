@@ -1,38 +1,78 @@
+---
+paths:
+  - ".github/**/*"
+  - "pyproject.toml"
+---
 # CI & Release Pipeline
 
 How GitHub Actions are wired up. Read this before touching anything in
 `.github/workflows/`.
 
-## Two workflows, two responsibilities
+## Workflows and their responsibilities
 
 | Workflow                 | Trigger                | Purpose                                          |
 |--------------------------|------------------------|--------------------------------------------------|
-| `.github/workflows/ci.yml`     | `pull_request` to main, manual | Validate every PR — backend pytest + frontend lint, type-check, build, vitest. Fails the PR if anything breaks. |
-| `.github/workflows/release.yml`| `push` to main         | Re-run CI checks, then `commitizen` bump, build the Windows installer + macOS DMG, attach to the GitHub release. |
+| `.github/workflows/ci.yml`     | `pull_request` (any base) that changes anything but knowledge files, manual | Validate every PR — backend pytest + frontend lint, type-check, build, vitest on all PRs; **the full Playwright e2e suite across 6 parallel shards** additionally runs on PRs targeting `main` or `dev`; the Schemathesis API-fuzz job runs only on PRs targeting `main`. Since feature PRs now target `main`, both extra jobs run on every one of them. Fails the PR if anything breaks. |
+| `.github/workflows/build-smoke.yml` | `pull_request` to main touching `build/`, `backend/`, `scraper/`, deps, or the workflow itself; manual | Build the Windows bundle on `windows-latest` and run its in-bundle smoke test + `--uninstall-cleanup` CLI + bundle-size cap. Green/red signal only — no artifacts uploaded, so it trades fidelity it doesn't need for speed: the frontend (`vite build`, no `tsc -b` — `ci.yml` type-checks) and the NSIS install run in the background during `poetry install`, and the installer is compiled uncompressed (`build_app.py --uncompressed-installer`; LZMA over the bundle was ~80 s of a ~4.5 min job). Like `release.yml` it installs `poetry install --only main,build` — never the dev group, which PyInstaller would follow optional imports into; `excludes` in `build/finance_analysis.spec` keeps a local dev-venv build identical. |
+| `.github/workflows/release.yml`| `push` to main         | `commitizen` bump, build the Windows installer (**no macOS artifact** — see `installation_and_updates.md`), smoke-test it, attach to the GitHub release. |
+| `.github/workflows/fire-canary.yml` | monthly schedule (15th), manual | Re-send ~20 recorded scenarios to the live zekestories.com calculator and fail if the early-retirement engine no longer agrees within 0.1% (`research/zeke_retire_calc/canary.py`). Not a PR gate — it tests an external site, not our diff. The fresh answers are kept as an artifact. |
 
 The split exists because:
 
-1. **PRs need fast feedback.** `release.yml` drags installer/DMG steps that
+1. **PRs need fast feedback.** `release.yml` drags installer steps that
    PRs don't care about, so PRs run the lighter `ci.yml` instead.
-2. **Releases must be gated by a green test run.** The `ci-checks` job at the
-   top of `release.yml` mirrors the PR validation so a flaky main commit
-   can't sneak through.
+2. **Releases must be gated by a green test run.** `release.yml` itself
+   runs no tests — the gate is the PR that landed the commit on `main`
+   (`ci.yml`'s e2e job runs on every PR targeting `main` or `dev`; the
+   fuzz job on every PR targeting `main`).
 
-Don't merge them into one workflow. The duplicate-CI-step is intentional.
+Don't merge them into one workflow.
 
 ## What runs on a PR (`ci.yml`)
 
-- Backend: `poetry run pytest`
+**A knowledge-only PR runs nothing.** `ci.yml` and `codeql.yml` carry
+`paths-ignore` on their `pull_request` trigger for `**/*.md`, `docs/**` and
+`.claude/rules/**`, so a PR that touches only those starts neither workflow.
+One other file in the PR — code, tests, dependencies, a workflow — runs the
+whole gate; there is deliberately no per-job filtering (a backend test reads
+frontend files and the reverse, and a map of who reads what has to be kept
+honest by hand). Two things to keep in mind:
+
+- Don't add `paths-ignore` to CodeQL's `push` trigger — the Security tab needs
+  an analysis of every commit on `main`.
+- No ruleset requires a status check on `main` today. If one is added, a
+  workflow skipped by `paths-ignore` reports no check at all and a
+  knowledge-only PR would wait on it forever — move the filter into a job
+  (`if:`) at that point, since a skipped job does satisfy a required check.
+
+Otherwise:
+
+- Backend: `poetry run ruff check backend`, `poetry run ruff format --check backend`,
+  `poetry run pytest` (the ruff pair is also asserted by
+  `tests/backend/unit/test_code_quality.py`, so a local pytest run catches it)
 - Frontend: `npm run lint`, `npm run build` (`tsc -b && vite build`),
   `npm test` (vitest)
+- **E2E: `npx playwright test` sharded 6 ways** (`E2E (Playwright, shard N/6)`),
+  against the production build (`vite build` + `vite preview`), each job given
+  the spec files `.claude/scripts/e2e_shard_files.py` packs for it by the
+  durations in `e2e_shard_timings.json`.
+  This runs the **entire** `frontend/e2e/` suite, not just the specs you added.
+  It is a required check — a red shard blocks the merge.
 
-Add a step here when you:
+**All of these are required checks.** After you push, don't assume green just
+because your own new spec passed locally — the e2e job runs every spec, so a
+change that removes or restructures shared UI can break a spec you never
+touched (e.g. removing a chart from a page breaks the merged page journey
+specs — `investments.spec.ts`, `liabilities.spec.ts`, `dashboard.spec.ts` —
+which look for `.recharts-wrapper` on that page).
+Before pushing a change to a shared component, grep `frontend/e2e/` for the
+`data-card-id` / testid / selector you're changing. After pushing, run
+`gh pr checks <PR#>` and fix any red check — that's part of the task, not
+optional follow-up.
 
-- Land a new lint or static-analysis tool that should block merges.
-- Add a new test layer (e.g. e2e in CI).
-
-Do **not** add release-only steps (installer builds, DMG signing) here —
-they belong in `release.yml`.
+Add a step here when you land a new lint or static-analysis tool that should
+block merges. Do **not** add release-only steps (installer builds, DMG signing)
+here — they belong in `release.yml`.
 
 ## Conventional commits & version bumping
 
@@ -46,24 +86,57 @@ for semver bumps based on commit messages:
 | `BREAKING CHANGE:` (in body) or `!:` | major |
 | `chore:`, `docs:`, `refactor:`, `test:`, `style:` | none  |
 
-The bump commit `bump: version X.Y.Z → A.B.C [skip ci]` is excluded from CI
-re-runs by the `if: !startsWith(... 'bump:')` check on the `ci-checks` job.
+The bump commit `bump: version X.Y.Z → A.B.C [skip ci]` is excluded from
+re-triggering the release pipeline by the `if: !startsWith(... 'bump:')`
+check on release.yml's `get-version` job.
 
 ## Branch & PR workflow
 
-Feature branches must target **`dev`**, not `main`.
+Feature branches target **`main`**. Branch off `main`, merge back into `main`.
 
-- Open a PR against `dev`. Let `ci.yml` run (pytest + lint + build + vitest).
-- Merge with a conventional-commit subject.
-- When `dev` is ready to ship, open a `dev → main` PR. That merge triggers
-  `release.yml`: CI re-runs, commitizen bumps the version, and the installer
-  + DMG are built and attached to the GitHub release.
+- Open a PR against `main`. Let `ci.yml` run the full gate — pytest + lint +
+  build + vitest, the 6-shard Playwright e2e suite, and the Schemathesis
+  API-fuzz job (the last two are gated on the base branch, and `main`
+  triggers both).
+- Merge with a conventional-commit subject. That subject drives the version
+  bump, and since every feature merge lands on `main`, **every feature merge
+  cuts a release**: the merge triggers `release.yml`, commitizen bumps the
+  version, and the Windows installer is built and attached to the GitHub
+  release. Use `chore:`/`docs:`/`refactor:`/`test:`/`style:` when a change
+  should not bump the version.
 
-Never open a feature PR directly to `main`. The only PRs that should target
-`main` are `dev → main` release merges.
+Releases run one at a time (`concurrency: release`) and always bump the tip of `main`,
+not the commit that triggered them. Side by side, two merges seconds apart computed the
+same version and the second failed on the tag the first had just pushed.
 
-If a release fails partway (e.g. NSIS step), do not retry by force-pushing.
-Push a `fix:` commit to `dev`, then re-open the `dev → main` PR.
+If a release fails partway (e.g. the NSIS step), do not retry by
+force-pushing. Open a follow-up PR with a `fix:` commit and merge that.
+
+### `dev` is dormant
+
+The repo used to stage feature branches on `dev` and ship via `dev → main`
+release merges. That stopped being practised around 2026-07 — every PR since
+targets `main` directly — and `dev` has fallen ~100 commits behind. **Don't
+branch from `dev` or target it.**
+
+`ci.yml` still gates its e2e job on `github.base_ref == 'dev'` as well as
+`'main'`, so the staging flow would still be validated if someone revived it.
+Revive it deliberately if you want it back; the risk is drifting into it by
+accident and landing work on a branch that never ships.
+
+One thing is genuinely stranded there: PR #220's frontend dependency
+auto-bootstrap (`.claude/scripts/bootstrap_frontend.sh` plus its `start.sh`
+and `frontend/package.json` wiring) was merged to `dev` on 2026-08-22 and
+never reached `main`. Port it in a fresh PR against `main` rather than
+resurrecting the `dev → main` merge for it.
+
+If you do revive `dev`, note that GitHub's "Automatically delete head
+branches" setting (Settings → General → Pull Requests) deletes the head
+branch of every merged PR, which silently kills `dev` after each `dev → main`
+merge. Protect it with a branch ruleset that restricts deletion (Settings →
+Rules → Rulesets → target `dev` → "Restrict deletions"); feature branches
+still get auto-cleaned. Re-create it from `main` with
+`git push origin main:dev` if it disappears.
 
 ## Local pre-flight
 

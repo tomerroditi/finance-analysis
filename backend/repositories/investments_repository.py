@@ -1,37 +1,28 @@
-"""
-Investments repository with SQLAlchemy ORM.
-"""
+"""Investments repository with SQLAlchemy ORM."""
 
 from datetime import datetime
+from typing import Any
 
 import pandas as pd
-from sqlalchemy import select, update, delete
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
+
 from backend.errors import EntityNotFoundException
-
 from backend.models.investment import Investment
-from backend.constants.tables import InvestmentsTableFields, Tables
+from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
+from backend.repositories._sql import TagTrackedMixin
+from backend.utils.policy_ids import policy_id_key
+from backend.utils.session_cache import session_cache_get, session_cache_set
 
 
-class InvestmentsRepository:
-    """
-    Repository for managing investment tracking records using ORM.
-    """
+class InvestmentsRepository(TagTrackedMixin):
+    """Repository for managing investment tracking records using ORM."""
 
-    table = Tables.INVESTMENTS.value
+    model = Investment
 
-    id_col = InvestmentsTableFields.ID.value
-    category_col = InvestmentsTableFields.CATEGORY.value
-    tag_col = InvestmentsTableFields.TAG.value
-    type_col = InvestmentsTableFields.TYPE.value
-    name_col = InvestmentsTableFields.NAME.value
-    is_closed_col = InvestmentsTableFields.IS_CLOSED.value
-    created_date_col = InvestmentsTableFields.CREATED_DATE.value
-    closed_date_col = InvestmentsTableFields.CLOSED_DATE.value
-    notes_col = InvestmentsTableFields.NOTES.value
+    def __init__(self, db: Session) -> None:
+        """Initialize the repository.
 
-    def __init__(self, db: Session):
-        """
         Parameters
         ----------
         db : Session
@@ -39,24 +30,22 @@ class InvestmentsRepository:
         """
         self.db = db
 
-    def _assure_table_exists(self) -> None:
-        pass
-
     def create_investment(
         self,
         category: str,
         tag: str,
         type_: str,
         name: str,
-        interest_rate: float = None,
+        interest_rate: float | None = None,
         interest_rate_type: str = "fixed",
-        commission_deposit: float = None,
-        commission_management: float = None,
-        commission_withdrawal: float = None,
-        liquidity_date: str = None,
-        maturity_date: str = None,
-        notes: str = None,
-        insurance_policy_id: str = None,
+        rate_spread: float | None = None,
+        commission_deposit: float | None = None,
+        commission_management: float | None = None,
+        commission_withdrawal: float | None = None,
+        liquidity_date: str | None = None,
+        maturity_date: str | None = None,
+        notes: str | None = None,
+        insurance_policy_id: str | None = None,
     ) -> int:
         """Create a new investment record.
 
@@ -71,9 +60,11 @@ class InvestmentsRepository:
         name : str
             Human-readable display name for the investment.
         interest_rate : float, optional
-            Annual interest rate expressed as a decimal.
+            Annual interest rate as a percentage.
         interest_rate_type : str
-            Whether the rate is "fixed" or "variable". Defaults to "fixed".
+            "fixed", "variable", or "prime_linked". Defaults to "fixed".
+        rate_spread : float, optional
+            Spread over prime in percentage points (prime-linked only).
         commission_deposit : float, optional
             Commission rate applied on deposits.
         commission_management : float, optional
@@ -101,6 +92,7 @@ class InvestmentsRepository:
             name=name,
             interest_rate=interest_rate,
             interest_rate_type=interest_rate_type,
+            rate_spread=rate_spread,
             commission_deposit=commission_deposit,
             commission_management=commission_management,
             commission_withdrawal=commission_withdrawal,
@@ -128,11 +120,21 @@ class InvestmentsRepository:
         pd.DataFrame
             All matching investment records with full investment columns.
         """
+        # Cached for the request: the portfolio overview and the net-worth
+        # chart each re-read this small table once per investment they walk,
+        # which was ~20 identical queries in one dashboard load.
+        cache_key = ("investments.get_all", include_closed)
+        cached = session_cache_get(self.db, cache_key)
+        if cached is not None:
+            return cached
+
         stmt = select(Investment)
         if not include_closed:
             stmt = stmt.where(Investment.is_closed == 0)
 
-        return pd.read_sql(stmt, self.db.bind)
+        df = pd.read_sql(stmt, self.db.bind)
+        session_cache_set(self.db, cache_key, df)
+        return df
 
     def get_by_id(self, investment_id: int) -> pd.DataFrame:
         """Get an investment by its ID.
@@ -152,12 +154,21 @@ class InvestmentsRepository:
         EntityNotFoundException
             If no investment with the given ID exists.
         """
+        cache_key = ("investments.get_by_id", investment_id)
+        cached = session_cache_get(self.db, cache_key)
+        if cached is not None:
+            return cached
+
         stmt = select(Investment).where(Investment.id == investment_id)
         df = pd.read_sql(stmt, self.db.bind)
         if df.empty:
             raise EntityNotFoundException(
                 f"No investment found with ID {investment_id}"
             )
+        # Request-scoped memoization: portfolio endpoints re-read the same
+        # investment row 3-4x per request (profit/loss + balance history +
+        # linkage checks). Auto-invalidated on any commit/rollback.
+        session_cache_set(self.db, cache_key, df)
         return df
 
     def get_by_category_tag(self, category: str, tag: str) -> pd.DataFrame:
@@ -192,13 +203,32 @@ class InvestmentsRepository:
         -------
         pd.DataFrame
             Matching investment row, or empty DataFrame if not found.
-        """
-        stmt = select(Investment).where(
-            Investment.insurance_policy_id == policy_id
-        )
-        return pd.read_sql(stmt, self.db.bind)
 
-    def update_investment(self, investment_id: int, **fields) -> None:
+        Notes
+        -----
+        Falls back to a reformat-insensitive match (see
+        ``backend.utils.policy_ids``) when no exact match exists, so a
+        provider restyling its policy IDs cannot fork a duplicate investment.
+        """
+        stmt = select(Investment).where(Investment.insurance_policy_id == policy_id)
+        exact = pd.read_sql(stmt, self.db.bind)
+        if not exact.empty:
+            return exact
+
+        key = policy_id_key(policy_id)
+        if not key:
+            return exact
+        linked = pd.read_sql(
+            select(Investment).where(Investment.insurance_policy_id.isnot(None)),
+            self.db.bind,
+        )
+        if linked.empty:
+            return exact
+        return linked[
+            linked["insurance_policy_id"].map(policy_id_key) == key
+        ].reset_index(drop=True)
+
+    def update_investment(self, investment_id: int, **fields: Any) -> None:
         """Update an investment by ID.
 
         Parameters
@@ -240,19 +270,11 @@ class InvestmentsRepository:
         EntityNotFoundException
             If no investment with the given ID exists.
         """
-        stmt = (
-            update(Investment)
-            .where(Investment.id == investment_id)
-            .values(prior_wealth_amount=amount)
-        )
-        result = self.db.execute(stmt)
-        self.db.commit()
-        if result.rowcount == 0:
-            raise EntityNotFoundException(
-                f"No investment found with ID {investment_id}"
-            )
+        self.update_investment(investment_id, prior_wealth_amount=amount)
 
-    def close_investment(self, investment_id: int, closed_date: str) -> None:
+    def close_investment(
+        self, investment_id: int, closed_date: str, sync_closure: str | None = None
+    ) -> None:
         """Close an investment by setting is_closed flag and closed_date.
 
         Parameters
@@ -261,30 +283,41 @@ class InvestmentsRepository:
             Primary key of the investment to close.
         closed_date : str
             Date the investment was closed, in YYYY-MM-DD format.
-        """
-        stmt = (
-            update(Investment)
-            .where(Investment.id == investment_id)
-            .values(is_closed=1, closed_date=closed_date)
-        )
-        self.db.execute(stmt)
-        self.db.commit()
+        sync_closure : str, optional
+            ``SYNC_CLOSED`` when a sync closes it; ``None`` for the user.
 
-    def reopen_investment(self, investment_id: int) -> None:
+        Raises
+        ------
+        EntityNotFoundException
+            If no investment with the given ID exists.
+        """
+        self.update_investment(
+            investment_id,
+            is_closed=1,
+            closed_date=closed_date,
+            sync_closure=sync_closure,
+        )
+
+    def reopen_investment(
+        self, investment_id: int, sync_closure: str | None = None
+    ) -> None:
         """Reopen a closed investment.
 
         Parameters
         ----------
         investment_id : int
             Primary key of the investment to reopen.
+        sync_closure : str, optional
+            ``SYNC_DECLINED`` when the user reopens it; ``None`` for a sync.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no investment with the given ID exists.
         """
-        stmt = (
-            update(Investment)
-            .where(Investment.id == investment_id)
-            .values(is_closed=0, closed_date=None)
+        self.update_investment(
+            investment_id, is_closed=0, closed_date=None, sync_closure=sync_closure
         )
-        self.db.execute(stmt)
-        self.db.commit()
 
     def delete_investment(self, investment_id: int) -> None:
         """Delete an investment by ID.
@@ -299,11 +332,23 @@ class InvestmentsRepository:
         EntityNotFoundException
             If no investment with the given ID exists.
         """
+        # Delete child snapshots first (SQLite may not enforce FK CASCADE —
+        # `PRAGMA foreign_keys` is off, so `ondelete="CASCADE"` on the model
+        # is decorative). Left behind, an orphan snapshot is silently adopted
+        # by the next investment that reuses this rowid, giving it a phantom
+        # balance in profit/loss and the net-worth chart.
+        self.db.execute(
+            delete(InvestmentBalanceSnapshot).where(
+                InvestmentBalanceSnapshot.investment_id == investment_id
+            )
+        )
         stmt = delete(Investment).where(Investment.id == investment_id)
         result = self.db.execute(stmt)
-        self.db.commit()
 
         if result.rowcount == 0:
+            self.db.rollback()
             raise EntityNotFoundException(
                 f"No investment found with ID {investment_id}"
             )
+
+        self.db.commit()

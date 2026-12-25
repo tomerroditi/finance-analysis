@@ -8,13 +8,39 @@ TransactionsService.
 """
 
 import pandas as pd
+import pytest
 from sqlalchemy.orm import Session
 
+from backend.constants.budget import ALL_TAGS, TOTAL_BUDGET
+from backend.errors import ValidationException
 from backend.repositories.split_transactions_repository import (
     SplitTransactionsRepository,
 )
-from backend.repositories.transactions_repository import TransactionsRepository
+from backend.repositories.transactions import TransactionsRepository, TxRef
+from backend.services.budget import MonthlyBudgetService
 from backend.services.transactions_service import TransactionsService
+
+
+def _split_cc_jan_1(
+    repo: TransactionsRepository,
+    second: tuple[str, str | None] = ("Home", "Cleaning"),
+) -> int:
+    """Split the seeded ``cc_jan_1`` (-150, Food/Groceries) into -100 and -50.
+
+    The first part keeps the parent's category and tag, the second takes
+    ``second``. Returns the parent's ``unique_id``.
+    """
+    cc_df = repo.cc_repo.get_table()
+    parent_id = int(cc_df[cc_df["id"] == "cc_jan_1"].iloc[0]["unique_id"])
+    category, tag = second
+    assert repo.split_transaction(
+        TxRef("credit_card_transactions", parent_id),
+        [
+            {"amount": -100.0, "category": "Food", "tag": "Groceries"},
+            {"amount": -50.0, "category": category, "tag": tag},
+        ],
+    )
+    return parent_id
 
 
 class TestSplitTransactionsPipeline:
@@ -23,35 +49,22 @@ class TestSplitTransactionsPipeline:
     def test_split_transaction(
         self, db_session: Session, seed_base_transactions: list
     ):
-        """Split a base transaction into 2 parts, verify children created and parent marked as split_parent."""
+        """Each part keeps its own amount, category and tag; the parent is marked split."""
         repo = TransactionsRepository(db_session)
 
-        # Pick cc_jan_1 (amount=-150, category=Food, tag=Groceries)
+        parent_id = _split_cc_jan_1(repo, second=("Other", None))
+
         cc_df = repo.cc_repo.get_table()
-        parent_row = cc_df[cc_df["id"] == "cc_jan_1"].iloc[0]
-        parent_unique_id = int(parent_row["unique_id"])
+        parent = cc_df[cc_df["id"] == "cc_jan_1"].iloc[0]
+        assert parent["type"] == "split_parent"
 
-        splits = [
-            {"amount": -100.0, "category": "Food", "tag": "Groceries"},
-            {"amount": -50.0, "category": "Home", "tag": "Cleaning"},
-        ]
-        success = repo.split_transaction(
-            parent_unique_id, "credit_card_transactions", splits
-        )
-        assert success is True
-
-        # Verify parent type changed to split_parent
-        cc_df_after = repo.cc_repo.get_table()
-        parent_after = cc_df_after[cc_df_after["id"] == "cc_jan_1"].iloc[0]
-        assert parent_after["type"] == "split_parent"
-
-        # Verify split children created
-        split_repo = SplitTransactionsRepository(db_session)
-        children = split_repo.get_splits_for_transaction(
-            parent_unique_id, "credit_card_transactions"
-        )
-        assert len(children) == 2
-        assert set(children["category"].tolist()) == {"Food", "Home"}
+        children = SplitTransactionsRepository(db_session).get_splits_for_transaction(
+            parent_id, "credit_card_transactions"
+        ).sort_values("amount")
+        assert children["amount"].tolist() == [-100.0, -50.0]
+        assert children["category"].tolist() == ["Food", "Other"]
+        assert children["tag"].iloc[0] == "Groceries"
+        assert pd.isna(children["tag"].iloc[1])
 
     def test_split_children_in_analysis(
         self, db_session: Session, seed_base_transactions: list
@@ -60,31 +73,19 @@ class TestSplitTransactionsPipeline:
         repo = TransactionsRepository(db_session)
         service = TransactionsService(db_session)
 
-        # Split cc_jan_1 (-150) into two parts
-        cc_df = repo.cc_repo.get_table()
-        parent_row = cc_df[cc_df["id"] == "cc_jan_1"].iloc[0]
-        parent_unique_id = int(parent_row["unique_id"])
-
-        splits = [
-            {"amount": -90.0, "category": "Food", "tag": "Groceries"},
-            {"amount": -60.0, "category": "Entertainment", "tag": "Cinema"},
-        ]
-        repo.split_transaction(
-            parent_unique_id, "credit_card_transactions", splits
-        )
+        _split_cc_jan_1(repo)
 
         analysis_df = service.get_data_for_analysis(include_split_parents=False)
 
-        # Split children should be present in the analysis data
-        split_children = analysis_df[
-            (analysis_df["type"] == "split_child")
+        # Exactly the two slices, each addressable by its own split id.
+        split_children = analysis_df[analysis_df["type"] == "split_child"]
+        assert len(split_children) == 2
+        assert sorted(split_children["amount"].tolist()) == [-100.0, -50.0]
+        assert split_children["split_id"].notna().all()
+        assert sorted(split_children["category"].tolist()) == [
+            "Food",
+            "Home",
         ]
-        assert len(split_children) >= 2
-
-        # Verify the split amounts are present
-        child_amounts = sorted(split_children["amount"].tolist())
-        assert -90.0 in child_amounts
-        assert -60.0 in child_amounts
 
     def test_split_parent_excluded_from_analysis(
         self, db_session: Session, seed_base_transactions: list
@@ -93,18 +94,7 @@ class TestSplitTransactionsPipeline:
         repo = TransactionsRepository(db_session)
         service = TransactionsService(db_session)
 
-        # Split cc_jan_1
-        cc_df = repo.cc_repo.get_table()
-        parent_row = cc_df[cc_df["id"] == "cc_jan_1"].iloc[0]
-        parent_unique_id = int(parent_row["unique_id"])
-
-        splits = [
-            {"amount": -100.0, "category": "Food", "tag": "Groceries"},
-            {"amount": -50.0, "category": "Home", "tag": "Cleaning"},
-        ]
-        repo.split_transaction(
-            parent_unique_id, "credit_card_transactions", splits
-        )
+        _split_cc_jan_1(repo)
 
         # Default: include_split_parents=False
         analysis_df = service.get_data_for_analysis(include_split_parents=False)
@@ -119,16 +109,23 @@ class TestSplitTransactionsPipeline:
             "Split parent should be excluded from analysis by default"
         )
 
-        # With include_split_parents=True, the parent SHOULD appear
+        # With include_split_parents=True, the parent SHOULD appear.
+        # Matching on `id` alone proves nothing: split children copy every
+        # parent column except amount/category/tag/type, so "cc_jan_1" is
+        # in the default view too. The parent is identified by its type and
+        # its untouched full amount.
         analysis_with_parents = service.get_data_for_analysis(
             include_split_parents=True
         )
-        # The parent's original amount should still be present somewhere
-        # Either as split_parent in the service layer or via the repo layer
-        all_ids = analysis_with_parents["id"].tolist()
-        assert "cc_jan_1" in all_ids, (
+        parents = analysis_with_parents[
+            (analysis_with_parents["id"] == "cc_jan_1")
+            & (analysis_with_parents["type"] == "split_parent")
+        ]
+        assert len(parents) == 1, (
             "Split parent should be included when include_split_parents=True"
         )
+        assert parents.iloc[0]["amount"] == -150.0
+        assert pd.isna(parents.iloc[0]["split_id"])
 
     def test_revert_split(
         self, db_session: Session, seed_base_transactions: list
@@ -137,18 +134,7 @@ class TestSplitTransactionsPipeline:
         repo = TransactionsRepository(db_session)
         split_repo = SplitTransactionsRepository(db_session)
 
-        # Split cc_jan_1
-        cc_df = repo.cc_repo.get_table()
-        parent_row = cc_df[cc_df["id"] == "cc_jan_1"].iloc[0]
-        parent_unique_id = int(parent_row["unique_id"])
-
-        splits = [
-            {"amount": -100.0, "category": "Food", "tag": "Groceries"},
-            {"amount": -50.0, "category": "Home", "tag": "Cleaning"},
-        ]
-        repo.split_transaction(
-            parent_unique_id, "credit_card_transactions", splits
-        )
+        parent_unique_id = _split_cc_jan_1(repo)
 
         # Confirm split exists
         children_before = split_repo.get_splits_for_transaction(
@@ -158,7 +144,7 @@ class TestSplitTransactionsPipeline:
 
         # Revert the split
         success = repo.revert_split(
-            parent_unique_id, "credit_card_transactions"
+            TxRef("credit_card_transactions", parent_unique_id)
         )
         assert success is True
 
@@ -173,71 +159,73 @@ class TestSplitTransactionsPipeline:
         parent_after = cc_df_after[cc_df_after["id"] == "cc_jan_1"].iloc[0]
         assert parent_after["type"] == "normal"
 
-    def test_split_amounts_sum_to_parent(
-        self, db_session: Session, seed_split_transactions: dict
-    ):
-        """Verify sum of split child amounts equals parent amount."""
-        split_repo = SplitTransactionsRepository(db_session)
-
-        cc_parent = seed_split_transactions["cc_parent"]
-        bank_parent = seed_split_transactions["bank_parent"]
-
-        # CC parent: -300 split into -150, -100, -50
-        cc_children = split_repo.get_splits_for_transaction(
-            cc_parent.unique_id, "credit_card_transactions"
-        )
-        cc_child_sum = cc_children["amount"].sum()
-        assert cc_child_sum == cc_parent.amount, (
-            f"CC split children sum ({cc_child_sum}) should equal "
-            f"parent amount ({cc_parent.amount})"
-        )
-
-        # Bank parent: -200 split into -120, -80
-        bank_children = split_repo.get_splits_for_transaction(
-            bank_parent.unique_id, "bank_transactions"
-        )
-        bank_child_sum = bank_children["amount"].sum()
-        assert bank_child_sum == bank_parent.amount, (
-            f"Bank split children sum ({bank_child_sum}) should equal "
-            f"parent amount ({bank_parent.amount})"
-        )
-
-    def test_split_children_independent_categories(
+    def test_budget_parts_say_what_they_were_split_from(
         self, db_session: Session, seed_base_transactions: list
     ):
-        """Verify each split child can have a different category and tag."""
+        """A budget month lists each part with its parent's category, tag and amount.
+
+        Undoing a split from the budget puts the whole transaction back from
+        these before the server answers. Without them it came back with no
+        category and the part's amount, under Other Expenses.
+        """
+        repo = TransactionsRepository(db_session)
+        parent_id = _split_cc_jan_1(repo)
+        budget = MonthlyBudgetService(db_session)
+        budget.rules.insert(
+            "Total Budget",
+            15000,
+            TOTAL_BUDGET,
+            [ALL_TAGS],
+            month=1,
+            year=2024,
+            kind="monthly",
+        )
+
+        rows = [
+            row
+            for rule in budget.get_monthly_analysis(2024, 1)["rules"]
+            for row in rule["data"]
+        ]
+
+        parts = [row for row in rows if row["parent_unique_id"] == parent_id]
+        assert sorted(row["amount"] for row in parts) == [-100.0, -50.0]
+        for part in parts:
+            assert part["parent_category"] == "Food"
+            assert part["parent_tag"] == "Groceries"
+            assert part["parent_amount"] == -150.0
+        whole = [row for row in rows if row["parent_unique_id"] is None]
+        assert whole
+        assert all(row["parent_category"] is None for row in whole)
+
+    def test_split_raises_when_parent_unique_id_does_not_exist(
+        self, db_session: Session, seed_base_transactions: list
+    ):
+        """Splitting a non-existent parent must raise ValidationException, creating no orphans.
+
+        Regression test for the silent-orphan-creation bug: previously,
+        update_transaction_by_unique_id returned False (no rowcount), the
+        return value was ignored, and add_split() created orphan rows that
+        no parent could ever resolve to.
+        """
         repo = TransactionsRepository(db_session)
         split_repo = SplitTransactionsRepository(db_session)
 
-        # Split bank_jan_2 (Rent Payment, -3000) into 3 different categories
-        bank_df = repo.bank_repo.get_table()
-        parent_row = bank_df[bank_df["id"] == "bank_jan_2"].iloc[0]
-        parent_unique_id = int(parent_row["unique_id"])
-
+        bogus_unique_id = 999_999_999
         splits = [
-            {"amount": -1500.0, "category": "Home", "tag": "Rent"},
-            {"amount": -1000.0, "category": "Home", "tag": "Maintenance"},
-            {"amount": -500.0, "category": "Other", "tag": None},
+            {"amount": -100.0, "category": "Food", "tag": "Groceries"},
+            {"amount": -50.0, "category": "Home", "tag": "Cleaning"},
         ]
-        repo.split_transaction(
-            parent_unique_id, "bank_transactions", splits
+
+        with pytest.raises(ValidationException, match="Cannot split"):
+            repo.split_transaction(
+                TxRef("credit_card_transactions", bogus_unique_id), splits
+            )
+
+        # No orphan rows must have been written.
+        orphans = split_repo.get_splits_for_transaction(
+            bogus_unique_id, "credit_card_transactions"
         )
-
-        children = split_repo.get_splits_for_transaction(
-            parent_unique_id, "bank_transactions"
+        assert orphans.empty, (
+            "split_transaction must roll back when parent doesn't exist; "
+            "orphan rows should not appear in split_transactions."
         )
-        assert len(children) == 3
-
-        # Verify each child has the expected distinct category/tag pair
-        categories = children["category"].tolist()
-        assert "Home" in categories
-        assert "Other" in categories
-
-        tags = children["tag"].tolist()
-        assert "Rent" in tags
-        assert "Maintenance" in tags
-        assert None in tags or pd.isna(tags[-1])
-
-        # Verify all amounts are distinct
-        amounts = sorted(children["amount"].tolist())
-        assert amounts == [-1500.0, -1000.0, -500.0]

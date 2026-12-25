@@ -1,37 +1,25 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { UploadCloud } from "lucide-react";
+import { IMPORT_FILE_TYPES, importFileProblem } from "./importFile";
 
-const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPT = ".csv,.xlsx";
-
-interface Props {
+interface UploadFileDropzoneProps {
   onFile: (file: File) => void;
 }
 
-/**
- * Drag-and-drop file zone with click-to-browse fallback. Enforces
- * 10 MB size cap and .csv/.xlsx extension whitelist.
- */
-export function UploadFileDropzone({ onFile }: Props) {
+/** Takes a CSV or XLSX file, dropped on it or picked from the device. */
+export function UploadFileDropzone({ onFile }: UploadFileDropzoneProps) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  function validateAndEmit(file: File) {
-    if (file.size > MAX_BYTES) {
-      setError(t("dataSources.import.uploadFileTooLarge"));
-      return;
-    }
-    const name = file.name.toLowerCase();
-    if (!name.endsWith(".csv") && !name.endsWith(".xlsx")) {
-      setError(t("dataSources.import.uploadUnsupportedType"));
-      return;
-    }
-    setError(null);
-    onFile(file);
-  }
+  const take = (file: File | undefined) => {
+    if (!file) return;
+    const found = importFileProblem(file);
+    setProblem(found && t(found));
+    if (!found) onFile(file);
+  };
 
   return (
     <div className="space-y-2">
@@ -46,32 +34,34 @@ export function UploadFileDropzone({ onFile }: Props) {
         onDrop={(e) => {
           e.preventDefault();
           setIsDragOver(false);
-          const file = e.dataTransfer.files?.[0];
-          if (file) validateAndEmit(file);
+          take(e.dataTransfer.files[0]);
         }}
-        className={`w-full flex flex-col items-center justify-center gap-2 p-8 rounded-2xl border-2 border-dashed transition-colors ${
+        className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-8 text-sm text-[var(--text-muted)] transition-colors ${
           isDragOver
             ? "border-[var(--primary)] bg-[var(--primary)]/5"
-            : "border-[var(--surface-light)]"
+            : "border-[var(--surface-light)] hover:border-[var(--primary)]/50"
         }`}
       >
-        <UploadCloud size={32} className="text-[var(--text-muted)]" />
-        <span className="text-sm text-[var(--text-muted)]">
-          {t("dataSources.import.uploadDropzoneHint")}
-        </span>
+        <UploadCloud size={32} />
+        {t("dataSources.import.dropzoneHint")}
       </button>
       <input
         ref={inputRef}
         type="file"
-        accept={ACCEPT}
+        accept={IMPORT_FILE_TYPES}
+        aria-label={t("dataSources.import.fileLabel")}
         className="hidden"
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) validateAndEmit(file);
+          take(e.target.files?.[0]);
+          // Picking the same file again must fire another change.
           e.target.value = "";
         }}
       />
-      {error && <div className="text-xs text-red-400">{error}</div>}
+      {problem && (
+        <p role="alert" className="text-xs text-red-400">
+          {problem}
+        </p>
+      )}
     </div>
   );
 }

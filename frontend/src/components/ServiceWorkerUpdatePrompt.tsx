@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { CloudCheck, Download, X } from "lucide-react";
+import { useServiceWorkerUpdateCheck } from "../hooks/useServiceWorkerUpdateCheck";
 
 /**
  * Floating toast that surfaces service worker lifecycle events:
@@ -11,18 +13,32 @@ import { CloudCheck, Download, X } from "lucide-react";
  * Registration uses the prompt strategy configured in `vite.config.ts`, so
  * the user is always in control of when the new bundle replaces the
  * current session.
+ *
+ * vite-plugin-pwa never looks for a new build on its own, and the browser
+ * only re-checks `sw.js` on a navigation — which an SPA does not perform.
+ * `useServiceWorkerUpdateCheck` supplies the missing poll, so a deploy
+ * reaches an already-open tab within a minute instead of waiting for a full
+ * page load.
  */
 export function ServiceWorkerUpdatePrompt() {
   const { t } = useTranslation();
+  const [registration, setRegistration] = useState<
+    ServiceWorkerRegistration | undefined
+  >();
   const {
     offlineReady: [offlineReady, setOfflineReady],
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW({
+    onRegisteredSW(_swUrl, swRegistration) {
+      setRegistration(swRegistration);
+    },
     onRegisterError(error) {
       console.error("Service worker registration failed", error);
     },
   });
+
+  useServiceWorkerUpdateCheck(registration);
 
   if (!offlineReady && !needRefresh) return null;
 
@@ -35,10 +51,10 @@ export function ServiceWorkerUpdatePrompt() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 inset-x-4 md:inset-x-auto md:end-6 md:bottom-6 z-50 flex justify-center md:justify-end pointer-events-none"
+      className="fixed bottom-[4.5rem] inset-x-4 md:inset-x-auto md:end-6 md:bottom-6 z-50 flex justify-center md:justify-end pointer-events-none"
     >
       <div className="pointer-events-auto w-full md:w-auto md:max-w-sm flex items-start gap-3 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]/95 backdrop-blur-xl shadow-2xl p-4">
-        <div className="shrink-0 mt-0.5 text-[var(--primary)]">
+        <div className="shrink-0 mt-0.5 text-[var(--primary-text)]">
           {needRefresh ? <Download size={20} /> : <CloudCheck size={20} />}
         </div>
         <div className="flex-1 min-w-0">
@@ -54,7 +70,7 @@ export function ServiceWorkerUpdatePrompt() {
                 <button
                   type="button"
                   onClick={() => updateServiceWorker(true)}
-                  className="px-3 py-1.5 rounded-lg bg-[var(--primary)] hover:bg-[var(--primary-dark)] text-white text-xs font-medium transition-colors"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] text-white text-xs font-medium transition-colors"
                 >
                   {t("pwa.reload")}
                 </button>

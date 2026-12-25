@@ -1,22 +1,76 @@
 import logging
+import os
 import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from scraper.base import ApiScraper
+import httpx
+
+from backend.utils.phone_numbers import normalize_israeli_mobile
+from scraper.base import OTP_CANCEL_SENTINEL, ApiScraper, OtpCanceledError
+from scraper.exceptions import InvalidOtpError, ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
+from scraper.utils.curl_transport import CurlCffiTransport
 from scraper.utils.dates import utc_to_israel_date_str
 from scraper.utils.fetch import fetch_graphql, fetch_post
+from scraper.utils.otp_rate_limit import (
+    OTP_PROVIDER_BLOCKED_MESSAGE,
+    OtpProviderBlockedError,
+    otp_prepare_rate_limiter,
+)
 
 logger = logging.getLogger(__name__)
 
 HEBREW_WORDS_REGEX = re.compile(r"[\u0590-\u05FF][\u0590-\u05FF\"'\-_ /\\]*[\u0590-\u05FF]")
 
-IDENTITY_SERVER_URL = "https://identity.tfd-bank.com/v1/"
+IDENTITY_SERVER_URL = "https://identity.tfd-bank.com/v1"
 
 GRAPHQL_API_URL = "https://mobile.tfd-bank.com/mobile-graph/graphql"
+
+# OneZero's API edge is behind Cloudflare mTLS (see OneZeroScraper's docstring
+# and .claude/rules/onezero_mtls.md): without a client certificate every
+# request — including the pre-login device-token call — is 403'd by Cloudflare
+# before it reaches OneZero. The certificate is bundled in the OneZero app and
+# shared across all installs, so it is extracted once and vendored here beside
+# this module. These are the two extracted PEM files.
+_MTLS_DIR = os.path.join(os.path.dirname(__file__), "onezero_mtls")
+MTLS_CERT_PATH = os.path.join(_MTLS_DIR, "mtls_cert.pem")
+MTLS_KEY_PATH = os.path.join(_MTLS_DIR, "mtls_key.key")
+
+# Actionable message shown when the bundled certificate is missing. Surfacing
+# this instead of the opaque Cloudflare 403 is the difference between
+# "re-extract the cert" and a day of head-scratching.
+MTLS_MISSING_MESSAGE = (
+    "OneZero requires a mutual-TLS client certificate that is not bundled at "
+    f"{_MTLS_DIR}. Re-extract it from the OneZero app — see "
+    ".claude/rules/onezero_mtls.md."
+)
+
+
+# Since ~2026-10 Cloudflare also rejects non-browser TLS fingerprints, so a
+# plain httpx handshake is 403'd even with the certificate. Measured
+# 2026-11-28: the Safari-iOS handshake plus the app-style User-Agent plus the
+# client certificate passes; Chrome/Firefox/Edge profiles, and Safari without
+# the certificate, do not. Re-measure these if the 403 returns.
+TLS_IMPERSONATE_PROFILE = "safari184_ios"
+APP_USER_AGENT = "ONEZEROIL/4.4.2(530) Lokalize/1 Pixel MTLS"
+
+
+class OneZeroMtlsError(Exception):
+    """Raised when OneZero's mTLS client certificate is unavailable.
+
+    OneZero cannot be scraped without the Cloudflare-issued client
+    certificate; this is raised during ``initialize`` so the failure names
+    the real cause and points at the extraction runbook rather than letting
+    the scrape proceed into an opaque Cloudflare 403.
+    """
+
+
+class OneZeroReplyError(Exception):
+    """The bank answered, but without the value the request was for."""
+
 
 GET_CUSTOMER = """
 query GetCustomer {
@@ -574,6 +628,29 @@ fragment MovementsFragment on Movements {
 }"""
 
 
+def _movement_date_str(movement: dict) -> str:
+    """Israel-local ``YYYY-MM-DD`` date a movement is recorded under.
+
+    The stored ``Transaction.date`` and the start-date window filter must
+    agree on a basis. They didn't: the filter compared UTC calendar dates
+    while the stored value was Israel-local, so anything transacted between
+    midnight and 02:00/03:00 Israel time carried a UTC date one day earlier
+    and was dropped whenever the window opened on that day.
+
+    Parameters
+    ----------
+    movement : dict
+        Raw GraphQL movement record.
+
+    Returns
+    -------
+    str
+        Israel-local date string.
+    """
+    raw = movement.get("valueDate") or movement["movementTimestamp"]
+    return utc_to_israel_date_str(raw)
+
+
 def _sanitize_hebrew(text: str) -> str:
     """Clean Hebrew strings that use LTR override characters.
 
@@ -635,25 +712,104 @@ def _extract_result_data(response: dict, key: str) -> any:
 
     Raises
     ------
-    Exception
+    OneZeroReplyError
         If the response is missing ``resultData`` or the requested key.
     """
     if not isinstance(response, dict):
-        raise Exception(f"Unexpected API response type: {type(response).__name__}")
+        raise OneZeroReplyError(
+            f"Unexpected API response type: {type(response).__name__}"
+        )
 
     result_data = response.get("resultData")
     if result_data is None:
         error_msg = response.get("errorMessage") or response.get("message") or ""
         error_code = response.get("errorCode") or response.get("resultCode") or ""
         detail = f" (code={error_code}, message={error_msg})" if error_code or error_msg else ""
-        raise Exception(f"API error — no resultData in response{detail}")
+        raise OneZeroReplyError(f"API error — no resultData in response{detail}")
 
     if key not in result_data:
-        raise Exception(
+        raise OneZeroReplyError(
             f"Missing '{key}' in resultData (keys: {list(result_data.keys())})"
         )
 
     return result_data[key]
+
+
+def _is_token_rejection(error: Exception) -> bool:
+    """Tell the bank refusing a saved ID token apart from not reaching the bank.
+
+    Only a refusal is worth an SMS. After a dropped connection, a timeout or
+    another server error the token is as good as it was, and a new code would
+    go to a login that fails all the same.
+
+    Parameters
+    ----------
+    error : Exception
+        What opening the session raised.
+
+    Returns
+    -------
+    bool
+        True for an HTTP 400, 401 or 403, a body naming a revoked or invalid
+        token (seen with HTTP 500 too), or a reply without the access token.
+    """
+    if isinstance(error, httpx.HTTPStatusError):
+        body = error.response.text
+        return (
+            error.response.status_code in (400, 401, 403)
+            or "ErrorIdTokenRevoke" in body
+            or "ErrorInvalidToken" in body
+        )
+    return isinstance(error, OneZeroReplyError)
+
+
+def _is_sms_provider_block(error: httpx.HTTPStatusError) -> bool:
+    """Detect whether an HTTP error is the Twilio SMS-provider block.
+
+    OneZero's identity server returns HTTP 503 with an ``ErrorOtpService``
+    marker in the body when the SMS provider (Twilio) has temporarily
+    blocked the phone number for too many code requests. This is distinct
+    from a wrong-code ``ErrorOtpCode`` (401, on verify) or a generic
+    server error (500) — only the ``ErrorOtpService`` marker should arm
+    the rate limiter's circuit breaker.
+
+    Parameters
+    ----------
+    error : httpx.HTTPStatusError
+        The error raised by ``fetch_post`` for the ``/otp/prepare`` call.
+
+    Returns
+    -------
+    bool
+        True if the error's response body contains the ``ErrorOtpService``
+        marker, False otherwise (including when no response is attached).
+    """
+    if error.response is None:
+        return False
+    return "ErrorOtpService" in (error.response.text or "")
+
+
+def _is_invalid_otp_code(error: httpx.HTTPStatusError) -> bool:
+    """Detect whether an HTTP error is OneZero rejecting the typed OTP code.
+
+    ``/otp/verify`` answers a wrong or stale code with HTTP 401 and an
+    ``ErrorOtpCode`` marker in the body. That is a user typo, not a broken
+    account, so it gets its own category (``INVALID_OTP``) rather than being
+    folded into ``GENERAL_ERROR`` alongside parsing bugs and outages.
+
+    Parameters
+    ----------
+    error : httpx.HTTPStatusError
+        The error raised by ``fetch_post`` for the ``/otp/verify`` call.
+
+    Returns
+    -------
+    bool
+        True if the response body carries the ``ErrorOtpCode`` marker.
+    """
+    if error.response is None:
+        return False
+    return "ErrorOtpCode" in (error.response.text or "")
 
 
 class OneZeroScraper(ApiScraper):
@@ -661,10 +817,53 @@ class OneZeroScraper(ApiScraper):
 
     Uses the One Zero identity server for OTP-based authentication
     and GraphQL API for fetching transaction data.
+
+    Mutual TLS
+    ----------
+    OneZero's API hosts (``identity.tfd-bank.com`` / ``mobile.tfd-bank.com``)
+    sit behind **Cloudflare mTLS**: Cloudflare 403s any request that does not
+    present a client certificate issued by its managed CA, *before* the
+    request reaches OneZero — so even the pre-login device-token call fails.
+    The mobile app ships this certificate bundled in its APK
+    (``res/raw/mtls_cert.pem`` + ``res/raw/mtls_key.key``); it is shared
+    across all installs (not per-device / per-account — subject is the generic
+    ``O=One Zero`` org, carries no personal identifier, and is presented before
+    login). We vendor the extracted PEMs beside this module (``onezero_mtls/``)
+    and ``initialize`` builds an httpx client that presents them. When they are
+    missing, ``initialize`` raises ``OneZeroMtlsError``.
+
+    Full extraction/rotation runbook: ``.claude/rules/onezero_mtls.md``.
     """
 
     _otp_context: Optional[str] = None
     _access_token: Optional[str] = None
+    # The ID token an SMS login obtained; None when a saved one was used. The
+    # backend adapter saves it, so the next login needs no code.
+    refreshed_id_token: Optional[str] = None
+
+    async def initialize(self) -> None:
+        """Create an mTLS-authenticated HTTP client.
+
+        Builds an httpx client that presents the vendored Cloudflare client
+        certificate (``MTLS_CERT_PATH`` / ``MTLS_KEY_PATH``) on every request.
+        See the class docstring.
+
+        Raises
+        ------
+        OneZeroMtlsError
+            When the bundled certificate or key is absent — OneZero cannot be
+            reached without them.
+        """
+        if not os.path.isfile(MTLS_CERT_PATH) or not os.path.isfile(MTLS_KEY_PATH):
+            raise OneZeroMtlsError(MTLS_MISSING_MESSAGE)
+        self.client = httpx.AsyncClient(
+            transport=CurlCffiTransport(
+                impersonate=TLS_IMPERSONATE_PROFILE,
+                cert=(MTLS_CERT_PATH, MTLS_KEY_PATH),
+            ),
+            headers={"User-Agent": APP_USER_AGENT},
+            follow_redirects=True,
+        )
 
     async def _trigger_two_factor_auth(self, phone_number: str) -> dict:
         """Trigger OTP SMS to the user's phone number.
@@ -683,12 +882,24 @@ class OneZeroScraper(ApiScraper):
         ------
         Exception
             If the phone number format is invalid.
+        OtpRateLimitError
+            If too many prepare requests have been made recently for this
+            phone number (see ``scraper.utils.otp_rate_limit``).
+        OtpProviderBlockedError
+            If this prepare call is itself rejected by the SMS provider
+            (Twilio) as blocked, or if a prior call already recorded such
+            a block and the cooldown hasn't elapsed yet.
         """
+        # Accounts saved before the +972 form was enforced may hold the local
+        # 05X form, which the OTP endpoint rejects.
+        phone_number = normalize_israeli_mobile(phone_number)
         if not phone_number.startswith("+"):
             raise Exception(
                 "A full international phone number starting with + "
                 "and a three digit country code is required"
             )
+
+        otp_prepare_rate_limiter.check_and_record(phone_number)
 
         logger.debug("Fetching device token")
         device_token_response = await fetch_post(
@@ -698,22 +909,64 @@ class OneZeroScraper(ApiScraper):
         )
         device_token = _extract_result_data(device_token_response, "deviceToken")
 
-        logger.debug("Sending OTP to phone number %s", phone_number)
-        otp_prepare_response = await fetch_post(
-            f"{IDENTITY_SERVER_URL}/otp/prepare",
-            {
-                "factorValue": phone_number,
-                "deviceToken": device_token,
-                "otpChannel": "SMS_OTP",
-            },
-            client=self.client,
-        )
+        logger.debug("Sending OTP to the account's phone number")
+        try:
+            otp_prepare_response = await fetch_post(
+                f"{IDENTITY_SERVER_URL}/otp/prepare",
+                {
+                    "factorValue": phone_number,
+                    "deviceToken": device_token,
+                    "otpChannel": "SMS_OTP",
+                },
+                client=self.client,
+            )
+        except httpx.HTTPStatusError as error:
+            if not _is_sms_provider_block(error):
+                raise
+            logger.warning(
+                "SMS provider blocked the account's phone number; arming cooldown"
+            )
+            otp_prepare_rate_limiter.record_provider_block(phone_number)
+            raise OtpProviderBlockedError(OTP_PROVIDER_BLOCKED_MESSAGE) from error
+
         self._otp_context = _extract_result_data(otp_prepare_response, "otpContext")
 
         return {"success": True}
 
-    async def _get_long_term_token(self, otp_code: str) -> dict:
-        """Exchange an OTP code for a long-term token.
+    async def resend_otp(self) -> None:
+        """Re-issue the OTP SMS in place without restarting login.
+
+        Re-runs the ``/otp/prepare`` flow for the credentials' phone number,
+        which sends a fresh SMS and replaces ``self._otp_context`` with the
+        new context. The subsequent ``/otp/verify`` (done by
+        ``_verify_otp_code`` when the user submits the code) reads
+        ``self._otp_context`` at call time, so the code the user reads from
+        the new SMS matches the context it is verified against.
+
+        This mutates only ``self._otp_context``; it does not touch the
+        adapter's OTP event/code, so it is safe to call while the scraper
+        coroutine is parked waiting for the user's code. The underlying
+        prepare call is rate-limited (see
+        ``scraper.utils.otp_rate_limit``), so rapid resends raise
+        ``OtpRateLimitError`` instead of firing a burst of SMS messages.
+
+        Raises
+        ------
+        Exception
+            If ``phoneNumber`` is missing from the credentials.
+        OtpRateLimitError
+            If a prepare was issued for this phone too recently (see
+            ``_trigger_two_factor_auth``).
+        """
+        phone_number = self.credentials.get("phoneNumber")
+        if not phone_number:
+            raise Exception(
+                "phoneNumber is required to resend the verification code"
+            )
+        await self._trigger_two_factor_auth(phone_number)
+
+    async def _verify_otp_code(self, otp_code: str) -> str:
+        """Exchange an OTP code for the token that opens a session.
 
         Parameters
         ----------
@@ -722,8 +975,9 @@ class OneZeroScraper(ApiScraper):
 
         Returns
         -------
-        dict
-            Result with 'success' and 'long_term_token' keys.
+        str
+            The OTP token. It is good for one login and expires within the
+            hour, so it is never saved.
 
         Raises
         ------
@@ -732,105 +986,164 @@ class OneZeroScraper(ApiScraper):
         """
         if not self._otp_context:
             raise Exception(
-                "triggerTwoFactorAuth was not called before getLongTermToken()"
+                "triggerTwoFactorAuth was not called before the code was verified"
             )
 
         logger.debug("Requesting OTP token")
-        otp_verify_response = await fetch_post(
-            f"{IDENTITY_SERVER_URL}/otp/verify",
-            {
-                "otpContext": self._otp_context,
-                "otpCode": otp_code,
-            },
-            client=self.client,
-        )
-        otp_token = _extract_result_data(otp_verify_response, "otpToken")
-        return {"success": True, "long_term_token": otp_token}
+        try:
+            otp_verify_response = await fetch_post(
+                f"{IDENTITY_SERVER_URL}/otp/verify",
+                {
+                    "otpContext": self._otp_context,
+                    "otpCode": otp_code,
+                },
+                client=self.client,
+            )
+        except httpx.HTTPStatusError as error:
+            if _is_invalid_otp_code(error):
+                raise InvalidOtpError(
+                    "the verification code was rejected by the bank"
+                ) from error
+            raise
+        return _extract_result_data(otp_verify_response, "otpToken")
 
     async def _resolve_otp_token(self) -> str:
-        """Resolve the OTP long-term token from credentials or OTP flow.
-
-        Uses the long-term token from credentials if available,
-        otherwise triggers the OTP flow via ``on_otp_request`` callback.
+        """Get an OTP token by sending a code and asking the user for it.
 
         Returns
         -------
         str
-            The OTP long-term token.
+            The OTP token.
 
         Raises
         ------
         Exception
-            If neither long-term token nor OTP callback is available.
+            If the phone number or the OTP callback is missing.
         """
-        otp_long_term_token = self.credentials.get("otpLongTermToken")
-        if otp_long_term_token:
-            return otp_long_term_token
-
         phone_number = self.credentials.get("phoneNumber")
         if not phone_number:
-            raise Exception(
-                "phoneNumber is required when otpLongTermToken is not provided"
-            )
+            raise Exception("phoneNumber is required to log in")
 
         if self.on_otp_request is None:
-            raise Exception(
-                "on_otp_request callback is required when otpLongTermToken is not provided"
-            )
+            raise Exception("on_otp_request callback is required to log in")
 
         logger.debug("Triggering OTP flow")
         await self._trigger_two_factor_auth(phone_number)
 
         otp_code = await self.on_otp_request()
+        if otp_code == OTP_CANCEL_SENTINEL:
+            # User aborted the 2FA prompt — end cleanly instead of POSTing the
+            # sentinel to /otp/verify (which would be a wasted, failing call).
+            raise OtpCanceledError(
+                "Two-factor authentication canceled by the user"
+            )
 
-        token_result = await self._get_long_term_token(otp_code)
-        return token_result["long_term_token"]
+        return await self._verify_otp_code(otp_code)
+
+    async def _request_id_token(self, otp_token: str) -> str:
+        """Exchange the OTP token and login for a reusable ID token.
+
+        Parameters
+        ----------
+        otp_token : str
+            The OTP token.
+
+        Returns
+        -------
+        str
+            The ID token. The bank revokes the one it issued before.
+        """
+        logger.debug("Requesting id token")
+        id_token_response = await fetch_post(
+            f"{IDENTITY_SERVER_URL}/getIdToken",
+            {
+                "otpSmsToken": otp_token,
+                "email": self.credentials["email"],
+                "pass": self.credentials["password"],
+                "pinCode": "",
+            },
+            client=self.client,
+        )
+        return _extract_result_data(id_token_response, "idToken")
+
+    async def _open_session(self, id_token: str) -> None:
+        """Exchange an ID token and the password for a session access token.
+
+        Parameters
+        ----------
+        id_token : str
+            The ID token, saved or just issued.
+        """
+        logger.debug("Requesting session token")
+        session_token_response = await fetch_post(
+            f"{IDENTITY_SERVER_URL}/sessions/token",
+            {
+                "idToken": id_token,
+                "pass": self.credentials["password"],
+            },
+            client=self.client,
+        )
+        self._access_token = _extract_result_data(session_token_response, "accessToken")
 
     async def login(self) -> LoginResult:
         """Authenticate with One Zero Bank.
 
-        Resolves the OTP token (from stored long-term token or interactive flow),
-        then obtains an ID token and session access token.
+        Opens the session with the saved ID token. Without one, or when the
+        bank refuses it, asks for an SMS code and obtains a new one.
 
         Returns
         -------
         LoginResult
             SUCCESS on successful authentication, UNKNOWN_ERROR on failure.
+
+        Raises
+        ------
+        InvalidOtpError
+            When the bank rejects the typed verification code, so the run is
+            recorded as ``INVALID_OTP`` rather than a generic failure.
+        AutomationBlockedError
+            When the bank's edge refuses the client, whatever the token.
         """
+        saved_id_token = self.credentials.get("idToken")
+        if saved_id_token:
+            try:
+                await self._open_session(saved_id_token)
+                return LoginResult.SUCCESS
+            except ScraperError:
+                raise
+            except Exception as e:
+                if not _is_token_rejection(e):
+                    logger.error("Login failed: %s", e)
+                    return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
+                logger.info("Saved ID token refused; asking for a new code")
+
         try:
             otp_token = await self._resolve_otp_token()
+        except OtpCanceledError:
+            logger.info("Login aborted: user canceled two-factor authentication")
+            return self._fail_login(
+                LoginResult.UNKNOWN_ERROR,
+                "two-factor authentication canceled by the user",
+            )
+        except ScraperError:
+            # Already classified (e.g. InvalidOtpError) — let scrape() record
+            # its own error_type instead of flattening it to UNKNOWN_ERROR.
+            raise
         except Exception as e:
             logger.error("Failed to resolve OTP token: %s", e)
-            return LoginResult.UNKNOWN_ERROR
+            return self._fail_login(
+                LoginResult.UNKNOWN_ERROR, f"could not obtain an OTP token — {e}"
+            )
 
         try:
-            logger.debug("Requesting id token")
-            id_token_response = await fetch_post(
-                f"{IDENTITY_SERVER_URL}/getIdToken",
-                {
-                    "otpSmsToken": otp_token,
-                    "email": self.credentials["email"],
-                    "pass": self.credentials["password"],
-                    "pinCode": "",
-                },
-                client=self.client,
-            )
-            id_token = _extract_result_data(id_token_response, "idToken")
-
-            logger.debug("Requesting session token")
-            session_token_response = await fetch_post(
-                f"{IDENTITY_SERVER_URL}/sessions/token",
-                {
-                    "idToken": id_token,
-                    "pass": self.credentials["password"],
-                },
-                client=self.client,
-            )
-            self._access_token = _extract_result_data(session_token_response, "accessToken")
-
+            # Kept before the session opens: the old token is already revoked.
+            self.refreshed_id_token = await self._request_id_token(otp_token)
+            await self._open_session(self.refreshed_id_token)
+        except ScraperError:
+            raise
         except Exception as e:
             logger.error("Login failed: %s", e)
-            return LoginResult.UNKNOWN_ERROR
+            return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
 
         return LoginResult.SUCCESS
 
@@ -853,11 +1166,12 @@ class OneZeroScraper(ApiScraper):
         """
         account = portfolio["accounts"][0]
         cursor = None
-        movements: list[dict] = []
+        newest_first: list[dict] = []
 
         auth_headers = {"authorization": f"Bearer {self._access_token}"}
 
-        while True:
+        # Hard cap: a cursor that never terminates must not spin forever.
+        for _page_num in range(200):
             logger.debug(
                 "Fetching transactions for account %s...",
                 portfolio["portfolioNum"],
@@ -879,40 +1193,40 @@ class OneZeroScraper(ApiScraper):
             )
 
             movements_data = result["movements"]
-            new_movements = movements_data["movements"]
+            newest_first.extend(movements_data["movements"])
             pagination = movements_data["pagination"]
-
-            # Prepend new movements (they come in reverse chronological order)
-            movements = new_movements + movements
             cursor = pagination["cursor"]
 
             if not pagination["hasMore"]:
                 break
 
-            # Check if we've gone past the start date
-            if movements and datetime.fromisoformat(
-                movements[0]["movementTimestamp"].replace("Z", "+00:00")
-            ).date() < start_date:
+            if newest_first and (
+                date.fromisoformat(_movement_date_str(newest_first[-1])) < start_date
+            ):
                 break
 
-        # Sort by timestamp ascending
-        movements.sort(
-            key=lambda m: datetime.fromisoformat(
-                m["movementTimestamp"].replace("Z", "+00:00")
+        # The API lists movements newest first, and several can share one
+        # timestamp. The bank's own order breaks the tie, so the last
+        # movement really is the latest and carries the current balance.
+        movements = [
+            m
+            for _, m in sorted(
+                enumerate(newest_first),
+                key=lambda im: (
+                    datetime.fromisoformat(im[1]["movementTimestamp"]),
+                    -im[0],
+                ),
             )
-        )
+        ]
 
-        # Filter to only include movements from start_date onwards
+        # Filter to only include movements from start_date onwards, on the
+        # same Israel-local basis the transaction date is stored with.
         matching_movements = [
             m
             for m in movements
-            if datetime.fromisoformat(
-                m["movementTimestamp"].replace("Z", "+00:00")
-            ).date()
-            >= start_date
+            if date.fromisoformat(_movement_date_str(m)) >= start_date
         ]
 
-        # Calculate balance from last movement's running balance
         balance = 0.0
         if movements:
             balance = float(movements[-1]["runningBalance"])
@@ -937,7 +1251,7 @@ class OneZeroScraper(ApiScraper):
                     ),
                     status=TransactionStatus.COMPLETED,
                     identifier=movement["movementId"],
-                    date=utc_to_israel_date_str(movement["valueDate"]),
+                    date=_movement_date_str(movement),
                     processed_date=utc_to_israel_date_str(movement["movementTimestamp"]),
                     original_amount=amount,
                     original_currency=movement["movementCurrency"],
@@ -984,8 +1298,18 @@ class OneZeroScraper(ApiScraper):
             client=self.client,
         )
 
+        # The GET_CUSTOMER query returns a singular `customer` object, but be
+        # tolerant of an API that returns a list of customers.
+        customer_data = result.get("customer")
+        if isinstance(customer_data, list):
+            customers = customer_data
+        elif customer_data:
+            customers = [customer_data]
+        else:
+            customers = []
+
         portfolios: list[dict] = []
-        for customer in result["customer"]:
+        for customer in customers:
             customer_portfolios = customer.get("portfolios") or []
             portfolios.extend(customer_portfolios)
 

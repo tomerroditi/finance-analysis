@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import React, { Fragment, useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   ArrowUp,
@@ -8,7 +8,6 @@ import {
   X,
   Split,
   Trash2,
-  CheckCircle2,
   RefreshCw,
   Link2,
   Plus,
@@ -17,30 +16,56 @@ import {
   ChevronDown,
   Settings2,
   Pencil,
+  Eraser,
+  StickyNote,
+  Undo2,
 } from "lucide-react";
 import { SplitTransactionModal } from "./modals/SplitTransactionModal";
 import { LinkRefundModal } from "./modals/LinkRefundModal";
 import { TransactionEditorModal } from "./modals/TransactionEditorModal";
-import {
-  transactionsApi,
-  taggingApi,
-  pendingRefundsApi,
-  type PendingRefund,
-} from "../services/api";
+import { tagRow, transactionsApi } from "../services/api";
 import { formatDate } from "../utils/dateFormatting";
-import { humanizeProvider } from "../utils/textFormatting";
-import { useTransactionFilters } from "../hooks/useTransactionFilters";
+import { humanizeProvider, humanizeService } from "../utils/textFormatting";
+import { RowActionsMenu, ROW_MENU_ITEM, ROW_MENU_ITEM_DELETE } from "./transactions/RowActionsMenu";
+import {
+  DEFAULT_FILTERS,
+  useTransactionFilters,
+  type TransactionFilterState,
+} from "../hooks/useTransactionFilters";
+import { usePendingRows } from "../hooks/usePendingRows";
+import { useRowRefunds } from "../hooks/useRowRefunds";
+import { useUndoSplit } from "../hooks/useUndoSplit";
 import { FilterPanel } from "./transactions/FilterPanel";
 import { Pagination } from "./transactions/Pagination";
 import { BulkActionsBar, type BulkEditData } from "./transactions/BulkActionsBar";
+import { GoalLinkAction } from "./transactions/GoalLinkAction";
+import { SplitPartBadge } from "./transactions/SplitPartBadge";
+import { RefundLinkButton, RefundStateButton } from "./transactions/refunds/RefundState";
+import { NoteLine } from "./transactions/TransactionNote";
+import { TransactionNoteModal } from "./modals/TransactionNoteModal";
+import { isSplitPart } from "../utils/splitParts";
+import { bulkBatches, isManualEntry, isOfSplit, rowKey } from "../utils/rowAddress";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
-import { useCategories } from "../hooks/useCategories";
+import { useCategories, useCategoryIcons } from "../hooks/useCategories";
+import { useTaggingRules } from "../hooks/useTaggingRules";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { useTranslation } from "react-i18next";
 import { formatCurrency } from "../utils/numberFormatting";
 import type { Transaction } from "../types/transaction";
 import { useConfirm, useNotify } from "../context/DialogContext";
-
+import { useEntryState } from "../hooks/useEntryState";
+import {
+  budgetRefresh,
+  patchBudgetForDelete,
+  patchBudgetForRetag,
+  widenForCascade,
+  type RetagEdit,
+} from "./budget/budgetOptimistic";
+import {
+  UNCHANGED_BY_ROW_WRITE,
+  patchTransactionLists,
+  removeFromTransactionLists,
+} from "../writePlans";
 
 export interface TransactionsTableProps {
   transactions: Transaction[];
@@ -57,19 +82,24 @@ export interface TransactionsTableProps {
   includeSplitParents?: boolean;
   onIncludeSplitParentsChange?: (value: boolean) => void;
 
+  // "Without rule" filter: bank/credit-card rows no auto-tagging rule matches
+  showWithoutRuleFilter?: boolean;
+
   // Pagination config
   rowsPerPage?: number;
   rowsPerPageOptions?: number[] | null;
 
-  // Callbacks
-  onTransactionUpdated?: () => void;
-  onSelectionChange?: (ids: Set<string>) => void;
   onAddTransaction?: () => void;
-  pendingRefundsMap?: Map<string, PendingRefund>;
-  refundLinksMap?: Map<string, number>;
 
   // External filter control
   onlyUntagged?: boolean;
+  /** Told when the user turns that filter on or off here, so the host can ask for it again. */
+  onOnlyUntaggedChange?: (value: boolean) => void;
+  /** Seeds the description search — and re-seeds it whenever it changes. */
+  searchText?: string;
+
+  /** Names the list being shown; a different list opens on its first page. */
+  listKey?: string;
 
   // Styling
   compact?: boolean;
@@ -82,13 +112,78 @@ interface SortConfig {
   direction: SortDirection;
 }
 
-const getTransactionId = (tx: Transaction): string => {
-  return `${tx.source || "unknown"}_${tx.unique_id || tx.id || ""}`;
-};
-
 const getDescription = (tx: Transaction): string => {
   return tx.description || tx.desc || "";
 };
+
+type BulkTagData = Parameters<typeof transactionsApi.bulkTag>[0];
+
+const EMPTY_BULK_EDIT: BulkEditData = {
+  date: "",
+  description: "",
+  amount: "",
+  account_name: "",
+  category: "",
+  tag: "",
+};
+
+interface SortHeaderProps {
+  label: string;
+  sortKey: string;
+  /** An amount column: its digits line up at the right edge in both directions. */
+  numeric?: boolean;
+  width?: string;
+  compact: boolean;
+  sortConfig: SortConfig;
+  onSort: (key: string) => void;
+}
+
+// Hoisted to module scope: defined inside the component body their identity
+// changed every render, unmounting/remounting every header cell on each
+// keystroke in the filter box.
+function SortIcon({ columnKey, sortConfig }: { columnKey: string; sortConfig: SortConfig }) {
+  if (sortConfig.key !== columnKey || !sortConfig.direction) {
+    return (
+      <ArrowUpDown
+        size={14}
+        className="ms-1 opacity-20 group-hover:opacity-50"
+      />
+    );
+  }
+  return sortConfig.direction === "asc" ? (
+    <ArrowUp size={14} className="ms-1 text-[var(--primary-text)]" />
+  ) : (
+    <ArrowDown size={14} className="ms-1 text-[var(--primary-text)]" />
+  );
+}
+
+function SortableHeader({
+  label,
+  sortKey,
+  numeric = false,
+  width,
+  compact,
+  sortConfig,
+  onSort,
+}: SortHeaderProps) {
+  const direction = sortConfig.key === sortKey ? sortConfig.direction : null;
+  return (
+    <th
+      style={{ width }}
+      aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
+      className="p-0 text-sm font-medium text-[var(--text-muted)]"
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={`group flex w-full items-center px-4 ${compact ? "py-2" : "py-3"} transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] justify-start ${numeric ? "ltr:flex-row-reverse gap-1" : ""}`}
+      >
+        <span className="truncate">{label}</span>
+        <SortIcon columnKey={sortKey} sortConfig={sortConfig} />
+      </button>
+    </th>
+  );
+}
 
 export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   transactions,
@@ -100,14 +195,14 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   showSplitParentsFilter = false,
   includeSplitParents = false,
   onIncludeSplitParentsChange,
+  showWithoutRuleFilter = false,
   rowsPerPage: initialRowsPerPage = 10,
   rowsPerPageOptions = null,
-  onTransactionUpdated,
-  onSelectionChange,
   onAddTransaction,
-  pendingRefundsMap,
-  refundLinksMap,
   onlyUntagged: onlyUntaggedProp,
+  onOnlyUntaggedChange,
+  searchText,
+  listKey = "",
   compact = false,
 }) => {
   const { t } = useTranslation();
@@ -116,9 +211,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   const confirm = useConfirm();
   const notify = useNotify();
   // State
-  const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(initialRowsPerPage);
-  const [sortConfig, setSortConfig] = useState<SortConfig>({
+  const [paging, setPaging] = useEntryState("table.page", { list: listKey, page: 1 });
+  const setCurrentPage = (page: number) => setPaging({ list: listKey, page });
+  const [rowsPerPage, setRowsPerPage] = useEntryState("table.rowsPerPage", initialRowsPerPage);
+  const [sortConfig, setSortConfig] = useEntryState<SortConfig>("table.sort", {
     key: "date",
     direction: "desc",
   });
@@ -130,11 +226,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   const [columnDropdownOpen, setColumnDropdownOpen] = useState(false);
   const columnDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Category icons
-  const { data: categoryIcons } = useQuery({
-    queryKey: ["category-icons"],
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-  });
+  const { data: categoryIcons } = useCategoryIcons();
 
   // Close column dropdown on outside click
   useEffect(() => {
@@ -163,14 +255,47 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
       return next;
     });
   };
+  const { data: taggingRules } = useTaggingRules({ enabled: showWithoutRuleFilter });
   const {
     filters,
     options: filterOptions,
     activeFilterCount,
     filteredTransactions,
-    updateFilters,
-    resetFilters,
-  } = useTransactionFilters(transactions);
+    updateFilters: applyFilters,
+    resetFilters: clearFilters,
+  } = useTransactionFilters(
+    transactions,
+    showWithoutRuleFilter ? taggingRules : undefined,
+    useEntryState("table.filters", DEFAULT_FILTERS),
+  );
+  // A changed filter starts at the first page. A background refresh of the
+  // rows does not: it used to, and threw the reader off the page they were on.
+  const updateFilters = (updates: Partial<TransactionFilterState>) => {
+    applyFilters(updates);
+    setCurrentPage(1);
+  };
+  const clearAllFilters = () => {
+    clearFilters();
+    setCurrentPage(1);
+    onOnlyUntaggedChange?.(false);
+  };
+
+  // The host's filter and search are applied when they change, not on every
+  // mount: a refresh must not undo what the user filtered by since.
+  const [applied, setApplied] = useEntryState<{ untagged?: boolean; search: string } | null>(
+    "table.applied",
+    null,
+  );
+  const wantedSearch = searchText ?? "";
+  if (!applied || applied.untagged !== onlyUntaggedProp || applied.search !== wantedSearch) {
+    setApplied({ untagged: onlyUntaggedProp, search: wantedSearch });
+    const updates: Partial<TransactionFilterState> = {};
+    if (onlyUntaggedProp !== undefined && applied?.untagged !== onlyUntaggedProp) {
+      updates.onlyUntagged = onlyUntaggedProp;
+    }
+    if (wantedSearch && applied?.search !== wantedSearch) updates.filterText = wantedSearch;
+    if (Object.keys(updates).length > 0) updateFilters(updates);
+  }
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -179,109 +304,163 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     useState<Transaction | null>(null);
   const [linkingTransaction, setLinkingTransaction] =
     useState<Transaction | null>(null);
-  const [deletingTransaction, setDeletingTransaction] =
-    useState<Transaction | null>(null);
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
+  const [notingTransaction, setNotingTransaction] = useState<Transaction | null>(null);
 
   // Bulk actions state
-  const [bulkEditData, setBulkEditData] = useState<BulkEditData>({
-    date: "",
-    description: "",
-    amount: "",
-    account_name: "",
-    category: "",
-    tag: "",
-  });
+  const [bulkEditData, setBulkEditData] = useState<BulkEditData>(EMPTY_BULK_EDIT);
   const [amountType, setAmountType] = useState<"expense" | "income">("expense");
+
+  /** Drop the selection, and with it whatever was typed into its bar. */
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setBulkEditData(EMPTY_BULK_EDIT);
+    setAmountType("expense");
+  };
+  // Another list (a service picked on the page) starts with nothing selected:
+  // the rows ticked on the last one are not on screen to be acted on.
+  const [selectedOn, setSelectedOn] = useState(listKey);
+  if (selectedOn !== listKey) {
+    setSelectedOn(listKey);
+    clearSelection();
+  }
 
   const { data: categories } = useCategories({ enabled: showBulkActions });
   const { data: cashBalances = [] } = useCashBalances({ enabled: showBulkActions });
 
-  const invalidateAnalytics = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ["income-outcome"] });
-    queryClient.invalidateQueries({ queryKey: ["analytics-category"] });
-    queryClient.invalidateQueries({ queryKey: ["sankey"] });
-    queryClient.invalidateQueries({ queryKey: ["net-worth-over-time"] });
-    queryClient.invalidateQueries({ queryKey: ["income-by-source"] });
-    queryClient.invalidateQueries({ queryKey: ["monthly-expenses"] });
-    queryClient.invalidateQueries({ queryKey: ["budget-analysis"] });
-  }, [queryClient]);
+  /**
+   * Show a category/tag write everywhere it is cached — the budget months and
+   * the transaction lists — before the request goes out.
+   */
+  const patchRetag = useCallback(
+    (edits: RetagEdit[]) => {
+      const budget = patchBudgetForRetag(queryClient, edits);
+      const restoreLists = patchTransactionLists(queryClient, edits);
+      return {
+        refresh: budget.refresh,
+        restore: () => {
+          budget.restore();
+          restoreLists();
+        },
+      };
+    },
+    [queryClient],
+  );
 
-  // Bulk tag mutation
+  /** A delete takes its rows off every list now; the refresh brings back any that failed. */
+  const deletePlan = useCallback(
+    (rows: Transaction[]) => {
+      const restoreLists = removeFromTransactionLists(queryClient, rows);
+      const budget = patchBudgetForDelete(queryClient, rows);
+      return {
+        restore: () => {
+          restoreLists();
+          budget.restore();
+        },
+        refresh: budgetRefresh(queryClient, budget, UNCHANGED_BY_ROW_WRITE),
+      };
+    },
+    [queryClient],
+  );
+
   const bulkTagMutation = useMutation({
-    mutationFn: (data: Parameters<typeof transactionsApi.bulkTag>[0]) => transactionsApi.bulkTag(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      queryClient.invalidateQueries({ queryKey: ["cash-balances"] });
-      invalidateAnalytics();
-      setSelectedIds(new Set());
-      setBulkEditData({ date: "", description: "", amount: "", account_name: "", category: "", tag: "" });
-      onTransactionUpdated?.();
+    mutationFn: ({ data }: { data: BulkTagData; rows: Transaction[] }) =>
+      transactionsApi.bulkTag(data),
+    // A plain retag moves the row now and returns the refresh plan the
+    // mutation cache follows: the touched months first, nothing the write
+    // cannot change. A manual row's new date or amount moves it between
+    // months or changes its cost, which only the server can place — no
+    // patch and no plan, so everything refreshes.
+    onMutate: ({ data, rows }) =>
+      data.date || data.amount !== undefined
+        ? undefined
+        : patchRetag(rows.map((row) => ({ ...row, category: data.category, tag: data.tag }))),
+    onError: (_error, _write, context) => context?.restore(),
+    onSuccess: (res, _write, context) => {
+      widenForCascade(context?.refresh, res.data.refunds_retagged);
+      clearSelection();
     },
   });
 
-  // Pending refund mutation
-  const markPendingMutation = useMutation({
+  const refunds = useRowRefunds();
+  const undoSplit = useUndoSplit();
+
+  // Tracked per row: a write on one transaction must not disable the button
+  // on the rest of the table. See `usePendingRows`.
+  const clearingTagging = usePendingRows();
+
+  const clearCategoryTagMutation = useMutation({
+    mutationFn: (tx: Transaction) => tagRow(tx, "", ""),
+    onMutate: (tx) => {
+      clearingTagging.begin(rowKey(tx));
+      return patchRetag([{ ...tx, category: "", tag: "" }]);
+    },
+    onError: (_error, _tx, context) => context?.restore(),
+    onSuccess: (res, _tx, context) =>
+      widenForCascade(context?.refresh, res.data.refunds_retagged),
+    onSettled: (_data, _error, tx) => clearingTagging.end(rowKey(tx)),
+  });
+
+  const bulkClearMutation = useMutation({
+    mutationFn: async (rows: Transaction[]) => {
+      // One request per table; let all settle so a single failing one
+      // doesn't abort the others.
+      const results = await Promise.allSettled(
+        bulkBatches(rows).map((batch) =>
+          transactionsApi.bulkTag({ ...batch, category: "", tag: "" }),
+        ),
+      );
+      const failed = results.filter((r) => r.status === "rejected");
+      if (failed.length > 0) {
+        throw new Error(`${failed.length} of ${results.length} clear requests failed`);
+      }
+      return results.reduce(
+        (sum, r) => sum + (r.status === "fulfilled" ? (r.value.data.refunds_retagged ?? 0) : 0),
+        0,
+      );
+    },
+    onMutate: (rows) => patchRetag(rows.map((row) => ({ ...row, category: "", tag: "" }))),
+    // Some sources may have landed; the sweep that follows re-reads the truth.
+    onError: (_error, _rows, context) => context?.restore(),
+    onSuccess: (refundsRetagged, _rows, context) => {
+      widenForCascade(context?.refresh, refundsRetagged);
+      clearSelection();
+    },
+  });
+
+  const deleteMutation = useMutation({
+    meta: { reportsOwnError: true },
     mutationFn: (tx: Transaction) =>
-      pendingRefundsApi.create({
-        source_type: "transaction",
-        source_id: tx.unique_id || "",
-        source_table: tx.source || "unknown",
-        expected_amount: Math.abs(tx.amount),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      queryClient.invalidateQueries({ queryKey: ["pendingRefunds"] });
-      invalidateAnalytics();
-      onTransactionUpdated?.();
+      transactionsApi.delete(tx.unique_id || "", tx.source || ""),
+    onMutate: (tx) => deletePlan([tx]),
+    onError: (_error, _tx, context) => {
+      context?.restore();
+      notify.error(t("transactions.failedDelete"));
     },
   });
 
-  const cancelPendingMutation = useMutation({
-    mutationFn: (pendingId: number) => pendingRefundsApi.cancel(pendingId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      queryClient.invalidateQueries({ queryKey: ["pendingRefunds"] });
-      invalidateAnalytics();
-      onTransactionUpdated?.();
+  const bulkDeleteMutation = useMutation({
+    meta: { reportsOwnError: true },
+    mutationFn: async (txs: Transaction[]) => {
+      // Let all deletes settle so one failure doesn't abort the rest, and
+      // resolve (not reject) on partial failure so the global
+      // MutationCache.onSuccess invalidator still refreshes the rows that
+      // WERE deleted. The caller reads failedCount to surface the error.
+      const results = await Promise.allSettled(
+        txs.map((tx) =>
+          transactionsApi.delete(tx.unique_id || "", tx.source || ""),
+        ),
+      );
+      return {
+        failedCount: results.filter((r) => r.status === "rejected").length,
+        total: results.length,
+      };
     },
+    // A row whose delete failed comes back with the refresh that follows.
+    onMutate: (txs) => deletePlan(txs),
+    onError: (_error, _txs, context) => context?.restore(),
   });
-
-  const unlinkRefundMutation = useMutation({
-    mutationFn: (linkId: number) => pendingRefundsApi.unlinkRefund(linkId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      queryClient.invalidateQueries({ queryKey: ["pendingRefunds"] });
-      invalidateAnalytics();
-      onTransactionUpdated?.();
-    },
-  });
-
-  // Reset page when transactions or filter changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [transactions, filters]);
-
-  // Sync external onlyUntagged prop with internal filter
-  useEffect(() => {
-    if (onlyUntaggedProp !== undefined) {
-      updateFilters({ onlyUntagged: onlyUntaggedProp });
-    }
-  }, [onlyUntaggedProp, updateFilters]);
-
-  // Sync selection with parent
-  useEffect(() => {
-    onSelectionChange?.(selectedIds);
-  }, [selectedIds, onSelectionChange]);
-
-  // Reset bulk edit data when selection clears
-  useEffect(() => {
-    if (selectedIds.size === 0) {
-      setBulkEditData({ date: "", description: "", amount: "", account_name: "", category: "", tag: "" });
-      setAmountType("expense");
-    }
-  }, [selectedIds]);
 
   // Sort transactions
   const sortedTransactions = useMemo(() => {
@@ -330,6 +509,11 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
 
   // Pagination
   const totalPages = Math.ceil(sortedTransactions.length / rowsPerPage);
+  // Clamped: deleting the last row of the last page steps back a page.
+  const currentPage = Math.min(
+    paging.list === listKey ? paging.page : 1,
+    Math.max(1, totalPages),
+  );
   const paginatedTransactions = useMemo(() => {
     const startIndex = (currentPage - 1) * rowsPerPage;
     return sortedTransactions.slice(startIndex, startIndex + rowsPerPage);
@@ -355,179 +539,111 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     } else {
       newSelection.add(id);
     }
-    setSelectedIds(newSelection);
+    if (newSelection.size === 0) clearSelection();
+    else setSelectedIds(newSelection);
   };
 
+  // A selection is what the user can see: rows a filter has since hidden stay
+  // ticked for when it is lifted, but no bulk action reaches them.
+  const selectedTransactions = useMemo(
+    () => sortedTransactions.filter((tx) => selectedIds.has(rowKey(tx))),
+    [sortedTransactions, selectedIds],
+  );
+
+  const isAllSelected =
+    paginatedTransactions.length > 0 &&
+    paginatedTransactions.every((tx) => selectedIds.has(rowKey(tx)));
+
+  // Only this page's rows: ones ticked on another page keep their tick.
   const toggleSelectAll = () => {
-    if (selectedIds.size > 0) {
-      setSelectedIds(new Set());
-    } else {
-      const allIds = paginatedTransactions.map((tx) => getTransactionId(tx));
-      setSelectedIds(new Set(allIds));
+    const next = new Set(selectedIds);
+    for (const key of paginatedTransactions.map(rowKey)) {
+      if (isAllSelected) next.delete(key);
+      else next.add(key);
     }
+    if (next.size === 0) clearSelection();
+    else setSelectedIds(next);
   };
 
-  const isAllSelected = useMemo(() => {
-    if (paginatedTransactions.length === 0) return false;
-    return paginatedTransactions.every((tx) =>
-      selectedIds.has(getTransactionId(tx)),
-    );
-  }, [paginatedTransactions, selectedIds]);
+  // The parts of a split add up to it, so its details are not edited in bulk.
+  const allSelectedAreManual = selectedTransactions.every(
+    (tx) => isManualEntry(tx) && !isOfSplit(tx),
+  );
+  const allSelectedAreCash =
+    allSelectedAreManual && selectedTransactions.every((tx) => tx.source?.includes("cash"));
 
-  const allSelectedAreCash = useMemo(() => {
-    if (selectedIds.size === 0) return false;
-    return transactions
-      .filter((tx) => selectedIds.has(getTransactionId(tx)))
-      .every((tx) => tx.source?.includes("cash"));
-  }, [transactions, selectedIds]);
-
-  const allSelectedAreManual = useMemo(() => {
-    if (selectedIds.size === 0) return false;
-    return transactions
-      .filter((tx) => selectedIds.has(getTransactionId(tx)))
-      .every((tx) => tx.source?.includes("cash") || tx.source?.includes("manual_investment"));
-  }, [transactions, selectedIds]);
-
-  const handleDelete = (tx: Transaction) => {
-    setDeletingTransaction(tx);
-  };
-
-  const confirmDelete = async () => {
-    if (!deletingTransaction) return;
-    try {
-      await transactionsApi.delete(deletingTransaction.unique_id || "", deletingTransaction.source || "");
-      onTransactionUpdated?.();
-    } catch {
-      notify.error(t("transactions.failedDelete"));
-    } finally {
-      setDeletingTransaction(null);
-    }
-  };
-
-  const handleModalSuccess = () => {
-    setSplittingTransaction(null);
-    onTransactionUpdated?.();
-  };
-
-  // Bulk edit handler
-  const handleBulkApply = () => {
-    const selectedTxs = transactions.filter((tx) =>
-      selectedIds.has(getTransactionId(tx)),
-    );
-    const bySource = selectedTxs.reduce(
-      (acc: Record<string, (string | number)[]>, tx) => {
-        const source = tx.source || "unknown";
-        if (!acc[source]) acc[source] = [];
-        acc[source].push(tx.unique_id || tx.id || 0);
-        return acc;
-      },
-      {},
-    );
-
-    Object.entries(bySource).forEach(([source, ids]) => {
-      const isManualSource =
-        source.includes("cash") || source.includes("manual_investment");
-      const payload: Parameters<typeof transactionsApi.bulkTag>[0] = {
-        transaction_ids: ids,
-        source,
-      };
-      if (bulkEditData.category) payload.category = bulkEditData.category;
-      if (bulkEditData.tag) payload.tag = bulkEditData.tag;
-      if (isManualSource) {
-        if (bulkEditData.date) payload.date = bulkEditData.date;
-        if (bulkEditData.description) payload.description = bulkEditData.description;
-        if (bulkEditData.amount) {
-          const absAmount = Math.abs(parseFloat(bulkEditData.amount));
-          payload.amount = amountType === "expense" ? -absAmount : absAmount;
-        }
-        if (bulkEditData.account_name) payload.account_name = bulkEditData.account_name;
-      }
-      bulkTagMutation.mutate(payload);
+  const requestDelete = async (tx: Transaction) => {
+    const ok = await confirm({
+      title: t("transactions.deleteTransaction"),
+      message: `${t("transactions.deleteConfirmation")}\n${getDescription(tx) || t("transactions.noDescription")}`,
+      confirmLabel: t("common.delete"),
+      isDestructive: true,
     });
+    if (ok) deleteMutation.mutate(tx);
+  };
+
+  const handleBulkApply = () => {
+    const changes: Partial<BulkTagData> = {};
+    if (bulkEditData.category) {
+      changes.category = bulkEditData.category;
+      // A tag belongs to its category: moving rows to another one without
+      // picking a tag must not leave them the old category's.
+      changes.tag = bulkEditData.tag;
+    }
+    if (allSelectedAreManual) {
+      if (bulkEditData.date) changes.date = bulkEditData.date;
+      if (bulkEditData.description) changes.description = bulkEditData.description;
+      if (bulkEditData.amount) {
+        const absAmount = Math.abs(parseFloat(bulkEditData.amount));
+        changes.amount = amountType === "expense" ? -absAmount : absAmount;
+      }
+      if (bulkEditData.account_name) changes.account_name = bulkEditData.account_name;
+    }
+    for (const batch of bulkBatches(selectedTransactions)) {
+      bulkTagMutation.mutate({
+        data: { ...batch, ...changes },
+        rows: selectedTransactions.filter((tx) => (tx.source || "unknown") === batch.source),
+      });
+    }
   };
 
   const handleBulkDelete = async () => {
     const ok = await confirm({
       title: t("common.deleteTitle"),
-      message: t("transactions.bulkDeleteOnlyManual", { count: selectedIds.size }),
+      message: t("transactions.bulkDeleteOnlyManual", { count: selectedTransactions.length }),
       confirmLabel: t("common.delete"),
       isDestructive: true,
     });
     if (!ok) return;
-    const selectedTxs = transactions.filter((tx) =>
-      selectedIds.has(getTransactionId(tx)),
-    );
-    const manualTxs = selectedTxs.filter(
-      (tx) =>
-        tx.source?.includes("cash") || tx.source?.includes("manual_investment"),
-    );
-
     try {
-      for (const tx of manualTxs) {
-        await transactionsApi.delete(tx.unique_id || "", tx.source || "");
+      const { failedCount } = await bulkDeleteMutation.mutateAsync(
+        selectedTransactions.filter(isManualEntry),
+      );
+      if (failedCount > 0) {
+        notify.error(t("transactions.bulkDeletePartialFailure"));
       }
-      setSelectedIds(new Set());
-      onTransactionUpdated?.();
+      clearSelection();
     } catch {
       notify.error(t("transactions.bulkDeletePartialFailure"));
     }
   };
 
-  // Sort icon component
-  const SortIcon = ({ columnKey }: { columnKey: string }) => {
-    if (sortConfig.key !== columnKey || !sortConfig.direction) {
-      return (
-        <ArrowUpDown
-          size={14}
-          className="ms-1 opacity-20 group-hover:opacity-50"
-        />
-      );
-    }
-    return sortConfig.direction === "asc" ? (
-      <ArrowUp size={14} className="ms-1 text-[var(--primary)]" />
-    ) : (
-      <ArrowDown size={14} className="ms-1 text-[var(--primary)]" />
-    );
+  const handleBulkClearCategoryTag = async () => {
+    const ok = await confirm({
+      title: t("transactions.clearConfirm.title"),
+      message: t("transactions.clearConfirm.message", { count: selectedTransactions.length }),
+      confirmLabel: t("transactions.clearConfirm.confirm"),
+      isDestructive: true,
+    });
+    if (ok) bulkClearMutation.mutate(selectedTransactions);
   };
 
-  // Header component
-  const SortableHeader = ({
-    label,
-    sortKey,
-    align = "left",
-    width,
-  }: {
-    label: string;
-    sortKey: string;
-    align?: "left" | "right" | "center";
-    width?: string;
-  }) => (
-    <th
-      onClick={() => handleSort(sortKey)}
-      style={{ width }}
-      className={`px-4 ${compact ? "py-2" : "py-3"} text-sm font-medium text-[var(--text-muted)] cursor-pointer group hover:text-white transition-colors ${align === "right"
-        ? "text-end"
-        : align === "center"
-          ? "text-center"
-          : "text-start"
-        }`}
-    >
-      <div
-        className={`flex items-center ${align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start"}`}
-      >
-        <span className="truncate">{label}</span>
-        <SortIcon columnKey={sortKey} />
-      </div>
-    </th>
-  );
-
-  // Calculate column count for empty state
   const columnCount = visibleColumns.size + (showSelection ? 1 : 0) + (showActions ? 1 : 0);
-
+  // A row's note line starts under the description and runs to the row's end.
+  const noteColSpan = columnCount - (showSelection ? 1 : 0) - (visibleColumns.has("date") ? 1 : 0);
 
   return (
     <>
-
       {/* Filter Bar */}
       {showFilter && (
         <div className="mb-3 space-y-3">
@@ -538,14 +654,14 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               onClick={() => setFiltersOpen(!filtersOpen)}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors shrink-0 ${
                 filtersOpen || activeFilterCount > 0
-                  ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary)]"
+                  ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary-text)]"
                   : "bg-[var(--surface-base)] border-[var(--surface-light)] text-[var(--text-muted)] hover:border-[var(--primary)]/50"
               }`}
             >
               <Filter size={14} />
               {t("transactions.filters.title")}
               {activeFilterCount > 0 && (
-                <span className="ms-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-[var(--primary)] text-white leading-none">
+                <span className="ms-0.5 px-1.5 py-0.5 text-2xs font-bold rounded-full bg-[var(--primary-solid)] text-white leading-none">
                   {activeFilterCount}
                 </span>
               )}
@@ -557,6 +673,9 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                 className="absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
               />
               <input
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
                 type="text"
                 value={filters.filterText}
                 onChange={(e) => updateFilters({ filterText: e.target.value })}
@@ -580,7 +699,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                 onClick={() => setColumnDropdownOpen(!columnDropdownOpen)}
                 className={`flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border transition-colors shrink-0 ${
                   columnDropdownOpen
-                    ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary)]"
+                    ? "bg-[var(--primary)]/10 border-[var(--primary)]/30 text-[var(--primary-text)]"
                     : "bg-[var(--surface-base)] border-[var(--surface-light)] text-[var(--text-muted)] hover:border-[var(--primary)]/50"
                 }`}
                 title={t("tooltips.toggleColumns")}
@@ -612,29 +731,55 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-2 px-3 py-1.5 bg-[var(--surface-light)]/20 rounded-lg border border-[var(--surface-light)]">
-              <label
-                className="text-xs font-medium text-[var(--text-muted)] cursor-pointer select-none whitespace-nowrap"
-                htmlFor="table-untagged-only"
-              >
+            {/* The whole pill is the label, so the tap target is the pill
+                rather than the 12px checkbox inside it. */}
+            <label
+              htmlFor="table-untagged-only"
+              className="flex items-center gap-2 px-3 py-1.5 bg-[var(--surface-light)]/20 rounded-lg border border-[var(--surface-light)] cursor-pointer select-none"
+            >
+              <span className="text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
                 {t("transactions.filters.onlyUntagged")}
-              </label>
+              </span>
               <input
                 id="table-untagged-only"
                 type="checkbox"
                 checked={filters.onlyUntagged}
-                onChange={(e) => updateFilters({ onlyUntagged: e.target.checked })}
+                onChange={(e) => {
+                  updateFilters({ onlyUntagged: e.target.checked });
+                  onOnlyUntaggedChange?.(e.target.checked);
+                }}
                 className="w-3 h-3 rounded border-slate-700 bg-slate-800 text-blue-500 focus:ring-blue-500 cursor-pointer"
               />
-            </div>
+            </label>
+            {showWithoutRuleFilter && (
+              <label
+                htmlFor="table-without-rule"
+                title={t("transactions.filters.withoutRuleHint")}
+                className={`flex items-center gap-2 px-3 py-1.5 bg-[var(--surface-light)]/20 rounded-lg border border-[var(--surface-light)] select-none ${
+                  taggingRules ? "cursor-pointer" : "opacity-40 cursor-not-allowed"
+                }`}
+              >
+                <span className="text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
+                  {t("transactions.filters.withoutRule")}
+                </span>
+                <input
+                  id="table-without-rule"
+                  type="checkbox"
+                  checked={filters.onlyWithoutRule}
+                  disabled={!taggingRules}
+                  onChange={(e) => updateFilters({ onlyWithoutRule: e.target.checked })}
+                  className="w-3 h-3 rounded border-slate-700 bg-slate-800 text-blue-500 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed"
+                />
+              </label>
+            )}
             {showSplitParentsFilter && (
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-[var(--surface-light)]/20 rounded-lg border border-[var(--surface-light)]">
-                <label
-                  className="text-xs font-medium text-[var(--text-muted)] cursor-pointer select-none whitespace-nowrap"
-                  htmlFor="table-split-parents"
-                >
+              <label
+                htmlFor="table-split-parents"
+                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--surface-light)]/20 rounded-lg border border-[var(--surface-light)] cursor-pointer select-none"
+              >
+                <span className="text-xs font-medium text-[var(--text-muted)] whitespace-nowrap">
                   {t("transactions.filters.showSplitParents")}
-                </label>
+                </span>
                 <input
                   id="table-split-parents"
                   type="checkbox"
@@ -642,12 +787,12 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   onChange={(e) => onIncludeSplitParentsChange?.(e.target.checked)}
                   className="w-3 h-3 rounded border-slate-700 bg-slate-800 text-blue-500 focus:ring-blue-500 cursor-pointer"
                 />
-              </div>
+              </label>
             )}
             {onAddTransaction && (
               <button
                 onClick={onAddTransaction}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-hover)] transition-colors text-xs font-medium shrink-0"
+                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors text-xs font-medium shrink-0"
               >
                 <Plus size={14} />
                 <span>{t("transactions.addTransaction")}</span>
@@ -665,7 +810,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               filters={filters}
               options={filterOptions}
               onFilterChange={updateFilters}
-              onReset={resetFilters}
+              onReset={clearAllFilters}
               activeFilterCount={activeFilterCount}
               compact={compact}
             />
@@ -673,9 +818,11 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
         </div>
       )}
 
-      {/* Table */}
-      <div className="overflow-x-auto rounded-lg border border-[var(--surface-light)]">
-        <table className="w-full min-w-[800px] text-sm text-start table-fixed">
+      {/* Table — the rounded border lives on the wrapper so it clips the
+          scroller's scrollbar; a scroll container cannot round its own. */}
+      <div className="rounded-lg border border-[var(--surface-light)] overflow-hidden">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[980px] text-sm text-start table-fixed">
           <thead className="bg-[var(--surface-light)] text-[var(--text-muted)] font-medium">
             <tr>
               {showSelection && (
@@ -687,38 +834,53 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                     type="checkbox"
                     checked={isAllSelected}
                     onChange={toggleSelectAll}
+                    aria-label={t("transactions.selectPage")}
                     className="rounded border-slate-700 bg-slate-800 text-blue-500 focus:ring-blue-500 cursor-pointer"
                   />
                 </th>
               )}
               {visibleColumns.has("date") && (
-                <SortableHeader label={t("transactions.table.date")} sortKey="date" width="120px" />
+                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.date")} sortKey="date" width="120px" />
               )}
               {visibleColumns.has("description") && (
-                <SortableHeader label={t("transactions.table.description")} sortKey="desc" />
+                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.description")} sortKey="desc" />
               )}
               {visibleColumns.has("category") && (
                 <SortableHeader
+                  compact={compact}
+                  sortConfig={sortConfig}
+                  onSort={handleSort}
                   label={t("transactions.table.category")}
                   sortKey="category"
-                  width="180px"
+                  width="200px"
                 />
               )}
               {visibleColumns.has("amount") && (
                 <SortableHeader
+                  compact={compact}
+                  sortConfig={sortConfig}
+                  onSort={handleSort}
                   label={t("transactions.table.amount")}
                   sortKey="amount"
-                  align="right"
-                  width="120px"
+                  numeric
+                  width="160px"
                 />
               )}
               {visibleColumns.has("account") && (
-                <SortableHeader label={t("transactions.table.account")} sortKey="account" width="180px" />
+                <SortableHeader compact={compact} sortConfig={sortConfig} onSort={handleSort} label={t("transactions.table.account")} sortKey="account" width="160px" />
               )}
               {showActions && (
+                // The table is `table-fixed`, so this width IS the column, not
+                // a hint — wider content paints past the cell and gets clipped
+                // by the scroll container. At most four controls share a row
+                // (edit, two refund-state buttons, the menu), each 26px
+                // (p-1.5 around a 14px icon): 4 × 26 + 3 × 4 gap = 116, + the
+                // cell's px-2 = 132. Measure the BUTTONS, not the flex row: it
+                // is `justify-center` and so always reports the full cell
+                // width, which makes an overflowing cell look perfectly full.
                 <th
-                  className={`px-4 ${compact ? "py-2" : "py-3"} text-center text-sm font-medium text-[var(--text-muted)]`}
-                  style={{ width: "130px" }}
+                  className={`px-2 ${compact ? "py-2" : "py-3"} text-center text-sm font-medium text-[var(--text-muted)]`}
+                  style={{ width: "144px" }}
                 >
                   {t("common.actions")}
                 </th>
@@ -727,16 +889,22 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
           </thead>
           <tbody className="divide-y divide-[var(--surface-light)] bg-[var(--surface-base)]">
             {paginatedTransactions.map((tx, idx) => {
-              const id = getTransactionId(tx);
+              const id = rowKey(tx);
               const isSelected = selectedIds.has(id);
-              const isManual =
-                tx.source?.includes("cash") ||
-                tx.source?.includes("manual_investment");
+              const refund = refunds.refundOf(tx);
+              const refundLinks = refunds.linksOf(tx);
+              const undoableLinks = refunds.undoableLinks(refundLinks);
+              const unlinkedAmount =
+                tx.amount - refundLinks.reduce((sum, link) => sum + link.amount, 0);
+              const accountOwner = tx.provider
+                ? humanizeProvider(tx.provider)
+                : humanizeService(tx.source ?? "");
 
               return (
+                <Fragment key={id || idx}>
                 <tr
-                  key={id || idx}
-                  className={`hover:bg-[var(--surface-light)]/50 transition-colors ${isSelected ? "bg-[var(--primary)]/5" : ""} ${showSelection ? "cursor-pointer" : ""}`}
+                  data-testid={`transaction-row-${id || idx}`}
+                  className={`peer hover:bg-[var(--surface-light)]/50 transition-colors ${tx.note ? "border-b-0 has-[+tr:hover]:bg-[var(--surface-light)]/50" : ""} ${isSelected ? "bg-[var(--primary)]/5" : ""} ${showSelection ? "cursor-pointer" : ""}`}
                   onClick={(e) => {
                     if (!showSelection) return;
                     const target = e.target as HTMLElement;
@@ -752,59 +920,82 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => toggleSelection(id)}
+                        aria-label={t("transactions.selectRow", {
+                          name: getDescription(tx) || t("transactions.noDescription"),
+                        })}
                         className="rounded border-slate-700 bg-slate-800 text-blue-500 focus:ring-blue-500 cursor-pointer"
                       />
                     </td>
                   )}
                   {visibleColumns.has("date") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} whitespace-nowrap text-[var(--text-muted)]`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} whitespace-nowrap text-start tabular-nums text-[var(--text-muted)]`}
                     >
                       {formatDate(tx.date)}
                     </td>
                   )}
                   {visibleColumns.has("description") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} text-[var(--text-default)] font-medium overflow-hidden`}
-                      title={getDescription(tx)}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} text-start text-[var(--text-default)] font-medium overflow-hidden`}
                     >
-                      <div className="truncate" dir="auto">{getDescription(tx)}</div>
+                      <div
+                        className="truncate text-left [html[dir=rtl]_&]:text-right"
+                        dir="auto"
+                        title={getDescription(tx)}
+                        data-testid="tx-description"
+                      >
+                        {getDescription(tx)}
+                      </div>
                     </td>
                   )}
                   {visibleColumns.has("category") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} text-[var(--text-muted)] overflow-hidden`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} text-start text-[var(--text-muted)] overflow-hidden`}
                     >
-                      <span
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--surface-light)] text-xs whitespace-nowrap max-w-full overflow-hidden"
-                        title={`${tx.category || "-"}${tx.tag ? ` / ${tx.tag}` : ""}`}
-                      >
-                        {categoryIcons?.[tx.category as string] && <span className="shrink-0">{categoryIcons[tx.category as string]}</span>}
-                        <span className="truncate" dir="auto">
-                          {tx.category || "-"}
-                          {tx.tag && <span className="text-[var(--text-muted)]"> / {tx.tag}</span>}
+                      <div className="inline-flex items-center gap-1 max-w-full">
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--surface-light)] text-xs whitespace-nowrap max-w-full overflow-hidden"
+                          title={`${tx.category || "-"}${tx.tag ? ` / ${tx.tag}` : ""}`}
+                        >
+                          {categoryIcons?.[tx.category as string] && <span className="shrink-0">{categoryIcons[tx.category as string]}</span>}
+                          <span className="truncate" dir="auto">
+                            {tx.category || "-"}
+                            {tx.tag && <span className="text-[var(--text-muted)]"> / {tx.tag}</span>}
+                          </span>
                         </span>
-                      </span>
+                        {isSplitPart(tx) && <SplitPartBadge transaction={tx} transactions={transactions} />}
+                      </div>
                     </td>
                   )}
                   {visibleColumns.has("amount") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} text-end font-bold whitespace-nowrap ${tx.amount > 0 ? "text-emerald-500" : "text-red-500"}`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} text-right tabular-nums font-semibold whitespace-nowrap ${tx.amount > 0 ? "text-emerald-400" : "text-[var(--text-default)]"}`}
                       dir="ltr"
                     >
-                      {formatCurrency(tx.amount, 2)}
+                      <span data-testid="tx-amount">{formatCurrency(tx.amount, 2, 2)}</span>
+                      {tx.net_amount != null && (
+                        <div
+                          className="text-2xs font-normal text-[var(--text-muted)]"
+                          dir="auto"
+                          data-testid="tx-net-amount"
+                        >
+                          {tx.amount > 0
+                            ? t("transactions.table.refundNetted")
+                            : t("transactions.table.afterRefunds", {
+                                amount: formatCurrency(tx.net_amount, 2, 2),
+                              })}
+                        </div>
+                      )}
                     </td>
                   )}
                   {visibleColumns.has("account") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} overflow-hidden`}
-                      title={`${tx.provider ? humanizeProvider(tx.provider) : "Manual"} - ${tx.account_name}${tx.source === "credit_card_transactions" && tx.account_number ? ` (${tx.account_number.slice(-4)})` : ""}`}
+                      className={`px-4 ${compact ? "py-2" : "py-3"} overflow-hidden text-start`}
+                      title={`${accountOwner} - ${tx.account_name}${tx.source === "credit_card_transactions" && tx.account_number ? ` (${tx.account_number.slice(-4)})` : ""}`}
                     >
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-tight leading-none mb-1 truncate" dir="auto">
-                          {tx.provider
-                            ? humanizeProvider(tx.provider)
-                            : tx.source?.includes("cash") ? "Cash" : "Manual"}
+                      <div className="flex flex-col items-start min-w-0">
+                        <span className="type-label text-[var(--text-muted)] leading-none mb-1 truncate" dir="auto">
+                          {accountOwner}
                         </span>
                         <span className="truncate font-medium text-[var(--text-default)]" dir="auto">
                           {tx.account_name}
@@ -818,7 +1009,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                     </td>
                   )}
                   {showActions && (
-                    <td className={`px-4 ${compact ? "py-2" : "py-3"}`}>
+                    <td className={`px-2 ${compact ? "py-2" : "py-3"}`}>
                       <div className="flex items-center justify-center gap-1">
                         <button
                           className="p-1.5 rounded-md hover:bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-colors"
@@ -828,145 +1019,166 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                         >
                           <Pencil size={14} />
                         </button>
-                        <button
-                          className="p-1.5 rounded-md hover:bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-colors"
-                          title={t("tooltips.splitTransaction")}
-                          onClick={() => setSplittingTransaction(tx)}
-                        >
-                          <Split size={14} />
-                        </button>
-                        {/* Pending refund actions */}
                         {tx.amount < 0 &&
-                          (() => {
-                            const pending = pendingRefundsMap?.get(
-                              getTransactionId(tx),
-                            );
-
-                            if (pending) {
-                              if (pending.status === "resolved") {
-                                return (
-                                  <button
-                                    className="p-1.5 rounded-md bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 transition-colors"
-                                    title={t("tooltips.refundResolved")}
-                                    onClick={async () => {
-                                      const ok = await confirm({
-                                        title: t("tooltips.refundResolved"),
-                                        message: t("transactions.confirmRemoveResolvedRefund"),
-                                        confirmLabel: t("common.remove"),
-                                        isDestructive: true,
-                                      });
-                                      if (ok) cancelPendingMutation.mutate(pending.id);
-                                    }}
-                                    disabled={cancelPendingMutation.isPending}
-                                  >
-                                    <CheckCircle2 size={14} />
-                                  </button>
-                                );
-                              }
-                              if (pending.status === "partial") {
-                                return (
-                                  <button
-                                    className="p-1.5 rounded-md bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition-colors"
-                                    title={`${t("tooltips.partiallyRefunded")} (${formatCurrency(pending.total_refunded || 0)} / ${formatCurrency(pending.expected_amount)}) - ${t("tooltips.clickToCancel")}`}
-                                    onClick={async () => {
-                                      const ok = await confirm({
-                                        title: t("tooltips.partiallyRefunded"),
-                                        message: t("transactions.confirmRemovePartialRefund"),
-                                        confirmLabel: t("common.remove"),
-                                        isDestructive: true,
-                                      });
-                                      if (ok) cancelPendingMutation.mutate(pending.id);
-                                    }}
-                                    disabled={cancelPendingMutation.isPending}
-                                  >
-                                    <RefreshCw size={14} />
-                                  </button>
-                                );
-                              }
-                              return (
-                                <button
-                                  className="p-1.5 rounded-md bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 transition-colors"
-                                  title={t("tooltips.cancelPendingRefund")}
-                                  onClick={async () => {
-                                    const ok = await confirm({
-                                      title: t("tooltips.cancelPendingRefund"),
-                                      message: t("transactions.confirmRemoveRefundRequest"),
-                                      confirmLabel: t("common.remove"),
-                                      isDestructive: true,
-                                    });
-                                    if (ok) cancelPendingMutation.mutate(pending.id);
-                                  }}
-                                  disabled={cancelPendingMutation.isPending}
-                                >
-                                  <RefreshCw
-                                    size={14}
-                                    className="animate-pulse"
-                                  />
-                                </button>
-                              );
+                          (refund ? (
+                            <RefundStateButton
+                              refund={refund}
+                              className="p-1.5 rounded-md"
+                              iconSize={14}
+                              onRemove={() => void refunds.remove(refund)}
+                              disabled={refunds.isRemoving(refund)}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              className="p-1.5 rounded-md hover:bg-amber-500/10 text-amber-400/70 hover:text-amber-400 transition-colors"
+                              title={t("tooltips.markAsRefund")}
+                              onClick={() => refunds.mark(tx)}
+                              disabled={refunds.isMarking(tx)}
+                            >
+                              <RefreshCw size={14} />
+                            </button>
+                          ))}
+                        {refundLinks.length > 0 && (
+                          <RefundLinkButton
+                            links={refundLinks}
+                            className="p-1.5 rounded-md"
+                            iconSize={14}
+                            onUnlink={
+                              undoableLinks.length > 0
+                                ? () => void refunds.unlink(undoableLinks)
+                                : null
                             }
-                            return (
-                              <button
-                                className="p-1.5 rounded-md hover:bg-amber-500/10 text-amber-400/70 hover:text-amber-400 transition-colors"
-                                title={t("tooltips.markAsRefund")}
-                                onClick={() => markPendingMutation.mutate(tx)}
-                                disabled={markPendingMutation.isPending}
-                              >
-                                <RefreshCw size={14} />
-                              </button>
-                            );
-                          })()}
-                        {tx.amount > 0 &&
-                          (() => {
-                            // Check if this transaction is linked as a refund
-                            const linkId = refundLinksMap?.get(
-                              getTransactionId(tx),
-                            );
-
-                            if (linkId) {
-                              return (
-                                <button
-                                  className="p-1.5 rounded-md bg-purple-500/20 text-purple-400 hover:bg-purple-500/30 transition-colors"
-                                  title={t("tooltips.linkedToPending")}
-                                  onClick={async () => {
-                                    const ok = await confirm({
-                                      title: t("transactions.refunds.unlink"),
-                                      message: t("transactions.confirmUnlinkRefund"),
-                                      confirmLabel: t("transactions.refunds.unlink"),
-                                      isDestructive: true,
-                                    });
-                                    if (ok) unlinkRefundMutation.mutate(linkId);
-                                  }}
-                                  disabled={unlinkRefundMutation.isPending}
-                                >
-                                  <Link2 size={14} />
-                                </button>
-                              );
-                            }
-
-                            return (
-                              <button
-                                className="p-1.5 rounded-md hover:bg-emerald-500/10 text-emerald-400/70 hover:text-emerald-400 transition-colors"
-                                title={t("tooltips.linkAsRefund")}
-                                onClick={() => setLinkingTransaction(tx)}
-                              >
-                                <Link2 size={14} />
-                              </button>
-                            );
-                          })()}
-                        {showDelete && isManual && (
+                            disabled={refunds.isUnlinking(refundLinks)}
+                          />
+                        )}
+                        {/* One refund can pay back several purchases, so what
+                            is left of it can still be linked. */}
+                        {tx.amount > 0 && unlinkedAmount > 0.005 && (
                           <button
-                            className="p-1.5 rounded-md hover:bg-red-500/10 text-red-400/70 hover:text-red-400 transition-colors"
-                            title={t("tooltips.delete")}
-                            onClick={() => handleDelete(tx)}
+                            type="button"
+                            className="p-1.5 rounded-md hover:bg-emerald-500/10 text-emerald-400/70 hover:text-emerald-400 transition-colors"
+                            title={
+                              refundLinks.length > 0
+                                ? `${t("tooltips.linkAsRefund")} (${formatCurrency(unlinkedAmount)})`
+                                : t("tooltips.linkAsRefund")
+                            }
+                            onClick={() => setLinkingTransaction(tx)}
                           >
-                            <Trash2 size={14} />
+                            <Link2 size={14} />
                           </button>
                         )}
+                        <RowActionsMenu>
+                          {(close) => (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={ROW_MENU_ITEM}
+                                disabled={
+                                  clearingTagging.isPending(id) ||
+                                  !(tx.category || tx.tag)
+                                }
+                                onClick={() => {
+                                  close();
+                                  clearCategoryTagMutation.mutate(tx);
+                                }}
+                              >
+                                <Eraser size={15} className="shrink-0 text-[var(--text-muted)]" />
+                                {t("transactions.bulk.clearCategoryTag")}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={ROW_MENU_ITEM}
+                                onClick={() => {
+                                  close();
+                                  setSplittingTransaction(tx);
+                                }}
+                              >
+                                <Split size={15} className="shrink-0 text-[var(--text-muted)]" />
+                                {isOfSplit(tx)
+                                  ? t("transactions.splitPart.edit")
+                                  : t("tooltips.splitTransaction")}
+                              </button>
+                              {isOfSplit(tx) && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className={ROW_MENU_ITEM}
+                                  onClick={() => {
+                                    close();
+                                    void undoSplit(tx);
+                                  }}
+                                >
+                                  <Undo2 size={15} className="shrink-0 text-[var(--text-muted)]" />
+                                  {t("transactions.splitPart.undo")}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={ROW_MENU_ITEM}
+                                onClick={() => {
+                                  close();
+                                  setNotingTransaction(tx);
+                                }}
+                              >
+                                <StickyNote size={15} className="shrink-0 text-[var(--text-muted)]" />
+                                {tx.note ? t("transactions.note.edit") : t("transactions.note.add")}
+                              </button>
+                              <GoalLinkAction transaction={tx} variant="menu" />
+                              {showDelete && isManualEntry(tx) && (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className={`${ROW_MENU_ITEM} ${ROW_MENU_ITEM_DELETE}`}
+                                  onClick={() => {
+                                    close();
+                                    void requestDelete(tx);
+                                  }}
+                                >
+                                  <Trash2 size={15} className="shrink-0" />
+                                  {t("tooltips.delete")}
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </RowActionsMenu>
                       </div>
                     </td>
                   )}
                 </tr>
+                {/* The note gets a line of its own under the description,
+                    which is too narrow to show one in full: a short note lines
+                    up with the cell above, a long one runs on across the (empty) cells after it. */}
+                {!!tx.note && (
+                  <tr
+                    data-testid="transaction-note-row"
+                    className={`transition-colors hover:bg-[var(--surface-light)]/50 peer-hover:bg-[var(--surface-light)]/50 ${isSelected ? "bg-[var(--primary)]/5" : ""}`}
+                  >
+                    {showSelection && <td className="hidden md:table-cell" />}
+                    {visibleColumns.has("date") && <td />}
+                    <td
+                      colSpan={visibleColumns.has("description") ? 1 : noteColSpan}
+                      className="whitespace-nowrap px-4 pb-2 pt-0 text-start text-xs leading-4"
+                    >
+                      <button
+                        type="button"
+                        data-testid="tx-note-button"
+                        onClick={() => setNotingTransaction(tx)}
+                        aria-label={t("transactions.note.editNamed", { note: tx.note })}
+                        className="-mt-1.5 inline-flex max-w-[52rem] rounded align-top text-start transition-colors hover:text-[var(--text-default)]"
+                      >
+                        <NoteLine note={tx.note} className="text-xs" />
+                      </button>
+                    </td>
+                    {visibleColumns.has("description") && noteColSpan > 1 && (
+                      <td colSpan={noteColSpan - 1} />
+                    )}
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
             {sortedTransactions.length === 0 && (
@@ -978,11 +1190,21 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   {filters.filterText || activeFilterCount > 0
                     ? t("transactions.noMatchingTransactions")
                     : t("transactions.noTransactionsFound")}
+                  {(!!filters.filterText || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="mx-auto mt-2 block rounded-lg px-3 py-1.5 font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+                    >
+                      {t("transactions.filters.clearAll")}
+                    </button>
+                  )}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Pagination */}
@@ -1002,14 +1224,14 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
       {/* Spacer to keep the floating bulk-actions bar from overlapping the
           last row / pagination control. Height roughly matches the bar's
           height plus its bottom offset on each breakpoint. */}
-      {showBulkActions && selectedIds.size > 0 && (
+      {showBulkActions && selectedTransactions.length > 0 && (
         <div aria-hidden="true" className="h-40 md:h-32" />
       )}
 
       {/* Bulk Action Floating Bar */}
-      {showBulkActions && selectedIds.size > 0 && (
+      {showBulkActions && selectedTransactions.length > 0 && (
         <BulkActionsBar
-          selectedCount={selectedIds.size}
+          selectedCount={selectedTransactions.length}
           bulkEditData={bulkEditData}
           onBulkEditDataChange={setBulkEditData}
           amountType={amountType}
@@ -1018,9 +1240,11 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
           allSelectedAreCash={allSelectedAreCash}
           categories={categories}
           cashBalances={cashBalances}
+          selectedTransactions={selectedTransactions}
           onApply={handleBulkApply}
           onBulkDelete={handleBulkDelete}
-          onClearSelection={() => setSelectedIds(new Set())}
+          onClearCategoryTag={handleBulkClearCategoryTag}
+          onClearSelection={clearSelection}
           onCreateCategory={createCategory}
           onCreateTag={createTag}
           isApplying={bulkTagMutation.isPending}
@@ -1033,81 +1257,28 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
         <SplitTransactionModal
           transaction={splittingTransaction}
           onClose={() => setSplittingTransaction(null)}
-          onSuccess={handleModalSuccess}
         />
       )}
       {linkingTransaction && (
         <LinkRefundModal
           isOpen={!!linkingTransaction}
           onClose={() => setLinkingTransaction(null)}
-          refundTransaction={{
-            id: linkingTransaction.unique_id || linkingTransaction.id || 0,
-            source: linkingTransaction.source || "unknown",
-            amount: linkingTransaction.amount,
-            description:
-              linkingTransaction.description || linkingTransaction.desc || "",
-          }}
+          refundTransaction={linkingTransaction}
         />
       )}
-      {editingTransaction && (
-        <TransactionEditorModal
-          transaction={{
-            unique_id: String(
-              editingTransaction.unique_id ?? editingTransaction.id ?? "",
-            ),
-            source: editingTransaction.source,
-            description:
-              editingTransaction.description ?? editingTransaction.desc ?? "",
-            amount: editingTransaction.amount,
-            date: editingTransaction.date,
-            category: editingTransaction.category,
-            tag: editingTransaction.tag,
-            account_name: editingTransaction.account_name,
-          }}
-          onClose={() => setEditingTransaction(null)}
-          onSuccess={() => {
-            setEditingTransaction(null);
-            queryClient.invalidateQueries({ queryKey: ["transactions"] });
-            invalidateAnalytics();
-            onTransactionUpdated?.();
-          }}
+      {notingTransaction && (
+        <TransactionNoteModal
+          transaction={notingTransaction}
+          onClose={() => setNotingTransaction(null)}
         />
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deletingTransaction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={() => setDeletingTransaction(null)}
-          />
-          <div className="relative bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl p-6 shadow-2xl max-w-md w-full mx-4">
-            <h3 className="text-lg font-semibold text-white mb-2">
-              {t("transactions.deleteTransaction")}
-            </h3>
-            <p className="text-[var(--text-muted)] mb-6">
-              {t("transactions.deleteConfirmation")}
-              <br />
-              <span className="text-[var(--text-default)] font-medium">
-                {getDescription(deletingTransaction) || t("transactions.noDescription")}
-              </span>
-            </p>
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={() => setDeletingTransaction(null)}
-                className="px-4 py-2 rounded-lg bg-[var(--surface-light)] hover:bg-[var(--surface-base)] text-[var(--text-default)] text-sm font-medium transition-colors"
-              >
-                {t("common.cancel")}
-              </button>
-              <button
-                onClick={confirmDelete}
-                className="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-sm font-medium transition-colors"
-              >
-                {t("common.delete")}
-              </button>
-            </div>
-          </div>
-        </div>
+      {editingTransaction && (
+        <TransactionEditorModal
+          transaction={editingTransaction}
+          onClose={() => setEditingTransaction(null)}
+          onSuccess={() => setEditingTransaction(null)}
+        />
       )}
     </>
   );

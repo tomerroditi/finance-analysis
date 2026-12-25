@@ -1,17 +1,30 @@
+"""Tagging rules repository (auto-tagging rules, listed in creation order)."""
+
+from typing import Any
+
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from backend.models.tagging_rules import TaggingRule
 
+RULE_COLUMNS = [
+    "id",
+    "name",
+    "conditions",
+    "category",
+    "tag",
+    "created_at",
+    "updated_at",
+]
+
 
 class TaggingRulesRepository:
-    """
-    Repository for managing tagging rules in the database.
-    """
+    """Repository for managing tagging rules in the database."""
 
-    def __init__(self, db: Session):
-        """
+    def __init__(self, db: Session) -> None:
+        """Initialize the repository.
+
         Parameters
         ----------
         db : Session
@@ -27,41 +40,16 @@ class TaggingRulesRepository:
         -------
         pd.DataFrame
             DataFrame with columns id, name, conditions, category, tag,
-            created_at, updated_at. Returns an empty DataFrame with those
-            columns if no rules exist.
+            created_at, updated_at, in creation order (``id`` ascending).
+            Returns an empty DataFrame with those columns
+            if no rules exist.
         """
-        query = select(TaggingRule)
-
+        query = select(TaggingRule).order_by(TaggingRule.id)
         rules = self.db.execute(query).scalars().all()
-
-        # Convert to DataFrame for consistency with other services
-        data = [
-            {
-                "id": r.id,
-                "name": r.name,
-                "conditions": r.conditions,
-                "category": r.category,
-                "tag": r.tag,
-                "created_at": r.created_at,
-                "updated_at": r.updated_at,
-            }
-            for r in rules
-        ]
-
-        if not data:
-            return pd.DataFrame(
-                columns=[
-                    "id",
-                    "name",
-                    "conditions",
-                    "category",
-                    "tag",
-                    "created_at",
-                    "updated_at",
-                ]
-            )
-
-        return pd.DataFrame(data)
+        return pd.DataFrame(
+            [{column: getattr(r, column) for column in RULE_COLUMNS} for r in rules],
+            columns=RULE_COLUMNS,
+        )
 
     def get_rule_by_id(self, rule_id: int) -> TaggingRule | None:
         """
@@ -82,7 +70,7 @@ class TaggingRulesRepository:
     def add_rule(
         self,
         name: str,
-        conditions: dict,
+        conditions: dict[str, Any],
         category: str,
         tag: str,
     ) -> int:
@@ -93,7 +81,7 @@ class TaggingRulesRepository:
         ----------
         name : str
             Human-readable label for the rule.
-        conditions : dict
+        conditions : dict[str, Any]
             Nested condition tree describing when the rule matches.
         category : str
             Category to assign to matching transactions.
@@ -116,7 +104,7 @@ class TaggingRulesRepository:
         self.db.refresh(new_rule)
         return new_rule.id
 
-    def update_rule(self, rule_id: int, **kwargs) -> bool:
+    def update_rule(self, rule_id: int, **kwargs: Any) -> bool:
         """
         Update an existing rule.
 
@@ -180,15 +168,10 @@ class TaggingRulesRepository:
         bool
             True if any rules were deleted, False if none were found.
         """
-        rules = self.db.query(TaggingRule).filter_by(category=category).all()
-        if not rules:
-            return False
-
-        for rule in rules:
-            self.db.delete(rule)
-
+        stmt = delete(TaggingRule).where(TaggingRule.category == category)
+        result = self.db.execute(stmt)
         self.db.commit()
-        return True
+        return result.rowcount > 0
 
     def delete_rules_by_category_and_tag(self, category: str, tag: str) -> bool:
         """
@@ -206,32 +189,35 @@ class TaggingRulesRepository:
         bool
             True if any rules were deleted, False if none were found.
         """
-        rules = self.db.query(TaggingRule).filter_by(category=category, tag=tag).all()
-        if not rules:
-            return False
-
-        for rule in rules:
-            self.db.delete(rule)
-
+        stmt = delete(TaggingRule).where(
+            TaggingRule.category == category, TaggingRule.tag == tag
+        )
+        result = self.db.execute(stmt)
         self.db.commit()
-        return True
+        return result.rowcount > 0
 
     def rename_category(self, old_name: str, new_name: str) -> None:
         """Rename category across all tagging rules."""
-        rules = self.db.query(TaggingRule).filter_by(category=old_name).all()
-        for rule in rules:
-            rule.category = new_name
+        stmt = (
+            update(TaggingRule)
+            .where(TaggingRule.category == old_name)
+            .values(category=new_name)
+        )
+        self.db.execute(stmt)
         self.db.commit()
 
     def rename_tag(self, category: str, old_tag: str, new_tag: str) -> None:
-        """Rename tag in tagging rules for given category."""
-        rules = (
-            self.db.query(TaggingRule)
-            .filter_by(category=category, tag=old_tag)
-            .all()
+        """Rename tag in tagging rules for given category.
+
+        TaggingRule.tag holds a single tag value (not a semicolon-joined
+        string), so an exact-match bulk UPDATE is safe here.
+        """
+        stmt = (
+            update(TaggingRule)
+            .where(TaggingRule.category == category, TaggingRule.tag == old_tag)
+            .values(tag=new_tag)
         )
-        for rule in rules:
-            rule.tag = new_tag
+        self.db.execute(stmt)
         self.db.commit()
 
     def update_category_for_tag(

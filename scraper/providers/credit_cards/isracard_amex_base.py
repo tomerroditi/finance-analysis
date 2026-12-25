@@ -15,11 +15,13 @@ from scraper.models.transaction import (
     TransactionType,
 )
 from scraper.utils import (
-    fetch_get_within_page,
+    fetch_get_with_retry,
     filter_old_transactions,
     fix_installments,
     get_all_months,
-    sleep,
+    parse_provider_date,
+    random_delay,
+    to_amount,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,7 +36,11 @@ INSTALLMENTS_KEYWORD = "תשלום"
 
 DATE_FORMAT = "%d/%m/%Y"
 
-RATE_LIMIT_SLEEP_BETWEEN = 1.0  # seconds
+# Isracard/Amex fingerprint automation by request cadence. 2.5s base, jittered
+# up to 3.0s, is the sweet spot upstream settled on: slower is wasteful, faster
+# trips the detector mid-scrape.
+RATE_LIMIT_SLEEP_BETWEEN = 2.5  # seconds
+RATE_LIMIT_SLEEP_JITTER = 0.5  # seconds added to the upper bound
 RATE_LIMIT_TRANSACTIONS_BATCH_SIZE = 10
 
 
@@ -166,12 +172,7 @@ def _parse_date(date_str: str) -> Optional[datetime]:
     Optional[datetime]
         Parsed datetime, or None if parsing fails.
     """
-    if not date_str:
-        return None
-    try:
-        return datetime.strptime(date_str, DATE_FORMAT)
-    except ValueError:
-        return None
+    return parse_provider_date(date_str, DATE_FORMAT)
 
 
 def _convert_transactions(
@@ -201,7 +202,11 @@ def _convert_transactions(
         if voucher_ratz == "000000000" or voucher_ratz_outbound == "000000000":
             continue
 
-        is_outbound = txn.get("dealSumOutbound", False)
+        # ``dealSumOutbound`` is an AMOUNT, not a flag. Using it as a boolean
+        # made a JSON "0.00"/"0" string (truthy in Python) flip a perfectly
+        # good domestic row onto the outbound date, description, voucher and
+        # amount — i.e. the wrong merchant, a years-old date, and 0 shekels.
+        is_outbound = to_amount(txn.get("dealSumOutbound")) != 0
 
         if is_outbound:
             txn_date_str = txn.get("fullPurchaseDateOutbound", "")
@@ -232,13 +237,15 @@ def _convert_transactions(
         except (ValueError, TypeError):
             identifier = identifier_raw or None
 
-        # Determine amounts (API may return strings or numbers)
+        # Determine amounts. The API may return strings or numbers, and the
+        # strings can be comma-grouped ("1,234.56") — a bare float() raised
+        # ValueError from inside this loop and aborted the whole run.
         if is_outbound:
-            original_amount = -float(txn.get("dealSumOutbound", 0))
-            charged_amount = -float(txn.get("paymentSumOutbound", 0))
+            original_amount = -to_amount(txn.get("dealSumOutbound"))
+            charged_amount = -to_amount(txn.get("paymentSumOutbound"))
         else:
-            original_amount = -float(txn.get("dealSum", 0))
-            charged_amount = -float(txn.get("paymentSum", 0))
+            original_amount = -to_amount(txn.get("dealSum"))
+            charged_amount = -to_amount(txn.get("paymentSum"))
 
         # Determine currencies
         original_currency = _convert_currency(
@@ -294,13 +301,17 @@ async def _fetch_accounts(
         List of account dicts with 'index', 'account_number', and 'processed_date'.
     """
     data_url = _get_accounts_url(services_url, month_date)
-    logger.debug("Fetching accounts from %s", data_url)
+    logger.debug(
+        "Fetching accounts for %s from %s", month_date.strftime("%Y-%m"), services_url
+    )
 
-    data = await fetch_get_within_page(page, data_url, ignore_errors=True)
+    await random_delay(
+        RATE_LIMIT_SLEEP_BETWEEN, RATE_LIMIT_SLEEP_BETWEEN + RATE_LIMIT_SLEEP_JITTER
+    )
+    data = await fetch_get_with_retry(page, data_url)
 
     if (
-        data
-        and isinstance(data.get("Header"), dict)
+        isinstance(data.get("Header"), dict)
         and data["Header"].get("Status") == "1"
         and data.get("DashboardMonthBean")
     ):
@@ -323,19 +334,20 @@ async def _fetch_accounts(
 
 async def _fetch_transactions_for_month(
     page,
-    options: ScraperOptions,
     services_url: str,
     start_date: date,
     month_date: date,
 ) -> dict[str, dict]:
     """Fetch transactions for all cards for a single month.
 
+    A card the reply lists no charges for is still returned, with an empty
+    list: it was scraped, and a login whose cards are all idle is not a login
+    that returned nothing.
+
     Parameters
     ----------
     page : Page
         The Playwright browser page.
-    options : ScraperOptions
-        Scraper options.
     services_url : str
         The base services proxy URL.
     start_date : date
@@ -351,55 +363,50 @@ async def _fetch_transactions_for_month(
     accounts = await _fetch_accounts(page, services_url, month_date)
     data_url = _get_transactions_url(services_url, month_date)
 
-    await sleep(RATE_LIMIT_SLEEP_BETWEEN)
     logger.debug(
-        "Fetching transactions from %s for month %s",
-        data_url,
+        "Fetching transactions for %s from %s",
         month_date.strftime("%Y-%m"),
+        data_url,
     )
 
-    data = await fetch_get_within_page(page, data_url, ignore_errors=True)
+    await random_delay(
+        RATE_LIMIT_SLEEP_BETWEEN, RATE_LIMIT_SLEEP_BETWEEN + RATE_LIMIT_SLEEP_JITTER
+    )
+    data = await fetch_get_with_retry(page, data_url)
 
     if (
-        data
-        and isinstance(data.get("Header"), dict)
+        isinstance(data.get("Header"), dict)
         and data["Header"].get("Status") == "1"
         and data.get("CardsTransactionsListBean")
     ):
         account_txns: dict[str, dict] = {}
         for account in accounts:
             index_key = f"Index{account['index']}"
-            txn_groups_data = data["CardsTransactionsListBean"].get(index_key, {})
-            current_card_txns = txn_groups_data.get("CurrentCardTransactions", [])
+            txn_groups_data = data["CardsTransactionsListBean"].get(index_key) or {}
 
-            if current_card_txns:
-                all_txns: list[Transaction] = []
-                for txn_group in current_card_txns:
-                    israel_txns = txn_group.get("txnIsrael", [])
-                    if israel_txns:
-                        converted = _convert_transactions(
-                            israel_txns, account["processed_date"]
-                        )
-                        all_txns.extend(converted)
+            all_txns: list[Transaction] = []
+            for txn_group in txn_groups_data.get("CurrentCardTransactions") or []:
+                israel_txns = txn_group.get("txnIsrael", [])
+                if israel_txns:
+                    converted = _convert_transactions(
+                        israel_txns, account["processed_date"]
+                    )
+                    all_txns.extend(converted)
 
-                    abroad_txns = txn_group.get("txnAbroad", [])
-                    if abroad_txns:
-                        converted = _convert_transactions(
-                            abroad_txns, account["processed_date"]
-                        )
-                        all_txns.extend(converted)
+                abroad_txns = txn_group.get("txnAbroad", [])
+                if abroad_txns:
+                    converted = _convert_transactions(
+                        abroad_txns, account["processed_date"]
+                    )
+                    all_txns.extend(converted)
 
-                if not options.combine_installments:
-                    all_txns = fix_installments(all_txns)
-                all_txns = filter_old_transactions(
-                    all_txns, start_date, options.combine_installments
-                )
+            all_txns = filter_old_transactions(fix_installments(all_txns), start_date)
 
-                account_txns[account["account_number"]] = {
-                    "account_number": account["account_number"],
-                    "index": account["index"],
-                    "txns": all_txns,
-                }
+            account_txns[account["account_number"]] = {
+                "account_number": account["account_number"],
+                "index": account["index"],
+                "txns": all_txns,
+            }
 
         return account_txns
 
@@ -432,11 +439,14 @@ async def _fetch_all_transactions(
     """
     future_months = options.future_months_to_scrape
     all_months = get_all_months(start_date, future_months)
+    # Months are fetched whole, so charges are kept from the first one's first
+    # day: a charge can post after a scrape that already covered its date.
+    keep_from = start_date.replace(day=1)
 
     results: list[dict[str, dict]] = []
     for month_date in all_months:
         result = await _fetch_transactions_for_month(
-            page, options, services_url, start_date, month_date
+            page, services_url, keep_from, month_date
         )
         results.append(result)
 

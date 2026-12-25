@@ -1,0 +1,97 @@
+import { test, expect } from "@playwright/test";
+import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+
+/**
+ * E2E coverage for the auto-tagging bulk-actions quick action: while marking
+ * transactions, the bulk actions bar surfaces an "Add Rule" / "View Rule"
+ * quick action. "Add Rule" opens the rule editor pre-filled with a
+ * description condition derived from the selection.
+ *
+ * (The Categories-page rules manager itself is covered in
+ * auto-tagging-service-operator.spec.ts.)
+ */
+test.describe("Auto-tagging quick action", () => {
+  test.beforeAll(async () => {
+    await resetDemoData();
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await enableDemoMode(page);
+  });
+
+  test("Add Rule from a multi-merchant selection OR-chains description conditions", async ({
+    page,
+  }) => {
+    await navigateTo(page, "/transactions");
+
+    // Restrict to credit-card transactions so the selection is rule-applicable.
+    await page.getByRole("button", { name: /Credit Card/i }).click();
+
+    await expect(page.locator("table tbody tr").first()).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Select three demo transactions from DISTINCT merchants that match no
+    // existing rule (see scripts/generate_demo_data.py rule-free untagged
+    // entries). Each distinct description becomes its own OR branch, so this
+    // drives the Add-Rule path deterministically.
+    //
+    // The default page shows 10 date-sorted rows, so these specific rows may
+    // not all be on page 1. Use the table search to surface each merchant in
+    // turn and tick it — selection persists across filter changes (only the
+    // page index resets).
+    const search = page.getByRole("textbox", { name: /search/i }).first();
+    const merchants = ["CASTRO FASHION", "FOX HOME", "STEIMATZKY BOOKS"];
+    for (const merchant of merchants) {
+      await search.fill(merchant);
+      const row = page
+        .locator("table tbody tr")
+        .filter({ hasText: merchant })
+        .first();
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      await row.locator('input[type="checkbox"]').check();
+    }
+    await search.fill("");
+
+    const bulkBar = page.getByTestId("bulk-actions-bar");
+    const ruleButton = bulkBar.getByRole("button", { name: /^Add rule$/ });
+    await expect(ruleButton).toBeVisible({ timeout: 5_000 });
+    await expect(ruleButton).toBeEnabled();
+
+    await ruleButton.click();
+    const modal = page.locator(".modal-overlay").last();
+    await expect(modal).toBeVisible();
+
+    // The editor must open full-screen, not shrink to the bulk bar's footprint.
+    // (Regression guard: rendering it inside the backdrop-blurred bar trapped
+    // its `fixed inset-0` to the bar; it now portals to <body>.)
+    const dialogBox = await modal.getByRole("dialog").boundingBox();
+    expect(dialogBox?.height ?? 0).toBeGreaterThan(500);
+
+    // The seeded rule is an OR with one `description contains` branch per
+    // distinct description — three distinct merchants -> three filled
+    // Value inputs.
+    const valueInputs = modal.locator('input[placeholder="Value"]:visible');
+    // Anchor the count before evaluateAll (which does not auto-wait) so the
+    // read can't race the modal populating its three OR branches.
+    await expect(valueInputs).toHaveCount(3);
+    const filled = await valueInputs.evaluateAll((els) =>
+      els
+        .map((el) => (el as HTMLInputElement).value.trim())
+        .filter((v) => v !== ""),
+    );
+    expect(filled.length).toBe(3);
+    // Each seeded value is the FULL transaction description, verbatim.
+    expect(filled).toEqual(
+      expect.arrayContaining([
+        "CASTRO FASHION TLV 8842",
+        "FOX HOME RAANANA 1290",
+        "STEIMATZKY BOOKS 553",
+      ]),
+    );
+
+    // And the OR rule actually matches transactions (description is trivially a
+    // substring of itself) — the live preview must be non-zero.
+    await expect(modal.getByText(/^[1-9]\d*\s*matches/).first()).toBeVisible();
+  });
+});

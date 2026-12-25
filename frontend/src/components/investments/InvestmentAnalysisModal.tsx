@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import {
   X,
   Wallet,
@@ -12,37 +14,46 @@ import {
   Pencil,
   Check,
   BarChart2,
+  Lock,
 } from "lucide-react";
-import Plot from "react-plotly.js";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+} from "recharts";
 import { investmentsApi } from "../../services/api";
-import { chartTheme, plotlyConfig } from "../../utils/plotlyLocale";
-import { formatCurrency } from "../../utils/numberFormatting";
+import { AXIS_DEFAULTS, formatAxisNumber } from "../../utils/chartStyle";
+import { ChartTooltip } from "../charts/ChartTooltip";
+import { AreaGradientDef } from "../charts/AreaGradientDef";
+import { formatDate, formatShortDate } from "../../utils/dateFormatting";
+import { formatCurrency, formatPercentChange } from "../../utils/numberFormatting";
 import { InfoTooltip } from "../common/InfoTooltip";
+import { LoadError } from "../common/LoadError";
+import { LoadingSpinner } from "../common/LoadingSpinner";
 import { Skeleton } from "../common/Skeleton";
+import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { investmentPlan } from "./investmentPlans";
+import { StatCard } from "./StatCard";
+import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 interface Investment {
   id: number;
   name: string;
   interest_rate?: number;
   interest_rate_type?: string;
-}
-
-interface BalancePoint {
-  date: string;
-  balance: number;
+  rate_spread?: number | null;
 }
 
 interface Snapshot {
-  id: number;
+  /** ``null`` for a closed investment's closing zero, which is derived, not stored. */
+  id: number | null;
   date: string;
   balance: number;
   source: string;
-}
-
-interface MonthlyTransaction {
-  month: string;
-  deposits: number;
-  withdrawals: number;
 }
 
 interface MonthRow {
@@ -55,39 +66,6 @@ interface MonthRow {
   profit: number | null;
   profitPct: number | null;
 }
-
-function StatCard({
-  title,
-  value,
-  icon: Icon,
-  color,
-  tooltip,
-}: {
-  title: string;
-  value: string | number;
-  icon: React.ComponentType<{ size: number }>;
-  color: string;
-  tooltip?: string;
-}) {
-  return (
-    <div className="bg-[var(--surface)] rounded-xl p-5 border border-[var(--surface-light)] flex items-center justify-between shadow-sm">
-      <div className="min-w-0">
-        <p className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold flex items-center gap-1.5">
-          <span>{title}</span>
-          {tooltip && <InfoTooltip text={tooltip} iconSize={12} width={220} />}
-        </p>
-        <p className="text-xl font-black mt-1 text-white" dir="ltr">{value}</p>
-      </div>
-      <div className={`p-3 rounded-xl shrink-0 ${color}`}>
-        <Icon size={20} />
-      </div>
-    </div>
-  );
-}
-
-const formatPercent = (val: number) =>
-  `${val >= 0 ? "+" : "-"}${Math.abs(val).toFixed(2)}%`;
-
 
 interface InvestmentAnalysisModalProps {
   investmentId: number;
@@ -102,7 +80,11 @@ export function InvestmentAnalysisModal({
 }: InvestmentAnalysisModalProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const qk = useQueryKeys();
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   useScrollLock(true);
+  useBackToClose(true, onClose);
 
   const [editingSnapshotId, setEditingSnapshotId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<{ date: string; balance: string }>({
@@ -110,48 +92,76 @@ export function InvestmentAnalysisModal({
     balance: "",
   });
 
-  const { data: selectedAnalysis, isLoading: isLoadingAnalysis } = useQuery({
-    queryKey: ["investment-analysis", investmentId],
+  const {
+    data: selectedAnalysis,
+    isLoadingError: analysisFailed,
+    refetch: refetchAnalysis,
+  } = useQuery({
+    queryKey: qk.investments.analysis(investmentId),
     queryFn: () =>
       investmentsApi
         .getInvestmentAnalysis(investmentId)
         .then((res) => res.data),
   });
 
-  const { data: selectedSnapshots } = useQuery({
-    queryKey: ["investment-snapshots", investmentId],
+  const {
+    data: selectedSnapshots,
+    isPending: snapshotsLoading,
+    isLoadingError: snapshotsFailed,
+    refetch: refetchSnapshots,
+  } = useQuery({
+    queryKey: qk.investments.snapshots(investmentId),
     queryFn: () =>
       investmentsApi
         .getBalanceSnapshots(investmentId)
         .then((res) => res.data),
   });
 
-  const invalidateAll = () => {
-    queryClient.invalidateQueries({ queryKey: ["investments"] });
-    queryClient.invalidateQueries({ queryKey: ["investment-snapshots"] });
-    queryClient.invalidateQueries({ queryKey: ["investment-analysis"] });
-    queryClient.invalidateQueries({ queryKey: ["portfolio-analysis"] });
+  // Every snapshot write refreshes along the investments plan: this
+  // investment's snapshots and analysis first, then the portfolio, net worth
+  // and the retirement plan — nothing a snapshot cannot reach.
+  const snapshotsKey = qk.investments.snapshots(investmentId);
+  const plan = () =>
+    investmentPlan([
+      ["investments", "snapshots", investmentId],
+      ["investments", "analysis", investmentId],
+    ]);
+
+  /** Patch the cached snapshot list now; hand back how to undo it. */
+  const patchSnapshots = async (change: (list: Snapshot[]) => Snapshot[]) => {
+    await queryClient.cancelQueries({ queryKey: snapshotsKey });
+    const before = queryClient.getQueryData<Snapshot[]>(snapshotsKey);
+    if (before) queryClient.setQueryData<Snapshot[]>(snapshotsKey, change(before));
+    return () => queryClient.setQueryData(snapshotsKey, before);
   };
 
   const deleteSnapshotMutation = useMutation({
     mutationFn: ({ snapshotId }: { snapshotId: number }) =>
       investmentsApi.deleteBalanceSnapshot(investmentId, snapshotId),
-    onSuccess: invalidateAll,
+    onMutate: async ({ snapshotId }) => ({
+      ...plan(),
+      restore: await patchSnapshots((list) => list.filter((s) => s.id !== snapshotId)),
+    }),
+    onError: (_error, _variables, context) => context?.restore(),
   });
 
   const updateSnapshotMutation = useMutation({
     mutationFn: ({ snapshotId, date, balance }: { snapshotId: number; date: string; balance: number }) =>
       investmentsApi.updateBalanceSnapshot(investmentId, snapshotId, { date, balance }),
-    onSuccess: () => {
-      invalidateAll();
-      setEditingSnapshotId(null);
-    },
+    onMutate: async ({ snapshotId, date, balance }) => ({
+      ...plan(),
+      restore: await patchSnapshots((list) =>
+        list.map((s) => (s.id === snapshotId ? { ...s, date, balance } : s)),
+      ),
+    }),
+    onSuccess: () => setEditingSnapshotId(null),
+    onError: (_error, _variables, context) => context?.restore(),
   });
 
   const calculateMutation = useMutation({
     mutationFn: () =>
       investmentsApi.calculateFixedRateSnapshots(investmentId),
-    onSuccess: invalidateAll,
+    onMutate: plan,
   });
 
   const startEdit = (snap: Snapshot) => {
@@ -159,6 +169,7 @@ export function InvestmentAnalysisModal({
     setEditForm({ date: snap.date, balance: String(snap.balance) });
   };
   const cancelEdit = () => setEditingSnapshotId(null);
+  useEscapeToClose(dialogRef, editingSnapshotId !== null ? cancelEdit : onClose);
   const saveEdit = (snapshotId: number) => {
     const balance = parseFloat(editForm.balance);
     if (!editForm.date || Number.isNaN(balance)) return;
@@ -167,13 +178,23 @@ export function InvestmentAnalysisModal({
 
   return (
     <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto overflow-x-hidden shadow-2xl animate-in zoom-in-95 duration-200">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl w-full max-w-4xl max-h-[90dvh] overflow-hidden flex flex-col shadow-2xl animate-in zoom-in-95 duration-200"
+      >
+        {/* The panel clips; the body scrolls. A scroll container paints its
+            scrollbar outside its own border radius. */}
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
         <div className="sticky top-0 z-10 bg-[var(--surface)]/95 backdrop-blur border-b border-[var(--surface-light)] p-6 flex justify-between items-center">
-          <h2 className="text-2xl font-bold flex items-center gap-3">
-            <BarChart2 className="text-[var(--primary)]" /> {t("investments.investmentAnalysis")}
+          <h2 id={titleId} className="type-section-title flex items-center gap-3">
+            <BarChart2 className="text-[var(--primary-text)]" /> {t("investments.investmentAnalysis")}
           </h2>
           <button
             onClick={onClose}
+            aria-label={t("common.close")}
             className="p-2 hover:bg-[var(--surface-light)] rounded-full transition-colors"
           >
             <X size={24} />
@@ -181,9 +202,11 @@ export function InvestmentAnalysisModal({
         </div>
 
         <div className="p-4 md:p-8 space-y-6 md:space-y-8">
-          {isLoadingAnalysis || !selectedAnalysis ? (
+          {analysisFailed ? (
+            <LoadError onRetry={refetchAnalysis} />
+          ) : !selectedAnalysis ? (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Skeleton variant="card" className="h-24" />
                 <Skeleton variant="card" className="h-24" />
                 <Skeleton variant="card" className="h-24" />
@@ -192,20 +215,22 @@ export function InvestmentAnalysisModal({
               <Skeleton variant="card" className="h-[400px]" />
             </div>
           ) : selectedAnalysis.metrics.total_deposits === 0 &&
-            selectedAnalysis.metrics.total_withdrawals === 0 ? (
+            selectedAnalysis.metrics.total_withdrawals === 0 &&
+            !selectedAnalysis.metrics.opening_balance ? (
             <div className="text-center py-16 space-y-3">
               <div className="p-4 bg-[var(--surface-light)] rounded-2xl w-fit mx-auto text-[var(--text-muted)]">
                 <BarChart2 size={32} />
               </div>
-              <h3 className="text-lg font-bold">{t("investments.noTransactionsYet")}</h3>
+              <h3 className="type-card-title">{t("investments.noTransactionsYet")}</h3>
               <p className="text-sm text-[var(--text-muted)] max-w-sm mx-auto">
                 {t("investments.noTransactionsYetDesc")}
               </p>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
+                  compact
                   title={t("investments.currentBalance")}
                   value={formatCurrency(
                     selectedAnalysis.metrics.current_balance,
@@ -215,6 +240,7 @@ export function InvestmentAnalysisModal({
                   tooltip={t("investments.tooltips.currentBalance")}
                 />
                 <StatCard
+                  compact
                   title={t("investments.profitLoss")}
                   value={formatCurrency(
                     selectedAnalysis.metrics.absolute_profit_loss,
@@ -228,10 +254,9 @@ export function InvestmentAnalysisModal({
                   tooltip={t("investments.tooltips.profitLoss")}
                 />
                 <StatCard
+                  compact
                   title={t("investments.roi")}
-                  value={formatPercent(
-                    selectedAnalysis.metrics.roi_percentage,
-                  )}
+                  value={formatPercentChange(selectedAnalysis.metrics.roi_percentage, 2)}
                   icon={Percent}
                   color={
                     selectedAnalysis.metrics.roi_percentage >= 0
@@ -241,10 +266,13 @@ export function InvestmentAnalysisModal({
                   tooltip={t("investments.tooltips.roi")}
                 />
                 <StatCard
+                  compact
                   title={t("investments.cagr")}
-                  value={formatPercent(
-                    selectedAnalysis.metrics.cagr_percentage,
-                  )}
+                  value={
+                    selectedAnalysis.metrics.cagr_percentage == null
+                      ? "—"
+                      : formatPercentChange(selectedAnalysis.metrics.cagr_percentage, 2)
+                  }
                   icon={TrendingUp}
                   color="bg-purple-500/10 text-purple-400"
                   tooltip={t("investments.tooltips.cagr")}
@@ -252,135 +280,154 @@ export function InvestmentAnalysisModal({
               </div>
 
               <div className="bg-[var(--surface-base)] rounded-2xl p-6 border border-[var(--surface-light)]">
-                <h3 className="text-lg font-bold mb-6">{t("investments.balanceHistory")}</h3>
+                <h3 className="type-card-title mb-6">{t("investments.balanceHistory")}</h3>
                 <div className="h-[400px]">
-                  <Plot
-                    data={[
-                      {
-                        x: selectedAnalysis.history.map((d: BalancePoint) => d.date),
-                        y: selectedAnalysis.history.map(
-                          (d: BalancePoint) => d.balance,
-                        ),
-                        type: "scatter",
-                        mode: "lines",
-                        fill: "tozeroy",
-                        line: { color: "#3b82f6", width: 3 },
-                        fillcolor: "rgba(59, 130, 246, 0.1)",
-                      },
-                    ]}
-                    layout={{
-                      ...chartTheme,
-                      xaxis: { showgrid: false },
-                      yaxis: { gridcolor: "rgba(255,255,255,0.05)" },
-                    }}
-                    style={{ width: "100%", height: "100%" }}
-                    config={plotlyConfig()}
-                  />
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={selectedAnalysis.history}
+                      margin={{ top: 8, bottom: 4, left: 0, right: 8 }}
+                    >
+                      <AreaGradientDef id="investment-balance" color="#3b82f6" />
+                      <XAxis
+                        dataKey="date"
+                        {...AXIS_DEFAULTS}
+                        tickFormatter={(d) => formatShortDate(String(d))}
+                      />
+                      <YAxis {...AXIS_DEFAULTS} tickFormatter={formatAxisNumber} width={56} />
+                      <Tooltip
+                        content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
+                      />
+                      <Area
+                        dataKey="balance"
+                        name={t("investments.balance")}
+                        type="monotone"
+                        stroke="#3b82f6"
+                        strokeWidth={3}
+                        fill="url(#investment-balance)"
+                        isAnimationActive={false}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-sm text-[var(--text-muted)] font-medium bg-[var(--surface-base)] p-6 rounded-2xl border border-[var(--surface-light)]">
+              <div
+                className={`grid grid-cols-1 ${
+                  selectedAnalysis.metrics.opening_balance > 0 ? "sm:grid-cols-4" : "sm:grid-cols-3"
+                } gap-6 text-sm text-[var(--text-muted)] font-medium bg-[var(--surface-base)] p-6 rounded-2xl border border-[var(--surface-light)]`}
+              >
+                {selectedAnalysis.metrics.opening_balance > 0 && (
+                  <div data-testid="investment-opening-balance">
+                    <p className="type-label mb-1 flex items-center gap-1">
+                      {t("investments.openingBalance")}
+                      <InfoTooltip text={t("investments.tooltips.openingBalance")} iconSize={12} width={220} />
+                    </p>
+                    <p className="type-stat text-white">
+                      {formatCurrency(selectedAnalysis.metrics.opening_balance)}
+                    </p>
+                  </div>
+                )}
                 <div>
-                  <p className="uppercase text-[10px] tracking-widest font-bold mb-1">
+                  <p className="type-label mb-1">
                     {t("investments.totalDeposits")}
                   </p>
-                  <p className="text-white text-lg font-bold">
+                  <p className="type-stat text-white">
                     {formatCurrency(
                       selectedAnalysis.metrics.total_deposits,
                     )}
                   </p>
                 </div>
                 <div>
-                  <p className="uppercase text-[10px] tracking-widest font-bold mb-1">
+                  <p className="type-label mb-1">
                     {t("investments.totalWithdrawals")}
                   </p>
-                  <p className="text-white text-lg font-bold">
+                  <p className="type-stat text-white">
                     {formatCurrency(
                       selectedAnalysis.metrics.total_withdrawals,
                     )}
                   </p>
                 </div>
                 <div>
-                  <p className="uppercase text-[10px] tracking-widest font-bold mb-1">
+                  <p className="type-label mb-1">
                     {t("investments.holdingPeriod")}
                   </p>
-                  <p className="text-white text-lg font-bold">
+                  <p className="type-stat text-white">
                     {selectedAnalysis.metrics.total_years.toFixed(1)} {t("investments.years")}
                   </p>
                 </div>
               </div>
 
-              {/* Fixed-Rate Calculation */}
-              {investment?.interest_rate_type === "fixed" &&
-                !!investment?.interest_rate && (
+              {/* Rate-based balance calculation (fixed or prime-linked) */}
+              {((investment?.interest_rate_type === "fixed" &&
+                !!investment?.interest_rate) ||
+                (investment?.interest_rate_type === "prime_linked" &&
+                  investment?.rate_spread != null)) && (
                 <div className="flex justify-end">
-                  <button
+                  <PendingButton
+                    pending={calculateMutation.isPending}
                     onClick={() => calculateMutation.mutate()}
-                    disabled={calculateMutation.isPending}
                     className="px-4 py-2 bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 rounded-xl text-sm font-bold transition-all disabled:opacity-50"
                   >
                     {calculateMutation.isPending
                       ? t("investments.calculating")
-                      : t("investments.calculateFixedRate")}
-                  </button>
+                      : investment?.interest_rate_type === "prime_linked"
+                        ? t("investments.calculatePrimeLinked")
+                        : t("investments.calculateFixedRate")}
+                  </PendingButton>
                 </div>
               )}
 
-              {/* Monthly Breakdown: Snapshots + Deposits */}
+              {/* Snapshots + Deposits */}
               {(() => {
-                const snapshots: Snapshot[] = selectedSnapshots ?? [];
-                const monthly: MonthlyTransaction[] =
-                  selectedAnalysis.monthly_transactions ?? [];
+                if (snapshotsLoading) return <LoadingSpinner />;
+                if (snapshotsFailed) return <LoadError onRetry={refetchSnapshots} />;
 
-                if (snapshots.length === 0 && monthly.length === 0) return null;
-
-                const monthMap = new Map<string, MonthRow>();
-                for (const m of monthly) {
-                  monthMap.set(m.month, {
-                    key: `m-${m.month}`,
-                    month: m.month,
-                    date: null,
-                    snapshot: null,
-                    deposits: m.deposits,
-                    withdrawals: m.withdrawals,
-                    profit: null,
-                    profitPct: null,
-                  });
-                }
-                const rows: MonthRow[] = [];
-                for (const snap of snapshots) {
-                  const month = snap.date.slice(0, 7);
-                  const monthDeposit = monthMap.get(month);
-                  rows.push({
-                    key: `s-${snap.id}`,
-                    month,
+                const flows = selectedAnalysis.flows;
+                const snapshotRows: MonthRow[] = [...(selectedSnapshots ?? [])]
+                  .sort((a: Snapshot, b: Snapshot) => a.date.localeCompare(b.date))
+                  .map((snap: Snapshot) => ({
+                    key: `s-${snap.id ?? "closed"}`,
+                    month: snap.date.slice(0, 7),
                     date: snap.date,
                     snapshot: snap,
-                    deposits: monthDeposit?.deposits ?? 0,
-                    withdrawals: monthDeposit?.withdrawals ?? 0,
+                    deposits: 0,
+                    withdrawals: 0,
                     profit: null,
                     profitPct: null,
-                  });
-                  monthMap.delete(month);
-                }
-                for (const orphan of monthMap.values()) rows.push(orphan);
+                  }));
 
-                // Compute profit per snapshot row vs the previous (older) snapshot,
-                // netting out deposits/withdrawals between the two snapshot months.
-                const ascSnapshotRows = rows
-                  .filter((r) => r.snapshot && r.date)
-                  .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
-                const monthlyByMonth = new Map<string, MonthlyTransaction>();
-                for (const m of monthly) monthlyByMonth.set(m.month, m);
-                for (let i = 1; i < ascSnapshotRows.length; i++) {
-                  const prev = ascSnapshotRows[i - 1];
-                  const curr = ascSnapshotRows[i];
-                  let netInflow = 0;
-                  for (const [m, txn] of monthlyByMonth) {
-                    if (m > prev.month && m <= curr.month) {
-                      netInflow += txn.deposits - txn.withdrawals;
-                    }
+                if (snapshotRows.length === 0 && flows.length === 0) return null;
+
+                // A flow belongs to the first snapshot on or after its date (a
+                // snapshot already includes that day's flows) when an earlier
+                // snapshot brackets it; otherwise it has no snapshot pair to be
+                // netted against and is listed on its own month row.
+                const monthRows = new Map<string, MonthRow>();
+                for (const flow of flows) {
+                  const idx = snapshotRows.findIndex((r) => r.date! >= flow.date);
+                  let row = idx > 0 ? snapshotRows[idx] : undefined;
+                  if (!row) {
+                    const month = flow.date.slice(0, 7);
+                    row = monthRows.get(month) ?? {
+                      key: `m-${month}`,
+                      month,
+                      date: null,
+                      snapshot: null,
+                      deposits: 0,
+                      withdrawals: 0,
+                      profit: null,
+                      profitPct: null,
+                    };
+                    monthRows.set(month, row);
                   }
+                  row.deposits += flow.deposits;
+                  row.withdrawals += flow.withdrawals;
+                }
+
+                for (let i = 1; i < snapshotRows.length; i++) {
+                  const prev = snapshotRows[i - 1];
+                  const curr = snapshotRows[i];
+                  const netInflow = curr.deposits - curr.withdrawals;
                   const profit =
                     curr.snapshot!.balance - prev.snapshot!.balance - netInflow;
                   const base = prev.snapshot!.balance + netInflow;
@@ -388,6 +435,7 @@ export function InvestmentAnalysisModal({
                   curr.profitPct = base > 0 ? (profit / base) * 100 : null;
                 }
 
+                const rows = [...snapshotRows, ...monthRows.values()];
                 rows.sort((a, b) => {
                   const ka = a.date ?? `${a.month}-00`;
                   const kb = b.date ?? `${b.month}-00`;
@@ -397,7 +445,7 @@ export function InvestmentAnalysisModal({
                 return (
                   <div className="bg-[var(--surface-base)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
                     <div className="flex items-center justify-between mb-4">
-                      <h3 className="text-lg font-bold">{t("investments.balanceSnapshots")}</h3>
+                      <h3 className="type-card-title">{t("investments.balanceSnapshots")}</h3>
                       <span className="text-xs text-[var(--text-muted)]">
                         {rows.length} {t("investments.entries")}
                       </span>
@@ -405,19 +453,19 @@ export function InvestmentAnalysisModal({
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[640px] text-sm">
                         <thead>
-                          <tr className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] border-b border-[var(--surface-light)]">
+                          <tr className="type-label text-[var(--text-muted)] border-b border-[var(--surface-light)]">
                             <th className="text-start px-3 py-2 font-bold whitespace-nowrap">{t("common.date")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.balance")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.deposits")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.withdrawals")}</th>
-                            <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.profit")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.balance")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.deposits")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.withdrawals")}</th>
+                            <th className="text-right px-3 py-2 font-bold whitespace-nowrap">{t("investments.profit")}</th>
                             <th className="text-center px-3 py-2 font-bold w-px"></th>
                           </tr>
                         </thead>
                         <tbody>
                           {rows.map((row) => {
                             const isEditing =
-                              row.snapshot && editingSnapshotId === row.snapshot.id;
+                              row.snapshot?.id != null && editingSnapshotId === row.snapshot.id;
                             return (
                               <tr
                                 key={row.key}
@@ -437,7 +485,7 @@ export function InvestmentAnalysisModal({
                                     row.date ?? row.month
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {isEditing ? (
                                     <input
                                       type="number"
@@ -451,24 +499,30 @@ export function InvestmentAnalysisModal({
                                   ) : row.snapshot ? (
                                     <span className="text-white" dir="ltr">{formatCurrency(row.snapshot.balance)}</span>
                                   ) : (
-                                    <span className="text-[var(--text-muted)]">—</span>
+                                    <span
+                                      data-testid="snapshot-not-available"
+                                      className="text-[var(--text-muted)] text-xs font-medium"
+                                      title={t("investments.noBalanceReading")}
+                                    >
+                                      {t("investments.notAvailable")}
+                                    </span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {row.deposits > 0 ? (
                                     <span className="text-emerald-400" dir="ltr">{formatCurrency(row.deposits)}</span>
                                   ) : (
                                     <span className="text-[var(--text-muted)]">—</span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {row.withdrawals > 0 ? (
                                     <span className="text-amber-400" dir="ltr">{formatCurrency(row.withdrawals)}</span>
                                   ) : (
                                     <span className="text-[var(--text-muted)]">—</span>
                                   )}
                                 </td>
-                                <td className="px-3 py-2 text-center font-bold whitespace-nowrap">
+                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap tabular-nums">
                                   {row.profit !== null ? (
                                     <div
                                       className={`inline-flex items-baseline gap-1 ${
@@ -481,12 +535,20 @@ export function InvestmentAnalysisModal({
                                         {formatCurrency(row.profit)}
                                       </span>
                                       {row.profitPct !== null && (
-                                        <span className="text-[10px] font-medium opacity-80">
+                                        <span className="text-2xs font-medium opacity-80">
                                           ({row.profitPct >= 0 ? "+" : ""}
                                           {row.profitPct.toFixed(1)}%)
                                         </span>
                                       )}
                                     </div>
+                                  ) : !row.snapshot ? (
+                                    <span
+                                      data-testid="snapshot-not-available"
+                                      className="text-[var(--text-muted)] text-xs font-medium"
+                                      title={t("investments.noBalanceReading")}
+                                    >
+                                      {t("investments.notAvailable")}
+                                    </span>
                                   ) : (
                                     <span className="text-[var(--text-muted)]">—</span>
                                   )}
@@ -495,7 +557,7 @@ export function InvestmentAnalysisModal({
                                   {row.snapshot && isEditing ? (
                                     <div className="inline-flex items-center gap-1">
                                       <button
-                                        onClick={() => saveEdit(row.snapshot!.id)}
+                                        onClick={() => saveEdit(row.snapshot!.id!)}
                                         disabled={updateSnapshotMutation.isPending}
                                         className="p-1 rounded hover:bg-emerald-500/20 text-emerald-400 transition-all disabled:opacity-50"
                                         title={t("common.save")}
@@ -510,6 +572,15 @@ export function InvestmentAnalysisModal({
                                         <X size={14} />
                                       </button>
                                     </div>
+                                  ) : row.snapshot?.id === null ? (
+                                    <span
+                                      data-testid="snapshot-closing-zero"
+                                      className="inline-flex p-1 text-[var(--text-muted)]"
+                                      title={t("investments.closingBalanceReadOnly")}
+                                      aria-label={t("investments.closingBalanceReadOnly")}
+                                    >
+                                      <Lock size={14} />
+                                    </span>
                                   ) : row.snapshot ? (
                                     <div className="inline-flex items-center gap-1">
                                       <button
@@ -519,10 +590,11 @@ export function InvestmentAnalysisModal({
                                       >
                                         <Pencil size={14} />
                                       </button>
+                                      <ActionDivider />
                                       <button
                                         onClick={() =>
                                           deleteSnapshotMutation.mutate({
-                                            snapshotId: row.snapshot!.id,
+                                            snapshotId: row.snapshot!.id!,
                                           })
                                         }
                                         className="p-1 rounded hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition-all"
@@ -544,6 +616,7 @@ export function InvestmentAnalysisModal({
               })()}
             </>
           )}
+        </div>
         </div>
       </div>
     </div>

@@ -1,28 +1,28 @@
 from __future__ import annotations
 
-import asyncio
-import logging
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from scraper.base import BrowserScraper, LoginOptions
+from scraper.exceptions import ScraperError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
-from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
+from scraper.models.transaction import Transaction, TransactionStatus
 from scraper.utils import (
     click_button,
+    convert_credit_debit_rows,
     dropdown_elements,
     dropdown_select,
     element_present_on_page,
     fill_input,
-    page_eval_all,
-    wait_for_navigation,
+    navigate_after,
+    parse_int_identifier,
+    wait_for_first,
     wait_until_element_found,
 )
 
-logger = logging.getLogger(__name__)
-
 SHEKEL_CURRENCY = "ILS"
+SHEKEL_CURRENCY_SYMBOL = "\u20aa"
 
 BASE_URL = "https://hb.unionbank.co.il"
 TRANSACTIONS_URL = f"{BASE_URL}/eBanking/Accounts/ExtendedActivity.aspx#/"
@@ -46,49 +46,6 @@ ERROR_MESSAGE_CLASS = "errInfo"
 ACCOUNTS_DROPDOWN_SELECTOR = "select#ddlAccounts_m_ddl"
 
 
-def _get_amount_data(amount_str: str) -> float:
-    """Parse amount string to float.
-
-    Parameters
-    ----------
-    amount_str : str
-        Amount string with optional commas.
-
-    Returns
-    -------
-    float
-        Parsed amount, or NaN if unparseable.
-    """
-    try:
-        return float(amount_str.replace(",", ""))
-    except (ValueError, TypeError):
-        return float("nan")
-
-
-def _get_txn_amount(credit: str, debit: str) -> float:
-    """Calculate net transaction amount.
-
-    Parameters
-    ----------
-    credit : str
-        Credit amount string.
-    debit : str
-        Debit amount string.
-
-    Returns
-    -------
-    float
-        Net amount (credit - debit).
-    """
-    import math
-
-    credit_val = _get_amount_data(credit)
-    debit_val = _get_amount_data(debit)
-    return (0 if math.isnan(credit_val) else credit_val) - (
-        0 if math.isnan(debit_val) else debit_val
-    )
-
-
 def _convert_transactions(txns: list[dict]) -> list[Transaction]:
     """Convert raw Union Bank transactions to Transaction objects.
 
@@ -102,40 +59,13 @@ def _convert_transactions(txns: list[dict]) -> list[Transaction]:
     list[Transaction]
         Converted transaction objects.
     """
-    results: list[Transaction] = []
-    for txn in txns:
-        date_str = txn.get("date", "")
-        try:
-            txn_date = datetime.strptime(date_str, "%d/%m/%y")
-            date_iso = txn_date.isoformat()
-        except (ValueError, TypeError):
-            date_iso = date_str
-
-        amount = _get_txn_amount(
-            txn.get("credit", ""), txn.get("debit", "")
-        )
-
-        reference = txn.get("reference", "")
-        try:
-            identifier = str(int(reference)) if reference else None
-        except (ValueError, TypeError):
-            identifier = reference if reference else None
-
-        results.append(
-            Transaction(
-                type=TransactionType.NORMAL,
-                status=txn.get("status", TransactionStatus.COMPLETED),
-                date=date_iso,
-                processed_date=date_iso,
-                original_amount=amount,
-                original_currency=SHEKEL_CURRENCY,
-                charged_amount=amount,
-                description=txn.get("description", ""),
-                identifier=identifier,
-                memo=txn.get("memo") or None,
-            )
-        )
-    return results
+    return convert_credit_debit_rows(
+        txns,
+        date_format=DATE_FORMAT,
+        parse_identifier=parse_int_identifier,
+        strip_symbols=(SHEKEL_CURRENCY_SYMBOL,),
+        currency=SHEKEL_CURRENCY,
+    )
 
 
 def _get_possible_login_results() -> dict[LoginResult, list]:
@@ -171,17 +101,15 @@ async def _get_transactions_table_headers(
     dict[str, int]
         Mapping of header text to column index.
     """
-    headers = await page_eval_all(
-        page,
+    headers = await page.eval_on_selector_all(
         f"#WorkSpaceBox #{table_type_id} tr[class='header'] th",
         """ths => ths.map((th, index) => ({
             text: th.innerText.trim(),
             index: index
         }))""",
-        [],
     )
 
-    return {h["text"]: h["index"] for h in (headers or [])}
+    return {h["text"]: h["index"] for h in headers}
 
 
 async def _extract_transactions_from_table(
@@ -208,8 +136,7 @@ async def _extract_transactions_from_table(
     txns: list[dict] = []
     headers = await _get_transactions_table_headers(page, table_type_id)
 
-    rows = await page_eval_all(
-        page,
+    rows = await page.eval_on_selector_all(
         f"#WorkSpaceBox #{table_type_id} tr[class]:not([class='header'])",
         """trs => trs.map(tr => ({
             id: tr.getAttribute('id') || '',
@@ -217,10 +144,9 @@ async def _extract_transactions_from_table(
                 tr.getElementsByTagName('td')
             ).map(td => td.innerText)
         }))""",
-        [],
     )
 
-    for row in rows or []:
+    for row in rows:
         row_id = row.get("id", "")
         tds = row.get("innerTds", [])
 
@@ -297,14 +223,23 @@ async def _search_by_dates(page, start_date: date) -> None:
         Playwright page instance.
     start_date : date
         Start date for filtering.
+
+    Raises
+    ------
+    ScraperError
+        If the search loads no results page: the rows on screen would be the
+        bank's default window rather than the requested one.
     """
     await dropdown_select(page, "select#ddlTransactionPeriod", "004")
     await wait_until_element_found(page, "select#ddlTransactionPeriod")
     await fill_input(
         page, "input#dtFromDate_textBox", start_date.strftime("%d/%m/%y")
     )
-    await click_button(page, "input#btnDisplayDates")
-    await wait_for_navigation(page)
+    searched = await navigate_after(
+        page, lambda: click_button(page, "input#btnDisplayDates")
+    )
+    if not searched:
+        raise ScraperError("The transaction search by dates loaded no results page")
 
 
 async def _get_account_number(page) -> str:
@@ -357,21 +292,10 @@ async def _get_account_transactions(page) -> list[Transaction]:
     list[Transaction]
         All transactions (pending + completed).
     """
-    done, pending_tasks = await asyncio.wait(
-        [
-            asyncio.create_task(
-                wait_until_element_found(
-                    page, f"#{COMPLETED_TRANSACTIONS_TABLE_ID}"
-                )
-            ),
-            asyncio.create_task(
-                wait_until_element_found(page, f".{ERROR_MESSAGE_CLASS}")
-            ),
-        ],
-        return_when=asyncio.FIRST_COMPLETED,
+    await wait_for_first(
+        wait_until_element_found(page, f"#{COMPLETED_TRANSACTIONS_TABLE_ID}"),
+        wait_until_element_found(page, f".{ERROR_MESSAGE_CLASS}"),
     )
-    for task in pending_tasks:
-        task.cancel()
 
     if await _is_no_transaction_in_date_range(page):
         return []
@@ -464,19 +388,10 @@ async def _wait_for_post_login(page) -> None:
     page : Page
         Playwright page instance.
     """
-    done, pending = await asyncio.wait(
-        [
-            asyncio.create_task(
-                wait_until_element_found(page, "#signoff", only_visible=True)
-            ),
-            asyncio.create_task(
-                wait_until_element_found(page, "#restore", only_visible=True)
-            ),
-        ],
-        return_when=asyncio.FIRST_COMPLETED,
+    await wait_for_first(
+        wait_until_element_found(page, "#signoff", only_visible=True),
+        wait_until_element_found(page, "#restore", only_visible=True),
     )
-    for task in pending:
-        task.cancel()
 
 
 class UnionBankScraper(BrowserScraper):

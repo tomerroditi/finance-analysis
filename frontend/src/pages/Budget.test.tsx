@@ -6,20 +6,17 @@ import { Budget } from "./Budget";
 
 describe("Budget", () => {
   describe("rendering", () => {
-    it("renders both tab buttons", async () => {
+    it("lands on the overview, not a single budget kind", async () => {
       renderWithProviders(<Budget />);
       await waitFor(() => {
-        expect(screen.getByText(/Monthly Budget/i)).toBeInTheDocument();
-        expect(screen.getByText(/Project Budgets/i)).toBeInTheDocument();
+        const overviewTab = screen.getByText(/^Overview$/i);
+        expect(overviewTab.closest("button")).toHaveClass(/bg-/);
       });
-    });
-
-    it("shows monthly budget view by default", async () => {
-      renderWithProviders(<Budget />);
-      await waitFor(() => {
-        const monthlyTab = screen.getByText(/Monthly Budget/i);
-        expect(monthlyTab.closest("button")).toHaveClass(/bg-/);
-      });
+      // The per-kind tabs are reachable but not selected — opening the page
+      // should answer "how am I doing overall", not drop the user into one kind.
+      expect(
+        screen.getByText(/Monthly Budget/i).closest("button"),
+      ).not.toHaveClass(/bg-\[var\(--surface\)\]/);
     });
   });
 

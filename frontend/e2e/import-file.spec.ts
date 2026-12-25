@@ -1,128 +1,76 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test, expect, request, type APIRequestContext } from "@playwright/test";
-import {
-  API_BASE,
-  enableDemoMode,
-  disableDemoMode,
-  navigateTo,
-} from "./helpers";
+import { test, expect } from "@playwright/test";
+import { chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE = path.join(HERE, "fixtures", "import-sample.csv");
-const ACCOUNT_NAME = "Imported Checking";
+const FIXTURE = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "fixtures",
+  "import-sample.csv",
+);
+const NAME = "E2E travel card";
 
-/**
- * Remove any leftover imported account named ACCOUNT_NAME so the test starts
- * from a known state. Demo mode runs against an isolated SQLite DB, but the
- * DB persists between test runs — without this cleanup, the second run would
- * see the file's rows already loaded and dedup down to 0 inserts, breaking
- * the "imported 3 new transactions" assertion.
- */
-async function cleanupImportedAccount(ctx: APIRequestContext) {
-  const resp = await ctx.get(`${API_BASE}/imported-accounts/`);
-  if (!resp.ok()) return;
-  const accounts = (await resp.json()) as Array<{
-    id: number;
-    account_name: string;
-  }>;
-  for (const account of accounts) {
-    if (account.account_name === ACCOUNT_NAME) {
-      await ctx.delete(`${API_BASE}/imported-accounts/${account.id}`);
-    }
-  }
-}
+test.describe("Import from a file", () => {
+  test.beforeAll(async () => {
+    await resetDemoData();
+  });
 
-test.describe("Import from File", () => {
-  test.beforeAll(async ({ browser }) => {
-    const page = await browser.newPage();
+  test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-    await page.close();
   });
 
-  test.afterAll(async ({ browser }) => {
-    const page = await browser.newPage();
-    await disableDemoMode(page);
-    await page.close();
-  });
-
-  test.beforeEach(async () => {
-    const ctx = await request.newContext();
-    try {
-      await cleanupImportedAccount(ctx);
-    } finally {
-      await ctx.dispose();
-    }
-  });
-
-  test("creates an imported bank account, maps columns, and shows the rows in Transactions", async ({
+  test("adds an account from a file, skips what it already has, and deletes it", async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     await navigateTo(page, "/data-sources");
 
-    // 1. Open the wizard via the "Import from File" button.
-    await page.getByRole("button", { name: /import from file/i }).click();
+    // --- the connect wizard leads to it, and Back closes it ---
+    await page.getByRole("button", { name: "Connect account", exact: true }).click();
+    await page.getByRole("button", { name: /^Import from a file/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Import from a file" });
+    await expect(dialog).toBeVisible();
+    await page.goBack();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/data-sources$/);
 
-    // 2. Step 1: pick service = Bank Account.
-    await page.getByRole("button", { name: /^bank account$/i }).first().click();
+    // --- name it, give it a file, say what the columns are ---
+    await page.getByRole("button", { name: "Connect account", exact: true }).click();
+    await page.getByRole("button", { name: /^Import from a file/ }).click();
+    await dialog.getByRole("button", { name: "Bank account" }).click();
+    await dialog.getByLabel("Bank or company").fill("Revolut");
+    await dialog.getByLabel("Account name").fill(NAME);
+    await dialog.getByRole("button", { name: "Next" }).click();
+    await dialog.getByLabel("File to import").setInputFiles(FIXTURE);
+    await dialog.getByLabel("Date column").selectOption("date");
+    await dialog.getByLabel("Description column").selectOption("description");
+    await dialog.getByLabel("Amount column").selectOption("amount");
+    await expect(dialog.getByRole("cell", { name: "Coffee shop" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Import transactions" }).click();
 
-    // 3. Step 2: provider + account name, then Next.
-    await page
-      .getByPlaceholder(/hapoalim manual/i)
-      .fill("Hapoalim Manual");
-    await page
-      .getByPlaceholder(/checking/i)
-      .fill(ACCOUNT_NAME);
-    await page.getByRole("button", { name: /^next$/i }).click();
+    // --- its card is there, dated today ---
+    await expect(page.getByText(/^3 new transactions imported/)).toBeVisible({ timeout: 30_000 });
+    await expect(dialog).toHaveCount(0);
+    const card = page.getByTestId("imported-account-card").filter({ hasText: NAME });
+    await expect(card.getByText("Last import: Today")).toBeVisible();
 
-    // 4. Step 3: upload the fixture file. The <input type="file"> is hidden
-    //    but setInputFiles works on hidden inputs.
-    const fileInput = page.locator('input[type="file"]');
-    await fileInput.setInputFiles(FIXTURE);
+    // --- a bank balance can be set without a sync ---
+    await card.getByRole("button", { name: "Set balance" }).click();
+    const balance = page.getByRole("dialog");
+    await balance.getByRole("spinbutton").fill("4321");
+    await balance.getByRole("button", { name: "Save" }).click();
+    await expect(card.getByText(/4,321/)).toBeVisible({ timeout: 30_000 });
 
-    // 5. Pick mapping columns. The preview request runs on every mapping
-    //    change; wait for the column dropdown options to be populated.
-    const dateSelect = page.getByLabel(/date column/i);
-    await expect(dateSelect).toBeVisible();
-    await expect(dateSelect.locator("option")).toHaveCount(4); // "—" + 3 csv headers
-    await dateSelect.selectOption("date");
-    await page.getByLabel(/description column/i).selectOption("description");
-    await page.getByLabel(/^amount column/i).selectOption("amount");
-
-    // 6. Save mapping and import.
-    await page.getByRole("button", { name: /save mapping & import/i }).click();
-
-    // Expect the success toast confirming 3 rows were imported.
-    await expect(page.getByText(/imported 3 new transactions/i)).toBeVisible({
-      timeout: 15_000,
+    // --- the same file again adds nothing ---
+    await card.getByLabel("File to import").setInputFiles(FIXTURE);
+    await expect(page.getByText(/^0 new transactions imported\. Already here: 3/)).toBeVisible({
+      timeout: 30_000,
     });
 
-    // 7. Navigate to /transactions via a same-page client-side route change.
-    //    The helpers' `navigateTo` does `page.goto("about:blank")` which
-    //    destroys the QueryClient that was just told to invalidate the
-    //    transactions cache after the import mutation. A sidebar-link click
-    //    keeps the in-memory cache around so the stale-then-refetch flow
-    //    actually picks up the newly imported rows.
-    await page
-      .getByRole("link", { name: /transactions/i })
-      .first()
-      .click();
-    await page.waitForURL(/\/transactions$/);
-    await page.waitForLoadState("networkidle");
-
-    // The imported dates (2026-03-*) are months behind the demo data, so use
-    // the search box to surface our rows rather than scrolling through pages.
-
-    const searchBox = page.getByPlaceholder(/search/i).first();
-    await expect(searchBox).toBeVisible({ timeout: 10_000 });
-    await searchBox.fill("Coffee shop");
-    await expect(page.getByText("Coffee shop").first()).toBeVisible({
-      timeout: 15_000,
-    });
-
-    await searchBox.fill("Salary");
-    await expect(page.getByText("Salary").first()).toBeVisible({
-      timeout: 15_000,
-    });
+    // --- deleting it takes its transactions ---
+    await chooseCardAction(page, card, "Delete account");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText(/3 transactions were deleted/)).toBeVisible({ timeout: 30_000 });
+    await expect(card).toHaveCount(0);
   });
 });

@@ -31,7 +31,9 @@ export function Pagination({
   onRowsPerPageChange,
   compact = false,
 }: PaginationProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isRtl = i18n.language === "he";
+  const iconSize = compact ? 16 : 20;
 
   if (totalPages <= 0) return null;
 
@@ -61,11 +63,12 @@ export function Pagination({
             </span>
             <select
               value={rowsPerPage}
+              aria-label={t("transactions.pagination.rowsPerPage")}
               onChange={(e) => {
                 onRowsPerPageChange(Number(e.target.value));
                 onPageChange(1);
               }}
-              className="bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1 text-sm outline-none"
+              className="bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1 text-sm outline-none focus:border-[var(--primary)]"
             >
               {rowsPerPageOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -80,16 +83,18 @@ export function Pagination({
         <button
           onClick={() => onPageChange(1)}
           disabled={currentPage === 1}
+          aria-label={t("transactions.pagination.first")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
-          <ChevronsLeft size={compact ? 16 : 20} />
+          {isRtl ? <ChevronsRight size={iconSize} /> : <ChevronsLeft size={iconSize} />}
         </button>
         <button
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
           disabled={currentPage === 1}
+          aria-label={t("transactions.pagination.previous")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
-          <ChevronLeft size={compact ? 16 : 20} />
+          {isRtl ? <ChevronRight size={iconSize} /> : <ChevronLeft size={iconSize} />}
         </button>
         <span className="px-4 text-sm whitespace-nowrap">
           {t("transactions.pagination.page")} <span className="text-white font-medium">{currentPage}</span>{" "}
@@ -99,16 +104,18 @@ export function Pagination({
         <button
           onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
           disabled={currentPage === totalPages || totalPages === 0}
+          aria-label={t("transactions.pagination.next")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
-          <ChevronRight size={compact ? 16 : 20} />
+          {isRtl ? <ChevronLeft size={iconSize} /> : <ChevronRight size={iconSize} />}
         </button>
         <button
           onClick={() => onPageChange(totalPages)}
           disabled={currentPage === totalPages || totalPages === 0}
+          aria-label={t("transactions.pagination.last")}
           className="p-1 rounded hover:bg-[var(--surface-light)] text-[var(--text-muted)] disabled:opacity-30 transition-colors"
         >
-          <ChevronsRight size={compact ? 16 : 20} />
+          {isRtl ? <ChevronsLeft size={iconSize} /> : <ChevronsRight size={iconSize} />}
         </button>
       </div>
     </div>

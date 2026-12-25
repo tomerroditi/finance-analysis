@@ -4,16 +4,19 @@ InsuranceAccount data access.
 CRUD operations for insurance account metadata (pension, keren hishtalmut, gemel).
 """
 
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.models.insurance_account import InsuranceAccount
+from backend.utils.policy_ids import policy_id_key
 
 
 class InsuranceAccountRepository:
     """InsuranceAccount database operations."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session) -> None:
         self.db = db
 
     def get_all(self) -> list[InsuranceAccount]:
@@ -35,11 +38,26 @@ class InsuranceAccountRepository:
         return list(self.db.execute(stmt).scalars().all())
 
     def get_by_policy_id(self, policy_id: str) -> InsuranceAccount | None:
-        """Get a single insurance account by its policy ID."""
-        stmt = select(InsuranceAccount).where(
-            InsuranceAccount.policy_id == policy_id
-        )
-        return self.db.execute(stmt).scalars().first()
+        """Get a single insurance account by its policy ID.
+
+        Falls back to a reformat-insensitive match (see
+        ``backend.utils.policy_ids``) so a provider cosmetically restyling its
+        policy IDs does not orphan the stored account and fork a duplicate.
+        The stored ``policy_id`` is deliberately left as first seen — other
+        tables join on that string.
+        """
+        stmt = select(InsuranceAccount).where(InsuranceAccount.policy_id == policy_id)
+        exact = self.db.execute(stmt).scalars().first()
+        if exact is not None:
+            return exact
+
+        key = policy_id_key(policy_id)
+        if not key:
+            return None
+        for account in self.get_all():
+            if policy_id_key(account.policy_id) == key:
+                return account
+        return None
 
     def set_custom_name(
         self, policy_id: str, custom_name: str | None
@@ -66,7 +84,7 @@ class InsuranceAccountRepository:
         self.db.refresh(account)
         return account
 
-    def upsert(self, **fields) -> InsuranceAccount:
+    def upsert(self, **fields: Any) -> InsuranceAccount:
         """Create or update an insurance account by policy_id.
 
         Parameters
@@ -78,6 +96,11 @@ class InsuranceAccountRepository:
         -------
         InsuranceAccount
             The created or updated record.
+
+        Raises
+        ------
+        ValueError
+            If ``policy_id`` is missing or empty.
         """
         policy_id = fields.get("policy_id")
         if not policy_id:

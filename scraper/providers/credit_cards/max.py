@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from dateutil.relativedelta import relativedelta
 
 from scraper.base import BrowserScraper, LoginOptions
+from scraper.exceptions import CredentialsError
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import (
@@ -20,12 +21,17 @@ from scraper.models.transaction import (
 from scraper.utils import (
     click_button,
     element_present_on_page,
+    fetch_get_with_retry,
     fetch_get_within_page,
+    fill_input,
     filter_old_transactions,
     fix_installments,
     get_all_months,
+    sleep,
     sort_transactions_by_date,
+    to_amount,
     wait_for_redirect,
+    wait_until,
     wait_until_element_found,
 )
 
@@ -33,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 BASE_API_ACTIONS_URL = "https://onlinelcapi.max.co.il"
 BASE_WELCOME_URL = "https://www.max.co.il"
+HOME_PAGE_DATA_URL = f"{BASE_WELCOME_URL}/api/registered/getHomePageData"
 
 LOGIN_URL = f"{BASE_WELCOME_URL}/login"
 PASSWORD_EXPIRED_URL = f"{BASE_WELCOME_URL}/renew-password"
@@ -40,6 +47,19 @@ SUCCESS_URL = f"{BASE_WELCOME_URL}/homepage/personal"
 
 INVALID_DETAILS_SELECTOR = "#popupWrongDetails"
 LOGIN_ERROR_SELECTOR = "#popupCardHoldersLoginError"
+LOGIN_SUBMIT_SELECTOR = "app-user-login-form .general-button.send-me-code"
+# After repeated failed logins Max answers the password form with login code 17
+# and reveals this extra ID-number input; the form must be resubmitted with it.
+ID_INPUT_SELECTOR = '#idInput input[formcontrolname="id"]'
+# Max reports some failures by swapping the whole form for an error screen
+# (account locked, dormant account, technical error) and others as an inline
+# message under the fields — neither is a popup, so both must end the wait or
+# the login just times out with nothing to show for it.
+ERROR_SCREEN_SELECTOR = "app-error-screen"
+INLINE_ERROR_SELECTOR = "app-user-login-form .error-msg"
+# Words Max's lock screen uses ("your details have been locked"/"blocked"),
+# which separate a lockout from the other error screens.
+BLOCKED_TEXT_MARKERS = ("ננעל", "נעול", "נחסם", "חסימה")
 
 SHEKEL_CURRENCY = "ILS"
 DOLLAR_CURRENCY = "USD"
@@ -125,6 +145,69 @@ async def _load_categories(page) -> None:
             _categories[item["id"]] = item["name"]
 
 
+async def _load_home_page_data(page) -> dict[str, dict]:
+    """Fetch the home-page card summary, keyed by the card's last 4 digits.
+
+    Parameters
+    ----------
+    page : Page
+        The Playwright browser page.
+
+    Returns
+    -------
+    dict[str, dict]
+        Raw card summary dicts keyed by ``Last4Digits``. Empty when the
+        endpoint is unavailable.
+    """
+    logger.debug("Loading home page data for card balances")
+    res = await fetch_get_within_page(page, HOME_PAGE_DATA_URL, ignore_errors=True)
+    cards = ((res or {}).get("Result") or {}).get("UserCards") or {}
+    return {card["Last4Digits"]: card for card in cards.get("Cards") or []}
+
+
+def _get_card_balance(card: dict) -> Optional[float]:
+    """Derive the card's outstanding balance from its credit limit.
+
+    Max exposes the limit and the remaining headroom rather than the balance
+    itself, so the amount already spent is their difference. Returned negative
+    to match the project convention (negative = money owed / spent).
+
+    Parameters
+    ----------
+    card : dict
+        A card entry from the home-page data.
+
+    Returns
+    -------
+    Optional[float]
+        The balance, or None when either component is missing.
+    """
+    credit_limit = card.get("CreditLimit")
+    open_to_buy = card.get("OpenToBuy")
+    if credit_limit is None or open_to_buy is None:
+        return None
+    return round(-(credit_limit - open_to_buy), 2)
+
+
+def _get_card_balance_date(card: dict) -> Optional[str]:
+    """Return the date the shekel cycle summary was computed for.
+
+    Parameters
+    ----------
+    card : dict
+        A card entry from the home-page data.
+
+    Returns
+    -------
+    Optional[str]
+        The cycle date, or None when the card has no shekel cycle entry.
+    """
+    for entry in card.get("CycleSummary") or []:
+        if "₪" in (entry.get("CurrencySymbol") or ""):
+            return entry.get("Date")
+    return None
+
+
 def _get_transaction_type(plan_name: str, plan_type_id: int) -> TransactionType:
     """Determine transaction type from the plan name and type ID.
 
@@ -138,12 +221,15 @@ def _get_transaction_type(plan_name: str, plan_type_id: int) -> TransactionType:
     Returns
     -------
     TransactionType
-        NORMAL or INSTALLMENTS.
+        NORMAL or INSTALLMENTS. An unrecognized plan degrades to NORMAL.
 
-    Raises
-    ------
-    ValueError
-        If the plan name and type ID combination is unknown.
+    Notes
+    -----
+    This is called from inside the per-row mapping loop, so it must never
+    raise: a single new Max plan name used to abort the whole scrape for
+    every card and every month. An unknown plan is logged (so the name can
+    be added to the maps) and treated as NORMAL — the amounts and dates are
+    unaffected, only the installment classification is a best guess.
     """
     cleaned = plan_name.replace("\t", " ").strip()
 
@@ -158,7 +244,14 @@ def _get_transaction_type(plan_name: str, plan_type_id: int) -> TransactionType:
     if plan_type_id == 5:
         return TransactionType.NORMAL
 
-    raise ValueError(f"Unknown transaction type {cleaned}")
+    logger.warning(
+        "Max: unknown transaction plan %r (planTypeId=%r); "
+        "defaulting to NORMAL. Add it to NORMAL_PLAN_NAMES or "
+        "INSTALLMENTS_PLAN_NAMES.",
+        cleaned,
+        plan_type_id,
+    )
+    return TransactionType.NORMAL
 
 
 def _get_installments_info(comments: str) -> Optional[InstallmentInfo]:
@@ -282,9 +375,9 @@ def _map_transaction(raw: dict) -> Transaction:
         ),
         date=txn_date_str,
         processed_date=processed_date_str,
-        original_amount=-raw.get("originalAmount", 0),
+        original_amount=-to_amount(raw.get("originalAmount")),
         original_currency=raw.get("originalCurrency", SHEKEL_CURRENCY),
-        charged_amount=-float(raw.get("actualPaymentAmount", 0)),
+        charged_amount=-to_amount(raw.get("actualPaymentAmount")),
         charged_currency=_get_charged_currency(raw.get("paymentCurrency")),
         description=raw.get("merchantName", "").strip(),
         memo=_get_memo(
@@ -317,11 +410,11 @@ async def _fetch_transactions_for_month(
         Transactions grouped by card number.
     """
     url = _get_transactions_url(month_date)
-    data = await fetch_get_within_page(page, url, ignore_errors=True)
+    data = await fetch_get_with_retry(page, url)
 
     transactions_by_account: dict[str, list[Transaction]] = {}
 
-    if not data or not data.get("result"):
+    if not data.get("result"):
         return transactions_by_account
 
     raw_transactions = data["result"].get("transactions", [])
@@ -340,39 +433,6 @@ async def _fetch_transactions_for_month(
     return transactions_by_account
 
 
-def _prepare_transactions(
-    txns: list[Transaction],
-    start_date: date,
-    combine_installments: bool,
-    enable_filter_by_date: bool,
-) -> list[Transaction]:
-    """Apply installment fixes, sorting, and date filtering.
-
-    Parameters
-    ----------
-    txns : list[Transaction]
-        Raw transaction list.
-    start_date : date
-        Earliest date to keep.
-    combine_installments : bool
-        Whether to combine installment transactions.
-    enable_filter_by_date : bool
-        Whether to filter out old transactions.
-
-    Returns
-    -------
-    list[Transaction]
-        Processed transaction list.
-    """
-    result = list(txns)
-    if not combine_installments:
-        result = fix_installments(result)
-    result = sort_transactions_by_date(result)
-    if enable_filter_by_date:
-        result = filter_old_transactions(result, start_date, combine_installments)
-    return result
-
-
 class MaxScraper(BrowserScraper):
     """Scraper for Max (formerly Leumi Card) credit card transactions.
 
@@ -386,7 +446,8 @@ class MaxScraper(BrowserScraper):
         Parameters
         ----------
         credentials : dict
-            Must contain 'username' and 'password' keys.
+            Must contain 'username' and 'password' keys. An optional 'id'
+            (ID/passport number) answers Max's ID challenge when it appears.
 
         Returns
         -------
@@ -408,7 +469,16 @@ class MaxScraper(BrowserScraper):
             await click_button(page, ".personal-area > a.go-to-personal-area")
             if await element_present_on_page(page, ".login-link#private"):
                 await click_button(page, ".login-link#private")
-            await wait_until_element_found(page, "#login-password-link", only_visible=True)
+            # The password-login tab sometimes renders late; retry once.
+            try:
+                await wait_until_element_found(
+                    page, "#login-password-link", only_visible=True, timeout=10000
+                )
+            except Exception:
+                await sleep(1.0)
+                await wait_until_element_found(
+                    page, "#login-password-link", only_visible=True, timeout=10000
+                )
             await click_button(page, "#login-password-link")
             await wait_until_element_found(
                 page,
@@ -418,7 +488,7 @@ class MaxScraper(BrowserScraper):
             return None
 
         async def post_action():
-            await _redirect_or_dialog(page)
+            await _complete_login(page, credentials.get("id"))
 
         return LoginOptions(
             login_url=LOGIN_URL,
@@ -426,7 +496,7 @@ class MaxScraper(BrowserScraper):
                 {"selector": "#user-name", "value": credentials["username"]},
                 {"selector": "#password", "value": credentials["password"]},
             ],
-            submit_button_selector="app-user-login-form .general-button.send-me-code",
+            submit_button_selector=LOGIN_SUBMIT_SELECTOR,
             possible_results=_get_possible_login_results(page),
             check_readiness=check_readiness,
             pre_action=pre_action,
@@ -452,8 +522,13 @@ class MaxScraper(BrowserScraper):
         all_months = get_all_months(effective_start, future_months)
 
         await _load_categories(self.page)
+        home_page_cards = await _load_home_page_data(self.page)
 
-        all_results: dict[str, list[Transaction]] = {}
+        # Seeded with every card the login holds, so one without charges in
+        # the window is still a scraped card rather than a missing one.
+        all_results: dict[str, list[Transaction]] = {
+            card_number: [] for card_number in home_page_cards
+        }
         for month_date in all_months:
             result = await _fetch_transactions_for_month(self.page, month_date)
             for account_number, txns in result.items():
@@ -461,53 +536,114 @@ class MaxScraper(BrowserScraper):
                     all_results[account_number] = []
                 all_results[account_number].extend(txns)
 
-        # Prepare transactions for each account
+        # Prepare transactions for each account. Months are fetched whole, so
+        # charges are kept from the first one's first day: a charge can post
+        # after a scrape that already covered its purchase date.
         accounts = []
         for account_number, txns in all_results.items():
-            prepared = _prepare_transactions(
-                txns,
-                effective_start,
-                self.options.combine_installments,
-                True,
+            prepared = filter_old_transactions(
+                sort_transactions_by_date(fix_installments(txns)),
+                effective_start.replace(day=1),
             )
+            card = home_page_cards.get(account_number)
             accounts.append(
                 AccountResult(
                     account_number=account_number,
                     transactions=prepared,
+                    balance=_get_card_balance(card) if card else None,
+                    balance_date=_get_card_balance_date(card) if card else None,
+                    card_frame=card.get("CreditLimit") if card else None,
                 )
             )
 
         return accounts
 
 
-async def _redirect_or_dialog(page) -> None:
-    """Wait for either a redirect or a login error dialog.
+async def _complete_login(page, user_id: Optional[str]) -> None:
+    """Wait for the login outcome, answering Max's ID challenge if it appears.
 
     Parameters
     ----------
     page : Page
         The Playwright browser page.
+    user_id : str or None
+        The account holder's ID/passport number, if one is stored.
+
+    Raises
+    ------
+    CredentialsError
+        If Max asks for the ID number and none is stored.
+    """
+    stale_error = await _element_text(page, INLINE_ERROR_SELECTOR)
+    if not await _await_login_outcome(page, True, stale_error):
+        return
+    user_id = (user_id or "").strip()
+    if not user_id:
+        raise CredentialsError(
+            "Max is asking for your ID number after repeated failed logins. "
+            "Add the ID number to this Max account's credentials and try again."
+        )
+    logger.info("Max requested an ID number; resubmitting the login form with it")
+    # The ID request is itself rendered as an inline error, so the resubmit must
+    # wait for a *different* message — otherwise it returns on the stale one.
+    stale_error = await _element_text(page, INLINE_ERROR_SELECTOR)
+    await fill_input(page, ID_INPUT_SELECTOR, user_id)
+    await click_button(page, LOGIN_SUBMIT_SELECTOR)
+    await _await_login_outcome(page, False, stale_error)
+
+
+async def _await_login_outcome(
+    page, watch_id_prompt: bool, stale_inline_error: str = ""
+) -> bool:
+    """Wait for a redirect, a login failure, or the ID challenge.
+
+    Parameters
+    ----------
+    page : Page
+        The Playwright browser page.
+    watch_id_prompt : bool
+        Whether the ID-number input appearing counts as an outcome.
+    stale_inline_error : str
+        Inline error text already on screen, which must not count as the
+        outcome of this attempt.
+
+    Returns
+    -------
+    bool
+        True if Max is asking for the ID number, False otherwise.
     """
     import asyncio
 
-    done, pending = await asyncio.wait(
-        [
-            asyncio.create_task(
-                wait_for_redirect(
-                    page,
-                    timeout=20.0,
-                    ignore_list=[BASE_WELCOME_URL, f"{BASE_WELCOME_URL}/"],
-                )
-            ),
-            asyncio.create_task(
-                wait_until_element_found(page, INVALID_DETAILS_SELECTOR, only_visible=True)
-            ),
-            asyncio.create_task(
-                wait_until_element_found(page, LOGIN_ERROR_SELECTOR, only_visible=True)
-            ),
-        ],
-        return_when=asyncio.FIRST_COMPLETED,
+    tasks = [
+        asyncio.create_task(
+            wait_for_redirect(
+                page,
+                timeout=20.0,
+                ignore_list=[BASE_WELCOME_URL, f"{BASE_WELCOME_URL}/"],
+            )
+        ),
+    ]
+    tasks += [
+        asyncio.create_task(
+            wait_until_element_found(page, selector, only_visible=True)
+        )
+        for selector in (
+            INVALID_DETAILS_SELECTOR,
+            LOGIN_ERROR_SELECTOR,
+            ERROR_SCREEN_SELECTOR,
+        )
+    ]
+    tasks.append(
+        asyncio.create_task(_wait_for_new_inline_error(page, stale_inline_error))
     )
+    if watch_id_prompt:
+        tasks.append(
+            asyncio.create_task(
+                wait_until_element_found(page, ID_INPUT_SELECTOR, only_visible=True)
+            )
+        )
+
+    done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     for task in pending:
         task.cancel()
     # Re-raise if the completed task had an exception (besides cancellation)
@@ -515,6 +651,9 @@ async def _redirect_or_dialog(page) -> None:
         exc = task.exception()
         if exc is not None:
             raise exc
+    # The ID request arrives as an inline error *and* an input, so whichever
+    # watcher won the race, an input on screen means Max wants the ID.
+    return watch_id_prompt and await _element_visible(page, ID_INPUT_SELECTOR)
 
 
 def _get_possible_login_results(page) -> dict[LoginResult, list]:
@@ -535,11 +674,90 @@ def _get_possible_login_results(page) -> dict[LoginResult, list]:
         return await element_present_on_page(page, INVALID_DETAILS_SELECTOR)
 
     async def is_unknown_error(**kwargs):
-        return await element_present_on_page(page, LOGIN_ERROR_SELECTOR)
+        return await element_present_on_page(
+            page, LOGIN_ERROR_SELECTOR
+        ) or await element_present_on_page(page, ERROR_SCREEN_SELECTOR)
+
+    async def is_account_blocked(**kwargs):
+        text = await _element_text(page, ERROR_SCREEN_SELECTOR)
+        return any(marker in text for marker in BLOCKED_TEXT_MARKERS)
+
+    async def is_wrong_details(**kwargs):
+        return await element_present_on_page(page, INLINE_ERROR_SELECTOR)
 
     return {
         LoginResult.SUCCESS: [SUCCESS_URL],
         LoginResult.CHANGE_PASSWORD: [PASSWORD_EXPIRED_URL],
-        LoginResult.INVALID_PASSWORD: [is_invalid_password],
+        LoginResult.ACCOUNT_BLOCKED: [is_account_blocked],
+        LoginResult.INVALID_PASSWORD: [is_invalid_password, is_wrong_details],
         LoginResult.UNKNOWN_ERROR: [is_unknown_error],
     }
+
+
+async def _wait_for_new_inline_error(page, stale_inline_error: str) -> None:
+    """Wait for an inline login error other than the one already displayed.
+
+    Parameters
+    ----------
+    page : Page
+        The Playwright browser page.
+    stale_inline_error : str
+        Inline error text left over from an earlier attempt.
+
+    Raises
+    ------
+    TimeoutError
+        If no new inline error appears in time.
+    """
+
+    async def has_new_error() -> bool:
+        text = (await _element_text(page, INLINE_ERROR_SELECTOR)).strip()
+        return bool(text) and text != stale_inline_error.strip()
+
+    await wait_until(has_new_error, "waiting for an inline login error", 25.0, 0.5)
+
+
+async def _element_visible(page, selector: str) -> bool:
+    """Return whether an element is present and visible.
+
+    Parameters
+    ----------
+    page : Page
+        The Playwright browser page.
+    selector : str
+        CSS selector for the element to test.
+
+    Returns
+    -------
+    bool
+        True when the element exists and is visible.
+    """
+    try:
+        element = await page.query_selector(selector)
+        return bool(element) and await element.is_visible()
+    except Exception as exc:
+        logger.debug("Could not test visibility of %s: %s", selector, exc)
+        return False
+
+
+async def _element_text(page, selector: str) -> str:
+    """Return an element's text, or an empty string when it is absent.
+
+    Parameters
+    ----------
+    page : Page
+        The Playwright browser page.
+    selector : str
+        CSS selector for the element to read.
+
+    Returns
+    -------
+    str
+        The element's text content, empty if it is not on the page.
+    """
+    try:
+        element = await page.query_selector(selector)
+        return (await element.inner_text()) if element else ""
+    except Exception as exc:
+        logger.debug("Could not read text of %s: %s", selector, exc)
+        return ""

@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "finance-analysis"
-version = "1.19.7"
+version = "2.37.0"
 description = ""
 authors = ["Author Name <tomerroditi1@gmail.com>"]
 readme = "README.md"
@@ -8,13 +8,15 @@ license = "MIT"
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.13"
-pandas = "==2.2.3"
-numpy = "==1.26.4"
-pyarrow = "==15.0.2"
-plotly = "==5.24.1"
-PyYAML = "==6.0.1"
-SQLAlchemy = "==2.0.29"
+pandas = "==3.1.2"
+numpy = "==2.5.5"
+PyYAML = "==6.0.5"
+SQLAlchemy = "==2.1.10"
 keyring = ">=24.0.0"
+# At-rest encryption of credential fields (backend/utils/crypto.py). Already
+# a transitive dep of keyring on Linux; pinned explicitly so Windows/macOS
+# installs get it too.
+cryptography = ">=42.0"
 # Backend API dependencies
 fastapi = ">=0.109.0"
 uvicorn = { version = ">=0.27.0", extras = ["standard"] }
@@ -22,22 +24,29 @@ python-dotenv = "^1.0.0"
 alembic = "^1.14.0"
 # Scraper dependencies
 playwright = "^1.57.0"
-httpx = "^0.28.0"
-openpyxl = "^3.1.5"
-python-multipart = "^0.0.20"
+httpx = ">=0.28,<0.30"
+# Israeli bank holidays, which push a card's billing day to the next
+# business day (backend/services/card_billing.py).
+holidays = "==0.106"
+# Transaction files the user uploads: .xlsx workbooks and multipart forms.
+openpyxl = "==3.1.5"
+python-multipart = ">=0.0.37"
+curl-cffi = "^0.17.0"
+pywebpush = "^2.5.0"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "==8.3.5"
-Faker = "==24.3.0"
+pytest = "^9.0.3"
+Faker = "==40.83.0"
 commitizen = "^4.4.1"
 playwright = "^1.57.0"
 requests = "^2.32.5"
-ruff = "^0.9.0"
+ruff = ">=0.9,<0.18"
 pytest-cov = "^7.0.0"
+pytest-xdist = "^3.8.0"
 # Schemathesis fuzzes the FastAPI OpenAPI schema at /openapi.json — runs in
 # a dedicated CI job (see ci.yml), not via pytest, so it is not added to the
 # `pythonpath` test discovery.
-schemathesis = "^3.36.0"
+schemathesis = "^4.24.3"
 # Provides a PlaintextKeyring fallback so the demo-mode toggle works in
 # CI / sandbox environments without an OS keyring backend (Secret Service,
 # Mac Keychain, Windows Credential Manager). Required for the empty-DB
@@ -46,7 +55,7 @@ schemathesis = "^3.36.0"
 
 # Build-only deps for producing the self-contained desktop bundle.
 # Kept out of the regular `poetry install` so dev installs stay slim;
-# the release workflow installs this group with `--with build`.
+# the release workflow installs it with `--only main,build`.
 # `playwright` itself is already in the main deps (it's a runtime dep
 # of the scraper); only `pyinstaller` is unique to building.
 [tool.poetry.group.build]
@@ -58,9 +67,22 @@ pyinstaller = "^6.10.0"
 [tool.pytest.ini_options]
 pythonpath = ["."]
 markers = ["sensitive: marks tests that pulls sensitive data from the internet"]
-addopts = "--cov=backend --cov-report=term-missing"
+# `-n auto --dist loadgroup`: pytest-xdist runs one worker per core; a module
+# that shares an expensive fixture pins itself to one worker with
+# `pytest.mark.xdist_group`. Pass `-n0` to debug serially (pdb, print).
+addopts = "--cov=backend --cov-report=term-missing -n auto --dist loadgroup --max-worker-restart=0"
+# A test that hangs prints where every thread is stuck and ends its process
+# after two minutes, instead of holding the run until someone kills it. Under
+# xdist only that worker goes: the run carries on and names the test, and
+# `--max-worker-restart=0` keeps a new worker from running it again.
+faulthandler_timeout = 120
+faulthandler_exit_on_timeout = true
 
 [tool.coverage.run]
+# sys.monitoring (PEP 669) instead of the default settrace tracer: same line
+# data, about half the suite's runtime. Requires Python 3.12+ and no branch
+# coverage.
+core = "sysmon"
 source = ["backend"]
 omit = [
     "tests/*",
@@ -77,6 +99,40 @@ exclude_lines = [
     "if TYPE_CHECKING:",
 ]
 
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+# The backend is the linted surface: `poetry run ruff check` and the guard in
+# tests/backend/unit/test_code_quality.py both run against it.
+include = ["backend/**/*.py"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "UP", "B", "C4", "PIE", "SIM", "RUF", "RET", "PERF",
+    "FURB", "LOG", "T20", "ERA",
+    "ANN",  # every function parameter and return type is annotated
+    "D",    # every public module, class, method and function has a docstring
+]
+ignore = [
+    "E501",   # the formatter owns line length; long strings stay readable
+    "B008",   # FastAPI's `Depends(...)` defaults are the framework idiom
+    "ANN401", # `Any` is the honest type for JSON payloads and pandas cells
+    "D105",   # magic methods are self-describing
+    "D107",   # NumPy style documents constructor parameters on the class
+    "RUF001", # Hebrew text and ₪ are legitimate in strings,
+    "RUF002", # docstrings
+    "RUF003", # and comments
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.isort]
+known-first-party = ["backend", "scraper"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/alembic/versions/*.py" = ["D103", "D400", "D205", "D415"]
+
 [tool.commitizen]
 name = "cz_conventional_commits"
 tag_format = "v$version"
@@ -87,6 +143,14 @@ version_files = [
     "frontend/package.json:\"version\"",
     "build/installer_script.nsi:^!define APP_VERSION \".*\"$",
 ]
+# The lockfile carries the app version twice (top level and the root
+# `packages[""]` entry), but it cannot go in version_files: commitizen rewrites
+# every line matching a pattern, and the root entry's "version" line looks just
+# like every dependency's — at 2.0.0 eight dependencies shared the app version.
+# The hook rewrites only the two app fields; `cz bump` commits with -a, so the
+# edit lands in the bump commit. Guarded by
+# tests/backend/unit/test_version_files_consistency.py.
+pre_bump_hooks = ["python build/bump_lockfile_version.py"]
 update_changelog_on_bump = true
 bump_message = "bump: version $current_version → $new_version [skip ci]"
 

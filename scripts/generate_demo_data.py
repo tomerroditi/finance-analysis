@@ -26,13 +26,19 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from backend.models.base import Base  # noqa: E402
+from backend.repositories.scraping_history_repository import (  # noqa: E402
+    ScrapingHistoryRepository,
+)
 from backend.models import (  # noqa: E402
     BankBalance,
     BankTransaction,
+    BudgetMonthOverride,
     BudgetRule,
     CashBalance,
     CashTransaction,
     Category,
+    ClearingHouseReport,
+    Credential,
     CreditCardTransaction,
     InsuranceAccount,
     InsuranceTransaction,
@@ -43,6 +49,9 @@ from backend.models import (  # noqa: E402
     PendingRefund,
     RefundLink,
     RetirementGoal,
+    SavingsGoal,
+    SavingsGoalEntry,
+    SavingsGoalLink,
     ScrapingHistory,
     SplitTransaction,
     TaggingRule,
@@ -52,6 +61,13 @@ from backend.models import (  # noqa: E402
 # Constants
 # ---------------------------------------------------------------------------
 REFERENCE_DATE = date(2026, 2, 25)
+
+# The Cohens' pension and Keren Hishtalmut data comes from the pension
+# clearing house (HaPhoenix is deprecated in its favour).
+INSURANCE_PROVIDER = "mislaka"
+# Ages drive both the retirement goal and the funds' retirement forecasts.
+TECH_AGE = 38
+TEACHER_AGE = 36
 START_DATE = REFERENCE_DATE - timedelta(days=365 * 3 + 1)  # ~3 years back
 DB_PATH = PROJECT_ROOT / "backend" / "resources" / "demo_data.db"
 
@@ -125,10 +141,8 @@ TAGGING_RULES_DATA = [
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "UBER"},
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "GETT"},
     ]}, "Transportation", "Taxi"),
-    ("Streaming", {"type": "OR", "subconditions": [
-        {"type": "CONDITION", "field": "description", "operator": "contains", "value": "NETFLIX"},
-        {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SPOTIFY"},
-    ]}, "Subscriptions", "Netflix"),
+    ("Netflix", {"type": "CONDITION", "field": "description", "operator": "contains", "value": "NETFLIX"}, "Subscriptions", "Netflix"),
+    ("Spotify", {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SPOTIFY"}, "Subscriptions", "Spotify"),
     ("Gas Station", {"type": "OR", "subconditions": [
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "PAZ"},
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SONOL"},
@@ -170,7 +184,7 @@ def create_categories(session):
 
 
 def create_tagging_rules(session):
-    """Insert 8 tagging rules."""
+    """Insert the demo tagging rules."""
     for name, conditions, category, tag in TAGGING_RULES_DATA:
         session.add(TaggingRule(
             name=name,
@@ -1076,7 +1090,12 @@ def generate_cc_transactions(session):
 
 
 def generate_untagged_transactions(session, monthly_cc_totals: dict):
-    """Generate 8 untagged CC transactions in recent months.
+    """Generate 11 untagged CC transactions in recent months.
+
+    The first 8 use merchants that match an existing tagging rule (so the
+    "auto-tag would catch this" / "View Rule" flows can be demoed); the last 3
+    are deliberately rule-free with clean merchant prefixes so the "Add Rule"
+    quick action (and its OR-chaining across a multi-select) can be exercised.
 
     Also updates *monthly_cc_totals* so that CC bill amounts remain consistent.
     """
@@ -1094,6 +1113,16 @@ def generate_untagged_transactions(session, monthly_cc_totals: dict):
         ("AMAZON.COM ORDER", "visa cal", "Online Shopping", rand_amount(-350, -100), recent_month_2),
         ("GAN YELADIM", "max", "Family Card", -2800.0, recent_month_1),
         ("HOLMES PLACE MEMBERSHIP", "max", "Family Card", -249.0, recent_month_2),
+        # Rule-free untagged entries: descriptions match NONE of the seeded
+        # tagging rules, so the "Add Rule" quick action surfaces (not "View
+        # Rule"). Distinct merchants with a clean prefix followed by a varying
+        # reference number, so deriveRuleKeyword yields distinct, verbatim
+        # substring keywords ("CASTRO FASHION TLV", "FOX HOME RAANANA",
+        # "STEIMATZKY BOOKS") — exercises OR-chaining when several are selected
+        # together. See the auto-tagging quick-action e2e spec.
+        ("CASTRO FASHION TLV 8842", "max", "Family Card", rand_amount(-400, -150), recent_month_1),
+        ("FOX HOME RAANANA 1290", "max", "Family Card", rand_amount(-250, -90), recent_month_1),
+        ("STEIMATZKY BOOKS 553", "visa cal", "Online Shopping", rand_amount(-180, -60), recent_month_1),
     ]
 
     untagged_txns = []
@@ -1878,6 +1907,82 @@ def create_budget_rules(session):
     session.flush()
 
 
+def create_budget_month_overrides(session, cc_txns):
+    """Move a couple of transactions into an adjacent month's budget.
+
+    Demonstrates the monthly-budget month-override feature: a transaction
+    keeps its real ``date`` everywhere, but is *counted* in a neighbouring
+    month's budget (movement is capped at +/- one month). Two in-character
+    examples for the Cohen household:
+
+    1. **Moved back** — a household/utility charge that posted in the first
+       days of the current month but really belongs to the previous month's
+       budget (paid late, e.g. the bill was due the month before).
+    2. **Moved forward** — a charge at the very end of December that the
+       couple counts against January's budget (paid in advance for the next
+       month).
+
+    Both endpoints sit inside the seeded budget window so each side renders.
+    Transactions are filtered to ``type == "normal"`` (so split parents,
+    whose type was rewritten to ``split_parent`` earlier, are skipped) and
+    away from categories used by the refund/split demos (Shopping, Food) and
+    the project budgets, so an override always lands on a transaction that is
+    actually visible in the monthly budget view.
+    """
+
+    def day_of(txn):
+        return int(txn.date[8:10])
+
+    skip_categories = ("Shopping", "Food", "Wedding", "Home Renovation")
+    overrides = []
+
+    # 1. Move back: an early-current-month expense -> the previous month.
+    ref_prefix = f"{REFERENCE_DATE.year:04d}-{REFERENCE_DATE.month:02d}"
+    if REFERENCE_DATE.month > 1:
+        prev_year, prev_month = REFERENCE_DATE.year, REFERENCE_DATE.month - 1
+    else:
+        prev_year, prev_month = REFERENCE_DATE.year - 1, 12
+    back_pool = [
+        t for t in cc_txns
+        if t.type == "normal" and t.amount < 0
+        and t.date.startswith(ref_prefix) and day_of(t) <= 8
+        and t.category not in skip_categories
+    ]
+    if back_pool:
+        t = back_pool[0]
+        overrides.append(BudgetMonthOverride(
+            source_type="transaction",
+            source_id=t.unique_id,
+            source_table=t.source,
+            override_year=prev_year,
+            override_month=prev_month,
+        ))
+
+    # 2. Move forward: a late-December charge -> the following January.
+    dec_year = REFERENCE_DATE.year - 1
+    dec_prefix = f"{dec_year:04d}-12"
+    fwd_pool = [
+        t for t in cc_txns
+        if t.type == "normal" and t.amount < 0
+        and t.date.startswith(dec_prefix) and day_of(t) >= 24
+        and t.category not in skip_categories
+    ]
+    if fwd_pool:
+        t = fwd_pool[0]
+        overrides.append(BudgetMonthOverride(
+            source_type="transaction",
+            source_id=t.unique_id,
+            source_table=t.source,
+            override_year=dec_year + 1,
+            override_month=1,
+        ))
+
+    for override in overrides:
+        session.add(override)
+    session.flush()
+    print(f"    Created {len(overrides)} budget month overrides")
+
+
 def create_split_transactions(session, cc_txns: list[CreditCardTransaction]):
     """Create 3 split transaction examples."""
     # 1. Find a large grocery transaction on Max (~-300 to -350 range)
@@ -2031,7 +2136,9 @@ def create_pending_refunds(session, cc_txns, bank_txns):
     3. Resolved refund (fully linked) - duplicate charge
     4. Closed refund (user accepted partial) - restaurant dispute
     5. Partial refund with multiple links - expensive item with 2 refund txns
-    6. Partial refund for auto-split testing - 80 ILS remaining, 150 ILS refund available
+    6. Partial refund with a larger refund txn available - 80 ILS remaining,
+       150 ILS refund available (linking covers the 80 and leaves 70 of the
+       transaction available to fund other refunds)
     """
     used = set()  # Track used CC transaction unique_ids
 
@@ -2257,32 +2364,33 @@ def create_pending_refunds(session, cc_txns, bank_txns):
             amount=link2_amount,
         ))
 
-    # 6. Pending refund with small remaining (test auto-split linking)
+    # 6. Pending refund with small remaining (test linking an oversized refund)
     # Source: any CC transaction. We set expected=200, link 120, leaving 80 remaining.
-    # A 150 ILS bank refund is available — linking it should auto-split to 80 + 70.
-    autosplit_candidates = [
+    # A 150 ILS bank refund is available — linking it covers the remaining 80
+    # and leaves 70 of the transaction available to fund other refunds.
+    leftover_candidates = [
         t for t in cc_txns
         if t.type == "normal" and t.amount < -100 and t.unique_id not in used
     ]
-    if autosplit_candidates:
-        source_txn = autosplit_candidates[-1]
+    if leftover_candidates:
+        source_txn = leftover_candidates[-1]
         used.add(source_txn.unique_id)
         expected = 200.0
         first_link = 120.0
 
-        autosplit_refund = PendingRefund(
+        leftover_refund = PendingRefund(
             source_type="transaction",
             source_id=source_txn.unique_id,
             source_table="credit_card_transactions",
             expected_amount=expected,
             status="partial",
-            notes="Overcharged ride fare - link the 150 ILS refund to test auto-split (remaining: 80)",
+            notes="Overcharged ride fare - link the 150 ILS refund (covers the remaining 80, leaves 70 available)",
         )
-        session.add(autosplit_refund)
+        session.add(leftover_refund)
         session.flush()
 
         first_refund_txn = BankTransaction(
-            id="demo-bank-refund-autosplit-1",
+            id="demo-bank-refund-leftover-1",
             date=rand_date_in_month(REFERENCE_DATE.year, REFERENCE_DATE.month, 5, 10),
             provider="hapoalim",
             account_name="Main Account",
@@ -2298,19 +2406,20 @@ def create_pending_refunds(session, cc_txns, bank_txns):
         session.flush()
 
         session.add(RefundLink(
-            pending_refund_id=autosplit_refund.id,
+            pending_refund_id=leftover_refund.id,
             refund_transaction_id=first_refund_txn.unique_id,
             refund_source="bank_transactions",
             amount=first_link,
         ))
 
-        # This 150 ILS refund is available for linking — should auto-split to 80 + 70
-        autosplit_candidate = BankTransaction(
-            id="demo-bank-refund-autosplit-candidate",
+        # This 150 ILS refund is available for linking — it covers the
+        # remaining 80 and keeps 70 available for other refund requests.
+        leftover_candidate = BankTransaction(
+            id="demo-bank-refund-leftover-candidate",
             date=rand_date_in_month(REFERENCE_DATE.year, REFERENCE_DATE.month, 18, 25),
             provider="hapoalim",
             account_name="Main Account",
-            description="RIDE REFUND - REMAINING (150, will auto-split to 80+70)",
+            description="RIDE REFUND - REMAINING",
             amount=150.0,
             category="Transportation",
             tag="Taxi",
@@ -2318,7 +2427,7 @@ def create_pending_refunds(session, cc_txns, bank_txns):
             type="normal",
             status="completed",
         )
-        session.add(autosplit_candidate)
+        session.add(leftover_candidate)
 
     # 7. Pending refund on a SPLIT (source_type='split') — exercises refund tracking
     # against a sub-portion of a split parent rather than a raw transaction.
@@ -2341,11 +2450,156 @@ def create_pending_refunds(session, cc_txns, bank_txns):
     session.flush()
 
 
+def create_savings_goals(session, bank_txns):
+    """Create the Cohens' five savings goals, with the money they put into each.
+
+    A goal holds what the couple put into it (one dated entry per month of
+    saving), less what it paid for:
+
+    1. **Emergency Fund** — the classic first goal: 2,500 a month until it
+       reached its target, so it reads "Achieved 🎉".
+    2. **Kids' Education Fund** — a long-horizon goal, 1,500 a month, with a
+       target date years out (the older child reaching university), so its
+       monthly-needed figure is a realistic number rather than a panic.
+    3. **Wedding Fund** — the saving side of the wedding arc the rest of the
+       dataset tells. The two largest wedding bank transfers are linked as
+       **spending** out of it, so the goal shows money set aside *and* money
+       since spent, without its target shrinking. No target date: the wedding
+       is already being paid for.
+    4. **Home Renovation Fund** — the saving side of the renovation the
+       budget project tracks. It starts with a large first entry — money the
+       couple had already set aside when they started tracking — then a
+       monthly amount until the target.
+    5. **New Car Fund** — the same, further off and still filling.
+
+    Every goal carries a ``monthly_amount``, so the card offers this month's
+    "Fund" suggestion; the current month is left unfunded for that reason.
+    What the goals do not hold is free cash, which stays positive: the
+    Cohens' accounts are large because the app counts loan receipts as income
+    (see ``.claude/rules/kpi_calculations.md``) and the mortgage and car loan
+    were never spent back out.
+
+    Entry dates are real dates, so ``backend/demo_setup.py`` moves them with
+    the rest of the data.
+    """
+    def month_str(months_back: int) -> str:
+        """``YYYY-MM`` for the month ``months_back`` before the reference."""
+        month = REFERENCE_DATE.month - months_back
+        year = REFERENCE_DATE.year
+        while month <= 0:
+            month += 12
+            year -= 1
+        return f"{year:04d}-{month:02d}"
+
+    emergency = SavingsGoal(
+        name="Emergency Fund",
+        target_amount=60000.0,
+        priority=0,
+        monthly_amount=2500.0,
+        start_month=month_str(34),
+        status="active",
+        notes="Six months of expenses, kept liquid.",
+    )
+    education = SavingsGoal(
+        name="Kids' Education Fund",
+        target_amount=150000.0,
+        priority=1,
+        monthly_amount=1500.0,
+        start_month=month_str(30),
+        target_date=(REFERENCE_DATE + timedelta(days=365 * 6)).isoformat(),
+        status="active",
+        notes="Set aside a little every month for the kids' studies.",
+    )
+    wedding = SavingsGoal(
+        name="Wedding Fund",
+        target_amount=120000.0,
+        priority=2,
+        monthly_amount=3000.0,
+        start_month=month_str(24),
+        status="active",
+        notes="Saving for the wedding the budget project tracks spending against.",
+    )
+    renovation = SavingsGoal(
+        name="Home Renovation Fund",
+        target_amount=350000.0,
+        priority=3,
+        monthly_amount=4000.0,
+        start_month=month_str(28),
+        status="active",
+        notes="Kitchen and bathrooms — what the renovation budget spends against.",
+    )
+    car = SavingsGoal(
+        name="New Car Fund",
+        target_amount=180000.0,
+        priority=4,
+        monthly_amount=3000.0,
+        start_month=month_str(16),
+        status="active",
+        notes="Replacing the family car once the car loan is paid off.",
+    )
+    session.add_all([emergency, education, wedding, renovation, car])
+    session.flush()
+
+    # The two largest wedding bank transfers are money spent back out of the
+    # wedding fund. Credit-card rows can never be linked — they are excluded
+    # from the surplus before links are resolved — so these have to be the
+    # bank-side deposits.
+    utilized = [
+        txn
+        for txn in bank_txns
+        if txn.category == "Wedding"
+        and txn.description in ("CATERING - FINAL PAYMENT", "VENUE - BALANCE PAYMENT")
+    ]
+    for txn in utilized:
+        session.add(
+            SavingsGoalLink(
+                goal_id=wedding.id,
+                source_type="transaction",
+                source_id=txn.unique_id,
+                source_table="bank_transactions",
+                link_type="utilization",
+            )
+        )
+
+    def save_monthly(goal, months_back: int, amount: float, first: float = 0.0) -> None:
+        """Put ``amount`` in on the 5th of each month, up to the target."""
+        held = 0.0
+        for back in range(months_back, 0, -1):
+            put = first if back == months_back and first else amount
+            put = min(put, goal.target_amount - held)
+            if put <= 0:
+                break
+            session.add(
+                SavingsGoalEntry(
+                    goal_id=goal.id, date=f"{month_str(back)}-05", amount=put, source="manual"
+                )
+            )
+            held += put
+
+    save_monthly(emergency, 34, 2500.0)
+    save_monthly(education, 30, 1500.0)
+    save_monthly(wedding, 24, 3000.0)
+    save_monthly(renovation, 28, 4000.0, first=260000.0)
+    save_monthly(car, 16, 3000.0, first=110000.0)
+
+    session.flush()
+    return emergency, education, wedding, renovation, car
+
+
 def create_retirement_goal(session):
     """Create a retirement goal record for FIRE page testing.
 
     Based on the Cohen family profile: two incomes, mortgage, KH + pension
-    balances from the insurance accounts. Target is early retirement at 55.
+    balances from the insurance accounts. Target is early retirement at 55,
+    and the plan is deliberately ON TRACK so Demo Mode shows the healthy
+    readiness path (green readiness card, 0 extra savings needed).
+
+    The last 12 tracked months are dominated by the wedding + renovation
+    arcs, which push the calculated average expenses above income. The goal
+    therefore ships with `monthly_expenses_override` set to the household's
+    steady-state spending (~22k) — exactly what the override fields exist
+    for — which also demos the "reset to calculated" affordance on the
+    Avg Monthly Expenses snapshot card.
 
     The KH balance/contribution numbers below are the SUM of the three
     Keren Hishtalmut accounts seeded in generate_insurance_data
@@ -2362,13 +2616,17 @@ def create_retirement_goal(session):
     kh_total_monthly = 1_571.0 + 1_400.0                # 2,971
 
     session.add(RetirementGoal(
-        current_age=38,
+        current_age=TECH_AGE,
         gender="male",
         target_retirement_age=55,
         life_expectancy=90,
-        monthly_expenses_in_retirement=20000.0,
+        # Lower than today's ~22k steady state: the mortgage is paid off and
+        # the kids are independent by 55.
+        monthly_expenses_in_retirement=16500.0,
         inflation_rate=0.025,
-        expected_return_rate=0.045,
+        # Nominal long-term return of a diversified equity-leaning portfolio;
+        # the calculator converts it to a real (inflation-adjusted) rate.
+        expected_return_rate=0.07,
         withdrawal_rate=0.035,
         pension_monthly_payout_estimate=8500.0,
         keren_hishtalmut_balance=kh_total_balance,
@@ -2376,7 +2634,52 @@ def create_retirement_goal(session):
         bituach_leumi_eligible=1,
         bituach_leumi_monthly_estimate=2800.0,
         other_passive_income=0.0,
+        # Steady-state spending without the one-off wedding/renovation arcs.
+        monthly_expenses_override=22000.0,
     ))
+    session.flush()
+
+
+def create_demo_credentials(session):
+    """Create the four demo data-source accounts.
+
+    These ship **inside the snapshot** rather than being seeded when Demo Mode
+    is switched on: the hosted demo forces demo mode at cold start and never
+    runs the toggle, so a seed-on-toggle left its Data Sources page empty.
+    `tests/backend/unit/test_demo_setup.py` guards their presence, their
+    account names (the scrape watermark is keyed on them, so a character out
+    of place reads as "Never synced"), and their contents.
+
+    Fields stay **plaintext and password-free**: `decrypt_fields` passes a
+    non-envelope dict through unchanged, so the snapshot stays readable
+    without `cryptography`, and a demo scrape never authenticates — the
+    scraper layer redirects these providers to dummy scrapers. Nothing here
+    ever reaches the OS keyring, which is what lets the generator run on a
+    headless box.
+    """
+    stamp = datetime(2026, 1, 1, 0, 0, 0)
+    accounts = [
+        ("banks", "hapoalim", "Main Account", {"userCode": "demo"}),
+        ("credit_cards", "max", "Family Card", {"username": "demo", "id": "demo"}),
+        ("credit_cards", "visa cal", "Online Shopping", {"username": "demo"}),
+        (
+            "insurance",
+            INSURANCE_PROVIDER,
+            "The Cohens",
+            {"id": "demo", "phoneNumber": "050-1234567"},
+        ),
+    ]
+    for service, provider, account_name, fields in accounts:
+        session.add(
+            Credential(
+                service=service,
+                provider=provider,
+                account_name=account_name,
+                fields=fields,
+                created_at=stamp,
+                updated_at=stamp,
+            )
+        )
     session.flush()
 
 
@@ -2391,7 +2694,7 @@ def create_scraping_history(session):
         provider_name="hapoalim",
         account_name="Main Account",
         date=datetime(recent.year, recent.month, recent.day, 8, 30, 0).isoformat(),
-        status="SUCCESS",
+        status=ScrapingHistoryRepository.SUCCESS,
         start_date=(recent - timedelta(days=30)).isoformat(),
     ))
     session.add(ScrapingHistory(
@@ -2399,7 +2702,7 @@ def create_scraping_history(session):
         provider_name="leumi",
         account_name="Savings Account",
         date=datetime(recent.year, recent.month, recent.day, 8, 32, 0).isoformat(),
-        status="SUCCESS",
+        status=ScrapingHistoryRepository.SUCCESS,
         start_date=(recent - timedelta(days=30)).isoformat(),
     ))
     session.add(ScrapingHistory(
@@ -2407,7 +2710,7 @@ def create_scraping_history(session):
         provider_name="max",
         account_name="Family Card",
         date=datetime(recent.year, recent.month, recent.day, 8, 35, 0).isoformat(),
-        status="SUCCESS",
+        status=ScrapingHistoryRepository.SUCCESS,
         start_date=(recent - timedelta(days=30)).isoformat(),
     ))
     session.add(ScrapingHistory(
@@ -2415,7 +2718,7 @@ def create_scraping_history(session):
         provider_name="visa cal",
         account_name="Online Shopping",
         date=datetime(recent.year, recent.month, recent.day, 8, 40, 0).isoformat(),
-        status="SUCCESS",
+        status=ScrapingHistoryRepository.SUCCESS,
         start_date=(recent - timedelta(days=30)).isoformat(),
     ))
 
@@ -2425,7 +2728,7 @@ def create_scraping_history(session):
         provider_name="hapoalim",
         account_name="Main Account",
         date=datetime(older.year, older.month, older.day, 9, 0, 0).isoformat(),
-        status="FAILED",
+        status=ScrapingHistoryRepository.FAILED,
         start_date=(older - timedelta(days=30)).isoformat(),
         error_message="Timeout waiting for page load",
     ))
@@ -2436,7 +2739,7 @@ def create_scraping_history(session):
         provider_name="max",
         account_name="Family Card",
         date=datetime(older.year, older.month, older.day, 9, 5, 0).isoformat(),
-        status="SUCCESS",
+        status=ScrapingHistoryRepository.SUCCESS,
         start_date=(older - timedelta(days=30)).isoformat(),
     ))
 
@@ -2446,6 +2749,49 @@ def create_scraping_history(session):
 # ---------------------------------------------------------------------------
 # Insurance accounts & transactions
 # ---------------------------------------------------------------------------
+
+def _clearing_house_forecast(
+    balance, monthly_deposit, deposit_fee_pct, savings_fee_pct, age, retirement_age
+):
+    """Forecast a fund the way the clearing house publishes it.
+
+    Real terms: today's balance and (if any) today's monthly deposit grow at
+    an assumed 4% a year net of the savings fee until retirement age; the
+    deposit loses its deposit fee first. Pensions are the capital over an
+    annuity factor of 200 — about what Israeli funds publish for a 67-year-old.
+
+    Returns a dict with the ``balance_forecast`` /
+    ``balance_forecast_no_deposits`` capitals and the matching
+    ``monthly_pension_forecast`` / ``monthly_pension_forecast_no_deposits``.
+    """
+    assumed_yield = 4.0
+    growth = 1 + (assumed_yield - savings_fee_pct) / 100
+    years = retirement_age - age
+    no_deposits = balance * growth**years
+    annual_deposit = monthly_deposit * 12 * (1 - deposit_fee_pct / 100)
+    with_deposits = no_deposits + annual_deposit * (growth**years - 1) / (growth - 1)
+    return {
+        "retirement_age": float(retirement_age),
+        "forecast_yield_pct": assumed_yield,
+        "balance_forecast": round(with_deposits, 2),
+        "balance_forecast_no_deposits": round(no_deposits, 2),
+        "monthly_pension_forecast": round(with_deposits / 200),
+        "monthly_pension_forecast_no_deposits": round(no_deposits / 200, 2),
+    }
+
+
+def _shpitzer_payment(principal, annual_rate_pct, months):
+    """Monthly payment of a fixed-payment (Shpitzer) loan."""
+    rate = annual_rate_pct / 100 / 12
+    return principal * rate / (1 - (1 + rate) ** -months)
+
+
+def _shpitzer_balance(principal, annual_rate_pct, months, paid):
+    """Outstanding principal after ``paid`` payments of a Shpitzer loan."""
+    rate = annual_rate_pct / 100 / 12
+    payment = _shpitzer_payment(principal, annual_rate_pct, months)
+    return principal * (1 + rate) ** paid - payment * ((1 + rate) ** paid - 1) / rate
+
 
 def generate_insurance_data(session):
     """Generate insurance accounts (pension + keren hishtalmut) and monthly deposit transactions.
@@ -2559,7 +2905,7 @@ def generate_insurance_data(session):
     # Balances reflect ~5 years of contributions (2 prior + 3 tracked)
     # plus ~5-6%/year real growth. Rough target: monthly × 60 × 1.13..1.19.
     pension_tech_makifa = InsuranceAccount(
-        provider="hafenix",
+        provider=INSURANCE_PROVIDER,
         policy_id="PN-DEMO-001",
         policy_type="pension",
         pension_type="makifa",
@@ -2573,11 +2919,22 @@ def generate_insurance_data(session):
         commission_savings_pct=0.22,
         insurance_covers=json.dumps([
             {"title": "Disability Insurance", "desc": "75% of salary (up to cap)", "sum": 18750},
-            {"title": "Life Insurance", "desc": "Lump sum to beneficiaries", "sum": 500000},
+            {"title": "Survivors Annuity", "desc": "60% of salary to spouse and children", "sum": 15000},
         ]),
+        # HaPhoenix reports a year-to-date movement statement, not a cost list:
+        # opening balance, deposits and gains sit alongside the deductions. The
+        # closing balance is not a separate figure to reconcile against — it IS
+        # the sum of every other (movement) row. Mirroring that shape here keeps
+        # the frontend classifier honest — a naive Σ|amount| would read 666,140.
         insurance_costs=json.dumps([
-            {"title": "Life insurance premium", "amount": 85},
-            {"title": "Disability premium", "amount": 120},
+            {"title": "Opening balance", "amount": 268470},
+            {"title": "Deposits", "amount": 55500},
+            {"title": "Gains", "amount": 9100},
+            {"title": "Management fee", "amount": -820},
+            {"title": "Disability risk cost", "amount": -1440},
+            {"title": "Death risk cost", "amount": -690},
+            {"title": "Actuarial balance", "amount": -120},
+            {"title": "Closing balance", "amount": 330000},
         ]),
     )
     session.add(pension_tech_makifa)
@@ -2586,7 +2943,7 @@ def generate_insurance_data(session):
     # (i.e. only the slice above 25,000 has been routed here). Much smaller
     # balance than the Makifa account because the contribution base is small.
     pension_tech_mashlima = InsuranceAccount(
-        provider="hafenix",
+        provider=INSURANCE_PROVIDER,
         policy_id="PN-DEMO-003",
         policy_type="pension",
         pension_type="mashlima",
@@ -2607,7 +2964,7 @@ def generate_insurance_data(session):
     # The policy_id slot PN-DEMO-002 was previously a (wrong) Mashlima account;
     # reusing the id to stay stable across regenerations.
     pension_teacher_makifa = InsuranceAccount(
-        provider="hafenix",
+        provider=INSURANCE_PROVIDER,
         policy_id="PN-DEMO-002",
         policy_type="pension",
         pension_type="makifa",
@@ -2622,16 +2979,25 @@ def generate_insurance_data(session):
         commission_savings_pct=0.18,
         insurance_covers=json.dumps([
             {"title": "Disability Insurance", "desc": "75% of salary (up to cap)", "sum": 10500},
-            {"title": "Life Insurance", "desc": "Lump sum to beneficiaries", "sum": 250000},
+            {"title": "Survivors Annuity", "desc": "60% of salary to spouse and children", "sum": 8400},
         ]),
+        # Positive actuarial balance here (negative on PN-DEMO-001) — the sign
+        # genuinely varies between policies, so it is the one signed bucket.
         insurance_costs=json.dumps([
-            {"title": "Disability premium", "amount": 55},
+            {"title": "Opening balance", "amount": 143860},
+            {"title": "Deposits", "amount": 30000},
+            {"title": "Gains", "amount": 2000},
+            {"title": "Management fee", "amount": -420},
+            {"title": "Disability risk cost", "amount": -390},
+            {"title": "Death risk cost", "amount": -180},
+            {"title": "Actuarial balance", "amount": 130},
+            {"title": "Closing balance", "amount": 175000},
         ]),
     )
     session.add(pension_teacher_makifa)
 
     kh_active = InsuranceAccount(
-        provider="hafenix",
+        provider=INSURANCE_PROVIDER,
         policy_id="KH-DEMO-001",
         policy_type="hishtalmut",
         account_name="Keren Hishtalmut - Tech Company",
@@ -2648,7 +3014,7 @@ def generate_insurance_data(session):
     session.add(kh_active)
 
     kh_spouse = InsuranceAccount(
-        provider="hafenix",
+        provider=INSURANCE_PROVIDER,
         policy_id="KH-DEMO-002",
         policy_type="hishtalmut",
         account_name="Keren Hishtalmut - School District",
@@ -2666,7 +3032,7 @@ def generate_insurance_data(session):
     # Inactive KH — Tech employee's previous employer (gross ~12k at that job)
     # for ~3 years, then frozen. Modest growth ≈ 4%/yr since then.
     kh_old = InsuranceAccount(
-        provider="hafenix",
+        provider=INSURANCE_PROVIDER,
         policy_id="KH-DEMO-OLD",
         policy_type="hishtalmut",
         account_name="Keren Hishtalmut - Previous Employer",
@@ -2721,7 +3087,7 @@ def generate_insurance_data(session):
             txn = InsuranceTransaction(
                 id=f"demo-ins-{txn_counter:04d}",
                 date=rand_date_in_month(year, month_num, 1, 10),
-                provider="hafenix",
+                provider=INSURANCE_PROVIDER,
                 account_name=account_name,
                 account_number=policy_id,
                 description=description,
@@ -2745,7 +3111,7 @@ def generate_insurance_data(session):
         txn = InsuranceTransaction(
             id=f"demo-ins-{txn_counter:04d}",
             date=rand_date_in_month(year, month_num, 1, 10),
-            provider="hafenix",
+            provider=INSURANCE_PROVIDER,
             account_name="Keren Hishtalmut - Previous Employer",
             account_number="KH-DEMO-OLD",
             description="הפקדה",
@@ -2758,7 +3124,197 @@ def generate_insurance_data(session):
         )
         session.add(txn)
 
+    # --- Clearing-house extras: per-policy details and household reports ---
+    # The newest monthly report is as of the last month end before the
+    # reference date; the one before it, a month earlier.
+    report_date = REFERENCE_DATE.replace(day=1) - timedelta(days=1)
+    previous_report_date = report_date.replace(day=1) - timedelta(days=1)
+    tech_employer, teacher_employer = "Cohen Technologies", "Tel Aviv School District"
+    tech_agent = {
+        "name": "Cohen Family Insurance Agency",
+        "id": "512345678",
+        "role": "סוכן",
+        "can_act": True,
+        "appointed": (REFERENCE_DATE - timedelta(days=700)).isoformat(),
+        "expires": (REFERENCE_DATE + timedelta(days=3000)).isoformat(),
+    }
+    loan_months, loan_rate, loan_amount = 60, 3.2, 40_000.0
+    loan_received = REFERENCE_DATE - timedelta(days=395)
+    loan_paid = 13
+    kh_loan = {
+        "amount": loan_amount,
+        "balance": round(
+            _shpitzer_balance(loan_amount, loan_rate, loan_months, loan_paid), 2
+        ),
+        "interest_pct": loan_rate,
+        "monthly_payment": round(
+            _shpitzer_payment(loan_amount, loan_rate, loan_months), 2
+        ),
+        "payments_months": loan_months,
+        "received": loan_received.isoformat(),
+        "ends": (loan_received + timedelta(days=round(loan_months * 30.44))).isoformat(),
+        "scope": "Policy",
+    }
+
+    def details_for(
+        account, monthly_deposit, split, employer, age, retirement_age,
+        manufacturer, active=True, agent=None, loans=(), covers=None,
+    ):
+        """One policy's clearing-house details, derived from its own figures."""
+        forecast = _clearing_house_forecast(
+            account.balance,
+            monthly_deposit if active else 0.0,
+            account.commission_deposits_pct,
+            account.commission_savings_pct,
+            age,
+            retirement_age,
+        )
+        track_yield = json.loads(account.investment_tracks)[0]["yield_pct"]
+        month_fee = (
+            account.balance * account.commission_savings_pct / 100 / 12
+            + (monthly_deposit if active else 0.0) * account.commission_deposits_pct / 100
+        )
+        details = {
+            "source_date": report_date.isoformat(),
+            "status": "פעיל" if active else "לא פעיל",
+            "manufacturer": manufacturer,
+            "product_type": (
+                "קרן השתלמות" if account.policy_type == "hishtalmut"
+                else "פנסיה חדשה מקיפה" if account.pension_type == "makifa"
+                else "פנסיה חדשה כללית"
+            ),
+            "employer": employer,
+            "employer_status": "מעסיק נוכחי" if active else "מעסיק קודם",
+            "last_deposit_date": (
+                report_date.replace(day=5).isoformat() if active else None
+            ),
+            "last_deposit": split if active else {
+                "employee": 0.0, "employer": 0.0, "compensation": 0.0,
+            },
+            "net_yield_pct": track_yield,
+            "ytd_profit": round(account.balance * track_yield / 100 / 12, 2),
+            "last_month_management_fee": round(month_fee, 2),
+            "representative": agent,
+            "loans": list(loans),
+            "pledge": "לא",
+            "confiscation": "לא",
+            **forecast,
+        }
+        if account.policy_type == "pension":
+            details["disability_cover_pct"] = 75.0 if covers else None
+        else:
+            del details["monthly_pension_forecast"]
+            del details["monthly_pension_forecast_no_deposits"]
+        return details
+
+    pension_split = {
+        "PN-DEMO-001": {"employee": pn_tech_makifa_employee,
+                        "employer": pn_tech_makifa_employer,
+                        "compensation": pn_tech_makifa_severance},
+        "PN-DEMO-003": {"employee": pn_tech_mashlima_employee,
+                        "employer": pn_tech_mashlima_employer,
+                        "compensation": pn_tech_mashlima_severance},
+        "PN-DEMO-002": {"employee": pn_teacher_makifa_employee,
+                        "employer": pn_teacher_makifa_employer,
+                        "compensation": pn_teacher_makifa_severance},
+    }
+    kh_split = lambda total: {  # noqa: E731
+        "employee": round(total / kh_total_pct * kh_employee_pct, 2),
+        "employer": round(total / kh_total_pct * kh_employer_pct, 2),
+        "compensation": 0.0,
+    }
+    fund_a, fund_b = "Horizon Pension & Provident Ltd", "Meridian Provident Funds Ltd"
+    policies = [
+        (pension_tech_makifa, pn_tech_makifa_total, pension_split["PN-DEMO-001"],
+         tech_employer, TECH_AGE, 67, fund_a, True, tech_agent, (), True),
+        (pension_tech_mashlima, pn_tech_mashlima_total, pension_split["PN-DEMO-003"],
+         tech_employer, TECH_AGE, 67, fund_a, True, tech_agent, (), False),
+        (pension_teacher_makifa, pn_teacher_makifa_total, pension_split["PN-DEMO-002"],
+         teacher_employer, TEACHER_AGE, 65, fund_b, True, None, (), True),
+        (kh_active, kh_tech_total, kh_split(kh_tech_total),
+         tech_employer, TECH_AGE, 67, fund_a, True, tech_agent, (kh_loan,), False),
+        (kh_spouse, kh_teacher_total, kh_split(kh_teacher_total),
+         teacher_employer, TEACHER_AGE, 65, fund_b, True, None, (), False),
+        (kh_old, old_kh_monthly, kh_split(old_kh_monthly),
+         "Previous Employer Ltd", TECH_AGE, 67, fund_b, False, None, (), False),
+    ]
+    all_details = {}
+    for (account, deposit, split, employer, age, retirement_age, manufacturer,
+         active, agent, loans, covered) in policies:
+        details = details_for(
+            account, deposit, split, employer, age, retirement_age, manufacturer,
+            active=active, agent=agent, loans=loans, covers=covered,
+        )
+        account.details = json.dumps(details, ensure_ascii=False)
+        all_details[account.policy_id] = details
+
+    # Household totals, as the clearing house reports them per monthly report.
+    # Survivor annuities split 60/40 between spouse and children.
+    pensions = [d for p, d in all_details.items() if p.startswith("PN-")]
+    funds = [d for p, d in all_details.items() if p.startswith("KH-")]
+    survivors = 15_000.0 + 8_400.0  # the Makifa accounts' survivor covers
+    newest = {
+        "calc_date": report_date.isoformat(),
+        "total_savings": sum(
+            a.balance for a, *_ in policies
+        ),
+        "forecast_total_balance": round(
+            sum(d["balance_forecast"] for d in all_details.values()), 2
+        ),
+        "forecast_monthly_pension": float(
+            sum(d["monthly_pension_forecast"] for d in pensions)
+        ),
+        "forecast_lump_sum": round(sum(d["balance_forecast"] for d in funds), 2),
+        "disability_monthly": 18_750.0 + 10_500.0,
+        "survivor_spouse_monthly": round(survivors * 0.6, 2),
+        "survivor_child_monthly": round(survivors * 0.4, 2),
+        "death_lump_sum": 0.0,
+        "report_number": 11,
+        "report_count": 12,
+        "subscription_expires": (REFERENCE_DATE + timedelta(days=40)).isoformat(),
+        "subscription_months_left": 1,
+        "license_holder": "Cohen Family Insurance Agency",
+    }
+    previous = {
+        **newest,
+        "calc_date": previous_report_date.isoformat(),
+        "total_savings": round(newest["total_savings"] * 0.985, 2),
+        "forecast_total_balance": round(newest["forecast_total_balance"] * 0.995, 2),
+        "forecast_monthly_pension": round(newest["forecast_monthly_pension"] * 0.995),
+        "forecast_lump_sum": round(newest["forecast_lump_sum"] * 0.995, 2),
+        "report_number": 10,
+        "subscription_expires": None,
+        "subscription_months_left": None,
+        "license_holder": None,
+    }
+    for report in (previous, newest):
+        session.add(
+            ClearingHouseReport(
+                provider=INSURANCE_PROVIDER, account_name="The Cohens", **report
+            )
+        )
+
     session.flush()
+
+
+def sync_demo_pension_loans(session):
+    """Mirror the demo's Keren Hishtalmut loan onto the Liabilities page.
+
+    Runs the same service a real clearing-house scrape calls, so the demo's
+    liability, its tag and its link key are exactly what a user would get.
+    """
+    from backend.services.liabilities_service import LiabilitiesService
+
+    service = LiabilitiesService(session)
+    for account in session.query(InsuranceAccount).all():
+        loans = json.loads(account.details or "{}").get("loans") or []
+        if loans:
+            service.sync_insurance_loans(
+                account.policy_id,
+                account.account_name,
+                json.loads(account.details)["manufacturer"],
+                loans,
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -2842,6 +3398,10 @@ def main():
         print("  Creating pending refunds...")
         create_pending_refunds(session, cc_txns, bank_txns)
 
+        # 14b. Budget month overrides (move transactions between budget months)
+        print("  Creating budget month overrides...")
+        create_budget_month_overrides(session, cc_txns)
+
         # 15. Liabilities
         print("  Creating liabilities...")
         create_liabilities(session)
@@ -2849,6 +3409,10 @@ def main():
         # 16. Scraping history
         print("  Creating scraping history...")
         create_scraping_history(session)
+
+        # 21. Demo data-source accounts (shipped, never seeded on toggle)
+        print("  Creating demo credentials...")
+        create_demo_credentials(session)
 
         # 17. Insurance accounts & transactions
         print("  Generating insurance data...")
@@ -2858,16 +3422,24 @@ def main():
         print("  Creating retirement goal...")
         create_retirement_goal(session)
 
+        # 19. Savings goals (waterfall, utilizations)
+        print("  Creating savings goals...")
+        create_savings_goals(session, bank_txns)
+
         session.commit()
 
         # 18. Link hishtalmut policies to Investment records. Done after
         # commit because the generator inserts InsuranceAccount rows directly
-        # (bypassing the scraper's _post_save_hook that normally triggers this).
+        # (bypassing InsuranceIngestion.after_save that normally triggers this).
         print("  Syncing hishtalmut investments...")
-        from backend.services.investments_service import InvestmentsService
+        from backend.services.investments import InvestmentsService
         synced = InvestmentsService(session).backfill_from_insurance_accounts()
         session.commit()
         print(f"    Synced {synced} hishtalmut policies to investments")
+
+        print("  Syncing pension-policy loans to liabilities...")
+        sync_demo_pension_loans(session)
+        session.commit()
 
         print("\nDemo database created successfully!")
 
@@ -2880,6 +3452,7 @@ def main():
             "manual_investment_transactions",
             "insurance_transactions",
             "insurance_accounts",
+            "clearing_house_reports",
             "categories",
             "budget_rules",
             "tagging_rules",
@@ -2887,12 +3460,15 @@ def main():
             "investment_balance_snapshots",
             "pending_refunds",
             "refund_links",
+            "budget_month_overrides",
             "scraping_history",
             "bank_balances",
             "cash_balances",
             "split_transactions",
             "liabilities",
             "retirement_goals",
+            "savings_goals",
+            "savings_goal_links",
         ]
         from sqlalchemy import text
         for table in tables:

@@ -1,21 +1,25 @@
 import { test, expect } from "@playwright/test";
-import { setDemoMode, gotoAndWait } from "./_helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Renames the Food category via the panel's click-to-rename heading, verifies
  * the PUT /api/tagging/categories/{name} endpoint is called with the correct
  * payload, and confirms the new name appears in the UI.
- * Renames back to "Food" for cleanup.
+ * Renames back to "Food" for cleanup, then adds a new tag to Food (formerly
+ * flows/categories-add-tag.spec.ts) — both mutations share one page load.
  */
-test.describe("Categories rename flow", () => {
-  test.beforeAll(async ({ request }) => {
-    await setDemoMode(request, true);
-  });
-  test.afterAll(async ({ request }) => {
-    await setDemoMode(request, false);
+test.describe("Categories rename + add-tag flow", () => {
+  test.beforeAll(async () => {
+    await resetDemoData();
   });
 
-  test("renames a category by opening the panel and clicking its name", async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
+    await enableDemoMode(page);
+  });
+
+  test("renames a category via the panel, then adds a new tag to it", async ({
+    page,
+  }) => {
     // The backend's rename endpoint runs the new name through `to_title_case`,
     // which capitalizes each hyphen-separated segment (e.g. "e2e-cat-123" →
     // "E2e-Cat-123"). The DOM/data-testid reflect the stored (transformed)
@@ -23,7 +27,7 @@ test.describe("Categories rename flow", () => {
     const timestamp = Date.now();
     const inputName = `e2e-cat-${timestamp}`;
     const storedName = `E2e-Cat-${timestamp}`;
-    await gotoAndWait(page, "/categories");
+    await navigateTo(page, "/categories");
 
     // Click the Food card to open the detail panel.
     const foodCard = page.locator('[data-testid="category-card-Food"]');
@@ -55,17 +59,31 @@ test.describe("Categories rename flow", () => {
       renameInput.press("Enter"),
     ]);
 
-    expect(response.status(), "PUT /api/tagging/categories/{name} should return 200").toBe(200);
+    expect(
+      response.status(),
+      "PUT /api/tagging/categories/{name} should return 200",
+    ).toBe(200);
 
     const body = response.request().postDataJSON() as { new_name: string };
     expect(body.new_name).toBe(inputName);
 
-    // Panel heading updates immediately to the new name (case-insensitive
-    // because the panel renders the stored, title-cased version).
-    await expect(panel.getByRole("heading", { name: new RegExp(`^${storedName}$`, "i") })).toBeVisible({ timeout: 5_000 });
+    // The panel follows the category to the name the server stored, not the
+    // one typed: under the typed name it found no tags and no icon.
+    await expect(
+      panel.getByRole("heading", { name: storedName, exact: true }),
+    ).toBeVisible({ timeout: 5_000 });
+    await expect(panel.getByText("Groceries", { exact: true })).toBeVisible({
+      timeout: 10_000,
+    });
 
-    // Close the panel so the grid is unobscured.
-    await panel.getByRole("button", { name: /^close$/i }).click();
+    // Escape cancels an inline rename first, and closes the panel only once
+    // nothing inside it is using the key.
+    await panel.getByRole("heading", { name: storedName, exact: true }).click();
+    await panel.locator("input:focus").press("Escape");
+    await expect(
+      panel.getByRole("heading", { name: storedName, exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(panel).toBeHidden({ timeout: 3_000 });
 
     // Poll the DOM for the renamed card. The mutation triggers a per-key
@@ -73,13 +91,17 @@ test.describe("Categories rename flow", () => {
     // queryClient.ts; either should refetch the categories list. A direct
     // DOM poll is more reliable than waitForResponse with body inspection,
     // which has timing issues when reading r.json() inside the predicate.
-    await expect(page.getByTestId(`category-card-${storedName}`)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId(`category-card-${storedName}`)).toBeVisible({
+      timeout: 30_000,
+    });
 
     // Cleanup: open the panel for the renamed category and rename back to "Food".
     await page.locator(`[data-testid="category-card-${storedName}"]`).click();
     const renamedPanel = page.locator('[data-testid="category-panel"]');
     await expect(renamedPanel).toBeVisible({ timeout: 5_000 });
-    const renamedHeading = renamedPanel.getByRole("heading", { name: new RegExp(`^${storedName}$`, "i") });
+    const renamedHeading = renamedPanel.getByRole("heading", {
+      name: new RegExp(`^${storedName}$`, "i"),
+    });
     await renamedHeading.click();
     const cleanupInput = renamedPanel.locator("input:focus");
     await cleanupInput.fill("Food");
@@ -95,10 +117,36 @@ test.describe("Categories rename flow", () => {
     ]);
 
     // Panel heading updates to "Food" immediately.
-    await expect(renamedPanel.getByRole("heading", { name: /^food$/i })).toBeVisible({ timeout: 5_000 });
+    await expect(
+      renamedPanel.getByRole("heading", { name: /^food$/i }),
+    ).toBeVisible({ timeout: 5_000 });
 
     await renamedPanel.getByRole("button", { name: /^close$/i }).click();
     await expect(renamedPanel).toBeHidden({ timeout: 3_000 });
-    await expect(page.getByTestId("category-card-Food")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("category-card-Food")).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // ---- Add a new tag to the (restored) Food category ----
+    const tagName = `e2e-tag-${timestamp}`;
+    await page.getByTestId("category-card-Food").click();
+
+    const tagPanel = page.locator('[data-testid="category-panel"]');
+    await expect(tagPanel).toBeVisible({ timeout: 5_000 });
+
+    // Click the "Add tag" button inside the panel.
+    const addTagBtn = tagPanel.locator('button[title="Add tag"]').first();
+    await expect(addTagBtn).toBeVisible({ timeout: 5_000 });
+    await addTagBtn.click();
+
+    // Fill the tag name field in the modal.
+    const addTagDialog = page.getByRole("dialog", { name: /add tag to food/i });
+    await expect(addTagDialog).toBeVisible();
+    await addTagDialog.getByPlaceholder(/tag name/i).fill(tagName);
+    await addTagDialog.getByRole("button", { name: /^add tag$/i }).click();
+    await expect(addTagDialog).toBeHidden({ timeout: 10_000 });
+
+    // The new tag should appear inside the panel.
+    await expect(tagPanel.getByText(tagName)).toBeVisible({ timeout: 10_000 });
   });
 });

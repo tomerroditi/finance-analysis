@@ -5,7 +5,7 @@ Usage
     python -m scraper --list
     python -m scraper hapoalim --start-date 2024-01-01
     python -m scraper max --days 30 --output json
-    python -m scraper onezero --headless false
+    python -m scraper onezero --show-browser
 """
 
 import argparse
@@ -13,6 +13,7 @@ import asyncio
 import dataclasses
 import getpass
 import json
+import logging
 import os
 import sys
 from datetime import date, timedelta
@@ -71,9 +72,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run browser in headless mode (default: true).",
     )
     parser.add_argument(
+        "--show-browser",
+        action="store_const",
+        const="false",
+        dest="headless",
+        help="Run with a visible browser (same as --headless false).",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
-        help="Enable verbose logging.",
+        help="Print the scraper's debug log to stderr.",
     )
     return parser
 
@@ -83,7 +91,9 @@ def list_providers() -> None:
     print("Available providers:\n")
     for key, config in PROVIDER_CONFIGS.items():
         tfa_marker = " [2FA]" if config.requires_2fa else ""
-        fields = ", ".join(config.required_fields)
+        fields = ", ".join(
+            config.required_fields + [f"{f} (optional)" for f in config.optional_fields]
+        )
         print(f"  {key:<22} {config.name}{tfa_marker}")
         print(f"  {'':<22} Fields: {fields}")
         print()
@@ -117,6 +127,10 @@ def gather_credentials(provider: str) -> dict:
             credentials[field_name] = getpass.getpass(f"{field_name}: ")
         else:
             credentials[field_name] = input(f"{field_name}: ")
+    for field_name in config.optional_fields:
+        env_value = os.environ.get(f"SCRAPER_{field_name.upper()}")
+        if env_value:
+            credentials[field_name] = env_value
     return credentials
 
 
@@ -219,7 +233,6 @@ async def run_scraper(args: argparse.Namespace) -> int:
     options = ScraperOptions(
         start_date=start_date,
         show_browser=show_browser,
-        verbose=args.verbose,
     )
 
     scraper = create_scraper(provider, credentials, options)
@@ -234,7 +247,13 @@ async def run_scraper(args: argparse.Namespace) -> int:
     if is_2fa_required(provider):
         scraper.on_otp_request = handle_otp
 
-    result = await scraper.scrape()
+    # Overall ceiling so a hung provider can't wedge the CLI forever (the
+    # backend adapter applies its own 300s wait_for; the CLI had none).
+    try:
+        result = await asyncio.wait_for(scraper.scrape(), timeout=600)
+    except asyncio.TimeoutError:
+        print("Error: scrape exceeded the 600-second limit", file=sys.stderr)
+        return 1
 
     if not result.success:
         print(
@@ -262,6 +281,10 @@ def main() -> None:
 
     if not args.provider:
         parser.error("provider is required (or use --list)")
+
+    if args.verbose:
+        logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+        logging.getLogger("scraper").setLevel(logging.DEBUG)
 
     exit_code = asyncio.run(run_scraper(args))
     sys.exit(exit_code)

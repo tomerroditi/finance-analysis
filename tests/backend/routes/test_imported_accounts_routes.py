@@ -1,158 +1,90 @@
-"""Route tests for imported-accounts endpoints."""
+"""Tests for the /api/imported-accounts endpoints."""
+
+import json
+from typing import Any
 
 from fastapi.testclient import TestClient
 
-
-VALID_MAPPING = {
-    "skip_rows": 0,
-    "date": {"column": "date", "format": "iso"},
+BASE = "/api/imported-accounts"
+MAPPING: dict[str, Any] = {
+    "date": {"column": "date"},
     "description": {"column": "description"},
-    "amount": {
-        "mode": "single",
-        "column": "amount",
-        "sign_convention": "positive_is_income",
-    },
-    "category": {"column": None},
-    "tag": {"column": None},
-    "account_number": {"column": None},
+    "amount": {"mode": "single", "column": "amount"},
 }
+ACCOUNT = {
+    "service": "banks",
+    "provider": "Revolut",
+    "account_name": "Main",
+    "mapping": MAPPING,
+}
+CSV = b"date,description,amount\n2026-03-01,Coffee,-10\n"
 
 
-CSV = (
-    b"date,description,amount\n"
-    b"2026-03-01,Coffee shop,-12.50\n"
-    b"2026-03-03,Salary,8500.00\n"
-)
+def _file(raw: bytes = CSV, name: str = "f.csv") -> dict[str, tuple[str, bytes]]:
+    """A multipart file field."""
+    return {"file": (name, raw)}
 
 
 class TestImportedAccountsRoutes:
-    """Endpoint-level smoke tests."""
+    """The endpoints, from an empty list to a deleted account."""
 
-    def test_create_and_list(self, test_client: TestClient):
-        """POST then GET returns the created row."""
-        resp = test_client.post("/api/imported-accounts/", json={
-            "service": "banks",
-            "provider": "Hapoalim",
-            "account_name": "Checking",
-            "mapping": VALID_MAPPING,
-        })
-        assert resp.status_code == 200, resp.text
-        created = resp.json()
-        assert created["id"]
+    def test_lifecycle(self, test_client: TestClient) -> None:
+        """Add, upload, list the row, change the columns, delete."""
+        assert test_client.get(f"{BASE}/").json() == []
+        created = test_client.post(f"{BASE}/", json=ACCOUNT)
+        assert created.status_code == 200
+        account_id = created.json()["id"]
 
-        listed = test_client.get("/api/imported-accounts/").json()
-        assert len(listed) == 1
-        assert listed[0]["account_name"] == "Checking"
-
-    def test_create_duplicate_returns_400(self, test_client: TestClient):
-        """Creating the same triple twice returns 400."""
-        body = {
-            "service": "banks", "provider": "H", "account_name": "A",
-            "mapping": VALID_MAPPING,
+        uploaded = test_client.post(f"{BASE}/{account_id}/upload", files=_file())
+        assert uploaded.json() == {
+            "inserted": 1,
+            "skipped_duplicates": 0,
+            "dropped_invalid": 0,
         }
-        test_client.post("/api/imported-accounts/", json=body)
-        resp = test_client.post("/api/imported-accounts/", json=body)
-        assert resp.status_code == 400
-        assert "already exists" in resp.json()["detail"]
+        rows = test_client.get("/api/transactions/").json()
+        assert [r["account_name"] for r in rows] == ["Main"]
 
-    def test_update_mapping(self, test_client: TestClient):
-        """PUT updates the saved mapping."""
-        created = test_client.post("/api/imported-accounts/", json={
-            "service": "banks", "provider": "H", "account_name": "A",
-            "mapping": VALID_MAPPING,
-        }).json()
-        new_mapping = {**VALID_MAPPING, "skip_rows": 2}
-        resp = test_client.put(
-            f"/api/imported-accounts/{created['id']}",
-            json={"mapping": new_mapping},
+        changed = test_client.put(
+            f"{BASE}/{account_id}", json={"mapping": {**MAPPING, "skip_rows": 3}}
         )
-        assert resp.status_code == 200
-        assert resp.json()["mapping"]["skip_rows"] == 2
+        assert changed.json()["mapping"]["skip_rows"] == 3
 
-    def test_delete(self, test_client: TestClient):
-        """DELETE removes the imported account."""
-        created = test_client.post("/api/imported-accounts/", json={
-            "service": "banks", "provider": "H", "account_name": "A",
-            "mapping": VALID_MAPPING,
-        }).json()
-        resp = test_client.delete(f"/api/imported-accounts/{created['id']}")
-        assert resp.status_code == 200
-        assert test_client.get("/api/imported-accounts/").json() == []
+        deleted = test_client.delete(f"{BASE}/{account_id}")
+        assert deleted.json() == {"transactions_deleted": 1}
+        assert test_client.get(f"{BASE}/").json() == []
 
-    def test_upload(self, test_client: TestClient):
-        """POST /upload runs the import and returns the summary."""
-        created = test_client.post("/api/imported-accounts/", json={
-            "service": "banks", "provider": "H", "account_name": "A",
-            "mapping": VALID_MAPPING,
-        }).json()
-        resp = test_client.post(
-            f"/api/imported-accounts/{created['id']}/upload",
-            files={"file": ("test.csv", CSV, "text/csv")},
+    def test_refusals(self, test_client: TestClient) -> None:
+        """A repeated name is a 409, a missing account a 404, bad input a 4xx."""
+        account_id = test_client.post(f"{BASE}/", json=ACCOUNT).json()["id"]
+        assert test_client.post(f"{BASE}/", json=ACCOUNT).status_code == 409
+        insurance = {**ACCOUNT, "service": "insurances"}
+        assert test_client.post(f"{BASE}/", json=insurance).status_code == 422
+        assert test_client.delete(f"{BASE}/999").status_code == 404
+        damaged = test_client.post(
+            f"{BASE}/{account_id}/upload", files=_file(b"zip?", "f.xlsx")
         )
-        assert resp.status_code == 200, resp.text
-        summary = resp.json()
-        assert summary["inserted"] == 2
+        assert damaged.status_code == 400
 
-    def test_preview(self, test_client: TestClient):
-        """POST /preview returns mapped rows + dropped count + raw headers."""
-        import json
-        resp = test_client.post(
-            "/api/imported-accounts/preview",
-            files={"file": ("test.csv", CSV, "text/csv")},
-            data={"mapping": json.dumps(VALID_MAPPING)},
+    def test_preview(self, test_client: TestClient) -> None:
+        """A preview reads the file through the posted mapping."""
+        reply = test_client.post(
+            f"{BASE}/preview", files=_file(), data={"mapping": json.dumps(MAPPING)}
         )
-        assert resp.status_code == 200, resp.text
-        body = resp.json()
-        assert len(body["rows"]) == 2
-        assert body["dropped_invalid"] == 0
-        assert "date" in body["raw_headers"]
-
-    def test_template(self, test_client: TestClient):
-        """GET /template returns a CSV starter file."""
-        resp = test_client.get("/api/imported-accounts/template")
-        assert resp.status_code == 200
-        assert resp.headers["content-type"].startswith("text/csv")
-        body = resp.content.decode("utf-8")
-        assert body.startswith("date,description,amount,category,tag")
-
-    def test_update_mapping_not_found_returns_404(self, test_client: TestClient):
-        """Updating a nonexistent account returns 404."""
-        resp = test_client.put(
-            "/api/imported-accounts/999",
-            json={"mapping": VALID_MAPPING},
+        assert reply.json()["raw_headers"] == ["date", "description", "amount"]
+        assert reply.json()["rows"][0]["amount"] == -10.0
+        broken = test_client.post(
+            f"{BASE}/preview", files=_file(), data={"mapping": "{"}
         )
-        assert resp.status_code == 404
+        assert broken.status_code == 400
 
-    def test_delete_not_found_returns_404(self, test_client: TestClient):
-        """Deleting a nonexistent account returns 404."""
-        resp = test_client.delete("/api/imported-accounts/999")
-        assert resp.status_code == 404
-
-    def test_upload_not_found_returns_400(self, test_client: TestClient):
-        """Uploading to a nonexistent account returns 400."""
-        resp = test_client.post(
-            "/api/imported-accounts/999/upload",
-            files={"file": ("test.csv", CSV, "text/csv")},
+    def test_template_can_be_imported_as_it_is(self, test_client: TestClient) -> None:
+        """The example file reads through the plain mapping."""
+        template = test_client.get(f"{BASE}/template")
+        assert "attachment" in template.headers["content-disposition"]
+        reply = test_client.post(
+            f"{BASE}/preview",
+            files=_file(template.content),
+            data={"mapping": json.dumps(MAPPING)},
         )
-        assert resp.status_code == 400
-        assert "not found" in resp.json()["detail"]
-
-    def test_preview_with_invalid_json_mapping_returns_400(self, test_client: TestClient):
-        """POST /preview with non-JSON mapping returns 400."""
-        resp = test_client.post(
-            "/api/imported-accounts/preview",
-            files={"file": ("test.csv", CSV, "text/csv")},
-            data={"mapping": "not-json"},
-        )
-        assert resp.status_code == 400
-        assert "not valid JSON" in resp.json()["detail"]
-
-    def test_create_with_invalid_service_returns_422(self, test_client: TestClient):
-        """POST / with an unknown service value returns 422 (Pydantic validation)."""
-        resp = test_client.post("/api/imported-accounts/", json={
-            "service": "bogus",
-            "provider": "X",
-            "account_name": "Y",
-            "mapping": VALID_MAPPING,
-        })
-        assert resp.status_code == 422
+        assert len(reply.json()["rows"]) == 3
+        assert reply.json()["dropped_invalid"] == 0

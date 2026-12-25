@@ -1,11 +1,14 @@
 """
-Transactions service with pure SQLAlchemy (no Streamlit dependencies).
+Transactions service.
 
-This module provides business logic for transaction operations.
+This module provides business logic for transaction operations: the merged
+analysis frame (splits expanded, prior-wealth rows appended), manual
+transaction CRUD, splitting, bulk tagging, and the side effects every write
+must trigger.
 """
 
-from datetime import datetime, timedelta
-from typing import List, Literal, Optional
+from datetime import date, datetime
+from typing import Any, ClassVar, Literal
 
 import pandas as pd
 from sqlalchemy.orm import Session
@@ -13,38 +16,79 @@ from sqlalchemy.orm import Session
 from backend.constants.categories import (
     PRIOR_WEALTH_TAG,
     PROTECTED_TAGS,
-    INVESTMENTS_CATEGORY,
-    LIABILITIES_CATEGORY,
-    IncomeCategories
+    IncomeCategories,
 )
-from backend.constants.providers import Banks, CreditCards, Services
+from backend.constants.providers import Services
 from backend.constants.tables import (
-    SplitTransactionsTableFields,
+    TRANSACTION_SOURCES,
     Tables,
     TransactionsTableFields,
+    table_aliases,
 )
+from backend.errors import (
+    BadRequestException,
+    EntityNotFoundException,
+    ForbiddenException,
+    ValidationException,
+)
+from backend.models.transaction import NOTE_MAX_LENGTH
 from backend.repositories.bank_balance_repository import BankBalanceRepository
-from backend.repositories.investments_repository import InvestmentsRepository
-from backend.repositories.split_transactions_repository import (
-    SplitTransactionsRepository,
+from backend.repositories.budget_month_override_repository import (
+    BudgetMonthOverrideRepository,
 )
-from backend.repositories.transactions_repository import (
-    CashTransaction,
-    ManualInvestmentTransaction,
+from backend.repositories.investments_repository import InvestmentsRepository
+from backend.repositories.pending_refunds_repository import PendingRefundsRepository
+from backend.repositories.savings_goal_repository import SavingsGoalRepository
+from backend.repositories.transactions import (
     ManualTransactionDTO,
     TransactionsRepository,
+    TxRef,
+    transaction_table,
 )
+from backend.services.budget_month_override_service import BudgetMonthOverrideService
+from backend.services.pending_refunds_service import PendingRefundsService
+from backend.services.refund_tag_alignment import RefundTagAlignmentService
+from backend.services.transaction_write_effects import TransactionWriteEffects
+from backend.utils import data_cache
+from backend.utils.session_cache import session_cache_get, session_cache_set
+
+# `split_id` holds the primary key of a `split_transactions` row, or nothing at
+# all for a transaction that was never split. Assigning bare `None` yields an
+# `object` column, while the split-expansion path yields `float64` (NaN for the
+# unsplit rows) — so frames built by different paths disagreed on the dtype of a
+# column that is frequently all-NA. `pd.concat` reconciles that today by
+# ignoring the all-NA side, but warns that it will stop doing so. Pinning every
+# synthesised column to the same dtype keeps the frames uniform.
+SPLIT_ID_DTYPE = "float64"
+
+#: What a split part carries about the transaction it was cut from, with the
+#: dtype each column has when no row is a part. The budget screens put the whole
+#: transaction back from these the moment a split is undone.
+_PARENT_COLUMNS = {
+    "parent_unique_id": SPLIT_ID_DTYPE,
+    "parent_category": "object",
+    "parent_tag": "object",
+    "parent_amount": "float64",
+}
+
+#: Audit timestamps the transactions list leaves out (no client reads them).
+_UNLISTED_COLUMNS = ("created_at", "updated_at")
+
+# Splits are money slices of one transaction, so they must add up to it. Money
+# is stored as a float, so allow a cent of accumulated rounding drift.
+SPLIT_SUM_TOLERANCE = 0.01
 
 
 class TransactionsService:
     """
     Service for transaction business logic.
 
-    Coordinates between TransactionsRepository and SplitTransactionsRepository
-    to provide transaction operations with split handling.
+    Wraps ``TransactionsRepository`` (and its split repository) with split
+    handling, prior-wealth rows, and the cash-balance / investment
+    recalculations that follow every write.
     """
 
-    ANALYSIS_COLUMNS: List[str] = [
+    ANALYSIS_COLUMNS: ClassVar[list[str]] = [
         TransactionsTableFields.ID.value,
         TransactionsTableFields.DATE.value,
         TransactionsTableFields.PROVIDER.value,
@@ -59,9 +103,11 @@ class TransactionsService:
         TransactionsTableFields.UNIQUE_ID.value,
         TransactionsTableFields.SOURCE.value,
         TransactionsTableFields.SPLIT_ID.value,
+        TransactionsTableFields.NOTE.value,
+        *_PARENT_COLUMNS,
     ]
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session) -> None:
         """
         Initialize the transactions service.
 
@@ -72,173 +118,9 @@ class TransactionsService:
         """
         self.db = db
         self.transactions_repository = TransactionsRepository(db)
-        self.split_transactions_repository = SplitTransactionsRepository(db)
         self.balance_repo = BankBalanceRepository(db)
         self.investments_repo = InvestmentsRepository(db)
-
-    def add_transaction(
-        self, transaction: dict, service: Literal["cash", "manual_investments"]
-    ) -> bool:
-        """
-        Add a new transaction to the specified service table.
-
-        Parameters
-        ----------
-        transaction : dict
-            A dictionary representing the transaction to add.
-        service : Literal['cash', 'manual_investments']
-            The service to which the transaction belongs.
-
-        Returns
-        -------
-        bool
-            True if the transaction was added successfully, False otherwise.
-        """
-        if service == Services.CASH.value:
-            tx = CashTransaction(**transaction)
-        elif service == Services.MANUAL_INVESTMENTS.value:
-            tx = ManualInvestmentTransaction(**transaction)
-        else:
-            raise ValueError(
-                "Only 'cash' and 'manual_investments' services are supported."
-            )
-
-        return self.transactions_repository.add_transaction(tx, service)
-
-    def sync_prior_wealth_offset(
-        self, target_service: Literal["cash"] | None = None
-    ) -> None:
-        """
-        Synchronize the prior wealth offset transaction for the cash service.
-
-        Tracks manual deposits (negative amounts) for cash and maintains a single
-        consolidated "Prior Wealth" transaction in the cash table.
-        Investment prior wealth is handled separately via Investment.prior_wealth_amount
-        and _build_investment_prior_wealth_rows().
-
-        Logic per service:
-        1. Calculate total offset needed = sum(abs(manual_deposits)) for that service
-        2. Find existing offset transaction in that service's table
-        3. If total > 0: Update or Create single offset transaction
-        4. If total == 0: Delete existing offset transaction(s)
-        """
-        services_to_sync = (
-            [target_service]
-            if target_service
-            else [Services.CASH.value]
-        )
-
-        for service in services_to_sync:
-            # 1. Get transactions for this service
-            df = self.transactions_repository.get_table(service=service)
-
-            # 2. Calculate offset needed (sum of manual negative amounts)
-            offset_needed = 0.0
-            if not df.empty:
-                # Filter: Amount < 0 AND Tag != PRIOR_WEALTH_TAG (to exclude the offset itself)
-                amount_col = TransactionsTableFields.AMOUNT.value
-                tag_col = TransactionsTableFields.TAG.value
-
-                mask = df[amount_col] < 0
-                if tag_col in df.columns:
-                    mask = mask & (df[tag_col] != PRIOR_WEALTH_TAG)
-
-                offset_needed = abs(df.loc[mask, amount_col].sum())
-
-            # 3. Handle offset transaction in the specific service table
-            if service == Services.CASH.value:
-                repo = self.transactions_repository.cash_repo
-            else:
-                raise ValueError(
-                    f"Service '{service}' not supported for prior wealth offset"
-                )
-
-            current_data = repo.get_table()
-            existing_offsets = pd.DataFrame()
-
-            if not current_data.empty:
-                offset_mask = (
-                    (
-                        current_data[TransactionsTableFields.TAG.value]
-                        == PRIOR_WEALTH_TAG
-                    )
-                    & (
-                        current_data[TransactionsTableFields.CATEGORY.value]
-                        == IncomeCategories.OTHER_INCOME.value
-                    )
-                    & (
-                        current_data[TransactionsTableFields.ACCOUNT_NAME.value]
-                        == PRIOR_WEALTH_TAG
-                    )
-                )
-                existing_offsets = current_data[offset_mask]
-
-            if offset_needed > 0:
-                if not existing_offsets.empty:
-                    # Update first existing one
-                    first_id = existing_offsets.iloc[0][
-                        TransactionsTableFields.UNIQUE_ID.value
-                    ]
-                    target_date = self.get_earliest_data_date()
-                    repo.update_transaction_by_unique_id(
-                        first_id,
-                        {
-                            "amount": offset_needed,
-                            "date": target_date.strftime("%Y-%m-%d"),
-                        },
-                    )
-                    # Delete duplicates if any
-                    if len(existing_offsets) > 1:
-                        for _, row in existing_offsets.iloc[1:].iterrows():
-                            repo.delete_transaction_by_unique_id(
-                                str(row[TransactionsTableFields.UNIQUE_ID.value])
-                            )
-                else:
-                    target_date = self.get_earliest_data_date()
-                    offset_tx = ManualTransactionDTO(
-                        date=target_date,
-                        account_name=PRIOR_WEALTH_TAG,
-                        description=f"Prior Wealth Offset ({service})",
-                        amount=offset_needed,
-                        provider="MANUAL",
-                        account_number="prior_wealth",
-                        category=IncomeCategories.OTHER_INCOME.value,
-                        tag=PRIOR_WEALTH_TAG,
-                    )
-                    self.transactions_repository.add_transaction(offset_tx, service)
-            else:
-                # Delete all existing offsets if amount needed is 0
-                if not existing_offsets.empty:
-                    for _, row in existing_offsets.iterrows():
-                        repo.delete_transaction_by_unique_id(
-                            str(row[TransactionsTableFields.UNIQUE_ID.value])
-                        )
-
-    def get_table_columns_for_display(self) -> List[str]:
-        """
-        Get the ordered list of column names used for display purposes.
-
-        Returns
-        -------
-        list[str]
-            Column name strings from ``TransactionsTableFields`` in the
-            canonical display order.
-        """
-        return [
-            TransactionsTableFields.PROVIDER.value,
-            TransactionsTableFields.ACCOUNT_NAME.value,
-            TransactionsTableFields.ACCOUNT_NUMBER.value,
-            TransactionsTableFields.DATE.value,
-            TransactionsTableFields.DESCRIPTION.value,
-            TransactionsTableFields.AMOUNT.value,
-            TransactionsTableFields.CATEGORY.value,
-            TransactionsTableFields.TAG.value,
-            TransactionsTableFields.ID.value,
-            TransactionsTableFields.STATUS.value,
-            TransactionsTableFields.TYPE.value,
-            TransactionsTableFields.UNIQUE_ID.value,
-            TransactionsTableFields.SOURCE.value,
-        ]
+        self.write_effects = TransactionWriteEffects(db)
 
     def get_data_for_analysis(
         self, include_split_parents: bool = False
@@ -260,11 +142,51 @@ class TransactionsService:
         -------
         pd.DataFrame
             Merged DataFrame with all transaction sources and prior-wealth rows.
-            Returns an empty DataFrame if no data exists.
+            Returns an empty DataFrame if no data exists. The caller owns it:
+            nearly every derived endpoint reads this frame, so it is shared
+            across requests through ``data_cache`` (rebuilt after any write)
+            and each caller gets its own copy.
         """
-        cc_data = self.get_table_for_analysis(Services.CREDIT_CARD.value, include_split_parents)
-        bank_data = self.get_table_for_analysis(Services.BANK.value, include_split_parents)
-        cash_data = self.get_table_for_analysis(Services.CASH.value, include_split_parents)
+        cache_key = ("transactions.data_for_analysis", include_split_parents)
+        return data_cache.cached(
+            self.db,
+            cache_key,
+            lambda: self._build_data_for_analysis(cache_key, include_split_parents),
+        ).copy()
+
+    def _build_data_for_analysis(
+        self, cache_key: tuple[str, bool], include_split_parents: bool
+    ) -> pd.DataFrame:
+        """Assemble :meth:`get_data_for_analysis`'s frame, memoised per session.
+
+        The session memo only matters where ``data_cache`` does not cache (an
+        in-memory database, or a session with pending changes).
+
+        Parameters
+        ----------
+        cache_key : tuple
+            The session-cache key.
+        include_split_parents : bool
+            Whether split parents stay alongside their children.
+
+        Returns
+        -------
+        pd.DataFrame
+            The merged frame (shared — :meth:`get_data_for_analysis` copies).
+        """
+        cached = session_cache_get(self.db, cache_key)
+        if cached is not None:
+            return cached
+
+        cc_data = self.get_table_for_analysis(
+            Services.CREDIT_CARD.value, include_split_parents
+        )
+        bank_data = self.get_table_for_analysis(
+            Services.BANK.value, include_split_parents
+        )
+        cash_data = self.get_table_for_analysis(
+            Services.CASH.value, include_split_parents
+        )
         manual_investments_data = self.get_table_for_analysis(
             Services.MANUAL_INVESTMENTS.value, include_split_parents
         )
@@ -280,8 +202,12 @@ class TransactionsService:
 
         dfs = [df for df in dfs if not df.empty]
         if not dfs:
-            return pd.DataFrame(columns=self.ANALYSIS_COLUMNS)
-        return pd.concat(dfs, ignore_index=True)
+            empty = pd.DataFrame(columns=self.ANALYSIS_COLUMNS)
+            session_cache_set(self.db, cache_key, empty)
+            return empty
+        merged = pd.concat(dfs, ignore_index=True)
+        session_cache_set(self.db, cache_key, merged)
+        return merged
 
     def _build_bank_prior_wealth_rows(self) -> pd.DataFrame:
         """Build synthetic prior wealth rows from bank balance records."""
@@ -289,29 +215,20 @@ class TransactionsService:
         if balances_df.empty:
             return pd.DataFrame()
 
-        rows = []
-        for _, bal in balances_df.iterrows():
-            if bal["prior_wealth_amount"] == 0:
-                continue
-            rows.append({
-                TransactionsTableFields.ID.value: f"bank_pw_{bal['id']}",
-                TransactionsTableFields.DATE.value: bal.get("last_manual_update") or bal.get("created_at", ""),
-                TransactionsTableFields.PROVIDER.value: bal["provider"],
-                TransactionsTableFields.ACCOUNT_NAME.value: bal["account_name"],
-                TransactionsTableFields.ACCOUNT_NUMBER.value: None,
-                TransactionsTableFields.DESCRIPTION.value: f"Prior Wealth ({bal['provider']} - {bal['account_name']})",
-                TransactionsTableFields.AMOUNT.value: bal["prior_wealth_amount"],
-                TransactionsTableFields.CATEGORY.value: IncomeCategories.OTHER_INCOME.value,
-                TransactionsTableFields.TAG.value: PRIOR_WEALTH_TAG,
-                TransactionsTableFields.UNIQUE_ID.value: f"bank_pw_{bal['id']}",
-                TransactionsTableFields.SOURCE.value: "bank_balances",
-                TransactionsTableFields.SPLIT_ID.value: None,
-                TransactionsTableFields.TYPE.value: "normal",
-            })
-
-        if not rows:
-            return pd.DataFrame()
-        return pd.DataFrame(rows)
+        rows = [
+            self._prior_wealth_row(
+                row_id=f"bank_pw_{bal['id']}",
+                date_value=bal.get("last_manual_update") or bal.get("created_at", ""),
+                provider=bal["provider"],
+                account_name=bal["account_name"],
+                description=f"Prior Wealth ({bal['provider']} - {bal['account_name']})",
+                amount=bal["prior_wealth_amount"],
+                source="bank_balances",
+            )
+            for _, bal in balances_df.iterrows()
+            if bal["prior_wealth_amount"] != 0
+        ]
+        return self._prior_wealth_frame(rows)
 
     def _build_investment_prior_wealth_rows(self) -> pd.DataFrame:
         """Build synthetic prior wealth rows from Investment.prior_wealth_amount.
@@ -323,103 +240,122 @@ class TransactionsService:
         if investments_df.empty:
             return pd.DataFrame()
 
-        rows = []
-        for _, inv in investments_df.iterrows():
-            if inv["prior_wealth_amount"] == 0:
-                continue
-            rows.append({
-                TransactionsTableFields.ID.value: f"inv_pw_{inv['id']}",
-                TransactionsTableFields.DATE.value: inv.get("created_date", ""),
-                TransactionsTableFields.PROVIDER.value: Services.MANUAL_INVESTMENTS.value,
-                TransactionsTableFields.ACCOUNT_NAME.value: inv["name"],
-                TransactionsTableFields.ACCOUNT_NUMBER.value: None,
-                TransactionsTableFields.DESCRIPTION.value: f"Prior Wealth ({inv['name']})",
-                TransactionsTableFields.AMOUNT.value: inv["prior_wealth_amount"],
-                TransactionsTableFields.CATEGORY.value: IncomeCategories.OTHER_INCOME.value,
-                TransactionsTableFields.TAG.value: PRIOR_WEALTH_TAG,
-                TransactionsTableFields.UNIQUE_ID.value: f"inv_pw_{inv['id']}",
-                TransactionsTableFields.SOURCE.value: "investments",
-                TransactionsTableFields.SPLIT_ID.value: None,
-                TransactionsTableFields.TYPE.value: "normal",
-            })
+        rows = [
+            self._prior_wealth_row(
+                row_id=f"inv_pw_{inv['id']}",
+                date_value=inv.get("created_date", ""),
+                provider=Services.MANUAL_INVESTMENTS.value,
+                account_name=inv["name"],
+                description=f"Prior Wealth ({inv['name']})",
+                amount=inv["prior_wealth_amount"],
+                source="investments",
+            )
+            for _, inv in investments_df.iterrows()
+            if inv["prior_wealth_amount"] != 0
+        ]
+        return self._prior_wealth_frame(rows)
 
+    @staticmethod
+    def _prior_wealth_row(
+        *,
+        row_id: str,
+        date_value: Any,
+        provider: str,
+        account_name: str,
+        description: str,
+        amount: float,
+        source: str,
+    ) -> dict[str, Any]:
+        """Build one synthetic ``Other Income / Prior Wealth`` analysis row."""
+        return {
+            TransactionsTableFields.ID.value: row_id,
+            TransactionsTableFields.DATE.value: date_value,
+            TransactionsTableFields.PROVIDER.value: provider,
+            TransactionsTableFields.ACCOUNT_NAME.value: account_name,
+            TransactionsTableFields.ACCOUNT_NUMBER.value: None,
+            TransactionsTableFields.DESCRIPTION.value: description,
+            TransactionsTableFields.AMOUNT.value: amount,
+            TransactionsTableFields.CATEGORY.value: IncomeCategories.OTHER_INCOME.value,
+            TransactionsTableFields.TAG.value: PRIOR_WEALTH_TAG,
+            TransactionsTableFields.UNIQUE_ID.value: row_id,
+            TransactionsTableFields.SOURCE.value: source,
+            TransactionsTableFields.SPLIT_ID.value: None,
+            TransactionsTableFields.TYPE.value: "normal",
+        }
+
+    @staticmethod
+    def _prior_wealth_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
+        """Frame prior-wealth rows with the canonical ``split_id`` dtype."""
         if not rows:
             return pd.DataFrame()
-        return pd.DataFrame(rows)
-
+        return pd.DataFrame(rows).astype(
+            {TransactionsTableFields.SPLIT_ID.value: SPLIT_ID_DTYPE}
+        )
 
     def update_tagging_by_id(
-        self, table_name: str, unique_id: int, category: str | None, tag: str | None
-    ) -> None:
+        self,
+        table_name: str,
+        unique_id: int | str,
+        category: str | None,
+        tag: str | None,
+    ) -> int:
         """
         Update the category and tag for a transaction identified by table and ID.
+
+        Refund money linked to the transaction follows it to the new tag.
 
         Parameters
         ----------
         table_name : str
-            Name of the source table (e.g. ``"credit_card_transactions"``).
-        unique_id : int
+            Source table name (e.g. ``"credit_card_transactions"``) or its
+            service alias (``"credit_cards"``) — every spelling the
+            repository dispatches on.
+        unique_id : int or str
             Unique ID of the transaction to update.
         category : str or None
             New category value. Empty strings are normalised to ``None``.
         tag : str or None
             New tag value. Empty strings are normalised to ``None``.
 
+        Returns
+        -------
+        int
+            How many linked refunds were moved to the new tag.
+
         Raises
         ------
-        ValueError
-            If ``table_name`` does not match any known transaction table.
+        ValidationException
+            If ``table_name`` does not match any known transaction table, or
+            ``unique_id`` is not an integer.
         """
+        ref = TxRef.parse(table_name, unique_id)
         category = self._normalize_empty_string(category)
         tag = self._normalize_empty_string(tag)
-        if table_name == Tables.CREDIT_CARD.value:
-            self.transactions_repository.cc_repo.update_tagging_by_unique_id(
-                unique_id, category, tag
-            )
-        elif table_name == Tables.BANK.value:
-            self.transactions_repository.bank_repo.update_tagging_by_unique_id(
-                unique_id, category, tag
-            )
-        elif table_name == Tables.CASH.value:
-            self.transactions_repository.cash_repo.update_tagging_by_unique_id(
-                unique_id, category, tag
-            )
-        elif table_name == Tables.MANUAL_INVESTMENT_TRANSACTIONS.value:
-            self.transactions_repository.manual_investments_repo.update_tagging_by_unique_id(
-                unique_id, category, tag
-            )
-        else:
-            raise ValueError(f"Invalid table name: {table_name}")
+        with self.write_effects.track(ref.table, [ref.unique_id]):
+            self.transactions_repository.update_tagging(ref, category, tag)
+        return self._cascade_to_linked_refunds(ref.table, [ref.unique_id])
 
-    def update_transaction_by_id(self, transaction_id: str, updates: dict) -> bool:
-        """
-        Update a transaction by ID, searching across CC, bank, and cash tables.
+    def _cascade_to_linked_refunds(self, source: str, unique_ids: list[int]) -> int:
+        """Move refund money linked to retagged purchases to their new tag.
 
         Parameters
         ----------
-        transaction_id : str
-            Transaction ID to search for across tables.
-        updates : dict
-            Field names and new values to apply.
+        source : str
+            Table or service name of the retagged transactions.
+        unique_ids : list[int]
+            The retagged transactions.
 
         Returns
         -------
-        bool
-            ``True`` if the transaction was found and updated in at least one table.
+        int
+            How many links had their refund money moved.
         """
-        cc_res = self.transactions_repository.cc_repo.update_transaction_by_unique_id(
-            transaction_id, updates
+        return RefundTagAlignmentService(self.db).cascade_from_transactions(
+            source, unique_ids
         )
-        bank_res = self.transactions_repository.bank_repo.update_transaction_by_unique_id(
-            transaction_id, updates
-        )
-        cash_res = self.transactions_repository.cash_repo.update_transaction_by_unique_id(
-            transaction_id, updates
-        )
-        return cc_res or bank_res or cash_res
 
     def get_transactions_by_tag(
-        self, category: str, tag: Optional[str] = None
+        self, category: str, tag: str | None = None
     ) -> pd.DataFrame:
         """
         Get all transactions filtered by category and optionally tag.
@@ -447,40 +383,169 @@ class TransactionsService:
             investment_df = investment_df[investment_df[tag_col] == tag]
         return investment_df.reset_index(drop=True)
 
-    def get_all_transactions(
-        self, service: Literal["credit_cards", "banks", "cash"]
+    def get_merged_transactions(
+        self,
+        service: str | None = None,
+        include_split_parents: bool = False,
+        exclude_services: list[str] | None = None,
     ) -> pd.DataFrame:
         """
-        Get all transactions for the specified service.
+        Get the merged multi-table transactions frame.
+
+        Thin passthrough to :meth:`TransactionsRepository.get_table` so routes
+        never instantiate repositories directly.
 
         Parameters
         ----------
-        service : {"credit_cards", "banks", "cash"}
-            Service whose transaction table to return.
+        service : str, optional
+            Restrict to a single service/table.
+        include_split_parents : bool, optional
+            Keep split-parent rows (marked ``type="split_parent"``).
+        exclude_services : list[str], optional
+            Services/tables to exclude from the merge.
 
         Returns
         -------
         pd.DataFrame
-            All transactions from the requested service table.
+            Merged transactions with splits expanded.
 
         Raises
         ------
-        ValueError
-            If ``service`` is not one of the supported values.
+        ValidationException
+            If ``service`` is not a recognized service/table name.
         """
-        valid = [Services.CREDIT_CARD.value, Services.BANK.value, Services.CASH.value]
-        if service not in valid:
-            raise ValueError(
-                f"service must be one of {valid}. Got '{service}'"
-            )
-        return self.transactions_repository.get_table(service)
+        return self.transactions_repository.get_table(
+            service=service,
+            include_split_parents=include_split_parents,
+            exclude_services=exclude_services,
+        )
+
+    def get_transactions_list(
+        self, service: str | None = None, include_split_parents: bool = False
+    ) -> pd.DataFrame:
+        """Return the rows the transactions page lists.
+
+        The merged frame without insurance rows and without the
+        ``created_at`` / ``updated_at`` audit timestamps: no client reads them,
+        and at ~15% of every row they were the largest cost in the app's
+        biggest payload.
+
+        Parameters
+        ----------
+        service : str, optional
+            Restrict to one service/table; see :meth:`get_merged_transactions`.
+        include_split_parents : bool, optional
+            Keep split parents alongside their children. Default ``False``.
+
+        Returns
+        -------
+        pd.DataFrame
+            The listed transactions.
+        """
+        df = self.get_merged_transactions(
+            service=service,
+            include_split_parents=include_split_parents,
+            exclude_services=[Services.INSURANCE.value],
+        )
+        return df.drop(columns=list(_UNLISTED_COLUMNS), errors="ignore")
+
+    def get_transaction(self, transaction_id: int, source: str) -> pd.Series:
+        """
+        Get a single transaction by per-table id and source table.
+
+        Parameters
+        ----------
+        transaction_id : int
+            The unique_id within ``source``.
+        source : str
+            Source table or service name.
+
+        Returns
+        -------
+        pd.Series
+            The matching transaction row.
+
+        Raises
+        ------
+        ValidationException
+            If the source is unknown or the id is not an integer.
+        EntityNotFoundException
+            If no transaction matches.
+        """
+        return self.transactions_repository.get_transaction_by_id(
+            TxRef.parse(source, transaction_id)
+        )
 
     @staticmethod
     def _normalize_empty_string(value: str | None) -> str | None:
         """Convert empty strings to None for category/tag fields."""
         return None if value == "" else value
 
-    def create_transaction(self, data: dict, service: str) -> None:
+    @staticmethod
+    def _validate_date(value: str | date | datetime) -> str:
+        """Normalise a user-supplied date to the stored ``YYYY-MM-DD`` form.
+
+        Dates are stored as strings and compared lexicographically, so an
+        unparseable value written once would sort wrongly forever and break
+        every ``to_datetime`` downstream.
+
+        Parameters
+        ----------
+        value : str or date or datetime
+            The requested date.
+
+        Returns
+        -------
+        str
+            ``YYYY-MM-DD``.
+
+        Raises
+        ------
+        ValidationException
+            If ``value`` is not a ``YYYY-MM-DD`` string or date object.
+        """
+        if isinstance(value, (date, datetime)):
+            return value.strftime("%Y-%m-%d")
+        try:
+            return datetime.strptime(str(value), "%Y-%m-%d").strftime("%Y-%m-%d")
+        except ValueError:
+            raise ValidationException(
+                f"Invalid date '{value}': expected YYYY-MM-DD"
+            ) from None
+
+    @staticmethod
+    def _clean_note(value: str | None) -> str | None:
+        """Normalise a user-typed note to what is stored.
+
+        A note is one line: runs of whitespace (line breaks included) collapse
+        to a single space, so it reads the same in a table cell, a feed row
+        and a search box.
+
+        Parameters
+        ----------
+        value : str or None
+            The note as typed.
+
+        Returns
+        -------
+        str or None
+            The trimmed note, or ``None`` when nothing is left — an empty
+            note clears the stored one.
+
+        Raises
+        ------
+        ValidationException
+            If the note is longer than ``NOTE_MAX_LENGTH`` characters.
+        """
+        cleaned = " ".join((value or "").split())
+        if len(cleaned) > NOTE_MAX_LENGTH:
+            raise ValidationException(
+                f"A note can be at most {NOTE_MAX_LENGTH} characters; "
+                f"got {len(cleaned)}"
+            )
+        return cleaned or None
+
+    def create_transaction(self, data: dict[str, Any], service: str) -> None:
         """
         Create a new manual transaction with validation and normalization.
 
@@ -488,21 +553,21 @@ class TransactionsService:
         ----------
         data : dict
             Transaction data including date, description, amount, account_name,
-            and optional provider, account_number, category, tag.
+            and optional provider, account_number, category, tag, note.
         service : str
             The service type: 'cash' or 'manual_investments'.
 
         Raises
         ------
-        ValueError
-            If service is not 'cash' or 'manual_investments'.
-        RuntimeError
-            If the transaction could not be created.
+        ValidationException
+            If service is not 'cash' or 'manual_investments', or the note is
+            too long.
         """
         if service not in [Services.CASH.value, Services.MANUAL_INVESTMENTS.value]:
-            raise ValueError("Can only create cash or manual_investments transactions")
+            raise ValidationException(
+                "Can only create cash or manual_investments transactions"
+            )
 
-        # For cash transactions, always set provider to "CASH"
         provider = "CASH" if service == Services.CASH.value else data.get("provider")
 
         tx = ManualTransactionDTO(
@@ -514,122 +579,238 @@ class TransactionsService:
             account_number=data.get("account_number"),
             category=self._normalize_empty_string(data.get("category")),
             tag=self._normalize_empty_string(data.get("tag")),
+            note=self._clean_note(data.get("note")),
         )
-        success = self.transactions_repository.add_transaction(tx, service)
-        if not success:
-            raise RuntimeError("Failed to create transaction")
+        with self.write_effects.track(service) as touched:
+            touched.include(tx.account_name, tx.category, tx.tag)
+            self.transactions_repository.add_transaction(tx, service)
 
-        if service == Services.CASH.value:
-            # Recalculate cash balance if this is a cash transaction
-            from backend.services.cash_balance_service import CashBalanceService
-            CashBalanceService(self.db).recalculate_current_balance(data["account_name"])
-        elif service == Services.MANUAL_INVESTMENTS.value:
-            category = data.get("category")
-            tag = data.get("tag")
-            if category and tag:
-                from backend.services.investments_service import InvestmentsService
-                InvestmentsService(self.db).recalculate_prior_wealth_by_tag(category, tag)
+    def _filter_updates_for_source(
+        self, source: str, updates: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Apply per-source permission rules and normalization to an update dict.
 
-    def update_transaction(
-        self, unique_id: int, source: str, updates: dict
-    ) -> bool:
-        """
-        Update a transaction with source-based permission constraints.
-
-        Manual sources (``cash``, ``manual_investment_transactions``) may edit
-        ``description``, ``amount``, ``provider``, ``date``, and
-        ``account_name`` in addition to ``category`` and ``tag``. Scraped
-        sources can only update ``category`` and ``tag``. When
-        ``account_name`` changes on a cash transaction, balances are
-        recalculated for both the old and new account. Empty strings in
-        category/tag are normalised to ``None``.
+        Manual sources (cash, manual investments) may edit date/account_name/
+        description/amount (and provider — forced to "CASH" for cash rows);
+        scraped sources may only edit category/tag. Empty category/tag strings
+        are normalised to ``None``. The note is the user's own on every
+        source; an empty one clears it.
 
         Parameters
         ----------
-        unique_id : int
-            Unique ID of the transaction to update.
         source : str
-            Source table name (e.g. ``"cash"``, ``"credit_card_transactions"``).
+            Canonical source table name.
         updates : dict
-            Fields to update. Recognised keys: ``description``, ``amount``,
-            ``provider``, ``date``, ``account_name``, ``category``, ``tag``.
+            Raw requested updates.
 
         Returns
         -------
-        bool
-            ``True`` if updates were applied, ``False`` if no applicable fields
-            were provided.
+        dict
+            The subset of ``updates`` this source is allowed to write.
+
+        Raises
+        ------
+        ValidationException
+            If a manual source's ``date`` is not ``YYYY-MM-DD``, or the note
+            is too long.
         """
-        from sqlalchemy import select
-
-        target_repo = self.transactions_repository.get_repo_by_source(source)
-        is_manual = source in [Tables.CASH.value, Tables.MANUAL_INVESTMENT_TRANSACTIONS.value]
-
-        # Capture old account_name before updating — needed to recalculate the
-        # old account's balance when account_name changes on a cash transaction.
-        old_account_name: str | None = None
-        if source == Tables.CASH.value and updates.get("account_name") is not None:
-            tx_before = self.transactions_repository.db.execute(
-                select(target_repo.model).where(
-                    target_repo.model.unique_id == unique_id
-                )
-            ).scalar_one_or_none()
-            if tx_before:
-                old_account_name = getattr(tx_before, "account_name", None)
-
-        filtered_updates = {}
+        is_manual = source in [
+            Tables.CASH.value,
+            Tables.MANUAL_INVESTMENT_TRANSACTIONS.value,
+        ]
+        filtered_updates: dict[str, Any] = {}
         if is_manual:
             if updates.get("date") is not None:
-                filtered_updates["date"] = updates["date"]
+                filtered_updates["date"] = self._validate_date(updates["date"])
             if updates.get("account_name") is not None:
                 filtered_updates["account_name"] = updates["account_name"]
             if updates.get("description") is not None:
                 filtered_updates["description"] = updates["description"]
             if updates.get("amount") is not None:
                 filtered_updates["amount"] = updates["amount"]
-            # For cash transactions, always set provider to "CASH"
             if source == Tables.CASH.value:
                 filtered_updates["provider"] = "CASH"
             elif updates.get("provider") is not None:
                 filtered_updates["provider"] = updates["provider"]
 
-        if updates.get("category") is not None:
-            filtered_updates["category"] = self._normalize_empty_string(
-                updates["category"]
+        filtered_updates.update(self._tagging_values(updates))
+        if updates.get("note") is not None:
+            filtered_updates["note"] = self._clean_note(updates["note"])
+        return filtered_updates
+
+    def update_transaction(
+        self, unique_id: int | str, source: str, updates: dict[str, Any]
+    ) -> dict[str, Any]:
+        """
+        Update a transaction with source-based permission constraints.
+
+        Manual sources (``cash``, ``manual_investment_transactions``) may edit
+        ``description``, ``amount``, ``provider``, ``date``, and
+        ``account_name`` in addition to ``category`` and ``tag``. Scraped
+        sources can only update ``category`` and ``tag``. Every source accepts
+        a ``note`` (an empty string clears it). When
+        ``account_name`` changes on a cash transaction, balances are
+        recalculated for both the old and new account. Empty strings in
+        category/tag are normalised to ``None``. A new category or tag carries
+        the refund money linked to the transaction along with it, and a new
+        date drops a budget month move it puts out of reach.
+
+        Parameters
+        ----------
+        unique_id : int or str
+            Unique ID of the transaction to update.
+        source : str
+            Source table name (e.g. ``"cash"``, ``"credit_card_transactions"``).
+        updates : dict
+            Fields to update. Recognised keys: ``description``, ``amount``,
+            ``provider``, ``date``, ``account_name``, ``category``, ``tag``,
+            ``note``.
+
+        Returns
+        -------
+        dict
+            ``updated`` — whether updates were applied (``False`` when no
+            applicable fields were provided) — and ``refunds_retagged``, how
+            many linked refunds followed a new category or tag.
+
+        Raises
+        ------
+        ValidationException
+            If ``source`` is unknown, ``unique_id`` is not an integer, a
+            manual date is malformed, the note is too long, or a new amount is
+            given for a transaction that is split.
+        EntityNotFoundException
+            If no transaction with ``unique_id`` exists in ``source``.
+        """
+        ref = TxRef.parse(source, unique_id)
+
+        # A missing row is a 404, not a silent "no_changes".
+        record = self.transactions_repository.get_record(ref)
+        if record is None:
+            raise EntityNotFoundException(
+                f"Transaction {ref.unique_id} not found in {ref.table}"
             )
-        if updates.get("tag") is not None:
-            filtered_updates["tag"] = self._normalize_empty_string(updates["tag"])
+
+        filtered_updates = self._filter_updates_for_source(ref.table, updates)
 
         if not filtered_updates:
-            return False
+            return {"updated": False, "refunds_retagged": 0}
 
-        result = target_repo.update_transaction_by_unique_id(unique_id, filtered_updates)
+        amount = filtered_updates.get("amount")
+        if amount is not None and amount != record.amount:
+            self._reject_split_parents([ref.unique_id], ref.table)
 
-        # Recalculate cash balance(s) when a cash transaction is updated.
-        if result and source == Tables.CASH.value:
-            from backend.services.cash_balance_service import CashBalanceService
-            cash_balance_svc = CashBalanceService(self.db)
+        with self.write_effects.track(ref.table, [ref.unique_id]):
+            result = self.transactions_repository.repo_for(
+                ref.table
+            ).update_transaction_by_unique_id(ref.unique_id, filtered_updates)
 
-            new_account_name = filtered_updates.get("account_name")
-            if new_account_name and old_account_name and new_account_name != old_account_name:
-                # account_name changed: recalculate both old and new accounts.
-                cash_balance_svc.recalculate_current_balance(old_account_name)
-                cash_balance_svc.recalculate_current_balance(new_account_name)
-            else:
-                # No account change: recalculate the current account.
-                tx_record = self.transactions_repository.db.execute(
-                    select(target_repo.model).where(
-                        target_repo.model.unique_id == unique_id
-                    )
-                ).scalar_one_or_none()
-                if tx_record:
-                    account_name = getattr(tx_record, "account_name", None)
-                    if account_name:
-                        cash_balance_svc.recalculate_current_balance(account_name)
+        if "date" in filtered_updates:
+            BudgetMonthOverrideService(self.db).drop_unreachable(
+                ref.table, [ref.unique_id]
+            )
 
-        return result
+        retagged = 0
+        if result and ({"category", "tag"} & filtered_updates.keys()):
+            retagged = self._cascade_to_linked_refunds(ref.table, [ref.unique_id])
+        return {"updated": bool(result), "refunds_retagged": retagged}
 
-    def delete_transaction(self, unique_id: int, source: str) -> None:
+    def _reject_split_parents(self, unique_ids: list[int], source: str) -> None:
+        """Refuse a new amount for a transaction whose parts add up to the old one.
+
+        Raises
+        ------
+        ValidationException
+            If any of the transactions is split.
+        """
+        if self.transactions_repository.get_split_ids_for_transactions(
+            unique_ids, source
+        ):
+            raise ValidationException(
+                "This transaction is split into parts that add up to its amount. "
+                "Undo the split before changing the amount."
+            )
+
+    def update_split_tagging(
+        self, split_id: int, updates: dict[str, Any]
+    ) -> dict[str, Any]:
+        """
+        Update the category and/or tag of one part of a split transaction.
+
+        Refund money linked to the part follows it to the new tag.
+
+        Parameters
+        ----------
+        split_id : int
+            Primary key of the split part.
+        updates : dict
+            ``category`` and/or ``tag``. A field left out (or ``None``) is not
+            touched; an empty string clears it.
+
+        Returns
+        -------
+        dict
+            ``updated`` and ``refunds_retagged``, as :meth:`update_transaction`
+            reports them.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no split part has that id.
+        """
+        split = self.transactions_repository.split_repo.get_split(split_id)
+        if split is None:
+            raise EntityNotFoundException(f"Split part {split_id} not found")
+        values = self._tagging_values(updates)
+        if not values:
+            return {"updated": False, "refunds_retagged": 0}
+        table = transaction_table(split.source)
+        return {
+            "updated": True,
+            "refunds_retagged": self._retag_parts(table, [split_id], values),
+        }
+
+    def _tagging_values(self, updates: dict[str, Any]) -> dict[str, str | None]:
+        """Pick the category and tag out of ``updates``, ``""`` clearing either."""
+        return {
+            field: self._normalize_empty_string(updates[field])
+            for field in ("category", "tag")
+            if updates.get(field) is not None
+        }
+
+    def _retag_parts(
+        self, table: str, split_ids: list[int], values: dict[str, str | None]
+    ) -> int:
+        """Write tagging onto split parts and carry their linked refunds along.
+
+        Parameters
+        ----------
+        table : str
+            Canonical table the parts' transactions live in.
+        split_ids : list[int]
+            The parts; any that belong to another table are left alone.
+        values : dict
+            Columns to write (see :meth:`_tagging_values`).
+
+        Returns
+        -------
+        int
+            How many linked refunds were moved to the new tag.
+        """
+        split_repo = self.transactions_repository.split_repo
+        parent_of = {
+            part.id: part.transaction_id
+            for part in split_repo.get_splits(split_ids)
+            if transaction_table(part.source) == table
+        }
+        if not parent_of:
+            return 0
+        part_ids = list(parent_of)
+        with self.write_effects.track(table, sorted(set(parent_of.values()))):
+            split_repo.update_tagging(part_ids, values)
+        return RefundTagAlignmentService(self.db).cascade_from_splits(part_ids)
+
+    def delete_transaction(self, unique_id: int | str, source: str) -> None:
         """
         Delete a transaction with source validation and protection checks.
 
@@ -641,7 +822,7 @@ class TransactionsService:
 
         Parameters
         ----------
-        unique_id : int
+        unique_id : int or str
             Unique ID of the transaction to delete.
         source : str
             Source table name; must be ``"cash_transactions"`` or
@@ -649,102 +830,274 @@ class TransactionsService:
 
         Raises
         ------
-        PermissionError
+        ValidationException
+            If ``source`` is not a known table or service name, or
+            ``unique_id`` is not an integer. A malformed request, not a
+            permission problem — without this check it read as "you may not
+            delete this" rather than "that table does not exist".
+        ForbiddenException
             If the source does not allow deletion or the transaction is a
             protected system-generated record.
-        ValueError
+        EntityNotFoundException
             If the transaction is not found or deletion fails.
         """
-        if source not in [Tables.CASH.value, Tables.MANUAL_INVESTMENT_TRANSACTIONS.value]:
-            raise PermissionError(
-                f"Deletion of {source} transactions is prohibited"
+        ref = TxRef.parse(source, unique_id)
+        if ref.table not in [
+            Tables.CASH.value,
+            Tables.MANUAL_INVESTMENT_TRANSACTIONS.value,
+        ]:
+            raise ForbiddenException(
+                f"Deletion of {ref.table} transactions is prohibited"
             )
 
-        target_repo = self.transactions_repository.get_repo_by_source(source)
-
-        from sqlalchemy import select
-
-        tx_record = self.transactions_repository.db.execute(
-            select(target_repo.model).where(
-                target_repo.model.unique_id == unique_id
-            )
-        ).scalar_one_or_none()
+        tx_record = self.transactions_repository.get_record(ref)
 
         if not tx_record:
-            raise ValueError("Transaction not found")
+            raise EntityNotFoundException("Transaction not found")
 
-        tag = getattr(tx_record, "tag", None)
-        account_name = getattr(tx_record, "account_name", None)
-        if tag in PROTECTED_TAGS and account_name in PROTECTED_TAGS:
-            raise PermissionError(
+        tag = tx_record.tag
+        if tag in PROTECTED_TAGS and tx_record.account_name in PROTECTED_TAGS:
+            raise ForbiddenException(
                 f"Cannot manually delete system-generated {tag} transaction"
             )
 
-        inv_category = None
-        inv_tag = None
-        if source == Tables.MANUAL_INVESTMENT_TRANSACTIONS.value:
-            inv_category = getattr(tx_record, "category", None)
-            inv_tag = getattr(tx_record, "tag", None)
+        with self.write_effects.track(ref.table, [ref.unique_id]):
+            if not self.transactions_repository.repo_for(
+                ref.table
+            ).delete_transaction_by_unique_id(ref.unique_id):
+                raise EntityNotFoundException(
+                    "Transaction not found or deletion failed"
+                )
 
-        success = target_repo.delete_transaction_by_unique_id(unique_id)
-        if not success:
-            raise ValueError("Transaction not found or deletion failed")
+        self._purge_dependent_records([ref.unique_id], ref.table)
 
-        if source == Tables.CASH.value:
-            # Recalculate cash balance if this was a cash transaction
-            from backend.services.cash_balance_service import CashBalanceService
-            CashBalanceService(self.db).recalculate_current_balance(account_name)
-        elif source == Tables.MANUAL_INVESTMENT_TRANSACTIONS.value and inv_category and inv_tag:
-            from backend.services.investments_service import InvestmentsService
-            InvestmentsService(self.db).recalculate_prior_wealth_by_tag(inv_category, inv_tag)
+    def _purge_dependent_records(self, unique_ids: list[int], source: str) -> None:
+        """
+        Remove every record that pointed at now-deleted transactions.
 
-    def split_transaction(
-        self, unique_id: int, source: str, splits: list[dict]
-    ) -> None:
-        """Split a transaction into multiple partial amounts across categories.
+        Splits, pending refunds (and their links), budget month overrides and
+        savings-goal links all reference a transaction by
+        ``(source_table, unique_id)``. ``unique_id`` is a per-table
+        auto-increment and SQLite reuses rowids, so an orphan left behind is
+        not merely dead data — the next transaction created in that table
+        silently inherits it, landing in the wrong budget month or carrying
+        someone else's refund. A refund whose money was one of these
+        transactions is owed again.
 
-        Wraps the repository operation so the route layer never reaches into
-        repositories directly.
+        Takes a list rather than a single id so wiping a whole account costs a
+        handful of bulk DELETEs instead of one round-trip per transaction (a
+        2000-row account took over 5 s row-by-row).
 
         Parameters
         ----------
-        unique_id : int
+        unique_ids : list[int]
+            unique_ids of the deleted transactions. Empty is a no-op.
+        source : str
+            Table name the transactions were deleted from.
+        """
+        if not unique_ids:
+            return
+
+        # Older rows may store the service name ("cash") rather than the table
+        # name ("cash_transactions"); accept every spelling that resolves here.
+        source_aliases = sorted(set(table_aliases(source)))
+
+        # Slices are about to go too; their ids must be known before the
+        # DELETE so the records pointing at them can follow.
+        split_ids = self.transactions_repository.get_split_ids_for_transactions(
+            unique_ids, source
+        )
+        self.transactions_repository.split_repo.delete_splits_for_transactions(
+            unique_ids, source
+        )
+
+        unfunded = PendingRefundsRepository(self.db).delete_for_transactions(
+            source_aliases, unique_ids
+        )
+
+        BudgetMonthOverrideRepository(self.db).delete_for_sources(
+            "transaction", unique_ids, source_aliases
+        )
+        SavingsGoalRepository(self.db).delete_links_for_sources(
+            "transaction", unique_ids, source_aliases
+        )
+
+        self._purge_split_dependents(split_ids)
+        PendingRefundsService(self.db).refresh_statuses(unfunded)
+
+    def _purge_split_dependents(self, split_ids: list[int]) -> None:
+        """
+        Remove every record that pointed at now-deleted split slices.
+
+        A pending refund, budget month override or savings-goal link can be
+        scoped to a slice (``source_type="split"``), and a refund link can
+        cover one; the refund link
+        outlives the slice and goes back to covering the whole transaction.
+        ``split_transactions`` ids are recycled by SQLite just like
+        transaction ids, so an orphan would be inherited by
+        the next slice created — including the replacement slices of a
+        re-split.
+
+        Parameters
+        ----------
+        split_ids : list[int]
+            Primary keys of the deleted ``split_transactions`` rows. Empty is
+            a no-op.
+        """
+        if not split_ids:
+            return
+
+        pending_repo = PendingRefundsRepository(self.db)
+        pending_repo.delete_for_splits(split_ids)
+        pending_repo.unpin_links_from_splits(split_ids)
+
+        # Split ids are global, but these tables are keyed by source table as
+        # well; accept every spelling a client may have stored.
+        spellings = sorted(TRANSACTION_SOURCES)
+        spellings.append(Tables.SPLIT_TRANSACTIONS.value)
+        BudgetMonthOverrideRepository(self.db).delete_for_sources(
+            "split", split_ids, spellings
+        )
+        SavingsGoalRepository(self.db).delete_links_for_sources(
+            "split", split_ids, spellings
+        )
+
+    def delete_account_data(
+        self, service: str, provider: str, account_name: str
+    ) -> dict[str, Any]:
+        """Delete every transaction for one account, plus its dependent records.
+
+        Used when the user removes a connected account and chooses to discard
+        its history. Splits, pending refunds, refund links, budget month
+        overrides and savings-goal links are purged alongside the
+        transactions — leaving them behind would orphan them onto whichever transaction next reuses
+        the rowid.
+
+        Parameters
+        ----------
+        service : str
+            Service or table name identifying which transaction table holds
+            the account (e.g. ``"banks"`` or ``"bank_transactions"``).
+        provider : str
+            Provider identifier (e.g. ``"hapoalim"``).
+        account_name : str
+            Account name as stored on the transactions.
+
+        Returns
+        -------
+        dict[str, Any]
+            ``{"transactions_deleted": int}``.
+
+        Raises
+        ------
+        ValidationException
+            If ``service`` does not map to a known transaction table.
+        """
+        repo = self.transactions_repository.repo_for(service)
+        source = repo.table
+        unique_ids = repo.get_unique_ids_for_account(provider, account_name)
+
+        # Purge dependents first: once the transactions are gone their ids can
+        # be handed to new rows, and an orphan would attach to those instead.
+        self._purge_dependent_records(unique_ids, source)
+
+        deleted = repo.delete_transactions_for_account(provider, account_name)
+        return {"transactions_deleted": deleted}
+
+    def split_transaction(
+        self, unique_id: int | str, source: str, splits: list[dict[str, Any]]
+    ) -> None:
+        """Split a transaction into multiple partial amounts across categories.
+
+        The slices must add up to the parent amount (within
+        ``SPLIT_SUM_TOLERANCE``) — the same invariant the split modal
+        enforces client-side. Without the server-side check a crafted
+        payload silently inflated every total that reads the merged view.
+        Slices of mixed sign are accepted as long as they balance. Refund
+        links on the transaction move to the slices they cover.
+
+        Parameters
+        ----------
+        unique_id : int or str
             Unique ID of the transaction to split.
         source : str
-            Source table name (e.g. ``"bank_transactions"``).
+            Source table or service name (e.g. ``"bank_transactions"``).
         splits : list[dict]
             One entry per resulting split, each with ``amount``, ``category``,
             ``tag``.
 
         Raises
         ------
-        ValueError
-            If the source is not recognized or the split fails to commit.
+        ValidationException
+            If the source is not recognized, ``unique_id`` is not an integer,
+            ``splits`` is empty or its amounts don't sum to the parent.
+        BadRequestException
+            If the split fails to commit.
+        EntityNotFoundException
+            If no transaction with ``unique_id`` exists in ``source``.
         """
-        success = self.transactions_repository.split_transaction(
-            unique_id, source, splits
-        )
-        if not success:
-            raise ValueError("Failed to split transaction")
+        ref = TxRef.parse(source, unique_id)
+        if not splits:
+            # A zero-slice split flipped the parent to ``split_parent`` with
+            # no children, hiding the transaction from the merged view.
+            raise ValidationException("A split needs at least one slice")
 
-    def revert_split(self, unique_id: int, source: str) -> None:
+        parent = self.transactions_repository.get_transaction_by_id(ref)
+        parent_amount = float(parent["amount"])
+        total = sum(float(split["amount"]) for split in splits)
+        if abs(total - parent_amount) > SPLIT_SUM_TOLERANCE:
+            raise ValidationException(
+                f"Split amounts must sum to the transaction amount "
+                f"({parent_amount:.2f}); got {total:.2f}"
+            )
+
+        # A re-split replaces the slices; whatever pointed at the old ones
+        # must not survive onto the new (possibly id-recycled) slices.
+        old_split_ids = self.transactions_repository.get_split_ids_for_transactions(
+            [ref.unique_id], ref.table
+        )
+        with self.write_effects.track(ref.table, [ref.unique_id]):
+            success = self.transactions_repository.split_transaction(ref, splits)
+            if not success:
+                raise BadRequestException("Failed to split transaction")
+        self._purge_split_dependents(old_split_ids)
+        RefundTagAlignmentService(self.db).pin_links_to_parts(ref.table, ref.unique_id)
+
+    def revert_split(self, unique_id: int | str, source: str) -> None:
         """Revert a split transaction back to a normal transaction.
 
         Parameters
         ----------
-        unique_id : int
+        unique_id : int or str
             Unique ID of the split-parent transaction to revert.
         source : str
-            Source table name (e.g. ``"bank_transactions"``).
+            Source table or service name (e.g. ``"bank_transactions"``).
 
         Raises
         ------
-        ValueError
-            If the source is not recognized or the revert fails to commit.
+        ValidationException
+            If the source is not recognized or ``unique_id`` is not an integer.
+        BadRequestException
+            If the revert fails to commit.
+        EntityNotFoundException
+            If no transaction with ``unique_id`` exists in ``source``, or the
+            transaction is not a split parent.
         """
-        success = self.transactions_repository.revert_split(unique_id, source)
-        if not success:
-            raise ValueError("Failed to revert split")
+        ref = TxRef.parse(source, unique_id)
+        parent = self.transactions_repository.get_transaction_by_id(ref)
+        if parent.get("type") != "split_parent":
+            raise EntityNotFoundException(
+                f"Transaction {ref.unique_id} in {ref.table} is not split"
+            )
+
+        split_ids = self.transactions_repository.get_split_ids_for_transactions(
+            [ref.unique_id], ref.table
+        )
+        with self.write_effects.track(ref.table, [ref.unique_id]):
+            success = self.transactions_repository.revert_split(ref)
+            if not success:
+                raise BadRequestException("Failed to revert split")
+        self._purge_split_dependents(split_ids)
 
     def bulk_tag_transactions(
         self,
@@ -756,14 +1109,17 @@ class TransactionsService:
         account_name: str | None = None,
         date: str | None = None,
         amount: float | None = None,
-    ) -> None:
+        split_ids: list[int] | None = None,
+    ) -> int:
         """
         Apply the same category, tag, and optional fields to multiple transactions.
 
         For manual sources (``cash``, ``manual_investment_transactions``),
         ``description``, ``account_name``, ``date``, and ``amount`` are also
-        applied when provided. Permission checks and side effects (e.g. cash
-        balance recalculation) are handled by ``update_transaction``.
+        applied when provided; every other source keeps them. This is one
+        ``UPDATE ... WHERE unique_id IN (...)`` and one commit for the whole
+        batch — ids that do not exist are simply not matched — followed by a
+        single cash-balance recalculation per affected account.
 
         Parameters
         ----------
@@ -783,111 +1139,95 @@ class TransactionsService:
             Date string to apply. Only written for manual sources.
         amount : float or None, optional
             Amount to apply. Only written for manual sources.
-        """
-        updates: dict = {
-            "category": category,
-            "tag": tag,
-        }
-        if description is not None:
-            updates["description"] = description
-        if account_name is not None:
-            updates["account_name"] = account_name
-        if date is not None:
-            updates["date"] = date
-        if amount is not None:
-            updates["amount"] = amount
-
-        for uid in transaction_ids:
-            self.update_transaction(uid, source, updates)
-
-    def get_untagged_transactions(
-        self,
-        service: Literal["credit_cards", "banks"],
-        account_number: Optional[str] = None,
-    ) -> pd.DataFrame:
-        """
-        Get transactions that have no category assigned.
-
-        Parameters
-        ----------
-        service : {"credit_cards", "banks"}
-            Service to query.
-        account_number : str, optional
-            For bank transactions, further filter by account number.
-            Ignored for credit card transactions.
+        split_ids : list[int] or None, optional
+            Parts of split transactions of the same source. Only their
+            category and tag are written.
 
         Returns
         -------
-        pd.DataFrame
-            Transactions where the ``category`` column is ``NaN`` / ``None``.
+        int
+            How many linked refunds followed the transactions to their new
+            category and tag.
+
+        Raises
+        ------
+        ValidationException
+            If ``source`` is not a known table/service name, a manual
+            ``date`` is not ``YYYY-MM-DD``, or an ``amount`` is given for a
+            transaction that is split.
         """
-        transactions = self.transactions_repository.get_table(service)
-        category_col = TransactionsTableFields.CATEGORY.value
-        untagged = transactions[transactions[category_col].isna()]
+        updates: dict[str, Any] = {
+            "category": category,
+            "tag": tag,
+            "description": description,
+            "account_name": account_name,
+            "date": date,
+            "amount": amount,
+        }
 
-        if account_number and service == Services.BANK.value:
-            account_col = TransactionsTableFields.ACCOUNT_NUMBER.value
-            untagged = untagged[untagged[account_col] == account_number]
+        table = transaction_table(source)
 
-        return untagged
+        filtered_updates = self._filter_updates_for_source(table, updates)
+        ids = [TxRef.parse(table, uid).unique_id for uid in transaction_ids]
+        if "amount" in filtered_updates:
+            self._reject_split_parents(ids, table)
 
-    def get_latest_data_date(self) -> datetime:
+        retagged = 0
+        tagging = self._tagging_values(updates)
+        if split_ids and tagging:
+            retagged = self._retag_parts(table, split_ids, tagging)
+        if not filtered_updates or not ids:
+            return retagged
+
+        # One commit for the whole batch instead of a commit per row.
+        with self.write_effects.track(table, ids):
+            self.transactions_repository.bulk_update_fields(
+                table, ids, filtered_updates
+            )
+        if "date" in filtered_updates:
+            BudgetMonthOverrideService(self.db).drop_unreachable(table, ids)
+        return retagged + self._cascade_to_linked_refunds(table, ids)
+
+    def get_latest_data_date(self) -> datetime | None:
         """
         Get the minimum of the latest transaction dates across all tables.
 
         Returns the minimum so that the displayed "latest date" reflects the
-        most outdated source (i.e. all sources have data up to at least this date).
+        most outdated source (i.e. all sources have data up to at least this
+        date). Tables with no rows are not "outdated" — they are unused — so
+        they are ignored rather than dragging the result down to a
+        placeholder date.
 
         Returns
         -------
-        datetime
-            The minimum latest-date across all tables. Falls back to
-            365 days ago for tables with no data.
+        datetime or None
+            The minimum latest-date across the populated tables, or ``None``
+            when no table has any data.
         """
-        latest_dates = []
-        tables = self.transactions_repository.get_all_table_names()
-
-        for table in tables:
-            latest_date = self.transactions_repository.get_latest_date_from_table(table)
-            if latest_date is not None:
-                latest_dates.append(latest_date)
-            else:
-                latest_dates.append(datetime.today() - timedelta(days=365))
-
-        return (
-            min(latest_dates)
-            if latest_dates
-            else datetime.today() - timedelta(days=365)
-        )
-
-    def get_earliest_data_date(self) -> datetime:
-        """
-        Get the earliest transaction date across all tables.
-
-        Returns
-        -------
-        datetime
-            The minimum date found across all transaction tables.
-            Falls back to ``datetime.now()`` if no data exists.
-        """
-        earliest_dates = []
-        tables = self.transactions_repository.get_all_table_names()
-
-        for table in tables:
-            earliest_date = self.transactions_repository.get_earliest_date_from_table(
-                table
+        latest_dates = [
+            latest
+            for table in self.transactions_repository.tables
+            if (
+                latest := self.transactions_repository.get_latest_date_from_table(table)
             )
-            if earliest_date is not None:
-                earliest_dates.append(earliest_date)
+            is not None
+        ]
+        return min(latest_dates) if latest_dates else None
 
-        # Fallback if no data exists
-        return min(earliest_dates) if earliest_dates else datetime.now()
+    def count_uncategorized(self) -> int:
+        """Count uncategorized transactions in the merged non-insurance view.
+
+        Returns
+        -------
+        int
+            Number of transactions with no category, an empty category, or
+            the literal ``"Uncategorized"`` category.
+        """
+        return self.transactions_repository.count_uncategorized()
 
     def get_table_for_analysis(
         self,
-        service: Literal[
-            "credit_cards", "banks", "cash", "manual_investments"
-        ] = Services.CREDIT_CARD.value,
+        service: Literal["credit_cards", "banks", "cash", "manual_investments"],
         include_split_parents: bool = False,
     ) -> pd.DataFrame:
         """
@@ -912,7 +1252,9 @@ class TransactionsService:
             Transactions with splits expanded, limited to the canonical
             analysis column set.
         """
-        df = self.transactions_repository.get_table(service).copy()
+        df = self.transactions_repository.get_table(
+            service, include_split_parents=include_split_parents
+        ).copy()
 
         analysis_cols = [
             TransactionsTableFields.ID.value,
@@ -928,275 +1270,20 @@ class TransactionsService:
             TransactionsTableFields.SOURCE.value,
             TransactionsTableFields.SPLIT_ID.value,
             TransactionsTableFields.TYPE.value,
+            TransactionsTableFields.NOTE.value,
+            *_PARENT_COLUMNS,
         ]
 
-        split_df = self.split_transactions_repository.get_data()
-        if split_df.empty:
-            if TransactionsTableFields.SPLIT_ID.value not in df.columns:
-                df[TransactionsTableFields.SPLIT_ID.value] = None
-            return (
-                df[analysis_cols] if all(c in df.columns for c in analysis_cols) else df
-            )
-
-        split_df = split_df[
-            split_df[SplitTransactionsTableFields.TRANSACTION_ID.value].isin(
-                df[TransactionsTableFields.UNIQUE_ID.value]
-            )
-        ]
-        split_ids = set(split_df[SplitTransactionsTableFields.TRANSACTION_ID.value])
-        mask = df[TransactionsTableFields.UNIQUE_ID.value].isin(split_ids)
-
-        if include_split_parents:
-            # Include parent transactions alongside split children
-            base_df = df.copy()
-            base_df[TransactionsTableFields.SPLIT_ID.value] = None
-            # Mark parent transactions with type 'split_parent' for identification
-            base_df.loc[mask, "type"] = "split_parent"
-        else:
-            # Exclude parent transactions (default behavior)
-            base_df = df[~mask].copy()
-            base_df[TransactionsTableFields.SPLIT_ID.value] = None
-
-        split_rows = []
-        for id_, split_group in split_df.groupby(
-            SplitTransactionsTableFields.TRANSACTION_ID.value
-        ):
-            orig_row = df[df[TransactionsTableFields.UNIQUE_ID.value] == id_]
-            if orig_row.empty:
-                continue
-            for _, split in split_group.iterrows():
-                split_row = orig_row.copy()
-                split_row[TransactionsTableFields.AMOUNT.value] = split[
-                    SplitTransactionsTableFields.AMOUNT.value
-                ]
-                split_row[TransactionsTableFields.CATEGORY.value] = split[
-                    SplitTransactionsTableFields.CATEGORY.value
-                ]
-                split_row[TransactionsTableFields.TAG.value] = split[
-                    SplitTransactionsTableFields.TAG.value
-                ]
-                split_row[TransactionsTableFields.SPLIT_ID.value] = split[
-                    SplitTransactionsTableFields.ID.value
-                ]
-                split_rows.append(split_row)
-
-        if split_rows:
-            split_rows_df = pd.concat(split_rows, ignore_index=True)
-            result_df = pd.concat([base_df, split_rows_df], ignore_index=True)
-        else:
-            result_df = base_df
-            if TransactionsTableFields.SPLIT_ID.value not in result_df.columns:
-                result_df[TransactionsTableFields.SPLIT_ID.value] = None
-
-        return (
-            result_df[analysis_cols].reset_index(drop=True)
-            if all(c in result_df.columns for c in analysis_cols)
-            else result_df
-        )
-
-    def get_kpis(self, df: pd.DataFrame) -> dict:
-        """
-        Calculate key financial KPIs from a transactions DataFrame.
-
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Transactions DataFrame (typically from ``get_data_for_analysis``).
-
-        Returns
-        -------
-        dict
-            Dictionary with keys:
-
-            - ``income`` – total income.
-            - ``expenses`` – total expenses (absolute value).
-            - ``savings_and_investments`` – total invested (absolute value).
-            - ``bank_balance_increase`` – income minus expenses minus debt payments minus investments.
-            - ``savings_rate`` – ``(bank_balance_increase + investments) / income * 100``.
-            - ``liabilities_paid`` – absolute value of outgoing liability payments.
-            - ``liabilities_received`` – incoming liability amounts (loans).
-            - ``largest_expense_cat_name`` – category name with highest spend.
-            - ``largest_expense_cat_val`` – spend amount for that category.
-        """
-        data = self.split_data_by_category_types(df)
-        amount_col = TransactionsTableFields.AMOUNT.value
-        category_col = TransactionsTableFields.CATEGORY.value
-
-        period_income = data["income"][amount_col].sum()
-        period_expenses = data["expenses"][amount_col].sum() * -1 + 0
-        period_investments = data["investments"][amount_col].sum() * -1 + 0
-        period_liabilities_paid = (
-            data["liabilities"][data["liabilities"][amount_col] < 0][amount_col].sum()
-            * -1
-            + 0
-        )
-        period_liabilities_received = data["liabilities"][
-            data["liabilities"][amount_col] > 0
-        ][amount_col].sum()
-        bank_balance_increase = (
-            period_income
-            - period_expenses
-            - period_liabilities_paid
-            - period_investments
-        )
-        total_savings = bank_balance_increase + period_investments
-        actual_savings_rate = (
-            (total_savings / period_income * 100) if period_income != 0 else 0
-        )
-        largest_expense_cat = (
-            data["expenses"]
-            .groupby(category_col)[amount_col]
-            .sum()
-            .abs()
-            .sort_values(ascending=False)
-        )
-        largest_expense_cat_name = (
-            largest_expense_cat.index[0] if not largest_expense_cat.empty else "-"
-        )
-        largest_expense_cat_val = (
-            largest_expense_cat.iloc[0] if not largest_expense_cat.empty else 0
-        )
-
-        return {
-            "income": period_income,
-            "expenses": period_expenses,
-            "savings_and_investments": period_investments,
-            "bank_balance_increase": bank_balance_increase,
-            "savings_rate": actual_savings_rate,
-            "liabilities_paid": period_liabilities_paid,
-            "liabilities_received": period_liabilities_received,
-            "largest_expense_cat_name": largest_expense_cat_name,
-            "largest_expense_cat_val": largest_expense_cat_val,
+        # The repository only synthesises `split_id` and the parent's fields
+        # when split children are present; give every frame the columns so
+        # callers can key on them. A note sits on the whole transaction, so a
+        # view listing a split part needs the parent's id to write one.
+        split_columns = {
+            TransactionsTableFields.SPLIT_ID.value: SPLIT_ID_DTYPE,
+            **_PARENT_COLUMNS,
         }
+        for column, dtype in split_columns.items():
+            if column not in df.columns:
+                df[column] = pd.Series(index=df.index, dtype=dtype)
 
-    @staticmethod
-    def split_data_by_category_types(df: pd.DataFrame) -> dict:
-        """
-        Partition a transactions DataFrame into category-type groups.
-
-        Parameters
-        ----------
-        df : pd.DataFrame
-            Transactions DataFrame with a ``category`` column.
-
-        Returns
-        -------
-        dict
-            Dictionary with keys ``expenses``, ``investments``, ``income``,
-            and ``liabilities``, each containing the relevant subset of ``df``.
-            The ``expenses`` group includes all rows not in any special category.
-        """
-        category_col = TransactionsTableFields.CATEGORY.value
-        income_categories = [e.value for e in IncomeCategories]
-        non_expenses_categories = [INVESTMENTS_CATEGORY, LIABILITIES_CATEGORY] + income_categories
-
-        return {
-            "expenses": df[~df[category_col].isin(non_expenses_categories)],
-            "investments": df[df[category_col] == INVESTMENTS_CATEGORY].copy(),
-            "income": df[df[category_col].isin(income_categories)],
-            "liabilities": df[df[category_col] == LIABILITIES_CATEGORY].copy(),
-        }
-
-    def get_liabilities_summary(self, filtered_df: pd.DataFrame) -> dict:
-        """
-        Get a liabilities summary with all-time totals and per-tag breakdown.
-
-        All-time totals are computed from the full dataset regardless of
-        the date filter applied to ``filtered_df``.
-
-        Parameters
-        ----------
-        filtered_df : pd.DataFrame
-            Date-filtered transactions DataFrame used for the per-tag breakdown.
-
-        Returns
-        -------
-        dict
-            Dictionary with keys:
-
-            - ``total_received`` – all-time total of incoming liability amounts (loans).
-            - ``total_paid`` – all-time total paid on liabilities.
-            - ``outstanding_balance`` – ``total_received - total_paid``.
-            - ``tag_summary`` – DataFrame with columns ``Name``, ``Received``,
-              ``Paid``, ``Outstanding Balance`` grouped by tag (from ``filtered_df``).
-            - ``filtered_liabilities`` – liability rows from ``filtered_df``.
-        """
-        amount_col = TransactionsTableFields.AMOUNT.value
-        category_col = TransactionsTableFields.CATEGORY.value
-        tag_col = TransactionsTableFields.TAG.value
-
-        all_data = self.get_data_for_analysis()
-        all_liabilities = all_data[all_data[category_col] == LIABILITIES_CATEGORY]
-        filtered_liabilities = filtered_df[filtered_df[category_col] == LIABILITIES_CATEGORY]
-
-        total_received = all_liabilities[all_liabilities[amount_col] > 0][
-            amount_col
-        ].sum()
-        total_paid = abs(
-            all_liabilities[all_liabilities[amount_col] < 0][amount_col].sum()
-        )
-        net_change = total_received - total_paid
-
-        tag_summary = (
-            filtered_liabilities.groupby(tag_col)[amount_col]
-            .agg(
-                [
-                    lambda x: abs(x[x > 0].sum()),
-                    lambda x: abs(x[x < 0].sum()),
-                    lambda x: abs(x.sum()),
-                ]
-            )
-            .reset_index()
-        )
-        tag_summary.columns = ["Name", "Received", "Paid", "Outstanding Balance"]
-
-        return {
-            "total_received": abs(total_received),
-            "total_paid": abs(total_paid),
-            "outstanding_balance": abs(net_change),
-            "tag_summary": tag_summary,
-            "filtered_liabilities": filtered_liabilities,
-        }
-
-    @staticmethod
-    def get_providers_for_service(
-        service: Literal["credit_cards", "banks"],
-    ) -> List[str]:
-        """
-        Get the list of provider identifiers for the specified service.
-
-        Parameters
-        ----------
-        service : {"credit_cards", "banks"}
-            Service type to query.
-
-        Returns
-        -------
-        list[str]
-            Provider enum values for the requested service.
-
-        Raises
-        ------
-        ValueError
-            If ``service`` is not ``"credit_cards"`` or ``"banks"``.
-        """
-        if service == Services.CREDIT_CARD.value:
-            return [e.value for e in CreditCards]
-        elif service == Services.BANK.value:
-            return [e.value for e in Banks]
-        else:
-            raise ValueError(
-                f"Service must be 'credit_cards' or 'banks'. Got '{service}'"
-            )
-
-    @staticmethod
-    def get_all_providers() -> List[str]:
-        """
-        Get the combined list of all provider identifiers across credit cards and banks.
-
-        Returns
-        -------
-        list[str]
-            All credit card provider values followed by all bank provider values.
-        """
-        return [e.value for e in CreditCards] + [e.value for e in Banks]
+        return df[analysis_cols].reset_index(drop=True)

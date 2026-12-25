@@ -1,168 +1,187 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2, PenSquare } from "lucide-react";
-import { budgetApi, pendingRefundsApi, type PendingRefund } from "../../services/api";
-import { SelectDropdown } from "../common/SelectDropdown";
-import { BudgetProgressBar } from "../BudgetProgressBar";
+import { hashKey, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Archive, ArchiveRestore, Plus, Trash2, PenSquare } from "lucide-react";
+import { budgetApi, type ProjectStatus } from "../../services/api";
 import { ProjectModal } from "../modals/ProjectModal";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
-import { TransactionCollapsibleList } from "./TransactionCollapsibleList";
-import { useConfirm } from "../../context/DialogContext";
+import { useConfirm, useNotify } from "../../context/DialogContext";
+import {
+  ProjectBudgetList,
+  type ProjectBudgetRule,
+  type ProjectRuleItem,
+} from "./ProjectBudgetList";
+import { isAllTagsRule } from "../../utils/budgetRules";
+import { BAR_CONTROL, BudgetCommandBar } from "./BudgetCommandBar";
+import { BudgetStatusBand, type BandStat } from "./BudgetStatusBand";
+import { BudgetNoticeLine } from "./BudgetNoticeLine";
+import { RuleSparkline } from "./RuleSparkline";
+import { BudgetGoalLink } from "./BudgetGoalLink";
+import { SelectDropdown } from "../common/SelectDropdown";
+import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LoadError } from "../common/LoadError";
+import { useEntryState } from "../../hooks/useEntryState";
+import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { projectPlan } from "./budgetPlans";
+import { formatCurrency } from "../../utils/numberFormatting";
+import { formatMonthCompact } from "../../utils/dateFormatting";
+import {
+  bucketByMonth,
+  projectMonthKeys,
+  type TrendTransaction,
+} from "../../utils/budgetTrends";
+import { serverMessage } from "../../utils/serverMessage";
+import type { Transaction } from "../../types/transaction";
+import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
+import { EmptyState } from "../common/EmptyState";
 
-interface ProjectBudgetRule {
-  id: number;
-  name: string;
-  category: string;
-  amount: number;
-  tags?: string | string[];
+interface ProjectBudgetViewProps {
+  tabs: React.ReactNode;
+  /** Project to open on, when the link that got here named one. */
+  initialProject?: string;
 }
 
-interface ProjectRuleItem {
-  rule: ProjectBudgetRule;
-  current_amount: number;
-  data: ProjectTransaction[];
-  allow_edit: boolean;
-  allow_delete: boolean;
-}
-
-interface ProjectTransaction {
-  id?: number;
-  unique_id?: string;
-  amount: number;
-  date: string;
-  source?: string;
-  desc?: string;
-  description?: string;
-  category?: string;
-  tag?: string;
-  provider?: string;
-  account_name?: string;
-  account_number?: string;
-  pending_refund_id?: number;
-  [key: string]: unknown;
-}
-
-export const ProjectBudgetView: React.FC = () => {
+export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
+  tabs,
+  initialProject,
+}) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   const confirm = useConfirm();
-  const [selectedProject, setSelectedProject] = useState<string>("");
+  const notify = useNotify();
+  const [selectedProject, setSelectedProject] = useEntryState<string>(
+    "budget.project",
+    initialProject ?? "",
+  );
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [isRuleModalOpen, setIsRuleModalOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editingRule, setEditingRule] = useState<ProjectBudgetRule | null>(null);
-  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
-  const [includeSplitParents, setIncludeSplitParents] = useState(false);
+  const [expandedRuleId, setExpandedRuleId] = useEntryState<string | null>(
+    "budget.expandedProjectRule",
+    null,
+  );
+  const [includeSplitParents, setIncludeSplitParents] = useEntryState(
+    "budget.splitParents",
+    false,
+  );
 
+  const qk = useQueryKeys();
   const queryClient = useQueryClient();
 
-  // Fetch list of projects
-  const { data: projects = [] } = useQuery({
-    queryKey: ["projects"],
-    queryFn: () => budgetApi.getProjects().then((res) => res.data),
+  // One read answers both "which projects" and "which are finished" — the
+  // picker has to label the closed ones, so a plain name list is not enough.
+  const {
+    data: projectsStatus = [],
+    isPending: isProjectsLoading,
+    isLoadingError: projectsFailed,
+    refetch: refetchProjects,
+  } = useQuery({
+    queryKey: qk.budget.projectsStatus(),
+    queryFn: () => budgetApi.getProjectsStatus().then((res) => res.data),
   });
+  const projects = useMemo(
+    () => projectsStatus.map((project: ProjectStatus) => project.name),
+    [projectsStatus],
+  );
+  const isSelectedClosed = Boolean(
+    projectsStatus.find((p: ProjectStatus) => p.name === selectedProject)?.closed,
+  );
 
-  // Fetch pending refunds
-  const { data: pendingRefunds } = useQuery({
-    queryKey: ["pendingRefunds", "all"],
-    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
-  });
-
-  // Create a map of pending refunds
-  const pendingRefundsMap = useMemo(() => {
-    const map = new Map<string, PendingRefund>();
-    if (!pendingRefunds) return map;
-
-    pendingRefunds.forEach((pr: PendingRefund) => {
-      const key = `${pr.source_table}_${pr.source_id}`;
-      map.set(key, pr);
-    });
-    return map;
-  }, [pendingRefunds]);
-
-  // Auto-select first project if available and none selected
-   
+  // Auto-select a project when none is selected yet: the first *open* one,
+  // since a closed project is a finished one and landing on it means the tab
+  // opens on history the user is no longer spending against. Only when every
+  // project is closed does the first of those stand in — an empty tab would
+  // say less than a settled project does.
   useEffect(() => {
-    if (!selectedProject && projects.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSelectedProject(projects[0]);
-    }
-  }, [projects, selectedProject]);
+    if (selectedProject || projectsStatus.length === 0) return;
+    const firstOpen = projectsStatus.find((p: ProjectStatus) => !p.closed);
+    setSelectedProject((firstOpen ?? projectsStatus[0]).name);
+  }, [projectsStatus, selectedProject, setSelectedProject]);
 
-  // Fetch details for selected project
-  const { data: projectDetails } = useQuery({
-    queryKey: ["projectDetails", selectedProject, includeSplitParents],
+  const {
+    data: projectDetails,
+    isPending: isDetailsLoading,
+    isLoadingError: detailsFailed,
+    refetch: refetchDetails,
+  } = useQuery({
+    queryKey: qk.budget.projectDetails(selectedProject, includeSplitParents),
     queryFn: () =>
-      budgetApi
-        .getProjectDetails(selectedProject, includeSplitParents)
-        .then((res) => res.data),
+      budgetApi.getProjectDetails(selectedProject, includeSplitParents).then((res) => res.data),
     enabled: !!selectedProject,
+    // "Show split parents" is another read of the same project, so the page
+    // stays up while it loads; another project's figures never stand in.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryHash ===
+      hashKey(qk.budget.projectDetails(selectedProject, !includeSplitParents))
+        ? previous
+        : undefined,
   });
 
+  // Every write refreshes along `projectPlan`: the project list and the
+  // selected project's details first. Creating or deleting a project claims
+  // or frees a whole category, so it reaches analytics too; the rest do not.
   const createMutation = useMutation({
     mutationFn: budgetApi.createProject,
+    onMutate: (variables) => ({ refresh: projectPlan(variables.category, "structure") }),
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["availableProjects"] });
-      queryClient.invalidateQueries({ queryKey: ["budgetAnalysis"] });
       setSelectedProject(variables.category);
       setIsProjectModalOpen(false);
+    },
+    onError: (error: unknown) => {
+      // ProjectModal stays open until this succeeds, so a 400 from the
+      // backend — e.g. the category picker being bypassed/racing another tab
+      // into claiming a category already used by a monthly/yearly budget —
+      // is said here and the user can pick again.
+      notify.error(serverMessage(error) ?? t("budget.failedCreateProject"));
     },
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({
-      name,
-      data,
-    }: {
-      name: string;
-      data: { total_budget: number };
-    }) => budgetApi.updateProject(name, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["projectDetails", selectedProject],
-      });
-      setIsProjectModalOpen(false);
-    },
+    mutationFn: ({ name, data }: { name: string; data: { total_budget: number } }) =>
+      budgetApi.updateProject(name, data),
+    onMutate: ({ name }) => ({ refresh: projectPlan(name, "edit") }),
+    onSuccess: () => setIsProjectModalOpen(false),
   });
 
   const deleteMutation = useMutation({
     mutationFn: budgetApi.deleteProject,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["availableProjects"] });
-      queryClient.invalidateQueries({ queryKey: ["budgetAnalysis"] });
+    onMutate: () => ({ refresh: projectPlan(undefined, "structure") }),
+    onSuccess: (_, name) => {
+      // The list is refetched after this, and the auto-select above would pick
+      // the deleted project straight back out of the old one.
+      queryClient.setQueryData<ProjectStatus[]>(qk.budget.projectsStatus(), (cached) =>
+        cached?.filter((project) => project.name !== name),
+      );
       setSelectedProject("");
     },
   });
 
-  const updateRuleMutation = useMutation({
-    mutationFn: ({ id, rule }: { id: number; rule: object }) =>
-      budgetApi.updateRule(id, rule),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["projectDetails", selectedProject],
-      });
-    },
+  const closedMutation = useMutation({
+    mutationFn: ({ name, closed }: { name: string; closed: boolean }) =>
+      budgetApi.setProjectClosed(name, closed),
+    // Not only the project keys: the Overview's envelope list is built from
+    // this flag, and the plan leaves the budget family unskipped.
+    onMutate: ({ name }) => ({ refresh: projectPlan(name, "edit") }),
+    onError: () => notify.error(t("budget.failedCloseProject")),
   });
 
-  const handleCreateProject = (data: {
-    category: string;
-    total_budget: number;
-  }) => {
-    createMutation.mutate(data);
-  };
+  const updateRuleMutation = useMutation({
+    meta: { reportsOwnError: true },
+    mutationFn: ({ id, rule }: { id: number; rule: object }) =>
+      budgetApi.updateRule(id, rule),
+    onMutate: () => ({ refresh: projectPlan(selectedProject, "edit") }),
+  });
 
-  const handleUpdateProject = (data: {
-    category: string;
-    total_budget: number;
-  }) => {
-    // Category/Name cannot be changed usually, just budget
+  const handleCreateProject = (data: { category: string; total_budget: number }) =>
+    createMutation.mutate(data);
+
+  const handleUpdateProject = (data: { category: string; total_budget: number }) =>
     updateMutation.mutate({
       name: selectedProject,
       data: { total_budget: data.total_budget },
     });
-  };
 
   const handleDeleteProject = async () => {
     const ok = await confirm({
@@ -171,251 +190,280 @@ export const ProjectBudgetView: React.FC = () => {
       confirmLabel: t("common.delete"),
       isDestructive: true,
     });
-    if (ok) {
-      deleteMutation.mutate(selectedProject);
+    if (ok) deleteMutation.mutate(selectedProject);
+  };
+
+  // Reopening is a plain undo, so only closing asks first.
+  const handleToggleClosed = async () => {
+    if (isSelectedClosed) {
+      closedMutation.mutate({ name: selectedProject, closed: false });
+      return;
     }
+    const ok = await confirm({
+      title: t("budget.closeProject"),
+      message: t("budget.confirmCloseProject", { name: selectedProject }),
+      confirmLabel: t("budget.closeProject"),
+    });
+    if (ok) closedMutation.mutate({ name: selectedProject, closed: true });
   };
 
   const handleSaveRule = async (rule: object) => {
-    if (editingRule) {
-      await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
-    } else {
-      // New rule for project - note: ProjectModal handles "Total Budget"
-      // This would be for adding specific tag rules if we implement it.
-      // For now let's focus on editing existing.
-      await budgetApi.createRule(rule);
-      queryClient.invalidateQueries({
-        queryKey: ["projectDetails", selectedProject],
-      });
-    }
+    if (!editingRule) return;
+    await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
   };
 
-  const openCreateModal = () => {
+  const toggleExpand = (id: string) =>
+    setExpandedRuleId((prev) => (prev === id ? null : id));
+
+  const projectTotalRule = projectDetails?.rules?.find((r: ProjectRuleItem) =>
+    isAllTagsRule(r.rule),
+  );
+  const initialModalData =
+    isEditMode && projectTotalRule
+      ? { category: selectedProject, total_budget: projectTotalRule.rule.amount }
+      : null;
+
+  // Spanned over every rule's transactions, not just the anchor's: a project
+  // with no `all_tags` rule otherwise collapsed to the current month alone.
+  const monthKeys = useMemo(
+    () =>
+      projectMonthKeys(
+        (projectDetails?.rules ?? []).flatMap((r: ProjectRuleItem) => r.data ?? []),
+        isSelectedClosed,
+      ),
+    [projectDetails, isSelectedClosed],
+  );
+  const allTransactions: Transaction[] = projectTotalRule?.data ?? [];
+  const monthLabels = useMemo(
+    () => monthKeys.map((key) => formatMonthCompact(`${key}-01`)),
+    [monthKeys],
+  );
+
+  const spent = projectTotalRule?.current_amount ?? 0;
+  const total = projectTotalRule?.rule.amount ?? 0;
+  const tagCount =
+    (projectDetails?.rules?.length ?? 0) - (projectTotalRule ? 1 : 0);
+  const activeMonths = Math.max(monthKeys.length, 1);
+
+  const stats: BandStat[] = [
+    {
+      key: "tags",
+      label: t("budget.projectTags"),
+      value: (
+        <span className="flex items-baseline gap-1">
+          <span className="type-stat">{tagCount}</span>
+          <span className="text-xs text-[var(--text-muted)]">
+            {t("budget.projectTagRules")}
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: "burnRate",
+      label: t("budget.projectAvgPerMonth"),
+      value: (
+        <span className="type-stat" dir="ltr">
+          {formatCurrency(Math.max(spent, 0) / activeMonths)}
+        </span>
+      ),
+    },
+    {
+      key: "burn",
+      label: t("budget.projectBurn"),
+      trend: (
+        <RuleSparkline
+          series={bucketByMonth(
+            allTransactions as TrendTransaction[],
+            monthKeys,
+            spent,
+          )}
+          labels={monthLabels}
+          budget={total}
+          totalPeriods={monthKeys.length}
+          width={84}
+          height={26}
+        />
+      ),
+    },
+  ];
+
+  const openNewProject = () => {
     setIsEditMode(false);
     setIsProjectModalOpen(true);
   };
 
-  const openEditModal = () => {
-    setIsEditMode(true);
-    setIsProjectModalOpen(true);
-  };
-
-  const toggleExpand = (id: string) => {
-    setExpandedRuleId((prev) => (prev === id ? null : id));
-  };
-
-  // Calculate initial data for edit modal
-  // We need the total budget amount for the project rule.
-  // We can find it in projectDetails.rules where rule.tags == ALL_TAGS?
-  // Actually the backend response structure for rules: 'rule' is the rule object.
-  const projectTotalRule = projectDetails?.rules?.find(
-    (r: ProjectRuleItem) =>
-      r.rule.tags?.includes("ALL_TAGS") ||
-      r.rule.tags === "ALL_TAGS" ||
-      (Array.isArray(r.rule.tags) && r.rule.tags[0] === "ALL_TAGS"),
-  );
-  // Note: Backend might return tags as list or string. The budget_service.py converts tags to list in get_all_rules.
-  // But check response.
-
-  // A safer check:
-  // Actually total rule is likely the first one or we can just use the total_budget if passed separately?
-  // We didn't pass "total_budget" explicit field in response except implicit in rules.
-  // Wait, get_project_details controller returns: { "name", "rules", "total_spent" }
-  // We need to extract the total budget from the rules.
-  // Or we can rely on `projectTotalRule` logic.
-
-  const initialModalData =
-    isEditMode && projectTotalRule
-      ? {
-        category: selectedProject,
-        total_budget: projectTotalRule.rule.amount,
-      }
-      : null;
-
-  // Calculate "Other" transactions (those not in specific tag rules)
-  const otherTransactions = useMemo(() => {
-    if (!projectDetails?.rules) return [];
-
-    const allTransactions = projectTotalRule?.data || [];
-    const specificRules = projectDetails.rules.filter(
-      (r: ProjectRuleItem) => r !== projectTotalRule,
-    );
-
-    // Collect IDs of transactions in specific rules
-    const coveredIds = new Set<string | number | undefined>();
-    specificRules.forEach((rule: ProjectRuleItem) => {
-      rule.data.forEach((tx: ProjectTransaction) => coveredIds.add(tx.unique_id || tx.id));
-    });
-
-    return allTransactions.filter(
-      (tx: ProjectTransaction) => !coveredIds.has(tx.unique_id || tx.id),
-    );
-  }, [projectDetails, projectTotalRule]);
-
   return (
-    <div className="space-y-4 md:space-y-8">
-      {/* Header / Project Selection */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 md:gap-0 bg-[var(--surface)] p-4 rounded-2xl shadow-sm border border-[var(--surface-light)]">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 md:gap-4 w-full md:w-auto">
-          <label className="font-semibold text-sm md:text-base text-[var(--text-default)]">
+    <div className="space-y-1.5">
+      <BudgetCommandBar
+        tabs={tabs}
+        actions={
+          <>
+            <button
+              onClick={openNewProject}
+              className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+            >
+              <Plus size={18} className="shrink-0" />
+              {t("budget.newProject")}
+            </button>
+            {selectedProject && (
+              <>
+                <BudgetGoalLink category={selectedProject} name={selectedProject} />
+                <PendingButton
+                  pending={closedMutation.isPending}
+                  onClick={handleToggleClosed}
+                  data-testid="project-closed-toggle"
+                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--surface-light)] border border-[var(--surface-light)] rounded-lg hover:bg-[var(--surface)] transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
+                  icon={
+                    isSelectedClosed ? (
+                      <ArchiveRestore size={18} className="shrink-0" />
+                    ) : (
+                      <Archive size={18} className="shrink-0" />
+                    )
+                  }
+                  spinnerSize={18}
+                >
+                  {isSelectedClosed
+                    ? t("budget.reopenProject")
+                    : t("budget.closeProject")}
+                </PendingButton>
+                <ActionDivider />
+                <PendingButton
+                  pending={deleteMutation.isPending}
+                  onClick={handleDeleteProject}
+                  data-testid="project-delete"
+                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
+                  icon={<Trash2 size={18} className="shrink-0" />}
+                  spinnerSize={18}
+                >
+                  {t("common.delete")}
+                </PendingButton>
+              </>
+            )}
+          </>
+        }
+      >
+        {/* The picker takes a fixed width beside the tabs from `md:` up, like
+            the month stepper does on the other tabs: it used to grow
+            (`flex-auto`) and shove the actions onto a line of their own. On a
+            phone it is a full line, so the actions wrap below it rather than
+            squeezing the select down. */}
+        <div className="flex w-full md:w-auto items-center gap-2 min-w-0">
+          <label id={`${fieldId}-select-project-label`} htmlFor={`${fieldId}-select-project`} className="text-xs md:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
             {t("budget.selectProject")}
           </label>
-          <div className="w-full sm:w-64">
+          <div
+            className="flex-1 min-w-0 md:flex-none md:w-64"
+            data-testid="project-picker"
+          >
             <SelectDropdown
-              options={projects.length > 0 ? projects.map((p: string) => ({ label: p, value: p })) : []}
+              id={`${fieldId}-select-project`}
+              options={projectsStatus.map((p: ProjectStatus) => ({
+                label: p.closed
+                  ? t("budget.projectClosedOption", { name: p.name })
+                  : p.name,
+                value: p.name,
+              }))}
               value={selectedProject}
-              onChange={(val) => setSelectedProject(val)}
-              placeholder={projects.length === 0 ? t("budget.noProjects") : t("budget.selectProject")}
+              onChange={setSelectedProject}
+              placeholder={
+                isProjectsLoading
+                  ? t("common.loading")
+                  : projects.length === 0 && !projectsFailed
+                    ? t("budget.noProjects")
+                    : t("budget.selectProject")
+              }
               disabled={projects.length === 0}
               size="sm"
+              triggerClassName={`${BAR_CONTROL} py-0`}
             />
           </div>
         </div>
+      </BudgetCommandBar>
 
-        <div className="flex gap-2 w-full md:w-auto">
-          <button
-            onClick={openCreateModal}
-            className="flex items-center gap-2 px-3 md:px-4 py-2 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium"
-          >
-            <Plus size={20} />
-            {t("budget.newProject")}
-          </button>
-          {selectedProject && (
-            <button
-              onClick={handleDeleteProject}
-              className="flex items-center gap-2 px-3 md:px-4 py-2 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-500 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium"
-            >
-              <Trash2 size={20} />
-              {t("common.delete")}
-            </button>
-          )}
-        </div>
-      </div>
+      <BudgetNoticeLine />
 
-      {/* Project Details */}
+      {/* Only the status band needs the project's `all_tags` anchor rule (it
+          is where the project's total lives) — the rule ledger does not.
+          Gating the whole block on the anchor rendered a project without one
+          as a blank page: no band, no ledger, not even an empty state. */}
       {selectedProject && projectDetails && (
-        <div className="space-y-4">
-          {/* Move Total Rule to top if needed, or stick to list order from backend (usually Total is first or separate) */}
-          {/* The backend returns list. Total rule is one of them. */}
-          {projectDetails.rules.map((item: ProjectRuleItem) => {
-            const isTotalRule =
-              item.rule.tags?.includes("ALL_TAGS") ||
-              item.rule.tags === "ALL_TAGS" ||
-              (Array.isArray(item.rule.tags) &&
-                item.rule.tags[0] === "ALL_TAGS");
-
-            return (
-              <BudgetProgressBar
-                key={item.rule.id}
-                label={isTotalRule ? t("budget.totalProjectBudget") : item.rule.name}
-                subLabel={
-                  isTotalRule
-                    ? t("budget.overallAllocation")
-                    : Array.isArray(item.rule.tags)
-                      ? item.rule.tags.join(", ")
-                      : item.rule.tags
-                }
-                current={item.current_amount}
-                total={item.rule.amount}
-                onToggleExpand={() => toggleExpand(String(item.rule.id))}
-                isExpanded={expandedRuleId === String(item.rule.id)}
-                actions={
-                  <>
-                    {item.allow_edit && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (isTotalRule) {
-                            openEditModal();
-                          } else {
-                            setEditingRule(item.rule);
-                            setIsRuleModalOpen(true);
-                          }
-                        }}
-                        className="p-1.5 text-[var(--text-muted)] hover:text-blue-500 hover:bg-blue-500/10 rounded-lg transition-all"
-                        title={t("budget.editRule")}
-                      >
-                        <PenSquare size={16} />
-                      </button>
-                    )}
-                  </>
-                }
-              >
-                <TransactionCollapsibleList
-                  transactions={item.data}
-                  isOpen={expandedRuleId === String(item.rule.id)}
-                  showActions
-                  onTransactionUpdated={() =>
-                    queryClient.invalidateQueries({
-                      queryKey: ["projectDetails", selectedProject],
-                    })
-                  }
-                  pendingRefundsMap={pendingRefundsMap}
-                  showSplitParentsFilter
-                  includeSplitParents={includeSplitParents}
-                  onIncludeSplitParentsChange={setIncludeSplitParents}
-                />
-              </BudgetProgressBar>
-            );
-          })}
-
-          {/* Other Transactions Section */}
-          {otherTransactions.length > 0 && (
-            <div className="pt-4 border-t border-[var(--surface-light)] mt-4 md:mt-8">
-              <h3 className="text-sm font-bold text-[var(--text-muted)] mb-3 uppercase tracking-wider">
-                {t("budget.otherProjectTransactions")}
-              </h3>
-              <BudgetProgressBar
-                label={t("budget.uncategorizedSpending")}
-                subLabel={t("budget.uncategorizedSubLabel")}
-                current={otherTransactions.reduce(
-                  (acc: number, tx: ProjectTransaction) => acc + Math.abs(tx.amount || 0),
-                  0,
-                )}
-                total={0} // No specific budget for "uncategorized"
-                onToggleExpand={() => toggleExpand("other_project_txs")}
-                isExpanded={expandedRuleId === "other_project_txs"}
-              >
-                <TransactionCollapsibleList
-                  transactions={otherTransactions}
-                  isOpen={expandedRuleId === "other_project_txs"}
-                  showActions
-                  onTransactionUpdated={() =>
-                    queryClient.invalidateQueries({
-                      queryKey: ["projectDetails", selectedProject],
-                    })
-                  }
-                  pendingRefundsMap={pendingRefundsMap}
-                  showSplitParentsFilter
-                  includeSplitParents={includeSplitParents}
-                  onIncludeSplitParentsChange={setIncludeSplitParents}
-                />
-              </BudgetProgressBar>
-            </div>
+        <>
+          {isSelectedClosed && (
+            <p
+              data-testid="project-closed-notice"
+              className="flex items-center gap-2 text-xs md:text-sm text-[var(--text-muted)] bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl px-3 py-2"
+            >
+              <Archive size={14} className="shrink-0" />
+              {t("budget.projectClosedNotice")}
+            </p>
           )}
 
-          {projectDetails.rules.length === 0 && (
-            <div className="text-center text-[var(--text-muted)] py-8">
-              {t("budget.noRulesForProject")}
-            </div>
+          {projectTotalRule && (
+            <BudgetStatusBand
+              label={selectedProject}
+              spent={spent}
+              total={total}
+              stats={stats}
+              footer={
+                projectTotalRule.allow_edit ? (
+                  <button
+                    onClick={() => {
+                      setIsEditMode(true);
+                      setIsProjectModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
+                  >
+                    <PenSquare size={14} />
+                    {t("budget.editTotalBudget")}
+                  </button>
+                ) : undefined
+              }
+            />
           )}
-        </div>
+
+          <ProjectBudgetList
+            projectDetails={projectDetails}
+            monthKeys={monthKeys}
+            expandedRuleId={expandedRuleId}
+            toggleExpand={toggleExpand}
+            includeSplitParents={includeSplitParents}
+            onIncludeSplitParentsChange={setIncludeSplitParents}
+            onEditTagRule={(rule) => {
+              setEditingRule(rule);
+              setIsRuleModalOpen(true);
+            }}
+          />
+        </>
       )}
 
-      {!selectedProject && projects.length === 0 && (
-        <div className="text-center text-[var(--text-muted)] py-8 md:py-12 bg-[var(--surface)] rounded-xl border border-dashed border-[var(--surface-light)]">
-          <h3 className="text-lg font-medium mb-2">{t("budget.noProjectsFound")}</h3>
-          <p className="mb-4">{t("budget.createProjectToStart")}</p>
-        </div>
+      {(isProjectsLoading || (selectedProject && isDetailsLoading)) && (
+        <LoadingSpinner />
       )}
 
-      {/* Modals */}
+      {(projectsFailed || detailsFailed) && (
+        <LoadError
+          onRetry={() => {
+            if (projectsFailed) void refetchProjects();
+            if (detailsFailed) void refetchDetails();
+          }}
+        />
+      )}
+
+      {!isProjectsLoading && !projectsFailed && !selectedProject && projects.length === 0 && (
+        <EmptyState
+          title={t("budget.noProjectsFound")}
+          description={t("budget.createProjectToStart")}
+          cta={{ label: t("budget.newProject"), onClick: openNewProject }}
+        />
+      )}
+
       <ProjectModal
         isOpen={isProjectModalOpen}
         onClose={() => setIsProjectModalOpen(false)}
         onSubmit={isEditMode ? handleUpdateProject : handleCreateProject}
         initialData={initialModalData}
         isEdit={isEditMode}
+        isSaving={createMutation.isPending || updateMutation.isPending}
       />
 
       <BudgetRuleModal
@@ -426,7 +474,7 @@ export const ProjectBudgetView: React.FC = () => {
         }}
         onSave={handleSaveRule}
         initialData={editingRule}
-        selectedYear={0} // Passed as 0/null for projects
+        selectedYear={0}
         selectedMonth={0}
       />
     </div>

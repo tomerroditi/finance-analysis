@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -42,10 +43,14 @@ logger = logging.getLogger(__name__)
 
 
 class UninstallRequest(BaseModel):
+    """Request body for the in-app uninstall."""
+
     wipe_data: bool = False
 
 
 class UninstallResponse(BaseModel):
+    """Outcome of the synchronous cleanup plus what the deferred script will remove."""
+
     status: str
     keyring_entries_deleted: int
     user_dir_will_be_removed: bool
@@ -110,8 +115,7 @@ def _write_deferred_script(*, wipe_data: bool, user_dir: str) -> Path:
     """
     parent_pid = os.getppid() or os.getpid()
     body = (
-        _DEFERRED_SCRIPT
-        .replace("__USER_DIR__", user_dir)
+        _DEFERRED_SCRIPT.replace("__USER_DIR__", user_dir)
         .replace("__WIPE_DATA__", "1" if wipe_data else "0")
         .replace("__PARENT_PID__", str(parent_pid))
     )
@@ -129,11 +133,20 @@ def _launch_in_terminal(script_path: Path) -> None:
     ``osascript`` is the supported cross-architecture way to ask
     Terminal to open a new window with a command. The window stays
     open after the script exits so the user can read the summary.
+
+    The path is escaped for both the AppleScript string literal and the
+    shell ``bash`` invocation. ``mkstemp`` only produces safe paths today,
+    but quoting here keeps a hostile/unexpected path from breaking out of
+    the ``do script "..."`` literal into arbitrary command execution.
     """
+    # Shell-quote for the bash invocation, then escape the result for the
+    # AppleScript double-quoted string literal (\ and ").
+    sh_quoted = shlex.quote(str(script_path))
+    sh_quoted_for_as = sh_quoted.replace("\\", "\\\\").replace('"', '\\"')
     apple_script = (
         'tell application "Terminal"\n'
         "    activate\n"
-        f'    do script "bash {script_path}"\n'
+        f'    do script "bash {sh_quoted_for_as}"\n'
         "end tell"
     )
     subprocess.Popen(["osascript", "-e", apple_script])
@@ -148,7 +161,7 @@ def uninstall(req: UninstallRequest) -> UninstallResponse:
             detail="In-app uninstall is supported on macOS only.",
         )
 
-    base = Path(AppConfig()._base_user_dir).expanduser()  # noqa: SLF001
+    base = Path(AppConfig()._base_user_dir).expanduser()
     report = run_cleanup(wipe_data=req.wipe_data)
     logger.info("Uninstall cleanup report: %s", report.as_dict())
 

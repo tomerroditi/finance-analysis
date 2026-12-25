@@ -4,47 +4,50 @@ Liabilities API routes.
 Provides endpoints for liability (loan/debt) tracking.
 """
 
-from datetime import date
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from backend.dependencies import get_database
+from backend.routes.schemas import ApiRequestModel, IsoDateStr
 from backend.services.liabilities_service import LiabilitiesService
 
 router = APIRouter()
 
 
-class LiabilityCreate(BaseModel):
+class LiabilityCreate(ApiRequestModel):
+    """Request body for creating a liability (loan)."""
+
     name: str
     tag: str
     principal_amount: float
-    interest_rate: float
     term_months: int
-    start_date: str
-    lender: Optional[str] = None
-    notes: Optional[str] = None
-
-    @field_validator("start_date")
-    @classmethod
-    def validate_start_date(cls, v: str) -> str:
-        """Ensure start_date is a valid ISO date string."""
-        date.fromisoformat(v)
-        return v
+    start_date: IsoDateStr
+    interest_rate: float | None = None
+    loan_type: str = "fixed_unlinked"
+    amortization_method: str = "shpitzer"
+    rate_spread: float | None = None
+    rate_reset_months: int | None = None
+    lender: str | None = None
+    notes: str | None = None
 
 
-class LiabilityUpdate(BaseModel):
-    name: Optional[str] = None
-    lender: Optional[str] = None
-    interest_rate: Optional[float] = None
-    paid_off_date: Optional[str] = None
-    notes: Optional[str] = None
+class LiabilityUpdate(ApiRequestModel):
+    """Partial update of a liability; only fields sent are applied."""
+
+    name: str | None = None
+    lender: str | None = None
+    loan_type: str | None = None
+    interest_rate: float | None = None
+    rate_spread: float | None = None
+    rate_reset_months: int | None = None
+    paid_off_date: IsoDateStr | None = None
+    notes: str | None = None
 
 
 @router.get("/")
-async def get_liabilities(
+def get_liabilities(
     include_paid_off: bool = False, db: Session = Depends(get_database)
 ) -> list[dict[str, Any]]:
     """Return all liability records.
@@ -60,7 +63,7 @@ async def get_liabilities(
 
 
 @router.get("/debt-over-time")
-async def get_debt_over_time(
+def get_debt_over_time(
     db: Session = Depends(get_database),
 ) -> dict[str, Any]:
     """Return debt-over-time data for all active liabilities using actual transactions."""
@@ -69,7 +72,7 @@ async def get_debt_over_time(
 
 
 @router.get("/detect-transactions")
-async def detect_tag_transactions(
+def detect_tag_transactions(
     tag: str, db: Session = Depends(get_database)
 ) -> dict[str, Any]:
     """Detect existing transactions for a liability tag.
@@ -82,7 +85,7 @@ async def detect_tag_transactions(
 
 
 @router.get("/{liability_id}/analysis")
-async def get_liability_analysis(
+def get_liability_analysis(
     liability_id: int, db: Session = Depends(get_database)
 ) -> dict[str, Any]:
     """Return detailed analysis for a specific liability."""
@@ -91,7 +94,7 @@ async def get_liability_analysis(
 
 
 @router.get("/{liability_id}/transactions")
-async def get_liability_transactions(
+def get_liability_transactions(
     liability_id: int, db: Session = Depends(get_database)
 ) -> list[dict[str, Any]]:
     """Return all transactions associated with a specific liability."""
@@ -100,7 +103,7 @@ async def get_liability_transactions(
 
 
 @router.get("/{liability_id}")
-async def get_liability(
+def get_liability(
     liability_id: int, db: Session = Depends(get_database)
 ) -> dict[str, Any]:
     """Get a specific liability by ID."""
@@ -109,7 +112,7 @@ async def get_liability(
 
 
 @router.post("/")
-async def create_liability(
+def create_liability(
     liability: LiabilityCreate, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Create a new liability."""
@@ -121,6 +124,10 @@ async def create_liability(
         interest_rate=liability.interest_rate,
         term_months=liability.term_months,
         start_date=liability.start_date,
+        loan_type=liability.loan_type,
+        amortization_method=liability.amortization_method,
+        rate_spread=liability.rate_spread,
+        rate_reset_months=liability.rate_reset_months,
         lender=liability.lender,
         notes=liability.notes,
     )
@@ -128,7 +135,7 @@ async def create_liability(
 
 
 @router.put("/{liability_id}")
-async def update_liability(
+def update_liability(
     liability_id: int,
     liability: LiabilityUpdate,
     db: Session = Depends(get_database),
@@ -140,12 +147,14 @@ async def update_liability(
     return {"status": "success"}
 
 
-class PayOffRequest(BaseModel):
-    paid_off_date: str
+class PayOffRequest(ApiRequestModel):
+    """Request body for marking a liability as paid off."""
+
+    paid_off_date: IsoDateStr
 
 
 @router.post("/{liability_id}/pay-off")
-async def pay_off_liability(
+def pay_off_liability(
     liability_id: int, body: PayOffRequest, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Mark a liability as paid off.
@@ -163,7 +172,7 @@ async def pay_off_liability(
 
 
 @router.post("/{liability_id}/reopen")
-async def reopen_liability(
+def reopen_liability(
     liability_id: int, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Reopen a paid-off liability."""
@@ -172,18 +181,60 @@ async def reopen_liability(
     return {"status": "success"}
 
 
-@router.post("/{liability_id}/generate-transactions")
-async def generate_missing_transactions(
-    liability_id: int, db: Session = Depends(get_database)
+class PaymentBody(ApiRequestModel):
+    """A payment made on a loan, as the user recorded it."""
+
+    date: IsoDateStr
+    amount: float
+
+
+class NewPayment(PaymentBody):
+    """A payment to record; one filled in from the plan names its number."""
+
+    payment_number: int | None = None
+
+
+class NewPayments(ApiRequestModel):
+    """Request body for recording payments on a loan."""
+
+    payments: list[NewPayment]
+
+
+@router.post("/{liability_id}/payments")
+def add_payments(
+    liability_id: int, body: NewPayments, db: Session = Depends(get_database)
 ) -> dict[str, Any]:
-    """Auto-generate missing payment transactions from amortization schedule."""
+    """Record payments the app has no transaction for, all or none of them."""
     service = LiabilitiesService(db)
-    created = service.generate_missing_transactions(liability_id)
-    return {"status": "success", "transactions_created": created}
+    added = service.add_payments(liability_id, [p.model_dump() for p in body.payments])
+    return {"status": "success", "payments_added": added}
+
+
+@router.put("/{liability_id}/payments/{payment_id}")
+def update_payment(
+    liability_id: int,
+    payment_id: int,
+    body: PaymentBody,
+    db: Session = Depends(get_database),
+) -> dict[str, str]:
+    """Change the date and amount of a recorded payment."""
+    LiabilitiesService(db).update_payment(
+        liability_id, payment_id, body.date, body.amount
+    )
+    return {"status": "success"}
+
+
+@router.delete("/{liability_id}/payments/{payment_id}")
+def delete_payment(
+    liability_id: int, payment_id: int, db: Session = Depends(get_database)
+) -> dict[str, str]:
+    """Remove a recorded payment."""
+    LiabilitiesService(db).delete_payment(liability_id, payment_id)
+    return {"status": "success"}
 
 
 @router.delete("/{liability_id}")
-async def delete_liability(
+def delete_liability(
     liability_id: int, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Delete a liability."""

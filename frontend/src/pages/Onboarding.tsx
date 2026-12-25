@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
-import { Languages, Sparkles, Check, ArrowRight, Database, Wand2 } from "lucide-react";
+import { useNavigate } from "react-router";
+import { Languages, Sparkles, Check, ArrowLeft, ArrowRight, Database, Wand2 } from "lucide-react";
 import { useDemoMode } from "../context/DemoModeContext";
+import { useNotify } from "../context/DialogContext";
 
 type Step = "language" | "path" | "done";
 type Path = "real" | "demo";
@@ -21,6 +22,7 @@ export function Onboarding() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { toggleDemoMode } = useDemoMode();
+  const notify = useNotify();
   const [step, setStep] = useState<Step>("language");
   const [chosenPath, setChosenPath] = useState<Path | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,18 +41,16 @@ export function Onboarding() {
       }
       setStep("done");
     } catch {
-      setBusy(false);
+      notify.error(t("settings.demoModeToggleFailed"));
     } finally {
       setBusy(false);
     }
   };
 
+  // `replace`: the wizard is done once left, so Back from the app must not
+  // walk into it again (the gate already replaced "/" with it on the way in).
   const handleFinish = () => {
-    if (chosenPath === "real") {
-      navigate("/data-sources");
-    } else {
-      navigate("/");
-    }
+    navigate(chosenPath === "real" ? "/data-sources" : "/", { replace: true });
   };
 
   return (
@@ -77,7 +77,7 @@ export function Onboarding() {
         <p className="mt-6 text-center text-xs text-[var(--text-muted)]">
           <button
             type="button"
-            onClick={() => navigate("/")}
+            onClick={() => navigate("/", { replace: true })}
             className="underline underline-offset-2 hover:text-[var(--text)]"
           >
             {t("onboarding.skipForNow")}
@@ -124,11 +124,11 @@ function LanguageStep({
   const { t } = useTranslation();
   return (
     <div className="text-center space-y-6">
-      <div className="p-3 bg-[var(--surface-light)] rounded-2xl w-fit mx-auto text-[var(--primary)]">
+      <div className="p-3 bg-[var(--surface-light)] rounded-2xl w-fit mx-auto text-[var(--primary-text)]">
         <Languages size={32} />
       </div>
       <div>
-        <h1 className="text-2xl md:text-3xl font-bold mb-2">
+        <h1 className="type-page-title mb-2">
           {t("onboarding.welcome")}
         </h1>
         <p className="text-[var(--text-muted)]">
@@ -174,7 +174,7 @@ function LanguageButton({
           : "border-[var(--surface-light)] hover:bg-[var(--surface-light)]/40"
       }`}
     >
-      <div className="text-lg font-bold">{label}</div>
+      <div className="type-card-title">{label}</div>
       <div className="text-xs text-[var(--text-muted)]">{sub}</div>
     </button>
   );
@@ -191,7 +191,7 @@ function PathStep({
   return (
     <div className="space-y-6">
       <div className="text-center space-y-2">
-        <h1 className="text-2xl md:text-3xl font-bold">
+        <h1 className="type-page-title">
           {t("onboarding.pathTitle")}
         </h1>
         <p className="text-[var(--text-muted)]">
@@ -231,6 +231,8 @@ function PathButton({
   disabled: boolean;
   onClick: () => void;
 }) {
+  const { i18n } = useTranslation();
+  const Arrow = i18n.language === "he" ? ArrowLeft : ArrowRight;
   return (
     <button
       type="button"
@@ -238,14 +240,14 @@ function PathButton({
       disabled={disabled}
       className="group flex items-start gap-4 p-4 md:p-5 rounded-2xl border border-[var(--surface-light)] hover:border-[var(--primary)] hover:bg-[var(--surface-light)]/40 transition-colors text-start disabled:opacity-50 disabled:cursor-wait"
     >
-      <div className="p-3 bg-[var(--surface-light)] rounded-xl text-[var(--primary)] group-hover:bg-[var(--primary)]/10">
+      <div className="p-3 bg-[var(--surface-light)] rounded-xl text-[var(--primary-text)] group-hover:bg-[var(--primary)]/10">
         <Icon size={22} />
       </div>
       <div className="flex-1">
         <div className="font-bold mb-1">{title}</div>
         <div className="text-sm text-[var(--text-muted)]">{description}</div>
       </div>
-      <ArrowRight
+      <Arrow
         size={18}
         className="text-[var(--text-muted)] mt-3 transition-transform group-hover:translate-x-1 rtl:group-hover:-translate-x-1"
       />
@@ -268,7 +270,7 @@ function DoneStep({
         {isReal ? <Database size={32} /> : <Sparkles size={32} />}
       </div>
       <div>
-        <h1 className="text-2xl md:text-3xl font-bold mb-2 flex items-center justify-center gap-2">
+        <h1 className="type-page-title mb-2 flex items-center justify-center gap-2">
           <Check className="text-emerald-400" /> {t("onboarding.doneTitle")}
         </h1>
         <p className="text-[var(--text-muted)] max-w-sm mx-auto">
@@ -278,7 +280,7 @@ function DoneStep({
       <button
         type="button"
         onClick={onFinish}
-        className="px-6 py-3 rounded-xl bg-[var(--primary)] text-white font-bold hover:bg-[var(--primary)]/90 transition-colors w-full sm:w-auto"
+        className="px-6 py-3 rounded-xl bg-[var(--primary-solid)] text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-colors w-full sm:w-auto"
       >
         {isReal
           ? t("onboarding.goToDataSources")

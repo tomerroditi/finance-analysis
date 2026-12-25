@@ -1,12 +1,14 @@
 import { useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, X } from "lucide-react";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
 import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
+import { LoadError } from "../common/LoadError";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
 
 interface BudgetAlertsPopupProps {
   isOpen: boolean;
@@ -16,12 +18,13 @@ interface BudgetAlertsPopupProps {
 export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { data, isLoading } = useBudgetAlerts();
+  const { data, isLoading, isLoadingError, refetch } = useBudgetAlerts();
   const { isDismissed, dismiss, dismissAll } = useBudgetAlertDismissals(
     data?.year,
     data?.month,
   );
   useScrollLock(isOpen);
+  useBackToClose(isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -54,11 +57,11 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[calc(100vw-2rem)] sm:max-w-md bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl shadow-2xl animate-in zoom-in-95 duration-200 max-h-[80vh] flex flex-col">
+      <div className="w-full max-w-[calc(100vw-2rem)] sm:max-w-md bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 max-h-[80vh] flex flex-col">
         <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[var(--surface-light)]">
           <div className="flex items-center gap-2">
             <AlertTriangle size={18} className="text-amber-400" />
-            <h2 className="font-semibold text-[var(--text-default)]">
+            <h2 className="type-section-title text-[var(--text-default)]">
               {t("budgetAlerts.title")}
             </h2>
           </div>
@@ -76,6 +79,8 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
             <p className="text-sm text-[var(--text-muted)] text-center py-6">
               {t("budgetAlerts.loading")}
             </p>
+          ) : isLoadingError ? (
+            <LoadError onRetry={refetch} />
           ) : visibleAlerts.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)] text-center py-6">
               {t("budgetAlerts.empty")}
@@ -106,7 +111,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${badgeClass}`}
+                      className={`type-label shrink-0 px-2 py-0.5 rounded-md border ${badgeClass}`}
                     >
                       {severityLabel}
                     </span>
@@ -114,7 +119,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
 
                   <div className="w-full bg-[var(--surface-light)] rounded-full h-2 overflow-hidden mb-2">
                     <div
-                      className={`h-2 rounded-full ${colorClass} transition-all duration-500 ease-out`}
+                      className={`h-2 rounded-full ${colorClass} transition-all duration-300 ease-out`}
                       style={{ width: `${percent}%` }}
                     />
                   </div>
@@ -128,7 +133,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
                     </span>
                     <span className="flex items-center gap-2">
                       <span
-                        className={`font-bold font-mono ${
+                        className={`font-bold tabular-nums ${
                           isCritical ? "text-rose-400" : "text-amber-400"
                         }`}
                         dir="ltr"
@@ -164,7 +169,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
           </button>
           <button
             onClick={handleOpenBudget}
-            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
           >
             {t("budgetAlerts.openBudget")}
           </button>

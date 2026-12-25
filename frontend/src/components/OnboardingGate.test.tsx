@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router";
 import type { OnboardingStatus } from "../services/api";
 import { OnboardingGate } from "./OnboardingGate";
 
@@ -65,12 +65,13 @@ describe("OnboardingGate", () => {
     expect(screen.queryByTestId("wizard")).not.toBeInTheDocument();
   });
 
-  it("redirects from / to /onboarding when is_first_run is true", async () => {
+  it("redirects from / to /onboarding on a first run, and stamps the dismissal", async () => {
     renderGate({ data: status({ is_first_run: true }) });
     await waitFor(() => {
       expect(screen.getByTestId("wizard")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("dashboard")).not.toBeInTheDocument();
+    expect(Number(sessionStorage.getItem(ONBOARDING_DISMISSED_KEY))).toBeGreaterThan(0);
   });
 
   it("does NOT redirect when the user is on a non-root path", async () => {
@@ -89,16 +90,6 @@ describe("OnboardingGate", () => {
     expect(screen.getByTestId("dashboard")).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByTestId("wizard")).not.toBeInTheDocument();
-  });
-
-  it("stamps sessionStorage with a dismissal timestamp on redirect", async () => {
-    renderGate({ data: status({ is_first_run: true }) });
-    await waitFor(() => {
-      expect(screen.getByTestId("wizard")).toBeInTheDocument();
-    });
-    const stamp = sessionStorage.getItem(ONBOARDING_DISMISSED_KEY);
-    expect(stamp).not.toBeNull();
-    expect(Number(stamp)).toBeGreaterThan(0);
   });
 
   it("respects an existing sessionStorage dismissal — no second redirect", async () => {

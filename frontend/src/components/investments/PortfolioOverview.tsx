@@ -1,11 +1,28 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Wallet, DollarSign, Percent } from "lucide-react";
-import Plot from "react-plotly.js";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+} from "recharts";
 import { investmentsApi } from "../../services/api";
-import { chartTheme, plotlyConfig } from "../../utils/plotlyLocale";
-import { formatCurrency } from "../../utils/numberFormatting";
+import { AXIS_DEFAULTS, CHART_COLORS, formatAxisNumber } from "../../utils/chartStyle";
+import { ChartTooltip } from "../charts/ChartTooltip";
+import { ChartLegend } from "../charts/ChartLegend";
+import { DonutChart } from "../charts/DonutChart";
+import { formatDate, formatShortDate } from "../../utils/dateFormatting";
+import { formatCurrency, formatPercentChange } from "../../utils/numberFormatting";
+import { rowsByDate, type BalancePoint } from "../../utils/seriesRows";
+import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { LoadError } from "../common/LoadError";
+import { LoadingSpinner } from "../common/LoadingSpinner";
+import { StatCard } from "./StatCard";
 
 interface AllocationItem {
   id: number;
@@ -16,13 +33,10 @@ interface AllocationItem {
   roi?: number;
 }
 
-interface BalancePoint {
-  date: string;
-  balance: number;
-}
-
 interface BalanceSeries {
+  id: number;
   name: string;
+  tag?: string | null;
   data: BalancePoint[];
 }
 
@@ -33,53 +47,57 @@ interface PortfolioAnalysis {
   allocation: AllocationItem[];
 }
 
-function StatCard({
-  title,
-  value,
-  icon: Icon,
-  color,
-}: {
-  title: string;
-  value: string | number;
-  icon: React.ComponentType<{ size: number }>;
-  color: string;
-}) {
-  return (
-    <div className="bg-[var(--surface)] rounded-xl p-3 md:p-5 border border-[var(--surface-light)] flex items-center justify-between shadow-sm">
-      <div>
-        <p className="text-[var(--text-muted)] text-[10px] uppercase tracking-widest font-bold">
-          {title}
-        </p>
-        <p className="text-xl font-black mt-1 text-white" dir="ltr">{value}</p>
-      </div>
-      <div className={`p-3 rounded-xl ${color}`}>
-        <Icon size={20} />
-      </div>
-    </div>
-  );
-}
-
-const formatPercent = (val: number) =>
-  `${val >= 0 ? "+" : "-"}${Math.abs(val).toFixed(2)}%`;
-
-
 interface PortfolioOverviewProps {
   portfolioAnalysis: PortfolioAnalysis;
 }
 
 export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps) {
   const { t } = useTranslation();
+  const qk = useQueryKeys();
   const [chartIncludeClosed, setChartIncludeClosed] = useState(true);
 
-  const { data: balanceHistory } = useQuery({
-    queryKey: ["portfolio-balance-history", chartIncludeClosed],
+  const {
+    data: balanceHistory,
+    isPending: isHistoryLoading,
+    isLoadingError: historyFailed,
+    refetch: refetchHistory,
+  } = useQuery({
+    queryKey: qk.investments.balanceHistory(chartIncludeClosed),
     queryFn: () =>
       investmentsApi.getPortfolioBalanceHistory(chartIncludeClosed).then((res) => res.data),
   });
 
+  const series = useMemo(
+    () => (balanceHistory?.series ?? []) as BalanceSeries[],
+    [balanceHistory],
+  );
+
+  // Investment names are not unique (several Keren Hishtalmut accounts share
+  // one name), so series are keyed by investment id and only the visible label
+  // is disambiguated — with the account tag when a name repeats.
+  const seriesLabels = useMemo(() => {
+    const nameCounts = new Map<string, number>();
+    for (const s of series) nameCounts.set(s.name, (nameCounts.get(s.name) ?? 0) + 1);
+    return new Map(
+      series.map((s) => [
+        s.id,
+        (nameCounts.get(s.name) ?? 0) > 1 && s.tag ? `${s.name} · ${s.tag}` : s.name,
+      ]),
+    );
+  }, [series]);
+
+  const balanceRows = useMemo(
+    () =>
+      rowsByDate([
+        ...series.map((s) => ({ key: String(s.id), points: s.data })),
+        { key: "__total", points: (balanceHistory?.total ?? []) as BalancePoint[] },
+      ]),
+    [series, balanceHistory],
+  );
+
   return (
-    <div className="space-y-4 md:space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
         <StatCard
           title={t("investments.totalValue")}
           value={formatCurrency(portfolioAnalysis.total_value)}
@@ -98,7 +116,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         />
         <StatCard
           title={t("investments.portfolioRoi")}
-          value={formatPercent(portfolioAnalysis.portfolio_roi)}
+          value={formatPercentChange(portfolioAnalysis.portfolio_roi, 2)}
           icon={Percent}
           color={
             portfolioAnalysis.portfolio_roi >= 0
@@ -108,11 +126,11 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         />
       </div>
       {/* Charts: Balance Over Time + Allocation side-by-side */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-1.5">
         {/* Balance Over Time Chart */}
         <div className="lg:col-span-2 bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4">
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[var(--text-muted)]">
+            <h3 className="type-card-title">
               {t("investments.balanceOverTime")}
             </h3>
             <button
@@ -123,40 +141,48 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
             </button>
           </div>
           <div className="h-[300px]">
-            {balanceHistory?.series?.length > 0 ? (
-              <Plot
-                data={[
-                  ...balanceHistory.series.map((s: BalanceSeries, i: number) => ({
-                    x: s.data.map((d: BalancePoint) => d.date),
-                    y: s.data.map((d: BalancePoint) => d.balance),
-                    name: s.name,
-                    type: "scatter" as const,
-                    mode: "lines" as const,
-                    line: {
-                      color: ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"][i % 7],
-                      width: 2,
-                      shape: "hv" as const,
-                    },
-                  })),
-                  {
-                    x: balanceHistory.total.map((d: BalancePoint) => d.date),
-                    y: balanceHistory.total.map((d: BalancePoint) => d.balance),
-                    name: "Total",
-                    type: "scatter" as const,
-                    mode: "lines" as const,
-                    line: { color: "#ffffff", width: 3, shape: "hv" as const },
-                  },
-                ]}
-                layout={{
-                  ...chartTheme,
-                  xaxis: { showgrid: false },
-                  yaxis: { gridcolor: "rgba(255,255,255,0.05)" },
-                  showlegend: true,
-                  legend: { orientation: "h", y: -0.12, font: { size: 10 } },
-                }}
-                style={{ width: "100%", height: "100%" }}
-                config={plotlyConfig()}
-              />
+            {isHistoryLoading ? (
+              <LoadingSpinner className="h-full" />
+            ) : historyFailed ? (
+              <LoadError onRetry={refetchHistory} className="h-full" />
+            ) : series.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={balanceRows} margin={{ top: 8, bottom: 4, left: 0, right: 8 }}>
+                  <XAxis
+                    dataKey="date"
+                    {...AXIS_DEFAULTS}
+                    tickFormatter={(d) => formatShortDate(String(d))}
+                  />
+                  <YAxis {...AXIS_DEFAULTS} tickFormatter={formatAxisNumber} width={56} />
+                  <Tooltip
+                    content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
+                  />
+                  <Legend content={<ChartLegend />} />
+                  {series.map((s, i) => (
+                    <Line
+                      key={s.id}
+                      dataKey={String(s.id)}
+                      name={seriesLabels.get(s.id) ?? s.name}
+                      type="monotone"
+                      stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                      strokeWidth={2}
+                      dot={false}
+                      connectNulls
+                      isAnimationActive={false}
+                    />
+                  ))}
+                  <Line
+                    dataKey="__total"
+                    name={t("common.total")}
+                    type="monotone"
+                    stroke="var(--text)"
+                    strokeWidth={3}
+                    dot={false}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
             ) : (
               <div className="h-full flex items-center justify-center text-[var(--text-muted)] text-sm">
                 {t("investments.noBalanceHistory")}
@@ -168,40 +194,26 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
         {/* Allocation Pie Chart */}
         {portfolioAnalysis.allocation.filter((d) => d.balance > 0).length > 0 && (
           <div className="bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
-            <h3 className="text-xs sm:text-sm font-bold uppercase tracking-widest text-[var(--text-muted)] mb-4">
+            <h3 className="type-card-title mb-4">
               {t("investments.portfolioAllocation")}
             </h3>
             <div className="h-[300px]">
-              <Plot
-                data={[
-                  {
-                    values: portfolioAnalysis.allocation.filter((d) => d.balance > 0).map(
-                      (d) => d.balance,
-                    ),
-                    labels: portfolioAnalysis.allocation.filter((d) => d.balance > 0).map(
-                      (d) => d.name,
-                    ),
-                    type: "pie",
-                    hole: 0.5,
-                    marker: {
-                      colors: [
-                        "#3b82f6",
-                        "#10b981",
-                        "#f59e0b",
-                        "#ef4444",
-                        "#8b5cf6",
-                      ],
-                    },
-                  },
-                ]}
-                layout={{
-                  ...chartTheme,
-                  margin: { t: 0, b: 0, l: 0, r: 0 },
-                  showlegend: true,
-                  legend: { orientation: "h" },
-                }}
-                style={{ width: "100%", height: "100%" }}
-                config={plotlyConfig()}
+              <DonutChart
+                data={portfolioAnalysis.allocation
+                  .filter((d) => d.balance > 0)
+                  .map((d) => ({
+                    name: String(d.id),
+                    label: seriesLabels.get(d.id) ?? d.name,
+                    value: d.balance,
+                  }))}
+                sorted
+                showLegend
+                showPercent
+                centerLabel={
+                  <span className="text-base font-semibold text-[var(--text)]">
+                    {formatCurrency(portfolioAnalysis.total_value)}
+                  </span>
+                }
               />
             </div>
           </div>

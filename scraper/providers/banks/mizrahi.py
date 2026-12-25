@@ -1,18 +1,26 @@
 from __future__ import annotations
 
-import asyncio
+import json
 import logging
+import math
 import re
 from datetime import date, datetime, timedelta
 from typing import Optional
+
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from scraper.base import BrowserScraper, LoginOptions
 from scraper.models.account import AccountResult
 from scraper.models.result import LoginResult
 from scraper.models.transaction import Transaction, TransactionStatus, TransactionType
 from scraper.utils import (
+    click_button,
     fetch_post_within_page,
-    page_eval_all,
+    parse_int_identifier,
+    parse_provider_date,
+    to_amount,
+    wait_for_first,
     wait_for_url,
     wait_until_element_disappear,
     wait_until_element_found,
@@ -37,7 +45,6 @@ TRANSACTIONS_REQUEST_URLS = [
 ]
 PENDING_TRANSACTIONS_PAGE = "/osh/legacy/legacy-Osh-p420"
 PENDING_TRANSACTIONS_IFRAME = "p420.aspx"
-MORE_DETAILS_URL = f"{BASE_APP_URL}/Online/api/OSH/getMaherBerurimSMF"
 CHANGE_PASSWORD_URL = re.compile(
     r"https://www\.mizrahi-tefahot\.co\.il/login/index\.html#/change-pass"
 )
@@ -100,18 +107,13 @@ def _get_transaction_identifier(row: dict) -> Optional[str]:
         return str(ref)
 
 
-async def _convert_transactions(
-    txns: list[dict],
-    pending_if_today: bool = False,
-) -> list[Transaction]:
+async def _convert_transactions(txns: list[dict]) -> list[Transaction]:
     """Convert raw Mizrahi transaction dicts to Transaction objects.
 
     Parameters
     ----------
     txns : list[dict]
         Raw transaction rows from the API.
-    pending_if_today : bool
-        Whether to mark today's transactions as pending.
 
     Returns
     -------
@@ -121,30 +123,27 @@ async def _convert_transactions(
     results: list[Transaction] = []
     for row in txns:
         date_str = row.get("MC02PeulaTaaEZ", "")
-        try:
-            txn_date = datetime.fromisoformat(date_str)
-            date_iso = txn_date.isoformat()
-        except (ValueError, TypeError):
-            date_iso = str(date_str)
+        txn_date = parse_provider_date(date_str)
+        if txn_date is None:
+            logger.warning(
+                "Mizrahi: dropping transaction with unparseable date %r",
+                date_str,
+            )
+            continue
+        date_iso = txn_date.isoformat()
 
-        is_today = row.get("IsTodayTransaction", False)
-        status = (
-            TransactionStatus.PENDING
-            if pending_if_today and is_today
-            else TransactionStatus.COMPLETED
-        )
-
+        amount = to_amount(row.get("MC02SchumEZ"))
         results.append(
             Transaction(
                 type=TransactionType.NORMAL,
                 identifier=_get_transaction_identifier(row),
                 date=date_iso,
                 processed_date=date_iso,
-                original_amount=row.get("MC02SchumEZ", 0),
+                original_amount=amount,
                 original_currency=SHEKEL_CURRENCY,
-                charged_amount=row.get("MC02SchumEZ", 0),
+                charged_amount=amount,
                 description=row.get("MC02TnuaTeurEZ", ""),
-                status=status,
+                status=TransactionStatus.COMPLETED,
             )
         )
     return results
@@ -152,6 +151,20 @@ async def _convert_transactions(
 
 async def _extract_pending_transactions(frame) -> list[Transaction]:
     """Extract pending transactions from the pending iframe.
+
+    Unlike the completed path — which receives an already-signed amount from
+    the API — this table renders unsigned magnitudes of pending *charges*.
+    The amount is therefore normalized to negative (the repo-wide expense
+    convention); a cell that already carries a sign is not double-negated.
+
+    Rows whose date or amount cannot be read are dropped: the previous
+    ``except -> amount = 0.0`` fallback inserted real zero-amount
+    transactions whenever a cell carried a shekel sign or a bidi mark.
+
+    The pending grid's columns are date, description, reference, amount,
+    balance; the reference cell supplies the identifier (int-normalized
+    the same way the completed path normalizes its asmachta) so two
+    same-day, same-amount pending rows stay distinguishable.
 
     Parameters
     ----------
@@ -163,13 +176,11 @@ async def _extract_pending_transactions(frame) -> list[Transaction]:
     list[Transaction]
         Parsed pending transaction objects.
     """
-    rows = await page_eval_all(
-        frame,
+    rows = await frame.eval_on_selector_all(
         "tr.rgRow, tr.rgAltRow",
         """trs => trs.map(tr =>
             Array.from(tr.querySelectorAll('td'), td => td.textContent || '')
         )""",
-        [],
     )
 
     transactions: list[Transaction] = []
@@ -181,18 +192,26 @@ async def _extract_pending_transactions(frame) -> list[Transaction]:
             continue
         date_str = row[0]
         description = row[1]
+        reference_str = row[2]
         amount_str = row[3]
 
-        try:
-            txn_date = datetime.strptime(date_str, "%d/%m/%y")
-            date_iso = txn_date.isoformat()
-        except (ValueError, TypeError):
+        txn_date = parse_provider_date(date_str, "%d/%m/%y")
+        if txn_date is None:
+            continue
+        date_iso = txn_date.isoformat()
+
+        raw_amount = to_amount(amount_str, default=float("nan"))
+        if math.isnan(raw_amount):
+            logger.warning(
+                "Mizrahi: dropping pending row with unparseable amount %r",
+                amount_str,
+            )
             continue
 
-        try:
-            amount = float(amount_str.replace(",", ""))
-        except (ValueError, TypeError):
-            amount = 0.0
+        # Pending rows are charges awaiting settlement; the table shows the
+        # magnitude only. Recording it as scraped made every pending charge
+        # look like income until it settled.
+        amount = -abs(raw_amount)
 
         transactions.append(
             Transaction(
@@ -204,6 +223,7 @@ async def _extract_pending_transactions(frame) -> list[Transaction]:
                 original_currency=SHEKEL_CURRENCY,
                 charged_amount=amount,
                 description=description,
+                identifier=parse_int_identifier(reference_str, strip=True),
             )
         )
     return transactions
@@ -252,20 +272,11 @@ async def _post_login(page) -> None:
     page : Page
         Playwright page instance.
     """
-    done, pending = await asyncio.wait(
-        [
-            asyncio.create_task(
-                wait_until_element_found(page, AFTER_LOGIN_SELECTOR)
-            ),
-            asyncio.create_task(
-                wait_until_element_found(page, INVALID_PASSWORD_SELECTOR)
-            ),
-            asyncio.create_task(wait_for_url(page, CHANGE_PASSWORD_URL)),
-        ],
-        return_when=asyncio.FIRST_COMPLETED,
+    await wait_for_first(
+        wait_until_element_found(page, AFTER_LOGIN_SELECTOR),
+        wait_until_element_found(page, INVALID_PASSWORD_SELECTOR),
+        wait_for_url(page, CHANGE_PASSWORD_URL),
     )
-    for task in pending:
-        task.cancel()
 
 
 class MizrahiScraper(BrowserScraper):
@@ -348,6 +359,10 @@ class MizrahiScraper(BrowserScraper):
     async def _get_pending_transactions(self) -> list[Transaction]:
         """Fetch pending transactions from the pending iframe.
 
+        A frame that breaks while it is read is reported through
+        ``extras["pending_incomplete"]``, so that ingestion does not take the
+        missing rows for settled ones and delete them.
+
         Returns
         -------
         list[Transaction]
@@ -368,10 +383,14 @@ class MizrahiScraper(BrowserScraper):
 
         try:
             await wait_until_element_found(frame, PENDING_TRX_IDENTIFIER_ID)
-        except Exception:
+            return await _extract_pending_transactions(frame)
+        except PlaywrightTimeoutError:
+            # Also how the page looks when nothing is pending.
             return []
-
-        return await _extract_pending_transactions(frame)
+        except PlaywrightError as exc:
+            logger.warning("Mizrahi pending transactions could not be read: %s", exc)
+            self.extras["pending_incomplete"] = True
+            return []
 
     async def _fetch_account(self) -> AccountResult:
         """Fetch transactions for the currently selected account.
@@ -389,15 +408,17 @@ class MizrahiScraper(BrowserScraper):
             }}"""
         )
 
-        await wait_until_element_found(
-            self.page, f'a[href*="{TRANSACTIONS_PAGE}"]'
-        )
-        await self.page.evaluate(
-            f"""() => {{
-                const el = document.querySelector('a[href*="{TRANSACTIONS_PAGE}"]');
-                if (el) el.click();
-            }}"""
-        )
+        transactions_link = f'a[href*="{TRANSACTIONS_PAGE}"]'
+        await wait_until_element_found(self.page, transactions_link)
+
+        # The bank serves the page's own transactions request from one of two
+        # addresses, so both are listened for at once and from before the
+        # click: waiting for them in turn missed whichever came second.
+        async with self.page.expect_request(
+            lambda r: r.url in TRANSACTIONS_REQUEST_URLS
+        ) as request_info:
+            await click_button(self.page, transactions_link)
+        request = await request_info.value
 
         # Get account number
         account_number_el = await self.page.query_selector(
@@ -412,43 +433,23 @@ class MizrahiScraper(BrowserScraper):
         if not account_number:
             raise Exception("Account number not found")
 
-        # Wait for and intercept transaction request
+        # Repeat the page's own request over the wanted dates
         start_date = _get_start_moment(self.options.start_date)
 
-        response = None
-        api_headers: dict[str, str] = {}
+        post_data = json.loads(request.post_data or "{}")
+        post_data["inFromDate"] = start_date.strftime(DATE_FORMAT)
+        post_data["inToDate"] = date.today().strftime(DATE_FORMAT)
+        if "table" in post_data:
+            post_data["table"]["maxRow"] = MAX_ROWS_PER_REQUEST
 
-        for url in TRANSACTIONS_REQUEST_URLS:
-            try:
-                request = await self.page.wait_for_event(
-                    "request",
-                    predicate=lambda r, u=url: r.url == u,
-                    timeout=15000,
-                )
+        api_headers = {
+            "mizrahixsrftoken": request.headers.get("mizrahixsrftoken", ""),
+            "Content-Type": request.headers.get("content-type", "application/json"),
+        }
 
-                import json
-
-                post_data = json.loads(request.post_data or "{}")
-                post_data["inFromDate"] = start_date.strftime(DATE_FORMAT)
-                post_data["inToDate"] = date.today().strftime(DATE_FORMAT)
-                if "table" in post_data:
-                    post_data["table"]["maxRow"] = MAX_ROWS_PER_REQUEST
-
-                api_headers = {
-                    "mizrahixsrftoken": request.headers.get(
-                        "mizrahixsrftoken", ""
-                    ),
-                    "Content-Type": request.headers.get(
-                        "content-type", "application/json"
-                    ),
-                }
-
-                response = await fetch_post_within_page(
-                    self.page, url, post_data, api_headers
-                )
-                break
-            except Exception:
-                continue
+        response = await fetch_post_within_page(
+            self.page, request.url, post_data, api_headers
+        )
 
         if not response or response.get("header", {}).get("success") is False:
             msg = ""

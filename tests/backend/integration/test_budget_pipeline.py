@@ -6,152 +6,52 @@ monthly/project views, split handling, and pending refund exclusions.
 Uses a real in-memory SQLite database with seed fixtures.
 """
 
-from unittest.mock import patch
-
 import pytest
 from sqlalchemy.orm import Session
 
 from backend.constants.budget import ALL_TAGS, TOTAL_BUDGET
 from backend.models.transaction import CreditCardTransaction
-from backend.services.budget_service import (
+from backend.services.budget import (
     MonthlyBudgetService,
     ProjectBudgetService,
 )
 from backend.services.pending_refunds_service import PendingRefundsService
 
-
-@pytest.fixture(autouse=True)
-def _mock_categories_cache(sample_categories_yaml):
-    """Mock the categories cache for all tests in this module."""
-    with patch(
-        "backend.services.tagging_service._categories_cache",
-        sample_categories_yaml,
-    ):
-        yield
+pytestmark = pytest.mark.usefixtures("sample_categories_cache")
 
 
 class TestBudgetPipeline:
     """Integration tests for the full budget pipeline."""
 
-    def test_monthly_budget_vs_actual(
-        self, db_session: Session, seed_base_transactions
-    ):
-        """Verify budget view shows correct spent amounts per rule.
-
-        Creates budget rules for January 2024, then checks that the
-        budget view correctly sums expenses for each category/tag rule.
-        """
-        svc = MonthlyBudgetService(db_session)
-
-        # Create rules for Jan 2024
-        svc.add_rule("Total Budget", 10000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024)
-        svc.add_rule("Food", 2000, "Food", [ALL_TAGS], month=1, year=2024)
-        svc.add_rule("Transport", 500, "Transport", [ALL_TAGS], month=1, year=2024)
-        svc.add_rule("Entertainment", 300, "Entertainment", [ALL_TAGS], month=1, year=2024)
-
-        view = svc.get_monthly_budget_view(2024, 1)
-
-        assert view is not None
-        assert len(view) >= 4  # 3 category rules + Total + possibly Other Expenses
-
-        # Total Budget entry
-        total_entry = next(e for e in view if e["rule"]["name"] == TOTAL_BUDGET)
-        # Jan expenses: cc_jan_1(-150) + cc_jan_2(-80) + cc_jan_3(-60) + cc_jan_4(-40)
-        #   + bank_jan_2(-3000) + cash_jan_1(-15) + cash_jan_2(-10) + cc_jan_5(-250)
-        #   Ignore/Salary excluded
-        expected_total = 150 + 80 + 60 + 40 + 3000 + 15 + 10 + 250
-        assert total_entry["current_amount"] == pytest.approx(expected_total)
-
-        # Food rule
-        food_entry = next(e for e in view if e["rule"]["name"] == "Food")
-        # cc_jan_1(-150) + cc_jan_2(-80) + cash_jan_1(-15) = 245
-        assert food_entry["current_amount"] == pytest.approx(245.0)
-
-        # Transport rule
-        transport_entry = next(e for e in view if e["rule"]["name"] == "Transport")
-        # cc_jan_3(-60) + cash_jan_2(-10) = 70
-        assert transport_entry["current_amount"] == pytest.approx(70.0)
-
-        # Entertainment rule
-        ent_entry = next(e for e in view if e["rule"]["name"] == "Entertainment")
-        # cc_jan_4(-40) = 40
-        assert ent_entry["current_amount"] == pytest.approx(40.0)
-
-    def test_total_budget_calculation(
-        self, db_session: Session, seed_base_transactions
-    ):
-        """Verify Total Budget rule sums ALL expenses for the month.
-
-        The Total Budget entry should include every expense regardless
-        of category, but exclude non-expense categories.
-        """
-        svc = MonthlyBudgetService(db_session)
-        svc.add_rule("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024)
-
-        view = svc.get_monthly_budget_view(2024, 1)
-
-        assert view is not None
-        total_entry = view[0]  # Total Budget is always first
-        assert total_entry["rule"]["name"] == TOTAL_BUDGET
-
-        # Sum all Jan expenses (negative amounts, excluding Salary/Ignore)
-        # cc_jan_1(-150) + cc_jan_2(-80) + cc_jan_3(-60) + cc_jan_4(-40)
-        # + bank_jan_2(-3000) + cash_jan_1(-15) + cash_jan_2(-10) + cc_jan_5(-250)
-        expected = 150 + 80 + 60 + 40 + 3000 + 15 + 10 + 250
-        assert total_entry["current_amount"] == pytest.approx(expected)
-
-    def test_other_expenses_catch_all(
-        self, db_session: Session, seed_base_transactions
-    ):
-        """Verify unmatched expenses appear in 'Other Expenses' catch-all entry.
-
-        When rules exist for some categories but not all, remaining
-        expenses should be grouped under an Other Expenses entry with
-        allow_edit=False and allow_delete=False.
-        """
-        svc = MonthlyBudgetService(db_session)
-
-        # Only create Total + Food rules, leaving Transport/Entertainment/Home/Other unmatched
-        svc.add_rule("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024)
-        svc.add_rule("Food", 2000, "Food", [ALL_TAGS], month=1, year=2024)
-
-        view = svc.get_monthly_budget_view(2024, 1)
-
-        assert view is not None
-
-        other_entry = next(
-            (e for e in view if e["rule"]["name"] == "Other Expenses"), None
-        )
-        assert other_entry is not None
-        assert other_entry["allow_edit"] is False
-        assert other_entry["allow_delete"] is False
-
-        # Other Expenses should contain Transport, Entertainment, Home, Other txns
-        # bank_jan_2(-3000) + cc_jan_3(-60) + cc_jan_4(-40) + cash_jan_2(-10) + cc_jan_5(-250)
-        expected_other = 3000 + 60 + 40 + 10 + 250
-        assert other_entry["current_amount"] == pytest.approx(expected_other)
-
     def test_project_budget_view(
-        self, db_session: Session, seed_project_transactions, sample_categories_yaml
+        self, db_session: Session, seed_project_transactions
     ):
-        """Verify project budget aggregation by tag using seed_project_transactions.
+        """Verify the project view aggregates seeded spend per tag rule and in total.
 
-        The project budget view should show per-tag spending and a total.
+        Wedding: Venue = cc_wedding_1(5000) + bank_wedding_1(15000)
+        + cc_wedding_3(2500) = 22500; Catering = cc_wedding_2(800)
+        + bank_wedding_2(12000) = 12800; total 35300.
         """
         svc = ProjectBudgetService(db_session)
 
         result = svc.get_project_budget_view("Wedding")
 
         assert result["name"] == "Wedding"
-        assert result["total_spent"] > 0
-
-        rules = result["rules"]
-        assert len(rules) >= 1
-
-        # The total rule should show sum of all Wedding transactions
-        # Wedding: cc_wedding_1(-5000) + cc_wedding_2(-800) + bank_wedding_1(-15000)
-        #   + bank_wedding_2(-12000) + cc_wedding_3(-2500) = 35300
         assert result["total_spent"] == pytest.approx(35300.0)
+
+        by_name = {r["rule"]["name"]: r for r in result["rules"]}
+        assert set(by_name) == {TOTAL_BUDGET, "Venue", "Catering"}
+        total = by_name[TOTAL_BUDGET]
+        assert total["rule"]["amount"] == 50000.0
+        assert total["current_amount"] == pytest.approx(35300.0)
+        assert total["allow_delete"] is False
+        assert len(total["data"]) == 5
+        assert by_name["Venue"]["current_amount"] == pytest.approx(22500.0)
+        assert len(by_name["Venue"]["data"]) == 3
+        assert by_name["Catering"]["current_amount"] == pytest.approx(12800.0)
+        assert len(by_name["Catering"]["data"]) == 2
+        # Every tag had a rule already, so nothing was auto-created.
+        assert len(svc.get_rules_for_project("Wedding")) == 3
 
     def test_project_unmatched_auto_creates_rules(
         self, db_session: Session, sample_categories_yaml
@@ -164,8 +64,8 @@ class TestBudgetPipeline:
         svc = ProjectBudgetService(db_session)
 
         # Create project with only a total rule (no tag-specific rules)
-        svc.add_rule(
-            TOTAL_BUDGET, 10000, "TestProject", [ALL_TAGS], month=None, year=None
+        svc.rules.insert(
+            TOTAL_BUDGET, 10000, "TestProject", [ALL_TAGS], month=None, year=None, kind="project"
         )
 
         # Insert transactions with tags that have no rules
@@ -213,72 +113,29 @@ class TestBudgetPipeline:
         project_rules = all_rules[all_rules["category"] == "TestProject"]
         assert len(project_rules) >= 3  # Total + TagA + TagB
 
-    def test_copy_month_rules(self, db_session: Session):
-        """Verify rules copied from month N to month N+1.
-
-        copy_last_month_rules should duplicate all budget rules from
-        the previous month into the target month.
-        """
-        svc = MonthlyBudgetService(db_session)
-
-        # Create rules for Jan 2024
-        svc.add_rule("Total Budget", 10000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024)
-        svc.add_rule("Food", 2000, "Food", [ALL_TAGS], month=1, year=2024)
-        svc.add_rule("Transport", 500, "Transport", [ALL_TAGS], month=1, year=2024)
-
-        all_rules = svc.get_all_rules()
-        result = svc.copy_last_month_rules(2024, 2, all_rules)
-
-        assert result is not None
-        assert "3 rules" in result
-
-        # Verify Feb rules exist
-        feb_rules = svc.get_month_rules(2024, 2)
-        assert len(feb_rules) == 3
-
-        feb_names = set(feb_rules["name"].tolist())
-        assert feb_names == {"Total Budget", "Food", "Transport"}
-
-        # Verify amounts match
-        feb_total = feb_rules[feb_rules["name"] == "Total Budget"].iloc[0]["amount"]
-        assert feb_total == pytest.approx(10000.0)
-
     def test_budget_excludes_non_expenses(
         self, db_session: Session, seed_base_transactions
     ):
-        """Verify Salary, Ignore, Other Income, Investments, Liabilities excluded from budget.
+        """Verify Salary, Ignore and Other Income rows never reach the monthly pool.
 
-        Non-expense categories should not appear in the budget view
-        spending calculations.
+        January has a salary and an Ignore transfer, February a salary and
+        Other Income.
         """
         svc = MonthlyBudgetService(db_session)
-        svc.add_rule("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024)
+        for month in (1, 2):
+            svc.rules.insert("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=month, year=2024, kind="monthly")
 
-        view = svc.get_monthly_budget_view(2024, 1)
+        jan_total = svc.get_monthly_budget_view(2024, 1)[0]
+        feb_total = svc.get_monthly_budget_view(2024, 2)[0]
 
-        assert view is not None
-        total_entry = view[0]
-        total_data = total_entry["data"]
-
-        # Verify no non-expense categories in the data
-        categories_in_view = {
-            tx["category"] for tx in total_data if tx.get("category")
+        assert {tx["category"] for tx in jan_total["data"]} == {
+            "Food", "Transport", "Entertainment", "Home", "Other",
         }
-        non_expense = {"Salary", "Other Income", "Investments", "Liabilities"}
-        assert categories_in_view.isdisjoint(non_expense), (
-            f"Non-expense categories found in budget: {categories_in_view & non_expense}"
-        )
-
-        # Feb has Salary(+8500) and Other Income(+3500) which must be excluded
-        svc.add_rule("Total Budget Feb", 15000, TOTAL_BUDGET, [ALL_TAGS], month=2, year=2024)
-        view_feb = svc.get_monthly_budget_view(2024, 2)
-        assert view_feb is not None
-        feb_total = view_feb[0]
-        feb_categories = {
-            tx["category"] for tx in feb_total["data"] if tx.get("category")
+        assert {tx["category"] for tx in feb_total["data"]} == {
+            "Food", "Transport", "Entertainment", "Home",
         }
-        assert "Salary" not in feb_categories
-        assert "Other Income" not in feb_categories
+        # 180 + 120 + 55 + 45 + 3000 + 18 + 12
+        assert feb_total["current_amount"] == pytest.approx(3430.0)
 
     def test_budget_excludes_project_transactions(
         self,
@@ -292,7 +149,7 @@ class TestBudgetPipeline:
         should not appear in the monthly budget view.
         """
         svc = MonthlyBudgetService(db_session)
-        svc.add_rule("Total Budget", 50000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024)
+        svc.rules.insert("Total Budget", 50000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024, kind="monthly")
 
         view = svc.get_monthly_budget_view(2024, 1)
 
@@ -322,9 +179,9 @@ class TestBudgetPipeline:
         children amounts and exclude the parent from calculations.
         """
         svc = MonthlyBudgetService(db_session)
-        svc.add_rule("Total Budget", 20000, TOTAL_BUDGET, [ALL_TAGS], month=2, year=2024)
-        svc.add_rule("Food", 3000, "Food", [ALL_TAGS], month=2, year=2024)
-        svc.add_rule("Home", 5000, "Home", [ALL_TAGS], month=2, year=2024)
+        svc.rules.insert("Total Budget", 20000, TOTAL_BUDGET, [ALL_TAGS], month=2, year=2024, kind="monthly")
+        svc.rules.insert("Food", 3000, "Food", [ALL_TAGS], month=2, year=2024, kind="monthly")
+        svc.rules.insert("Home", 5000, "Home", [ALL_TAGS], month=2, year=2024, kind="monthly")
 
         # With split parents included so they appear in data but excluded from calc
         view = svc.get_monthly_budget_view(2024, 2, include_split_parents=True)
@@ -357,7 +214,7 @@ class TestBudgetPipeline:
         be counted in the monthly budget view totals.
         """
         svc = MonthlyBudgetService(db_session)
-        svc.add_rule("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024)
+        svc.rules.insert("Total Budget", 15000, TOTAL_BUDGET, [ALL_TAGS], month=1, year=2024, kind="monthly")
 
         # First get the view without any pending refunds
         view_before = svc.get_monthly_budget_view(2024, 1)

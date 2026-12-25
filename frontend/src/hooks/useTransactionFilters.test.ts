@@ -2,19 +2,8 @@ import { describe, it, expect } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useTransactionFilters } from "./useTransactionFilters";
 import type { Transaction } from "../types/transaction";
-
-const makeTx = (overrides: Partial<Transaction> = {}): Transaction => ({
-  id: 1,
-  amount: -100,
-  date: "2026-01-15",
-  description: "Test transaction",
-  category: "Food",
-  tag: "Groceries",
-  provider: "Leumi",
-  account_name: "Main",
-  source: "bank_transactions",
-  ...overrides,
-});
+import type { TaggingRule } from "../services/api";
+import { makeTransaction as makeTx } from "../mocks/fixtures";
 
 const sampleTransactions: Transaction[] = [
   makeTx({ id: 1, description: "Supermarket", category: "Food", tag: "Groceries", amount: -200, date: "2026-01-10" }),
@@ -76,20 +65,71 @@ describe("useTransactionFilters", () => {
       act(() => result.current.updateFilters({ filterText: "SALARY" }));
       expect(result.current.filteredTransactions).toHaveLength(1);
     });
+
+    it("finds a transaction by its note", () => {
+      const noted = [
+        ...sampleTransactions,
+        { ...sampleTransactions[0], unique_id: "noted", note: "Dana's birthday gift" },
+      ];
+      const { result } = renderHook(() => useTransactionFilters(noted));
+      act(() => result.current.updateFilters({ filterText: "birthday" }));
+      expect(result.current.filteredTransactions.map((tx) => tx.unique_id)).toEqual(["noted"]);
+    });
   });
 
   describe("onlyUntagged filter", () => {
-    it("filters to transactions with no tag or dash tag", () => {
-      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+    it("keeps the rows the sidebar counts: those with no category, tag or not", () => {
+      const rows = [
+        ...sampleTransactions,
+        makeTx({ id: 6, category: undefined, tag: undefined }),
+        makeTx({ id: 7, category: "Food", tag: undefined }),
+        makeTx({ id: 8, category: undefined, tag: undefined, type: "split_parent" }),
+      ];
+      const { result } = renderHook(() => useTransactionFilters(rows));
       act(() => result.current.updateFilters({ onlyUntagged: true }));
-      expect(result.current.filteredTransactions).toHaveLength(1);
-      expect(result.current.filteredTransactions[0].tag).toBe("-");
+      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([6]);
     });
 
     it("increments active filter count", () => {
       const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
       act(() => result.current.updateFilters({ onlyUntagged: true }));
       expect(result.current.activeFilterCount).toBe(1);
+    });
+  });
+
+  describe("onlyWithoutRule filter", () => {
+    const fuelRule = {
+      id: 1,
+      name: "Fuel",
+      category: "Transport",
+      tag: "Fuel",
+      conditions: { type: "CONDITION", field: "description", operator: "contains", value: "fuel" },
+    } as TaggingRule;
+    const withCash = [
+      ...sampleTransactions,
+      makeTx({ id: 6, description: "Allowance", source: "cash_transactions" }),
+    ];
+    const uncategorized = makeTx({ id: 7, description: "Kiosk", category: undefined, tag: undefined });
+
+    it("keeps bank/credit-card rows no rule matches, dropping cash rows", () => {
+      const { result } = renderHook(() => useTransactionFilters(withCash, [fuelRule]));
+      act(() => result.current.updateFilters({ onlyWithoutRule: true }));
+      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([1, 2, 3, 4]);
+      expect(result.current.activeFilterCount).toBe(1);
+    });
+
+    it("passes every row until the rules load", () => {
+      const { result } = renderHook(() => useTransactionFilters(withCash));
+      act(() => result.current.updateFilters({ onlyWithoutRule: true }));
+      expect(result.current.filteredTransactions).toHaveLength(6);
+    });
+
+    it("combines with onlyUntagged", () => {
+      const { result } = renderHook(() =>
+        useTransactionFilters([...withCash, uncategorized], [fuelRule]),
+      );
+      act(() => result.current.updateFilters({ onlyWithoutRule: true, onlyUntagged: true }));
+      expect(result.current.filteredTransactions.map((tx) => tx.id)).toEqual([7]);
     });
   });
 
@@ -103,23 +143,56 @@ describe("useTransactionFilters", () => {
   });
 
   describe("amount filter", () => {
-    it("filters by minimum amount", () => {
+    it("matches the minimum by size, whatever the sign", () => {
       const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
-      act(() => result.current.updateFilters({ amountMin: 0 }));
-      expect(result.current.filteredTransactions).toHaveLength(1);
-      expect(result.current.filteredTransactions[0].amount).toBe(8000);
+      act(() => result.current.updateFilters({ amountMin: 200 }));
+      // The 200 and 300 expenses and the 8,000 salary; not the 15 or the 150.
+      expect(result.current.filteredTransactions.map((tx) => tx.amount).sort((x, y) => x - y)).toEqual([
+        -300, -200, 8000,
+      ]);
     });
 
-    it("filters by maximum amount", () => {
+    it("matches the maximum by size, whatever the sign", () => {
       const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
-      act(() => result.current.updateFilters({ amountMax: -200 }));
+      act(() => result.current.updateFilters({ amountMax: 200 }));
+      expect(result.current.filteredTransactions).toHaveLength(3);
+      expect(result.current.filteredTransactions.every((tx) => Math.abs(tx.amount) <= 200)).toBe(true);
+    });
+
+    it("filters by a size range", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ amountMin: 100, amountMax: 200 }));
       expect(result.current.filteredTransactions).toHaveLength(2);
     });
 
-    it("filters by range", () => {
+    it("reads a typed minus as its magnitude", () => {
       const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
-      act(() => result.current.updateFilters({ amountMin: -200, amountMax: -100 }));
+      act(() => result.current.updateFilters({ amountMin: -100, amountMax: -200 }));
       expect(result.current.filteredTransactions).toHaveLength(2);
+    });
+  });
+
+  describe("direction filter", () => {
+    it("keeps expenses only", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ direction: "expense" }));
+      expect(result.current.filteredTransactions).toHaveLength(4);
+      expect(result.current.filteredTransactions.every((tx) => tx.amount < 0)).toBe(true);
+    });
+
+    it("keeps income only", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ direction: "income" }));
+      expect(result.current.filteredTransactions.map((tx) => tx.amount)).toEqual([8000]);
+    });
+
+    it("combines with a size range, and counts as one active filter", () => {
+      const { result } = renderHook(() => useTransactionFilters(sampleTransactions));
+      act(() => result.current.updateFilters({ direction: "income", amountMin: 100 }));
+      expect(result.current.filteredTransactions.map((tx) => tx.amount)).toEqual([8000]);
+      expect(result.current.activeFilterCount).toBe(2);
+      act(() => result.current.updateFilters({ direction: "expense" }));
+      expect(result.current.filteredTransactions).toHaveLength(3);
     });
   });
 
@@ -168,8 +241,8 @@ describe("useTransactionFilters", () => {
       act(() =>
         result.current.updateFilters({
           selectedCategories: ["Food"],
-          amountMin: -200,
-          amountMax: -100,
+          amountMin: 100,
+          amountMax: 200,
         }),
       );
       expect(result.current.filteredTransactions).toHaveLength(2);
@@ -180,7 +253,7 @@ describe("useTransactionFilters", () => {
       act(() =>
         result.current.updateFilters({
           onlyUntagged: true,
-          amountMin: -500,
+          amountMin: 500,
           selectedAccounts: ["Leumi - Main"],
         }),
       );
@@ -195,7 +268,7 @@ describe("useTransactionFilters", () => {
         result.current.updateFilters({
           filterText: "test",
           onlyUntagged: true,
-          amountMin: -500,
+          amountMin: 500,
         }),
       );
       expect(result.current.activeFilterCount).toBeGreaterThan(0);

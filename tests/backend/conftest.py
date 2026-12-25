@@ -7,8 +7,15 @@ fixtures they need.
 """
 
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy.orm import Session
 
+from backend.constants.budget import (
+    ALL_TAGS,
+    PERIOD_MONTHLY,
+    PERIOD_PROJECT,
+    TOTAL_BUDGET,
+)
 from backend.models.bank_balance import BankBalance
 from backend.models.budget import BudgetRule
 from backend.models.cash_balance import CashBalance
@@ -24,9 +31,16 @@ from backend.models.transaction import (
 )
 
 
-# ---------------------------------------------------------------------------
-# 1. Base transactions (~30 records across 3 months)
-# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def _test_field_encryption_key(monkeypatch):
+    """Give every test a deterministic Fernet key without keyring access."""
+    from backend.utils import crypto
+
+    monkeypatch.setattr(crypto, "_fernet", Fernet(Fernet.generate_key()))
+    # Repository writes call ensure_secure_keyring_backend(); the sandbox/CI
+    # backend is intentionally insecure (or absent), so opt in explicitly.
+    monkeypatch.setenv("FAD_ALLOW_INSECURE_KEYRING", "1")
+    yield
 
 
 @pytest.fixture
@@ -49,8 +63,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Groceries",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_jan_2",
@@ -62,8 +74,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Restaurants",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_jan_3",
@@ -75,8 +85,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Transport",
             tag="Gas",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_jan_4",
@@ -88,8 +96,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Entertainment",
             tag="Cinema",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- January 2024 - Bank ----
         BankTransaction(
@@ -102,8 +108,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Salary",
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_jan_2",
@@ -115,8 +119,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Home",
             tag="Rent",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_jan_3",
@@ -128,8 +130,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Ignore",
             tag="Transfer",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_jan_4",
@@ -141,8 +141,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Ignore",
             tag="Transfer",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- January 2024 - Cash ----
         CashTransaction(
@@ -155,8 +153,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Coffee",
             source="cash_transactions",
-            type="normal",
-            status="completed",
         ),
         CashTransaction(
             id="cash_jan_2",
@@ -168,8 +164,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Transport",
             tag="Parking",
             source="cash_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- February 2024 - Credit Card ----
         CreditCardTransaction(
@@ -182,8 +176,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Groceries",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_feb_2",
@@ -195,8 +187,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Restaurants",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_feb_3",
@@ -208,8 +198,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Transport",
             tag="Gas",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_feb_4",
@@ -221,8 +209,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Entertainment",
             tag="Cinema",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- February 2024 - Bank ----
         BankTransaction(
@@ -235,8 +221,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Salary",
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_feb_2",
@@ -248,8 +232,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Home",
             tag="Rent",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- February 2024 - Cash ----
         CashTransaction(
@@ -262,8 +244,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Coffee",
             source="cash_transactions",
-            type="normal",
-            status="completed",
         ),
         CashTransaction(
             id="cash_feb_2",
@@ -275,8 +255,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Transport",
             tag="Parking",
             source="cash_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- March 2024 - Credit Card ----
         CreditCardTransaction(
@@ -289,8 +267,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Groceries",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_mar_2",
@@ -302,8 +278,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Restaurants",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_mar_3",
@@ -315,8 +289,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Transport",
             tag="Gas",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_mar_4",
@@ -328,8 +300,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Entertainment",
             tag="Cinema",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- March 2024 - Bank ----
         BankTransaction(
@@ -342,8 +312,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Salary",
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_mar_2",
@@ -355,8 +323,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Home",
             tag="Rent",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_mar_3",
@@ -368,8 +334,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Ignore",
             tag="Transfer",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_mar_4",
@@ -381,8 +345,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Ignore",
             tag="Transfer",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- March 2024 - Cash ----
         CashTransaction(
@@ -395,8 +357,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Food",
             tag="Coffee",
             source="cash_transactions",
-            type="normal",
-            status="completed",
         ),
         CashTransaction(
             id="cash_mar_2",
@@ -408,8 +368,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Transport",
             tag="Parking",
             source="cash_transactions",
-            type="normal",
-            status="completed",
         ),
         # ---- Extra variety ----
         CreditCardTransaction(
@@ -422,8 +380,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Other",
             tag=None,
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_feb_3",
@@ -435,8 +391,6 @@ def seed_base_transactions(db_session: Session) -> list:
             category="Other Income",
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
     ]
 
@@ -445,11 +399,6 @@ def seed_base_transactions(db_session: Session) -> list:
     for r in records:
         db_session.refresh(r)
     return records
-
-
-# ---------------------------------------------------------------------------
-# 2. Split transactions
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -471,7 +420,6 @@ def seed_split_transactions(db_session: Session) -> dict:
         tag=None,
         source="credit_card_transactions",
         type="split_parent",
-        status="completed",
     )
     db_session.add(cc_parent)
     db_session.flush()  # populate unique_id
@@ -488,7 +436,6 @@ def seed_split_transactions(db_session: Session) -> dict:
         tag=None,
         source="bank_transactions",
         type="split_parent",
-        status="completed",
     )
     db_session.add(bank_parent)
     db_session.flush()
@@ -545,11 +492,6 @@ def seed_split_transactions(db_session: Session) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# 3. Prior-wealth transactions
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def seed_prior_wealth_transactions(db_session: Session) -> dict:
     """Insert prior-wealth seed data (cash, manual investment, bank balances).
@@ -566,8 +508,6 @@ def seed_prior_wealth_transactions(db_session: Session) -> dict:
         category="Other Income",
         tag="Prior Wealth",
         source="cash_transactions",
-        type="normal",
-        status="completed",
     )
 
     cash_balance = CashBalance(
@@ -604,11 +544,6 @@ def seed_prior_wealth_transactions(db_session: Session) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# 4. Untagged transactions
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def seed_untagged_transactions(db_session: Session) -> list:
     """Insert transactions with no category/tag, matching potential tagging rules.
@@ -627,8 +562,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_untag_2",
@@ -640,8 +573,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_untag_3",
@@ -653,8 +584,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_untag_4",
@@ -666,8 +595,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_untag_1",
@@ -679,8 +606,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_untag_2",
@@ -692,8 +617,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_untag_3",
@@ -705,8 +628,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_untag_4",
@@ -718,8 +639,6 @@ def seed_untagged_transactions(db_session: Session) -> list:
             category=None,
             tag=None,
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
     ]
 
@@ -730,17 +649,14 @@ def seed_untagged_transactions(db_session: Session) -> list:
     return records
 
 
-# ---------------------------------------------------------------------------
-# 5. Project transactions + budget rules
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def seed_project_transactions(db_session: Session) -> dict:
     """Insert project-related transactions and their project budget rules.
 
     Two projects: Wedding and Renovation, each with several tagged
-    transactions and a project budget rule (month=None, year=None).
+    transactions and the rule set ``ProjectBudgetService.create_project``
+    writes — a ``Total Budget`` rule tagged ``all_tags`` (50,000 / 25,000)
+    plus a zero-amount rule per tag (Venue, Catering / Materials, Labor).
 
     Returns a dict with keys ``transactions`` and ``budget_rules``.
     """
@@ -756,8 +672,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Wedding",
             tag="Venue",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_wedding_2",
@@ -769,8 +683,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Wedding",
             tag="Catering",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_wedding_1",
@@ -782,8 +694,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Wedding",
             tag="Venue",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_wedding_2",
@@ -795,8 +705,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Wedding",
             tag="Catering",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_wedding_3",
@@ -808,8 +716,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Wedding",
             tag="Venue",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         # Renovation transactions
         CreditCardTransaction(
@@ -822,8 +728,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Renovation",
             tag="Materials",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_reno_1",
@@ -835,8 +739,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Renovation",
             tag="Labor",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         CreditCardTransaction(
             id="cc_reno_2",
@@ -848,8 +750,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Renovation",
             tag="Materials",
             source="credit_card_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_reno_2",
@@ -861,8 +761,6 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Renovation",
             tag="Labor",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         CashTransaction(
             id="cash_reno_1",
@@ -874,29 +772,38 @@ def seed_project_transactions(db_session: Session) -> dict:
             category="Renovation",
             tag="Materials",
             source="cash_transactions",
-            type="normal",
-            status="completed",
         ),
     ]
 
-    budget_rules = [
-        BudgetRule(
-            name="Wedding Budget",
-            amount=50000.0,
-            category="Wedding",
-            tags="Venue;Catering",
-            year=None,
-            month=None,
-        ),
-        BudgetRule(
-            name="Renovation Budget",
-            amount=25000.0,
-            category="Renovation",
-            tags="Materials;Labor",
-            year=None,
-            month=None,
-        ),
-    ]
+    def _project_rules(category: str, total: float, tags: list[str]) -> list:
+        rules = [
+            BudgetRule(
+                name=TOTAL_BUDGET,
+                amount=total,
+                category=category,
+                tags=ALL_TAGS,
+                year=None,
+                month=None,
+                period_type=PERIOD_PROJECT,
+            )
+        ]
+        rules.extend(
+            BudgetRule(
+                name=tag,
+                amount=0.0,
+                category=category,
+                tags=tag,
+                year=None,
+                month=None,
+                period_type=PERIOD_PROJECT,
+            )
+            for tag in tags
+        )
+        return rules
+
+    budget_rules = _project_rules("Wedding", 50000.0, ["Venue", "Catering"]) + (
+        _project_rules("Renovation", 25000.0, ["Materials", "Labor"])
+    )
 
     db_session.add_all(txns + budget_rules)
     db_session.commit()
@@ -906,50 +813,33 @@ def seed_project_transactions(db_session: Session) -> dict:
     return {"transactions": txns, "budget_rules": budget_rules}
 
 
-# ---------------------------------------------------------------------------
-# 6. Budget rules (monthly, Jan 2024)
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def seed_budget_rules(db_session: Session) -> list:
     """Insert monthly budget rules for January 2024.
 
-    Includes Total Budget, Food, Transport, and Entertainment budgets.
+    The shape ``MonthlyBudgetService.create_rule`` writes: a ``Total Budget``
+    cap (category ``Total Budget``, 10,000) and whole-category ``all_tags``
+    rules for Food (2,000), Transport (500) and Entertainment (300). Against
+    ``seed_base_transactions`` the January spend is Food 245 / Transport 70 /
+    Entertainment 40 / total 3,605.
     """
+
+    def _rule(name: str, amount: float, category: str) -> BudgetRule:
+        return BudgetRule(
+            name=name,
+            amount=amount,
+            category=category,
+            tags=ALL_TAGS,
+            year=2024,
+            month=1,
+            period_type=PERIOD_MONTHLY,
+        )
+
     rules = [
-        BudgetRule(
-            name="Total Budget",
-            amount=10000.0,
-            category=None,
-            tags=None,
-            year=2024,
-            month=1,
-        ),
-        BudgetRule(
-            name="Food",
-            amount=2000.0,
-            category="Food",
-            tags="All Tags",
-            year=2024,
-            month=1,
-        ),
-        BudgetRule(
-            name="Transport",
-            amount=500.0,
-            category="Transport",
-            tags=None,
-            year=2024,
-            month=1,
-        ),
-        BudgetRule(
-            name="Entertainment",
-            amount=300.0,
-            category="Entertainment",
-            tags=None,
-            year=2024,
-            month=1,
-        ),
+        _rule(TOTAL_BUDGET, 10000.0, TOTAL_BUDGET),
+        _rule("Food", 2000.0, "Food"),
+        _rule("Transport", 500.0, "Transport"),
+        _rule("Entertainment", 300.0, "Entertainment"),
     ]
 
     db_session.add_all(rules)
@@ -957,11 +847,6 @@ def seed_budget_rules(db_session: Session) -> list:
     for r in rules:
         db_session.refresh(r)
     return rules
-
-
-# ---------------------------------------------------------------------------
-# 7. Tagging rules
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -1028,11 +913,6 @@ def seed_tagging_rules(db_session: Session) -> list:
     return rules
 
 
-# ---------------------------------------------------------------------------
-# 8. Investments
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def seed_investments(db_session: Session) -> dict:
     """Insert investment records and related manual-investment transactions.
@@ -1078,8 +958,6 @@ def seed_investments(db_session: Session) -> dict:
             category="Investments",
             tag="Stock Fund",
             source="manual_investment_transactions",
-            type="normal",
-            status="completed",
         ),
         ManualInvestmentTransaction(
             id="inv_txn_2",
@@ -1091,8 +969,6 @@ def seed_investments(db_session: Session) -> dict:
             category="Investments",
             tag="Stock Fund",
             source="manual_investment_transactions",
-            type="normal",
-            status="completed",
         ),
         ManualInvestmentTransaction(
             id="inv_txn_3",
@@ -1104,8 +980,6 @@ def seed_investments(db_session: Session) -> dict:
             category="Investments",
             tag="Bond Fund",
             source="manual_investment_transactions",
-            type="normal",
-            status="completed",
         ),
         ManualInvestmentTransaction(
             id="inv_txn_4",
@@ -1117,8 +991,6 @@ def seed_investments(db_session: Session) -> dict:
             category="Investments",
             tag="Bond Fund",
             source="manual_investment_transactions",
-            type="normal",
-            status="completed",
         ),
     ]
 
@@ -1131,11 +1003,6 @@ def seed_investments(db_session: Session) -> dict:
         "investments": [stock_fund, bond_fund],
         "transactions": inv_txns,
     }
-
-
-# ---------------------------------------------------------------------------
-# 9. Sample categories YAML
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -1173,16 +1040,6 @@ def seed_categories(db_session, sample_categories_yaml):
         cats.append(cat)
     db_session.commit()
     return cats
-
-
-# ---------------------------------------------------------------------------
-# 10. Sample credentials YAML
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# 11. Liabilities
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -1234,8 +1091,6 @@ def seed_liabilities(db_session: Session, seed_base_transactions) -> dict:
             category="Liabilities",
             tag="Car Loan",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_car_loan_payment_1",
@@ -1247,8 +1102,6 @@ def seed_liabilities(db_session: Session, seed_base_transactions) -> dict:
             category="Liabilities",
             tag="Car Loan",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_car_loan_payment_2",
@@ -1260,8 +1113,6 @@ def seed_liabilities(db_session: Session, seed_base_transactions) -> dict:
             category="Liabilities",
             tag="Car Loan",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
         BankTransaction(
             id="bank_car_loan_payment_3",
@@ -1273,8 +1124,6 @@ def seed_liabilities(db_session: Session, seed_base_transactions) -> dict:
             category="Liabilities",
             tag="Car Loan",
             source="bank_transactions",
-            type="normal",
-            status="completed",
         ),
     ]
 
@@ -1290,27 +1139,17 @@ def seed_liabilities(db_session: Session, seed_base_transactions) -> dict:
 
 
 @pytest.fixture
-def sample_credentials_yaml() -> dict:
-    """Return a fake credentials dict for testing.
+def links_predating_tag_alignment(monkeypatch):
+    """Let ``link_refund`` link a refund tagged apart from its purchase, untouched.
 
-    Mirrors the structure of ``~/.finance-analysis/credentials.yaml``
-    without any real secrets.
+    Linking now moves the refund under the purchase's tag. Links made before
+    that rule — a refund still sitting in ``Other Income`` — remain in every
+    existing database, and the netting must keep treating them right. Hiding
+    the purchase's tagging makes ``link_refund`` see nothing to align, so a
+    test can build that older state through the service.
     """
-    return {
-        "credit_cards": {
-            "isracard": [
-                {
-                    "username": "test_user",
-                    "card6Digits": "123456",
-                    "id": "000000000",
-                }
-            ],
-        },
-        "banks": {
-            "hapoalim": [
-                {
-                    "userCode": "test_code",
-                }
-            ],
-        },
-    }
+    from backend.services.refund_tag_alignment import RefundTagAlignmentService
+
+    monkeypatch.setattr(
+        RefundTagAlignmentService, "purchase_tagging", lambda self, pending: None
+    )

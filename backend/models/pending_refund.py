@@ -1,9 +1,9 @@
 """Pending refund and refund link models."""
 
-from sqlalchemy import Column, Float, Integer, String
+from sqlalchemy import Column, Float, Integer, String, UniqueConstraint
 
-from backend.models.base import Base, TimestampMixin
 from backend.constants.tables import Tables
+from backend.models.base import Base, TimestampMixin
 
 
 class PendingRefund(Base, TimestampMixin):
@@ -17,7 +17,9 @@ class PendingRefund(Base, TimestampMixin):
     source_id : int
         ID of the source (unique_id for transactions, id for splits).
     source_table : str
-        Table where the source lives: 'banks', 'credit_cards', 'cash'.
+        Canonical table where the source lives (e.g. 'bank_transactions');
+        rows written before canonicalization may hold the service name
+        ('banks', 'credit_cards', 'cash').
     expected_amount : float
         Positive amount expected to be refunded.
     status : str
@@ -29,12 +31,57 @@ class PendingRefund(Base, TimestampMixin):
     __tablename__ = Tables.PENDING_REFUNDS.value
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    source_type = Column(String, nullable=False)  # 'transaction' or 'split'
+    source_type = Column(String, nullable=False)
     source_id = Column(Integer, nullable=False)
     source_table = Column(String, nullable=False)
     expected_amount = Column(Float, nullable=False)
     status = Column(String, default="pending")
     notes = Column(String, nullable=True)
+
+    # One pending refund per source — the service already rejects a second
+    # one, so a duplicate can only arrive via a race.
+    __table_args__ = (
+        UniqueConstraint(
+            "source_type",
+            "source_id",
+            "source_table",
+            name="uq_pending_refund_source",
+        ),
+    )
+
+
+class RefundLeftoverDismissal(Base, TimestampMixin):
+    """
+    A refund source transaction whose unlinked remainder is not refund money.
+
+    A transaction linked to a refund for only part of its amount leaves a
+    remainder that might pay back another purchase — or might be the rest of
+    a salary or a reimbursement that was never a refund at all. A row here
+    records the second answer, so the Refunds view stops offering that
+    remainder for linking. An absent row means it is still offered.
+
+    Attributes
+    ----------
+    refund_source : str
+        Canonical table where the transaction lives (e.g. 'bank_transactions').
+    refund_transaction_id : int
+        unique_id of the refund transaction within that table.
+    """
+
+    __tablename__ = Tables.REFUND_LEFTOVER_DISMISSALS.value
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    refund_source = Column(String, nullable=False)
+    refund_transaction_id = Column(Integer, nullable=False)
+
+    # One verdict per (source table, transaction).
+    __table_args__ = (
+        UniqueConstraint(
+            "refund_source",
+            "refund_transaction_id",
+            name="uq_refund_leftover_dismissal",
+        ),
+    )
 
 
 class RefundLink(Base, TimestampMixin):
@@ -50,9 +97,14 @@ class RefundLink(Base, TimestampMixin):
     refund_transaction_id : int
         unique_id of the refund transaction.
     refund_source : str
-        Table where refund lives: 'banks', 'credit_cards', 'cash'.
+        Canonical table where the refund lives (e.g. 'bank_transactions');
+        older rows may hold the service name ('banks', 'credit_cards', 'cash').
     amount : float
         Amount this refund covers (may be partial).
+    refund_split_id : int, optional
+        The split part of the refund transaction this link covers, when the
+        refund was split so the linked part could carry the purchase's tag.
+        ``None`` links the whole transaction.
     """
 
     __tablename__ = Tables.REFUND_LINKS.value
@@ -62,3 +114,4 @@ class RefundLink(Base, TimestampMixin):
     refund_transaction_id = Column(Integer, nullable=False)
     refund_source = Column(String, nullable=False)
     amount = Column(Float, nullable=False)
+    refund_split_id = Column(Integer, nullable=True)

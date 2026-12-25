@@ -5,114 +5,152 @@ Provides endpoints for transaction CRUD operations.
 """
 
 from datetime import date
-from typing import Any, List, Optional
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.constants.providers import Services
 from backend.dependencies import get_database
-from backend.repositories.transactions_repository import TransactionsRepository
+from backend.routes.schemas import ApiRequestModel, StatusResponse, TagWriteResponse
 from backend.services.transactions_service import TransactionsService
+from backend.utils.json_response import records_response
 
 router = APIRouter()
 
 
-class TransactionCreate(BaseModel):
+class TransactionCreate(ApiRequestModel):
+    """Request body for creating a manual (cash or investment) transaction."""
+
     date: date
     description: str
     amount: float
     account_name: str
-    provider: Optional[str] = None
-    account_number: Optional[str] = None
-    category: Optional[str] = None
-    tag: Optional[str] = None
+    provider: str | None = None
+    account_number: str | None = None
+    category: str | None = None
+    tag: str | None = None
+    note: str | None = None
     service: str  # 'cash' or 'manual_investments'
 
 
-class TransactionUpdate(BaseModel):
-    date: Optional[str] = None
-    account_name: Optional[str] = None
-    description: Optional[str] = None
-    amount: Optional[float] = None
-    category: Optional[str] = None
-    tag: Optional[str] = None
-    provider: Optional[str] = None
+class TransactionUpdate(ApiRequestModel):
+    """Partial update of a transaction; ``source`` selects the table.
+
+    A field left out (or ``null``) is not touched. ``note`` is the user's own
+    one-line note on the transaction — at most 100 characters, and an empty
+    string clears it.
+    """
+
+    date: str | None = None
+    account_name: str | None = None
+    description: str | None = None
+    amount: float | None = None
+    category: str | None = None
+    tag: str | None = None
+    provider: str | None = None
+    note: str | None = None
     source: str
 
 
-class BulkTagUpdate(BaseModel):
-    transaction_ids: List[int]
+class SplitTagUpdate(ApiRequestModel):
+    """Partial update of a split part's tagging.
+
+    A field left out (or ``null``) is not touched; an empty string clears it.
+    """
+
+    category: str | None = None
+    tag: str | None = None
+
+
+class BulkTagUpdate(ApiRequestModel):
+    """Request body for tagging/editing several transactions of one source.
+
+    ``split_ids`` are parts of split transactions of the same source; only
+    their category and tag are written.
+    """
+
+    transaction_ids: list[int]
+    split_ids: list[int] = Field(default_factory=list)
     source: str
-    category: Optional[str] = None
-    tag: Optional[str] = None
-    description: Optional[str] = None
-    account_name: Optional[str] = None
-    date: Optional[str] = None
-    amount: Optional[float] = None
+    category: str | None = None
+    tag: str | None = None
+    description: str | None = None
+    account_name: str | None = None
+    date: str | None = None
+    amount: float | None = None
 
 
-class SplitItem(BaseModel):
+class SplitItem(ApiRequestModel):
+    """One slice of a split transaction."""
+
     amount: float
     category: str
     tag: str
 
 
-class SplitRequest(BaseModel):
+class SplitRequest(ApiRequestModel):
+    """Request body for splitting a transaction into slices."""
+
     source: str
-    splits: List[SplitItem]
+    # A zero-slice split flipped the parent to ``split_parent`` with no
+    # children, hiding the transaction from the merged view and every KPI.
+    splits: list[SplitItem] = Field(..., min_length=1)
 
 
-@router.get("/")
-async def get_transactions(
-    service: Optional[str] = Query(
+class LatestDateResponse(BaseModel):
+    """Latest transaction date across all tables, or ``None`` when empty."""
+
+    latest_date: str | None = None
+
+
+class UncategorizedCountResponse(BaseModel):
+    """Number of transactions still missing a category."""
+
+    count: int
+
+
+@router.get("/", response_model=None)
+def get_transactions(
+    service: str | None = Query(
         None, description="Filter by service: credit_card, bank, cash"
     ),
     include_split_parents: bool = Query(
         False, description="Whether to include split parents"
     ),
     db: Session = Depends(get_database),
-) -> list[dict[str, Any]]:
-    """Get all transactions, optionally filtered by service."""
-    repo = TransactionsRepository(db)
-    try:
-        df = repo.get_table(
-            service=service,
-            include_split_parents=include_split_parents,
-            exclude_services=[Services.INSURANCE.value],
-        )
-    except ValueError as e:
-        # Unknown / malformed `service` query param.
-        raise HTTPException(status_code=400, detail=str(e))
-    return df.to_dict(orient="records")
+) -> Response:
+    """Get all transactions, optionally filtered by service.
+
+    Encoded straight from the frame (:func:`records_response`): the app's
+    largest payload skips the response-model validation pass a
+    ``list[dict]`` annotation would add, and the per-value NaN walk.
+    """
+    df = TransactionsService(db).get_transactions_list(
+        service=service, include_split_parents=include_split_parents
+    )
+    return records_response(df)
 
 
-@router.post("/")
-async def create_transaction(
+@router.post("/", response_model=StatusResponse)
+def create_transaction(
     data: TransactionCreate, db: Session = Depends(get_database)
 ) -> dict[str, str]:
     """Create a new manual transaction."""
-    service = TransactionsService(db)
-    try:
-        service.create_transaction(data.model_dump(), data.service)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except RuntimeError as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    TransactionsService(db).create_transaction(data.model_dump(), data.service)
+    return {"status": "success"}
 
 
-@router.put("/{unique_id}")
-async def update_transaction(
+@router.put("/{unique_id}", response_model=TagWriteResponse)
+def update_transaction(
     unique_id: str, data: TransactionUpdate, db: Session = Depends(get_database)
-) -> dict[str, str]:
+) -> dict[str, Any]:
     """Update editable fields of a transaction.
 
     The set of editable fields depends on the transaction source: scraped
     transactions (bank, credit_card) allow only category/tag edits, while
     manual entries (cash, manual_investments) allow description and amount
-    edits as well.
+    edits as well. A note can be written on any of them.
 
     Parameters
     ----------
@@ -126,109 +164,131 @@ async def update_transaction(
     -------
     dict
         ``{"status": "success"}`` if any field was updated,
-        ``{"status": "no_changes"}`` if nothing changed.
+        ``{"status": "no_changes"}`` if nothing changed. A ``unique_id``
+        that does not exist in ``source`` is a 404.
     """
-    service = TransactionsService(db)
-    try:
-        updated = service.update_transaction(
-            int(unique_id),
-            data.source,
-            data.model_dump(exclude={"source"}, exclude_none=True),
-        )
-        return {"status": "success" if updated else "no_changes"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    result = TransactionsService(db).update_transaction(
+        unique_id,
+        data.source,
+        data.model_dump(exclude={"source"}, exclude_none=True),
+    )
+    return {
+        "status": "success" if result["updated"] else "no_changes",
+        "refunds_retagged": result["refunds_retagged"],
+    }
 
 
-@router.delete("/{unique_id}")
-async def delete_transaction(
+@router.delete("/{unique_id}", response_model=StatusResponse)
+def delete_transaction(
     unique_id: str,
     source: str = Query(..., description="The source of the transaction"),
     db: Session = Depends(get_database),
 ) -> dict[str, str]:
     """Delete a transaction (only for manual entries)."""
-    service = TransactionsService(db)
-    try:
-        service.delete_transaction(int(unique_id), source)
-        return {"status": "success"}
-    except PermissionError as e:
-        raise HTTPException(status_code=403, detail=str(e))
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    TransactionsService(db).delete_transaction(unique_id, source)
+    return {"status": "success"}
 
 
-@router.post("/{unique_id}/split")
-async def split_transaction(
+@router.put("/splits/{split_id}", response_model=TagWriteResponse)
+def update_split_part(
+    split_id: int, data: SplitTagUpdate, db: Session = Depends(get_database)
+) -> dict[str, Any]:
+    """Update the category and tag of one part of a split transaction."""
+    result = TransactionsService(db).update_split_tagging(
+        split_id, data.model_dump(exclude_none=True)
+    )
+    return {
+        "status": "success" if result["updated"] else "no_changes",
+        "refunds_retagged": result["refunds_retagged"],
+    }
+
+
+@router.post("/{unique_id}/split", response_model=StatusResponse)
+def split_transaction(
     unique_id: int, data: SplitRequest, db: Session = Depends(get_database)
 ) -> dict[str, str]:
-    """Split a transaction into multiple parts."""
-    service = TransactionsService(db)
-    try:
-        splits = [s.model_dump() for s in data.splits]
-        service.split_transaction(unique_id, data.source, splits)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    """Split a transaction into multiple parts.
+
+    The service rejects slices that don't add up to the parent amount
+    (``ValidationException`` → 400) and a parent that doesn't exist
+    (``EntityNotFoundException`` → 404).
+    """
+    splits = [s.model_dump() for s in data.splits]
+    TransactionsService(db).split_transaction(unique_id, data.source, splits)
+    return {"status": "success"}
 
 
-@router.delete("/{unique_id}/split")
-async def revert_split(
+@router.delete("/{unique_id}/split", response_model=StatusResponse)
+def revert_split(
     unique_id: int,
     source: str = Query(..., description="The source of the transaction"),
     db: Session = Depends(get_database),
 ) -> dict[str, str]:
     """Revert a transaction split."""
-    service = TransactionsService(db)
-    try:
-        service.revert_split(unique_id, source)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    TransactionsService(db).revert_split(unique_id, source)
+    return {"status": "success"}
 
 
-@router.post("/bulk-tag")
-async def bulk_tag_transactions(
+@router.post("/bulk-tag", response_model=TagWriteResponse)
+def bulk_tag_transactions(
     data: BulkTagUpdate, db: Session = Depends(get_database)
-) -> dict[str, str]:
+) -> dict[str, Any]:
     """Apply tagging and optional field updates to multiple transactions of the same source."""
+    retagged = TransactionsService(db).bulk_tag_transactions(
+        data.transaction_ids,
+        data.source,
+        data.category,
+        data.tag,
+        data.description,
+        data.account_name,
+        data.date,
+        data.amount,
+        data.split_ids,
+    )
+    return {"status": "success", "refunds_retagged": retagged}
+
+
+@router.get("/latest-date", response_model=LatestDateResponse)
+def get_latest_data_date(
+    db: Session = Depends(get_database),
+) -> dict[str, str | None]:
+    """Get the latest transaction date across all tables."""
     service = TransactionsService(db)
-    try:
-        service.bulk_tag_transactions(
-            data.transaction_ids,
-            data.source,
-            data.category,
-            data.tag,
-            data.description,
-            data.account_name,
-            data.date,
-            data.amount,
-        )
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    latest = service.get_latest_data_date()
+    return {"latest_date": latest.isoformat() if latest else None}
+
+
+@router.get("/uncategorized-count", response_model=UncategorizedCountResponse)
+def get_uncategorized_count(
+    db: Session = Depends(get_database),
+) -> dict[str, int]:
+    """Count uncategorized transactions (for the sidebar badge)."""
+    service = TransactionsService(db)
+    return {"count": service.count_uncategorized()}
 
 
 @router.get("/{transaction_id}")
-async def get_transaction(
-    transaction_id: int, db: Session = Depends(get_database)
+def get_transaction(
+    transaction_id: int,
+    source: str = Query(
+        ..., description="Source table (unique_id is per-table), e.g. bank_transactions"
+    ),
+    db: Session = Depends(get_database),
 ) -> dict[str, Any]:
-    """Get a specific transaction by ID."""
-    repo = TransactionsRepository(db)
-    try:
-        transaction = repo.get_transaction_by_id(transaction_id)
-        return transaction.to_dict()
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    """Get a specific transaction by its per-table ID and source table."""
+    return TransactionsService(db).get_transaction(transaction_id, source).to_dict()
 
 
-@router.put("/{transaction_id}/tag")
-async def update_transaction_tag(
+@router.put("/{transaction_id}/tag", response_model=TagWriteResponse)
+def update_transaction_tag(
     transaction_id: str,
     category: str,
     tag: str,
-    service: str = Query(..., description="Service: credit_card, bank, cash"),
+    service: str = Query(
+        ..., description="Source table or service alias, e.g. bank_transactions / banks"
+    ),
     db: Session = Depends(get_database),
-) -> dict[str, str]:
+) -> dict[str, Any]:
     """Update the category and tag of a single transaction.
 
     Legacy endpoint retained for backwards compatibility; prefer the
@@ -243,22 +303,10 @@ async def update_transaction_tag(
     tag : str
         Tag to assign within the category.
     service : str
-        Service identifier (``credit_card``, ``bank``, ``cash``) used to
-        target the correct table.
+        Table name (``credit_card_transactions``) or service alias
+        (``credit_cards``) used to target the correct table.
     """
-    tx_service = TransactionsService(db)
-    try:
-        tx_service.update_tagging_by_id(service, transaction_id, category, tag)
-        return {"status": "success"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@router.get("/latest-date")
-async def get_latest_data_date(
-    db: Session = Depends(get_database),
-) -> dict[str, str | None]:
-    """Get the latest transaction date across all tables."""
-    service = TransactionsService(db)
-    latest = service.get_latest_data_date()
-    return {"latest_date": latest.isoformat() if latest else None}
+    retagged = TransactionsService(db).update_tagging_by_id(
+        service, transaction_id, category, tag
+    )
+    return {"status": "success", "refunds_retagged": retagged}

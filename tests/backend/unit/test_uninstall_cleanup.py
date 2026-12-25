@@ -13,6 +13,7 @@ Covers:
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -121,9 +122,10 @@ class TestCleanupRun:
 
         report = cleanup.run(wipe_data=False, user_dir=tmp_path)
 
-        # 2 rows × 4 fields × 2 service namespaces = 16 attempts.
-        assert report.keyring_entries_attempted == 16
-        assert fake_keyring.delete_password.call_count == 16
+        # 2 rows × 5 fields × 2 service namespaces = 20 attempts, plus the
+        # service-level field-encryption key in both namespaces = 22.
+        assert report.keyring_entries_attempted == 22
+        assert fake_keyring.delete_password.call_count == 22
 
         # Spot-check a few of the calls.
         called_pairs = set(fake_keyring._deleted)  # type: ignore[attr-defined]
@@ -132,6 +134,35 @@ class TestCleanupRun:
             "finance-analysis-app-demo",
             "credit_cards_isracard_personal_otpLongTermToken",
         ) in called_pairs
+        assert ("finance-analysis-app", "field-encryption-key") in called_pairs
+
+    def test_demo_mode_accounts_are_deleted_too(
+        self, tmp_path: Path, fake_keyring: MagicMock
+    ) -> None:
+        """Accounts only the demo databases know leave no password behind, and
+        one that real and demo mode share is attempted once per namespace.
+        """
+        shared = ("banks", "hapoalim", "primary")
+        demo_env = tmp_path / "demo_env"
+        _seed_credentials_db(tmp_path / "data.db", [shared])
+        _seed_credentials_db(
+            demo_env / "demo_data.db", [shared, ("credit_cards", "max", "Family Card")]
+        )
+        _seed_credentials_db(
+            demo_env / "sessions" / "visitor" / "demo_data.db",
+            [("banks", "leumi", "Visitor")],
+        )
+
+        report = cleanup.run(wipe_data=True, user_dir=tmp_path)
+
+        deleted = fake_keyring._deleted  # type: ignore[attr-defined]
+        demo = "finance-analysis-app-demo"
+        assert (demo, "credit_cards_max_Family Card_password") in deleted
+        assert (demo, "banks_leumi_Visitor_password") in deleted
+        assert deleted.count((demo, "banks_hapoalim_primary_password")) == 1
+        # 3 accounts × 5 fields × 2 namespaces, plus the two encryption keys.
+        assert report.keyring_entries_attempted == 32
+        assert not tmp_path.exists()
 
     def test_dry_run_makes_no_destructive_calls(
         self, tmp_path: Path, fake_keyring: MagicMock
@@ -145,8 +176,9 @@ class TestCleanupRun:
         assert report.user_dir_removed is True  # would have been removed
         assert tmp_path.exists()  # but actually wasn't
         assert fake_keyring.delete_password.call_count == 0
-        # All 8 attempts (1 row × 4 fields × 2 namespaces) are reported but skipped.
-        assert report.keyring_entries_attempted == 8
+        # All 12 attempts (1 row × 5 fields × 2 namespaces, plus the
+        # field-encryption key in both namespaces) are reported but skipped.
+        assert report.keyring_entries_attempted == 12
         assert report.keyring_entries_deleted == 0
 
     def test_keyring_passworddeleteerror_is_swallowed(
@@ -183,19 +215,41 @@ class TestCli:
     """Tests for the ``python -m backend.uninstall`` CLI."""
 
     def test_cli_keep_data_emits_json_report(
-        self, tmp_path: Path, fake_keyring: MagicMock, capsys: Any
+        self,
+        tmp_path: Path,
+        fake_keyring: MagicMock,
+        capsys: Any,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """CLI exits 0 and prints a JSON report when no errors occur."""
+        """CLI exits 0, prints a JSON report, and resolves ``FAD_USER_DIR``."""
+        monkeypatch.setenv("FAD_USER_DIR", str(tmp_path))
         rc = cleanup.cli(["--keep-data", "--dry-run"])
         captured = capsys.readouterr()
 
         assert rc == 0
-        # Stdout must be valid JSON.
-        import json
-
         payload = json.loads(captured.out)
         assert payload["wipe_data"] is False
         assert payload["dry_run"] is True
+        assert payload["user_dir"] == str(tmp_path)
+
+    def test_cli_exits_1_when_cleanup_records_errors(
+        self,
+        tmp_path: Path,
+        fake_keyring: MagicMock,
+        capsys: Any,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A keyring failure is reported in the JSON and flips the exit code."""
+        monkeypatch.setenv("FAD_USER_DIR", str(tmp_path))
+        _seed_credentials_db(tmp_path / "data.db", [("banks", "leumi", "main")])
+        fake_keyring.delete_password.side_effect = RuntimeError("keychain locked")
+
+        rc = cleanup.cli(["--keep-data"])
+
+        payload = json.loads(capsys.readouterr().out)
+        assert rc == 1
+        assert any("keychain locked" in e for e in payload["errors"])
+        assert (tmp_path / "data.db").exists()
 
     def test_cli_requires_one_of_wipe_or_keep_data(self) -> None:
         """Missing --wipe / --keep-data → argparse SystemExit."""

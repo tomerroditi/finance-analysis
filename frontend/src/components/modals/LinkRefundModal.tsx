@@ -1,28 +1,58 @@
-import React, { useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { NoteLine } from "../transactions/TransactionNote";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { X, Link2, Search, Check } from "lucide-react";
 import { pendingRefundsApi, transactionsApi, type PendingRefund } from "../../services/api";
 import { humanizeProvider, humanizeService } from "../../utils/textFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
+import { formatRecentDate } from "../../utils/dateFormatting";
 import { useScrollLock } from "../../hooks/useScrollLock";
+import { useBackToClose } from "../../hooks/useBackToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import type { Transaction } from "../../types/transaction";
-
-interface RefundTransactionInfo {
-  id: string | number;
-  source: string;
-  amount: number;
-  description: string;
-}
+import { rowKey } from "../../utils/rowAddress";
+import { useQueryKeys } from "../../hooks/useQueryKeys";
+import { useLinkRefund } from "../../hooks/useLinkRefund";
+import { serverMessage } from "../../utils/serverMessage";
+import { PendingButton } from "../common/PendingButton";
+import { LoadError } from "../common/LoadError";
+import { NumberInput } from "../common/NumberInput";
+import {
+  EPS,
+  allocationsOf,
+  availableOf,
+  isOpenRefund,
+  isRarelyARefund,
+  matchRefund,
+  remainingOf,
+  type RefundMatch,
+} from "../transactions/refunds/refundMatching";
 
 interface LinkRefundModalProps {
   isOpen: boolean;
   onClose: () => void;
-  // Mode 1: Linking a refund transaction TO a pending refund (from TransactionsTable)
-  refundTransaction?: RefundTransactionInfo;
-  // Mode 2: Linking a pending refund TO a refund transaction (from Budget page)
+  // Mode 1: Linking incoming money (a transaction, or a part of a split one)
+  // TO a pending refund, from any transaction list
+  refundTransaction?: Transaction;
+  // Mode 2: Linking a pending refund TO a refund transaction (from the Refunds view)
   pendingRefund?: PendingRefund;
 }
+
+const incomingNewestFirst = (data: Transaction[]) =>
+  data
+    .filter((txn) => txn.amount > 0)
+    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+
+const CANDIDATE =
+  "relative w-full rounded-xl border p-3 text-start transition-colors";
+const candidateTone = (selected: boolean, suggested: boolean) =>
+  selected
+    ? "border-emerald-500 bg-emerald-500/10"
+    : suggested
+      ? "border-emerald-500/45 bg-[var(--surface-base)] hover:border-emerald-400"
+      : "border-[var(--surface-light)] bg-[var(--surface-base)] hover:border-[var(--text-muted)]";
 
 export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   isOpen,
@@ -32,132 +62,191 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
 }) => {
   const { t } = useTranslation();
   useScrollLock(isOpen);
-  const queryClient = useQueryClient();
-  const [selectedPendingId, setSelectedPendingId] = useState<number | null>(
-    null,
-  );
+  useBackToClose(isOpen, onClose);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(dialogRef, onClose);
+  useDialogFocus(dialogRef, isOpen);
+  const qk = useQueryKeys();
+  const [selectedPendingId, setSelectedPendingId] = useState<number | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [linkAmount, setLinkAmount] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState("");
+  const [showEverything, setShowEverything] = useState(false);
 
   const isReverseMode = !!pendingRefund && !refundTransaction;
 
-  // Mode 1: Fetch pending refunds if we're linking FROM a refund transaction
-  const { data: pendingRefunds, isLoading: isLoadingPending } = useQuery({
-    queryKey: ["pendingRefunds"],
-    queryFn: async () => {
-      const [pending, partial] = await Promise.all([
-        pendingRefundsApi.getAll("pending").then((res) => res.data),
-        pendingRefundsApi.getAll("partial").then((res) => res.data),
-      ]);
-      return [...pending, ...partial];
-    },
-    enabled: isOpen && !!refundTransaction,
+  // Every tracked refund, read off the list each host of this dialog already
+  // holds: the pick list in mode 1, and in both modes how much of every
+  // incoming transaction is linked already.
+  const refundsQuery = useQuery({
+    queryKey: qk.pendingRefunds.all(),
+    queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
+    enabled: isOpen,
   });
+  const allRefunds = refundsQuery.data;
 
-  // Mode 2: Fetch transactions if we're linking FROM a pending refund (reverse mode)
-  const { data: allTransactions, isLoading: isLoadingTransactions } = useQuery({
-    queryKey: ["transactions", "refunds"],
+  // Mode 2: the incoming transactions a refund can be linked to.
+  const transactionsQuery = useQuery({
+    queryKey: qk.transactions.list(undefined, false),
     queryFn: () => transactionsApi.getAll().then((res) => res.data),
     enabled: isOpen && isReverseMode,
-    select: (data: Transaction[]) =>
-      data
-        .filter((txn) => txn.amount > 0)
-        .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "")),
+    select: incomingNewestFirst,
   });
+  const allTransactions = transactionsQuery.data;
 
-  const isLoading = isReverseMode ? isLoadingTransactions : isLoadingPending;
+  const allocations = useMemo(() => allocationsOf(allRefunds), [allRefunds]);
 
-  const linkMutation = useMutation({
-    mutationFn: (params: { pendingId: number; refundId: string | number; refundSource: string; amount: number }) =>
-      pendingRefundsApi.linkRefund(params.pendingId, {
-        refund_transaction_id: params.refundId,
-        refund_source: params.refundSource,
-        amount: params.amount,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      queryClient.invalidateQueries({ queryKey: ["budgetAnalysis"] });
-      queryClient.invalidateQueries({ queryKey: ["pendingRefunds"] });
-      onClose();
-    },
+  // Mode 1's money is the user's own pick, so its date rules no purchase out
+  // of the ranking the way it does when the app is the one suggesting.
+  const givenTxn = refundTransaction ? { ...refundTransaction, date: "" } : null;
+  const givenTxnAvailable = givenTxn ? availableOf(givenTxn, allocations) : 0;
+
+  // Mode 2 needs both: without the refunds, money already linked to another
+  // purchase would be offered as if none of it were.
+  const reads = isReverseMode ? [transactionsQuery, refundsQuery] : [refundsQuery];
+  const failedReads = reads.filter((read) => read.isLoadingError);
+  const isLoading = reads.some((read) => read.isPending);
+
+  const { link, mutation: linkMutation } = useLinkRefund({
+    reportsOwnError: true,
+    onLinked: onClose,
   });
 
   if (!isOpen) return null;
 
+  const query = searchQuery.trim().toLowerCase();
 
-  const filteredPending =
-    pendingRefunds?.filter((p: PendingRefund) => {
-      if (!searchQuery) return true;
-      const query = searchQuery.toLowerCase();
-      return (
-        p.description?.toLowerCase().includes(query) ||
-        p.notes?.toLowerCase().includes(query) ||
-        p.account_name?.toLowerCase().includes(query) ||
-        p.provider?.toLowerCase().includes(query) ||
-        p.source_table.toLowerCase().includes(query)
-      );
-    }) || [];
+  /** Mode 1: the open refunds this money could pay back, likeliest first. */
+  const pendingChoices = (allRefunds ?? [])
+    .filter(isOpenRefund)
+    .filter(
+      (p) =>
+        !query ||
+        [p.description, p.notes, p.account_name, p.provider, p.source_table].some((field) =>
+          field?.toLowerCase().includes(query),
+        ),
+    )
+    .map((pending) => ({
+      pending,
+      match: givenTxn ? matchRefund(pending, givenTxn, givenTxnAvailable) : null,
+    }))
+    .sort(
+      (a, b) =>
+        (b.match?.score ?? 0) - (a.match?.score ?? 0) ||
+        Number(b.pending.status === "pending") - Number(a.pending.status === "pending"),
+    );
 
-  const filteredTransactions =
-    allTransactions?.filter((txn: Transaction) => {
-      if (!searchQuery) return true;
-      const query = searchQuery.toLowerCase();
-      const desc = txn.description || txn.desc || "";
-      return (
-        desc.toLowerCase().includes(query) ||
-        txn.account_name?.toLowerCase().includes(query) ||
-        txn.provider?.toLowerCase().includes(query) ||
-        txn.source?.toLowerCase().includes(query)
-      );
-    }) || [];
+  /** Mode 2: incoming transactions with money left to give, likeliest first. */
+  const transactionChoices = (allTransactions ?? [])
+    .map((txn) => ({ txn, available: availableOf(txn, allocations) }))
+    .filter(({ available }) => available > EPS)
+    .filter(
+      ({ txn }) =>
+        !query ||
+        [txn.description, txn.desc, txn.note, txn.account_name, txn.provider, txn.source].some((field) =>
+          field?.toLowerCase().includes(query),
+        ),
+    )
+    .map(({ txn, available }) => ({
+      txn,
+      available,
+      match: pendingRefund ? matchRefund(pendingRefund, txn, available) : null,
+    }))
+    .sort((a, b) => (b.match?.score ?? 0) - (a.match?.score ?? 0));
+
+  // Pay, own transfers and investment money are folded away until asked for
+  // or searched: a refund is almost never among them, and they bury the rest.
+  const foldRare = !showEverything && !query;
+  const shownTransactionChoices = foldRare
+    ? transactionChoices.filter(({ txn, match }) => match || !isRarelyARefund(txn))
+    : transactionChoices;
+  const foldedCount = transactionChoices.length - shownTransactionChoices.length;
+
+  const suggestedTxnCount = transactionChoices.filter((choice) => choice.match).length;
+  const suggestedPendingCount = pendingChoices.filter((choice) => choice.match).length;
+
+  const groupHeader = (text: string, starred: boolean) => (
+    <div className="type-label mb-1.5 mt-3 px-0.5 text-[var(--text-muted)] first:mt-0">
+      {starred && <span className="text-emerald-400">★ </span>}
+      {text}
+    </div>
+  );
+
+  const suggestedBadge = (match: RefundMatch) => (
+    <span className="type-label ms-2 inline-block rounded-full border border-emerald-500/55 bg-emerald-500/10 px-1.5 py-px align-middle text-emerald-400">
+      {t("modals.linkRefund.suggestedWhy", {
+        reason: t(`transactions.refunds.suggestion.reason.${match.reason}`),
+      })}
+    </span>
+  );
+
+  const selectedPending = (allRefunds ?? []).find((p) => p.id === selectedPendingId);
+  const selectedTxnAvailable = selectedTransaction
+    ? availableOf(selectedTransaction, allocations)
+    : 0;
+  const maxLinkAmount = isReverseMode
+    ? Math.min(selectedTxnAvailable, pendingRefund ? remainingOf(pendingRefund) : 0)
+    : selectedPending
+      ? Math.min(givenTxnAvailable, remainingOf(selectedPending))
+      : givenTxnAvailable;
+  const hasSelection = isReverseMode ? !!selectedTransaction : !!selectedPending;
 
   const handleLink = () => {
-    if (isReverseMode) {
-      if (!selectedTransaction || !pendingRefund || linkAmount <= 0) return;
-      linkMutation.mutate({
-        pendingId: pendingRefund.id,
-        refundId: selectedTransaction.unique_id || selectedTransaction.id || 0,
-        refundSource: selectedTransaction.source || "unknown",
-        amount: linkAmount,
-      });
-    } else {
-      if (!selectedPendingId || !refundTransaction || linkAmount <= 0) return;
-      linkMutation.mutate({
-        pendingId: selectedPendingId,
-        refundId: refundTransaction.id,
-        refundSource: refundTransaction.source,
-        amount: linkAmount,
-      });
-    }
+    if (linkAmount <= 0) return;
+    const purchase = isReverseMode ? pendingRefund : selectedPending;
+    const refund = isReverseMode ? selectedTransaction : refundTransaction;
+    if (!purchase || !refund) return;
+    void link({ pendingId: purchase.id, refund, amount: linkAmount }, purchase);
   };
+
+  const searchLabel = isReverseMode
+    ? t("modals.linkRefund.searchTransactions")
+    : t("modals.linkRefund.searchPending");
 
   return (
     <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
-      />
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-      {/* Modal */}
-      <div role="dialog" aria-modal="true" aria-labelledby="link-refund-title" className="relative z-10 w-full max-w-[calc(100vw-2rem)] sm:max-w-lg bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-2xl">
-        {/* Header */}
-        <div className="px-4 md:px-6 py-4 border-b border-[var(--surface-light)] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center shrink-0">
-              <Link2 className="w-5 h-5 text-emerald-400" />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="link-refund-title"
+        tabIndex={-1}
+        className="relative z-10 flex outline-none max-h-[90dvh] w-full max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl sm:max-w-lg"
+      >
+        {/* Header: what is being matched */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-light)] px-4 py-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20">
+              <Link2 className="h-5 w-5 text-emerald-400" />
             </div>
             <div className="min-w-0">
-              <h2 id="link-refund-title" className="text-base md:text-lg font-semibold text-white">{t("modals.linkRefund.title")}</h2>
+              <h2
+                id="link-refund-title"
+                className="type-section-title text-[var(--text-default)]"
+              >
+                {t("modals.linkRefund.title")}
+              </h2>
               {refundTransaction && (
-                <p className="text-sm text-[var(--text-muted)]">
-                  {formatCurrency(refundTransaction.amount)} {t("modals.linkRefund.refundLabel")}
+                <p className="truncate text-sm text-[var(--text-muted)]" dir="auto">
+                  {refundTransaction.description
+                    ? `${refundTransaction.description} · `
+                    : ""}
+                  {givenTxnAvailable < refundTransaction.amount
+                    ? t("modals.linkRefund.availableOf", {
+                        available: formatCurrency(givenTxnAvailable),
+                        total: formatCurrency(refundTransaction.amount),
+                      })
+                    : `${formatCurrency(refundTransaction.amount)} ${t("modals.linkRefund.refundLabel")}`}
                 </p>
               )}
               {pendingRefund && (
-                <p className="text-sm text-[var(--text-muted)]">
-                  {formatCurrency(pendingRefund.expected_amount)} {t("modals.linkRefund.expectedRefund")}
+                <p className="truncate text-sm text-[var(--text-muted)]" dir="auto">
+                  {t("modals.linkRefund.owedFor", {
+                    amount: formatCurrency(remainingOf(pendingRefund)),
+                    name: pendingRefund.description || t("modals.linkRefund.unknownExpense"),
+                  })}
                 </p>
               )}
             </div>
@@ -165,210 +254,255 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
           <button
             onClick={onClose}
             aria-label={t("common.close")}
-            className="p-2 rounded-lg hover:bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-colors"
+            className="rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
           >
             <X size={20} />
           </button>
         </div>
 
-        {/* Content */}
-        <div className="px-4 md:px-6 py-4 max-h-[60vh] overflow-y-auto">
-          {/* Search */}
+        {/* Body: the pick list scrolls; the amount and the button never leave view */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 md:px-6">
+          <p className="mb-2 text-sm text-[var(--text-muted)]">
+            {isReverseMode
+              ? t("modals.linkRefund.pickTransaction")
+              : t("modals.linkRefund.pickPurchase")}
+          </p>
           <div className="relative mb-4">
             <Search
               size={16}
-              className="absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+              className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
             />
             <input
               type="text"
-              placeholder={isReverseMode ? t("modals.linkRefund.searchTransactions") : t("modals.linkRefund.searchPending")}
-              aria-label={isReverseMode ? t("modals.linkRefund.searchTransactions") : t("modals.linkRefund.searchPending")}
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              placeholder={searchLabel}
+              aria-label={searchLabel}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full ps-10 pe-4 py-2.5 bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500"
+              className="w-full rounded-xl border border-[var(--surface-light)] bg-[var(--surface-base)] py-2.5 pe-4 ps-10 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
             />
           </div>
 
-          {/* List */}
-          {isLoading ? (
-            <div className="text-center py-8 text-[var(--text-muted)]">
+          {failedReads.length > 0 ? (
+            <LoadError onRetry={() => failedReads.forEach((read) => void read.refetch())} />
+          ) : isLoading ? (
+            <div className="py-8 text-center text-[var(--text-muted)]">
               {t("modals.linkRefund.loading")}
             </div>
           ) : isReverseMode ? (
-            /* Reverse mode: show refund transactions to pick from */
-            filteredTransactions.length === 0 ? (
-              <div className="text-center py-8 text-[var(--text-muted)]">
+            transactionChoices.length === 0 ? (
+              <div className="py-8 text-center text-[var(--text-muted)]">
                 {t("modals.linkRefund.noTransactions")}
               </div>
             ) : (
               <div className="space-y-2">
-                {filteredTransactions.map((txn: Transaction) => {
-                  const txnKey = txn.unique_id || txn.id || 0;
-                  const isSelected = selectedTransaction?.unique_id === txn.unique_id && selectedTransaction?.id === txn.id;
+                {shownTransactionChoices.map(({ txn, available, match }, idx) => {
+                  const isSelected =
+                    !!selectedTransaction && rowKey(selectedTransaction) === rowKey(txn);
                   return (
+                    <React.Fragment key={rowKey(txn)}>
+                      {idx === 0 && match && groupHeader(t("modals.linkRefund.suggestedHeader"), true)}
+                      {suggestedTxnCount > 0 &&
+                        idx === suggestedTxnCount &&
+                        groupHeader(t("modals.linkRefund.allIncoming"), false)}
+                      <button
+                        data-testid={match ? "suggested-candidate" : "candidate"}
+                        onClick={() => {
+                          setSelectedTransaction(txn);
+                          setLinkAmount(
+                            Math.round(
+                              Math.min(available, pendingRefund ? remainingOf(pendingRefund) : 0) * 100,
+                            ) / 100,
+                          );
+                        }}
+                        className={`${CANDIDATE} ${candidateTone(isSelected, !!match)}`}
+                      >
+                        <div className={`flex items-start justify-between gap-4 ${isSelected ? "pe-7" : ""}`}>
+                          <div className="min-w-0 flex-1">
+                            <div className="mb-0.5 truncate font-semibold text-[var(--text-default)] rtl:text-right" dir="auto">
+                              {txn.description || txn.desc || t("modals.linkRefund.unknownExpense")}
+                              {match && suggestedBadge(match)}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--text-muted)]">
+                              <span>{txn.date ? formatRecentDate(txn.date) : t("modals.linkRefund.noDate")}</span>
+                              <span>•</span>
+                              <span>
+                                {txn.provider ? humanizeProvider(txn.provider) : humanizeService(txn.source || "")}
+                              </span>
+                              {txn.account_name && (
+                                <>
+                                  <span>•</span>
+                                  <span className="max-w-[10rem] truncate" dir="auto">
+                                    {txn.account_name}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            {!!txn.note && <NoteLine note={txn.note} wrap className="mt-1 text-xs" />}
+                          </div>
+                          <div className="shrink-0 text-end">
+                            <div className="font-bold text-emerald-400">{formatCurrency(txn.amount)}</div>
+                            {available < txn.amount && (
+                              <div className="text-xs text-amber-400">
+                                {t("modals.linkRefund.availableShort", {
+                                  amount: formatCurrency(available),
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        {isSelected && (
+                          <div className="absolute end-3 top-1/2 -translate-y-1/2">
+                            <Check className="h-5 w-5 text-emerald-400" />
+                          </div>
+                        )}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+                {foldedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEverything(true)}
+                    className="w-full rounded-xl border border-dashed border-[var(--surface-light)] px-3 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--text-muted)] hover:text-[var(--text-default)]"
+                  >
+                    {t("modals.linkRefund.showFolded", { count: foldedCount })}
+                  </button>
+                )}
+              </div>
+            )
+          ) : pendingChoices.length === 0 ? (
+            <div className="py-8 text-center text-[var(--text-muted)]">
+              {t("modals.linkRefund.noPending")}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {pendingChoices.map(({ pending, match }, idx) => {
+                const isSelected = selectedPendingId === pending.id;
+                return (
+                  <React.Fragment key={pending.id}>
+                    {idx === 0 && match && groupHeader(t("modals.linkRefund.suggestedPendingHeader"), true)}
+                    {suggestedPendingCount > 0 &&
+                      idx === suggestedPendingCount &&
+                      groupHeader(t("modals.linkRefund.allPending"), false)}
                     <button
-                      key={txnKey}
+                      data-testid={match ? "suggested-candidate" : "candidate"}
                       onClick={() => {
-                        setSelectedTransaction(txn);
+                        setSelectedPendingId(pending.id);
                         setLinkAmount(
-                          Math.min(
-                            txn.amount,
-                            pendingRefund!.remaining ?? pendingRefund!.expected_amount,
-                          ),
+                          Math.round(Math.min(givenTxnAvailable, remainingOf(pending)) * 100) / 100,
                         );
                       }}
-                      className={`relative w-full p-4 rounded-xl border text-start transition-all ${
-                        isSelected
-                          ? "border-emerald-500 bg-emerald-500/10"
-                          : "border-[var(--surface-light)] hover:border-[var(--text-muted)] bg-[var(--surface-base)]"
-                      }`}
+                      className={`${CANDIDATE} ${candidateTone(isSelected, !!match)}`}
                     >
                       <div className={`flex items-start justify-between gap-4 ${isSelected ? "pe-7" : ""}`}>
-                        <div className="flex-1 min-w-0">
-                          <div className="font-semibold text-white truncate mb-0.5" dir="auto">
-                            {txn.description || txn.desc || t("modals.linkRefund.unknownExpense")}
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-0.5 truncate font-semibold text-[var(--text-default)] rtl:text-right" dir="auto">
+                            {pending.description || t("modals.linkRefund.unknownExpense")}
+                            {match && suggestedBadge(match)}
                           </div>
-                          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--text-muted)]">
                             <span>
-                              {txn.provider ? humanizeProvider(txn.provider) : humanizeService(txn.source || "")}
+                              {pending.date ? formatRecentDate(pending.date) : t("modals.linkRefund.noDate")}
                             </span>
                             <span>•</span>
-                            <span>{txn.date || t("modals.linkRefund.noDate")}</span>
-                            {txn.account_name && (
+                            <span>
+                              {pending.provider
+                                ? humanizeProvider(pending.provider)
+                                : humanizeService(pending.source_table)}
+                            </span>
+                            {pending.account_name && (
                               <>
                                 <span>•</span>
-                                <span>{txn.account_name}</span>
+                                <span className="max-w-[10rem] truncate" dir="auto">
+                                  {pending.account_name}
+                                </span>
                               </>
                             )}
                           </div>
                         </div>
-                        <div className="text-end shrink-0">
-                          <div className="font-bold text-emerald-400">
-                            {formatCurrency(txn.amount)}
+                        <div className="shrink-0 text-end">
+                          <div className="font-bold text-amber-400">
+                            {formatCurrency(remainingOf(pending))}
+                          </div>
+                          <div className="text-xs text-[var(--text-muted)]">
+                            {t("transactions.refunds.stillOwed")}
                           </div>
                         </div>
                       </div>
+                      {pending.notes && (
+                        <p className="mt-1 truncate text-sm text-[var(--text-muted)]" dir="auto">
+                          {pending.notes}
+                        </p>
+                      )}
                       {isSelected && (
-                        <div className="absolute end-4 top-1/2 -translate-y-1/2">
-                          <Check className="w-5 h-5 text-emerald-400" />
+                        <div className="absolute end-3 top-1/2 -translate-y-1/2">
+                          <Check className="h-5 w-5 text-emerald-400" />
                         </div>
                       )}
                     </button>
-                  );
-                })}
-              </div>
-            )
-          ) : (
-            /* Normal mode: show pending refunds to pick from */
-            filteredPending.length === 0 ? (
-              <div className="text-center py-8 text-[var(--text-muted)]">
-                {t("modals.linkRefund.noPending")}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {filteredPending.map((pending: PendingRefund) => (
-                  <button
-                    key={pending.id}
-                    onClick={() => {
-                      setSelectedPendingId(pending.id);
-                      setLinkAmount(
-                        Math.min(
-                          refundTransaction?.amount || 0,
-                          pending.remaining || pending.expected_amount,
-                        ),
-                      );
-                    }}
-                    className={`relative w-full p-4 rounded-xl border text-start transition-all ${
-                      selectedPendingId === pending.id
-                        ? "border-emerald-500 bg-emerald-500/10"
-                        : "border-[var(--surface-light)] hover:border-[var(--text-muted)] bg-[var(--surface-base)]"
-                    }`}
-                  >
-                    <div className={`flex items-start justify-between gap-4 ${selectedPendingId === pending.id ? "pe-7" : ""}`}>
-                      <div className="flex-1 min-w-0">
-                        <div className="font-semibold text-white truncate mb-0.5" dir="auto">
-                          {pending.description || t("modals.linkRefund.unknownExpense")}
-                        </div>
-                        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                          <span>
-                            {pending.provider ? humanizeProvider(pending.provider) : humanizeService(pending.source_table)}
-                          </span>
-                          <span>•</span>
-                          <span>{pending.date || t("modals.linkRefund.noDate")}</span>
-                          {pending.account_name && (
-                            <>
-                              <span>•</span>
-                              <span>{pending.account_name}</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <div className="text-end shrink-0">
-                        <div className="font-bold text-amber-400">
-                          {formatCurrency(pending.expected_amount)}
-                        </div>
-                        {pending.status === "partial" && pending.remaining !== undefined && (
-                          <div className="text-xs text-emerald-400">
-                            {t("budget.remaining")}: {formatCurrency(pending.remaining)}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    {pending.notes && (
-                      <p className="text-sm text-[var(--text-muted)] mt-1 truncate" dir="auto">
-                        {pending.notes}
-                      </p>
-                    )}
-                    {selectedPendingId === pending.id && (
-                      <div className="absolute end-4 top-1/2 -translate-y-1/2">
-                        <Check className="w-5 h-5 text-emerald-400" />
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )
-          )}
-
-          {/* Link amount input */}
-          {(isReverseMode ? selectedTransaction : selectedPendingId) && (
-            <div className="mt-4 p-4 bg-[var(--surface-base)] rounded-xl border border-[var(--surface-light)]">
-              <label className="block text-sm font-medium text-[var(--text-muted)] mb-2">
-                {t("modals.linkRefund.amountToLink")}
-              </label>
-              <input
-                type="number"
-                value={linkAmount}
-                onChange={(e) => setLinkAmount(Number(e.target.value))}
-                min={0}
-                max={isReverseMode
-                  ? Math.min(selectedTransaction?.amount || 0, pendingRefund?.remaining ?? pendingRefund?.expected_amount ?? 0)
-                  : (() => { const sel = (pendingRefunds || []).find((p: PendingRefund) => p.id === selectedPendingId); return Math.min(refundTransaction?.amount || 0, sel?.remaining ?? sel?.expected_amount ?? Infinity); })()
-                }
-                step={0.01}
-                className="w-full px-4 py-2.5 bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg text-sm text-end font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-              />
+                  </React.Fragment>
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-4 md:px-6 py-4 border-t border-[var(--surface-light)] flex justify-end gap-3">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-sm font-medium hover:bg-[var(--surface-light)] transition-colors"
-          >
-            {t("common.cancel")}
-          </button>
-          <button
-            onClick={handleLink}
-            disabled={
-              (isReverseMode ? !selectedTransaction : !selectedPendingId) || linkAmount <= 0 || linkMutation.isPending
-            }
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {linkMutation.isPending ? t("modals.linkRefund.linking") : t("modals.linkRefund.title")}
-          </button>
+        {/* Footer: how much to link, then the link itself */}
+        <div className="shrink-0 space-y-3 border-t border-[var(--surface-light)] px-4 py-4 md:px-6">
+          {hasSelection && (
+            <div>
+              <div className="flex items-center gap-3">
+                <label
+                  htmlFor="link-refund-amount"
+                  className="flex-1 text-sm font-medium text-[var(--text-muted)]"
+                >
+                  {t("modals.linkRefund.amountToLink")}
+                  <span className="ms-2 text-xs font-normal">
+                    {t("modals.linkRefund.maxAmount", { amount: formatCurrency(maxLinkAmount) })}
+                  </span>
+                </label>
+                <NumberInput
+                  id="link-refund-amount"
+                  value={linkAmount}
+                  onValueChange={setLinkAmount}
+                  allowNegative={false}
+                  min={0}
+                  max={maxLinkAmount}
+                  step={0.01}
+                  className="w-32 rounded-lg border border-[var(--surface-light)] bg-[var(--surface-base)] px-3 py-2 text-end tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                />
+              </div>
+              {linkAmount > maxLinkAmount + EPS && (
+                <p className="mt-1.5 text-xs text-red-400">
+                  {t("modals.linkRefund.amountTooHigh", { amount: formatCurrency(maxLinkAmount) })}
+                </p>
+              )}
+            </div>
+          )}
+          {linkMutation.isError && (
+            <p role="alert" className="text-xs text-red-400" dir="auto">
+              {serverMessage(linkMutation.error) ?? t("modals.linkRefund.linkFailed")}
+            </p>
+          )}
+          <div className="flex justify-end gap-3">
+            <button
+              onClick={onClose}
+              className="rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:bg-[var(--surface-light)]"
+            >
+              {t("common.cancel")}
+            </button>
+            <PendingButton
+              pending={linkMutation.isPending}
+              onClick={handleLink}
+              disabled={!hasSelection || linkAmount <= 0 || linkAmount > maxLinkAmount + EPS}
+              className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {linkMutation.isPending ? t("modals.linkRefund.linking") : t("modals.linkRefund.title")}
+            </PendingButton>
+          </div>
         </div>
       </div>
     </div>

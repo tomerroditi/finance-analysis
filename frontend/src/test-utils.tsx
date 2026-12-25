@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { render, type RenderOptions } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import { DemoModeProvider } from "./context/DemoModeContext";
 import { DialogProvider } from "./context/DialogContext";
 
@@ -28,7 +28,10 @@ export function renderWithProviders(
   function Wrapper({ children }: WrapperProps) {
     return (
       <QueryClientProvider client={queryClient}>
-        <DemoModeProvider>
+        {/* Pre-resolved so tests don't depend on localStorage state — the
+            real app reads the flag from localStorage synchronously and
+            never passes `initialDemoMode`. */}
+        <DemoModeProvider initialDemoMode={false}>
           <DialogProvider>
             <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
           </DialogProvider>
