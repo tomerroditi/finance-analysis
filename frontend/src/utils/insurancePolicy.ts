@@ -41,7 +41,8 @@ export interface TrackShare {
   share: number;
 }
 
-function parseList<T>(json: string | null): T[] {
+/** A JSON list stored in a text column; empty when absent or unreadable. */
+export function parseList<T>(json: string | null): T[] {
   if (!json) return [];
   try {
     const parsed = JSON.parse(json);

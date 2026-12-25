@@ -35,7 +35,7 @@ export const RuleRowAction: React.FC<RuleRowActionProps> = ({
   const Icon = ACTION_ICON[kind];
   const enabled =
     kind === "delete"
-      ? "hover:text-red-500 hover:bg-red-500/10"
+      ? "hover:text-red-400 hover:bg-red-500/10"
       : "hover:text-blue-500 hover:bg-blue-500/10";
   return (
     <>

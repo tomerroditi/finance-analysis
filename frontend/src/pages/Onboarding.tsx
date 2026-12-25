@@ -124,7 +124,7 @@ function LanguageStep({
   const { t } = useTranslation();
   return (
     <div className="text-center space-y-6">
-      <div className="p-3 bg-[var(--surface-light)] rounded-2xl w-fit mx-auto text-[var(--primary)]">
+      <div className="p-3 bg-[var(--surface-light)] rounded-2xl w-fit mx-auto text-[var(--primary-text)]">
         <Languages size={32} />
       </div>
       <div>
@@ -240,7 +240,7 @@ function PathButton({
       disabled={disabled}
       className="group flex items-start gap-4 p-4 md:p-5 rounded-2xl border border-[var(--surface-light)] hover:border-[var(--primary)] hover:bg-[var(--surface-light)]/40 transition-colors text-start disabled:opacity-50 disabled:cursor-wait"
     >
-      <div className="p-3 bg-[var(--surface-light)] rounded-xl text-[var(--primary)] group-hover:bg-[var(--primary)]/10">
+      <div className="p-3 bg-[var(--surface-light)] rounded-xl text-[var(--primary-text)] group-hover:bg-[var(--primary)]/10">
         <Icon size={22} />
       </div>
       <div className="flex-1">

@@ -1,3 +1,18 @@
+## v2.33.6 (2026-12-25)
+
+### Refactor
+
+- **frontend**: share the empty-page, card grid and loan dialog blocks (#578)
+- **frontend**: use one copy of the error, icon and month helpers (#576)
+- **frontend**: remove props, exports and store fields nothing uses (#574)
+- **budget**: drop the unused bars sparkline and per-rule trend maps (#571)
+
+## v2.33.5 (2026-12-25)
+
+### Fix
+
+- **ui**: readable colours, aligned transactions table, one days-left count (#504)
+
 ## v2.33.4 (2026-12-25)
 
 ### Refactor

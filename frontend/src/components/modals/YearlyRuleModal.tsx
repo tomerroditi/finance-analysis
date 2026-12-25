@@ -6,6 +6,7 @@ import { Modal } from "../common/Modal";
 import { MultiSelect } from "../common/MultiSelect";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategories } from "../../hooks/useCategories";
+import { serverMessage } from "../../utils/serverMessage";
 import { budgetApi, type YearlyAnalysis } from "../../services/api";
 import { yearlyRulePlan } from "../budget/budgetPlans";
 import { PendingButton } from "../common/PendingButton";
@@ -83,12 +84,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
     // This year's tab and the Overview refetch first, along the plan.
     onMutate: () => ({ refresh: yearlyRulePlan(year) }),
     onSuccess: () => onClose(),
-    onError: (err: unknown) => {
-      const detail =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-        t("budget.yearly.saveFailed");
-      setError(detail);
-    },
+    onError: (err) => setError(serverMessage(err) ?? t("budget.yearly.saveFailed")),
   });
 
   const canSave = !!name && !!category && tags.length > 0 && !!amount;

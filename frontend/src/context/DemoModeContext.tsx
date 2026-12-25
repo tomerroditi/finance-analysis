@@ -17,18 +17,9 @@ import {
 } from "../services/demoMode";
 import { clearEntryState } from "../utils/entryState";
 
-// Re-exported so existing imports of these two names from this module keep
-// resolving. The canonical definitions live in `services/demoMode.ts` — a
-// standalone module was needed because this file imports `testingApi` from
-// `services/api.ts`, and `api.ts` in turn needs to read the stored flag on
-// every request; putting both here would create a circular import.
-// eslint-disable-next-line react-refresh/only-export-components
-export { DEMO_MODE_STORAGE_KEY, readStoredDemoMode };
-
 interface DemoModeContextType {
   isDemoMode: boolean;
   toggleDemoMode: (enabled: boolean) => Promise<void>;
-  isLoading: boolean;
   /**
    * True when the server serves this browser a private demo sandbox that is
    * NOT mirrored to durable storage (a Vercel deployment without a Blob
@@ -163,7 +154,7 @@ export function DemoModeProvider({
 
   return (
     <DemoModeContext.Provider
-      value={{ isDemoMode, toggleDemoMode, isLoading: false, sandboxEphemeral }}
+      value={{ isDemoMode, toggleDemoMode, sandboxEphemeral }}
     >
       <Fragment key={epoch}>{children}</Fragment>
     </DemoModeContext.Provider>

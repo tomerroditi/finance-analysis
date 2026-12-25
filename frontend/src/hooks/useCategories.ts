@@ -35,6 +35,16 @@ export function useCategories(options?: { enabled?: boolean }) {
   });
 }
 
+/** The emoji the user picked for each category. */
+export function useCategoryIcons(options?: { enabled?: boolean }) {
+  const qk = useQueryKeys();
+  return useQuery({
+    queryKey: qk.tagging.icons(),
+    queryFn: () => taggingApi.getIcons().then((res) => res.data),
+    enabled: options?.enabled,
+  });
+}
+
 export interface CategoryUsage {
   last_used: string | null;
   unused: boolean;

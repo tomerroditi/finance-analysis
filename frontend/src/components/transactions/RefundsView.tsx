@@ -440,7 +440,7 @@ const RefundsView: React.FC<RefundsViewProps> = ({ onBrowseTransactions }) => {
                   <button
                     type="button"
                     onClick={() => setSearchQuery("")}
-                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
                   >
                     {t("common.clearSearch")}
                   </button>

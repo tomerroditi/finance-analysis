@@ -9,6 +9,7 @@ import {
   Pencil,
 } from "lucide-react";
 import type { Investment } from "../../services/api";
+import { typeLabelKey } from "./investmentTypes";
 import { Skeleton } from "../common/Skeleton";
 import { Sparkline } from "../common/Sparkline";
 import { InfoTooltip } from "../common/InfoTooltip";
@@ -33,19 +34,6 @@ export interface AllocationItem {
   /** `null` for a holding younger than a year, or with no return to annualise. */
   cagr?: number | null;
 }
-
-const TYPE_KEY_MAP: Record<string, string> = {
-  stocks: "stocks",
-  crypto: "crypto",
-  bonds: "bonds",
-  deposit: "deposit",
-  real_estate: "realEstate",
-  pension: "pension",
-  brokerage_account: "brokerageAccount",
-  p2p_lending: "p2pLending",
-  hishtalmut: "kerenHishtalmut",
-  other: "other",
-};
 
 export function InvestmentCard({
   inv,
@@ -95,7 +83,7 @@ export function InvestmentCard({
             <h3 className="type-card-title text-white">{inv.name}</h3>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="type-label px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
-                {t(`investments.types.${TYPE_KEY_MAP[inv.type] || "other"}`)}
+                {t(typeLabelKey(inv.type))}
               </span>
               <span className="text-[var(--text-muted)]">•</span>
               <span className="text-xs text-[var(--text-muted)] font-medium">

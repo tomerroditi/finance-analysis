@@ -87,6 +87,51 @@ test.describe("RTL chevrons", () => {
     expect(icons[3]).toContain("lucide-chevrons-right");
   });
 
+  test("the sidebar's fold button is named, and says whether it is open", async ({ page }) => {
+    await setLanguage(page, "he");
+    await navigateTo(page, "/categories");
+
+    const sidebar = page.locator("aside");
+    const collapse = sidebar.getByRole("button", { name: "כיווץ סרגל הצד" });
+    await expect(collapse).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
+    await collapse.click();
+    const expand = sidebar.getByRole("button", { name: "הרחבת סרגל הצד" });
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expand.click();
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("the transactions table lines up under its headers in Hebrew", async ({ page }) => {
+    await setLanguage(page, "he");
+    await navigateTo(page, "/transactions");
+    await expect(page.getByTestId("tx-amount").first()).toBeVisible({ timeout: 30_000 });
+
+    // Text columns start at the right; amounts keep their digits lined up at
+    // the right edge too, and each header sits over its own column's text.
+    const gaps = await page.evaluate(() => {
+      const right = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().right;
+      };
+      const header = (name: string) =>
+        [...document.querySelectorAll("thead th")].find((th) => th.textContent?.includes(name))!;
+      const amounts = [...document.querySelectorAll('[data-testid="tx-amount"]')].map(right);
+      const headerRight = (name: string) => right(header(name).querySelector("button")!);
+      const description = [
+        ...document.querySelectorAll('[data-testid="tx-description"]'),
+      ].find((el) => el.scrollWidth <= el.clientWidth)!;
+      return {
+        spread: Math.max(...amounts) - Math.min(...amounts),
+        header: Math.abs(headerRight("סכום") - amounts[0]),
+        description: Math.abs(headerRight("תיאור") - right(description)),
+      };
+    });
+    expect(gaps.spread).toBeLessThan(1);
+    expect(gaps.header).toBeLessThan(2);
+    expect(gaps.description).toBeLessThan(2);
+  });
+
   test("dashboard monthly-budget month switcher flips chevrons in Hebrew", async ({
     page,
   }) => {

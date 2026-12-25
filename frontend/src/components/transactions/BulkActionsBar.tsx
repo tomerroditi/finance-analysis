@@ -95,14 +95,14 @@ export function BulkActionsBar({
               <button
                 type="button"
                 onClick={() => onAmountTypeChange("expense")}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "expense" ? "bg-red-500/20 text-red-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "expense" ? "bg-red-500/20 text-red-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
               >
                 {t("transactions.bulk.expense")}
               </button>
               <button
                 type="button"
                 onClick={() => onAmountTypeChange("income")}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "income" ? "bg-emerald-500/20 text-emerald-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                className={`px-2 py-1 rounded-md text-xs font-medium transition-all ${amountType === "income" ? "bg-emerald-500/20 text-emerald-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
               >
                 {t("transactions.bulk.income")}
               </button>
