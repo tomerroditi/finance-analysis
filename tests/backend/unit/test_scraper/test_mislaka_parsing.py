@@ -70,8 +70,9 @@ def _product(**overrides: object) -> dict:
 class FakePortal:
     """Canned portal answering ``MislakaScraper._api`` by endpoint path."""
 
-    def __init__(self) -> None:
+    def __init__(self, products: dict[str, list[dict]] | None = None) -> None:
         self.calls: list[tuple[str, dict]] = []
+        self.products = products or {}
 
     async def __call__(self, path: str, body: dict) -> object:
         """Return the canned response for ``path``."""
@@ -89,6 +90,8 @@ class FakePortal:
                      "dataRecieveStatusCode": 100000001, "isDisabled": False},
                 ]
             }
+        if path == "api/holdings/getSavingProductsDetails" and self.products:
+            return {"savingProductsDetails": self.products[snapshot]}
         if path == "api/holdings/getSavingProductsDetails":
             balance = 10500.0 if july else 12000.0
             return {
@@ -371,10 +374,10 @@ class TestFetchData:
     """``fetch_data`` over a faked portal."""
 
     def test_newest_report_supplies_metadata_and_every_report_its_deposits(self):
-        """Verify one KH result (unsupported and emptied products skipped)."""
+        """Verify the live KH's figures (unsupported products are skipped)."""
         portal = FakePortal()
 
-        [account] = asyncio.run(_scraper_with(portal).fetch_data())
+        [account, _emptied] = asyncio.run(_scraper_with(portal).fetch_data())
 
         assert account.account_number == "7-925-053655-0"
         assert account.balance == 12000.0
@@ -393,6 +396,68 @@ class TestFetchData:
             {"name": "S&P 500", "yield_pct": 5.1, "allocation_pct": 100.0, "sum": 12000.0}
         ]
 
+    def test_a_policy_emptied_since_the_last_report_is_reported_at_zero(self):
+        """Verify the earlier balance is kept and the zero sits on its report."""
+        emptied = _product(policyStatus=2, accumulatedBalance=0.0)
+        portal = FakePortal({JULY_KEY: [_product()], AUGUST_KEY: [emptied]})
+
+        [account] = asyncio.run(_scraper_with(portal).fetch_data())
+
+        meta = account.metadata
+        assert meta["is_emptied"] is True
+        assert (meta["balance"], meta["balance_date"]) == (0.0, "2026-08-31")
+        assert meta["balance_history"] == [
+            {"date": "2026-07-31", "balance": 12000.0},
+            {"date": "2026-08-31", "balance": 0.0},
+        ]
+        assert meta["investment_tracks"] == "[]"
+
+    def test_a_policy_emptied_in_an_older_report_and_gone_since_is_reported(self):
+        """Verify the older report's explicit zero is not lost with the row."""
+        emptied = _product(policyStatus=2, accumulatedBalance=0.0)
+        other = _product(policyNumber="7-000-000001-0")
+        portal = FakePortal({JULY_KEY: [emptied], AUGUST_KEY: [other]})
+
+        accounts = asyncio.run(_scraper_with(portal).fetch_data())
+
+        found = {a.account_number: a.metadata for a in accounts}
+        assert found["7-925-053655-0"]["balance_date"] == "2026-07-31"
+        assert found["7-925-053655-0"]["is_emptied"] is True
+        assert "is_emptied" not in found["7-000-000001-0"]
+
+    @pytest.mark.parametrize(
+        "august",
+        [
+            [],
+            [_product(policyStatus=2, accumulatedBalance=None)],
+            [_product(policyStatus=2, accumulatedBalance="")],
+        ],
+        ids=["missing", "null", "blank"],
+    )
+    def test_a_missing_policy_or_balance_is_not_reported_as_empty(self, august):
+        """Verify only an explicit zero empties a policy."""
+        portal = FakePortal({JULY_KEY: [_product()], AUGUST_KEY: august})
+
+        assert asyncio.run(_scraper_with(portal).fetch_data()) == []
+
+    @pytest.mark.parametrize("emptied_first", [True, False])
+    def test_an_emptied_row_never_hides_a_live_one_of_the_same_policy(
+        self, emptied_first
+    ):
+        """Verify a policy listed twice keeps its live balance in either order."""
+        rows = [
+            _product(policy_Key=9, policyStatus=2, accumulatedBalance=0.0),
+            _product(),
+        ]
+        rows = rows if emptied_first else rows[::-1]
+        portal = FakePortal({JULY_KEY: rows, AUGUST_KEY: rows})
+
+        [account] = asyncio.run(_scraper_with(portal).fetch_data())
+
+        assert account.metadata["balance"] == 12000.0
+        assert "is_emptied" not in account.metadata
+        assert {p["balance"] for p in account.metadata["balance_history"]} == {12000.0}
+
     def test_every_report_yields_a_household_summary(self):
         """Verify one summary per report, with the subscription on the newest."""
         scraper = _scraper_with(FakePortal())
@@ -407,7 +472,7 @@ class TestFetchData:
 
     def test_newest_report_adds_profit_fees_agent_and_loans(self):
         """Verify the per-policy extras land in the details and statement."""
-        [account] = asyncio.run(_scraper_with(FakePortal()).fetch_data())
+        [account, _emptied] = asyncio.run(_scraper_with(FakePortal()).fetch_data())
 
         details = json.loads(account.metadata["details"])
         assert details["ytd_profit"] == 480.0

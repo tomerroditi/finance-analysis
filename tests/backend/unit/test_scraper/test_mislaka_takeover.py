@@ -272,6 +272,89 @@ class TestHaPhoenixAfterTakeover:
         assert set(_transactions(db_session)["provider"]) == {"mislaka"}
 
 
+class TestEmptiedPolicy:
+    """The clearing house reports a policy whose money was moved elsewhere."""
+
+    def _emptied_scrape(self, db_session, *others: AccountResult) -> None:
+        """A September report listing the policy as inactive and empty."""
+        _scrape(
+            db_session,
+            "mislaka",
+            "Clearing house",
+            ScrapingResult(
+                success=True,
+                accounts=[
+                    AccountResult(
+                        account_number=MISLAKA_ID,
+                        metadata=_meta(
+                            "mislaka",
+                            MISLAKA_ID,
+                            is_emptied=True,
+                            balance=0.0,
+                            balance_date="2026-09-30",
+                            investment_tracks="[]",
+                            balance_history=[
+                                {"date": "2026-08-31", "balance": 12311.0},
+                                {"date": "2026-09-30", "balance": 0.0},
+                            ],
+                        ),
+                    ),
+                    *others,
+                ],
+            ),
+        )
+
+    def test_a_known_policy_and_its_investment_drop_to_zero(self, db_session):
+        """Verify the zero lands on the stored policy and earlier values stay."""
+        _seed_haphoenix(db_session)
+        _mislaka_scrape(db_session)
+
+        self._emptied_scrape(db_session)
+
+        [account] = db_session.execute(select(InsuranceAccount)).scalars().all()
+        assert account.policy_id == STORED_ID
+        assert (account.balance, account.balance_date) == (0.0, "2026-09-30")
+        [investment] = db_session.execute(select(Investment)).scalars().all()
+        assert investment.tag == PHOENIX_TAG
+        snapshots = db_session.execute(
+            select(InvestmentBalanceSnapshot.date, InvestmentBalanceSnapshot.balance)
+        ).all()
+        assert sorted(snapshots) == [
+            ("2026-07-31", 10700.0),
+            ("2026-08-31", 12311.0),
+            ("2026-09-15", 13939.0),
+            ("2026-09-30", 0.0),
+        ]
+        service = InvestmentsService(db_session)
+        assert service.calculate_current_balance(investment.id) == 0.0
+        assert len(_transactions(db_session)) == 3
+
+    def test_an_emptied_policy_never_seen_before_is_not_added(self, db_session):
+        """Verify only the live policy beside it gets an account and investment."""
+        live_id = "7-000-000001-0"
+
+        self._emptied_scrape(
+            db_session,
+            AccountResult(account_number=live_id, metadata=_meta("mislaka", live_id)),
+        )
+
+        accounts = db_session.execute(select(InsuranceAccount)).scalars().all()
+        investments = db_session.execute(select(Investment)).scalars().all()
+        assert [a.policy_id for a in accounts] == [live_id]
+        assert [i.insurance_policy_id for i in investments] == [live_id]
+
+    def test_an_emptied_policy_is_not_added_when_the_lookup_fails(self, db_session):
+        """Verify a failed policy lookup does not fork a zero-balance account."""
+        with patch(
+            "backend.services.insurance_account_service."
+            "InsuranceAccountService.claim_policies",
+            side_effect=RuntimeError("locked"),
+        ):
+            self._emptied_scrape(db_session)
+
+        assert db_session.execute(select(InsuranceAccount)).scalars().all() == []
+
+
 class TestClearingHouseReports:
     """The household summaries a clearing-house scrape hands back."""
 
