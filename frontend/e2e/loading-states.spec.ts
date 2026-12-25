@@ -86,13 +86,13 @@ test.describe("Loading states", () => {
     // --- Data Sources: the accounts, and the wizard's provider list ---
     await navigateTo(page, "/data-sources");
     await failed();
-    await page.getByRole("button", { name: "Connect Account" }).click();
-    await page.getByRole("button", { name: /^Bank Account/ }).click();
+    await page.getByRole("button", { name: "Connect account" }).click();
+    await page.getByRole("button", { name: /^Bank account/ }).click();
     const inWizard = page.locator(".modal-overlay").getByTestId("load-error");
     await expect(inWizard).toBeVisible({ timeout: 15_000 });
 
     await page.unroute(failing);
-    await inWizard.getByRole("button", { name: "Try Again" }).click();
+    await inWizard.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByRole("button", { name: /Leumi/ }).first()).toBeVisible();
   });
 
@@ -112,7 +112,7 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
   });
 
-  test("a card whose read failed says so, and 'Try Again' loads it", async ({ page }) => {
+  test("a card whose read failed says so, and 'Try again' loads it", async ({ page }) => {
     const failing = "**/api/analytics/net-worth-over-time*";
     await page.route(failing, (route) =>
       route.fulfill({ status: 500, json: { detail: "Internal server error" } }),

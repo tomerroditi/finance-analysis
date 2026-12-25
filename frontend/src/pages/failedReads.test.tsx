@@ -113,7 +113,7 @@ const PAGES: {
 describe("page reads that failed", () => {
   afterEach(() => useAppStore.getState().setSelectedService("all"));
 
-  it.each(PAGES)("$name says so, and recovers on Try Again", async ({ path, view, service, insteadOf }) => {
+  it.each(PAGES)("$name says so, and recovers on Try again", async ({ path, view, service, insteadOf }) => {
     if (service) useAppStore.getState().setSelectedService(service);
     const fix = failUntilFixed(path);
     renderWithProviders(view);
@@ -122,7 +122,7 @@ describe("page reads that failed", () => {
     expect(screen.queryByText(insteadOf)).not.toBeInTheDocument();
 
     fix();
-    fireEvent.click(within(failure).getByRole("button", { name: "Try Again" }));
+    fireEvent.click(within(failure).getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(screen.queryByTestId("load-error")).not.toBeInTheDocument());
   });
@@ -131,12 +131,12 @@ describe("page reads that failed", () => {
     const user = userEvent.setup();
     const fix = failUntilFixed("/api/credentials/providers");
     renderWithProviders(<DataSources />);
-    await user.click(await screen.findByRole("button", { name: "Connect Account" }));
-    await user.click(screen.getByRole("button", { name: /Credit Card/ }));
+    await user.click(await screen.findByRole("button", { name: "Connect account" }));
+    await user.click(screen.getByRole("button", { name: /Credit card/ }));
 
     const failure = await screen.findByTestId("load-error");
     fix();
-    await user.click(within(failure).getByRole("button", { name: "Try Again" }));
+    await user.click(within(failure).getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(screen.queryByTestId("load-error")).not.toBeInTheDocument());
   });
@@ -150,7 +150,7 @@ describe("page reads that failed", () => {
     expect(screen.queryByText(/Shoe shop credit/)).not.toBeInTheDocument();
 
     fix();
-    fireEvent.click(within(failure).getByRole("button", { name: "Try Again" }));
+    fireEvent.click(within(failure).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/Shoe shop credit/)).toBeInTheDocument();
   });
 
