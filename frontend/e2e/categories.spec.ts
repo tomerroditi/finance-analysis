@@ -88,19 +88,22 @@ test.describe("Categories", () => {
     const deleteBtn = panel.getByRole("button", { name: /delete category/i });
     await expect(deleteBtn).toBeVisible({ timeout: 5_000 });
 
-    // Verify it is not hidden behind an opacity-0 ancestor.
-    const opacity = await deleteBtn.evaluate((el) => {
-      let node: Element | null = el;
-      while (node) {
-        if (parseFloat(getComputedStyle(node).opacity) === 0) return 0;
-        node = node.parentElement;
-      }
-      return 1;
-    });
-    expect(
-      opacity,
-      "Delete button must not have opacity:0 — it should be visible without hover",
-    ).toBe(1);
+    // Verify it is not hidden behind an opacity-0 ancestor. Polled: the panel
+    // fades in, so its first frame is transparent.
+    await expect
+      .poll(
+        () =>
+          deleteBtn.evaluate((el) => {
+            let node: Element | null = el;
+            while (node) {
+              if (parseFloat(getComputedStyle(node).opacity) === 0) return 0;
+              node = node.parentElement;
+            }
+            return 1;
+          }),
+        { message: "Delete button must be visible without hover" },
+      )
+      .toBe(1);
 
     await panel.getByRole("button", { name: /^close$/i }).click();
     await expect(panel).toBeHidden({ timeout: 3_000 });
