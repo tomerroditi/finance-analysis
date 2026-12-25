@@ -40,6 +40,41 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No Projects Found/i)).toHaveCount(0);
   });
 
+  test("budget tabs whose reads failed say so, and 'Try again' loads them", async ({
+    page,
+  }) => {
+    const reads = /\/api\/budget\/(analysis|yearly|projects)\//;
+    await page.route(reads, (route) =>
+      route.fulfill({ status: 500, json: { detail: "Internal server error" } }),
+    );
+    await navigateTo(page, "/budget");
+
+    // The Overview's own read answered; the month's rules did not, so it must
+    // not say they are all within their limits.
+    const attention = page.getByTestId("overview-attention");
+    const failure = page.getByTestId("load-error");
+    await expect(attention.getByTestId("load-error")).toBeVisible();
+    await expect(attention.getByText(/within its limit/i)).toHaveCount(0);
+
+    await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
+    await expect(attention).toHaveCount(0);
+    await expect(failure).toBeVisible();
+    await expect(page.getByText(/No budgets configured/i)).toHaveCount(0);
+
+    await page.getByRole("button", { name: /^Yearly/i }).click();
+    await expect(failure).toBeVisible();
+    await expect(page.getByText(/No yearly rules yet/i)).toHaveCount(0);
+
+    await page.getByRole("button", { name: /^Project Budgets$/i }).click();
+    await expect(failure).toBeVisible();
+    await expect(page.getByText(/No Projects Found/i)).toHaveCount(0);
+
+    await page.unroute(reads);
+    await failure.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("ledger-figures").first()).toBeVisible();
+    await expect(failure).toHaveCount(0);
+  });
+
   test("the net worth card shows a spinner, not 'no data', while loading", async ({
     page,
   }) => {

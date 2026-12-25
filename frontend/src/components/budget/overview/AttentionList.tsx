@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, CalendarRange, CheckCircle2, ChevronLeft, ChevronRight, Layers } from "lucide-react";
 import { formatCurrency } from "../../../utils/numberFormatting";
@@ -20,6 +20,11 @@ interface AttentionListProps {
   /** A settled month lists monthly rules only — the others have no limit for it. */
   isPast: boolean;
   monthLabel: string;
+  /**
+   * What stands in for the monthly rules while they are not in hand: a spinner,
+   * or a failed read and its retry. "All within limits" is not claimed then.
+   */
+  unread?: ReactNode;
 }
 
 /**
@@ -29,7 +34,12 @@ interface AttentionListProps {
  * separate tile that counted every kind while a settled month's list showed
  * monthly rules only, so the two disagreed about the same month.
  */
-export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, monthLabel }) => {
+export const AttentionList: React.FC<AttentionListProps> = ({
+  items,
+  isPast,
+  monthLabel,
+  unread,
+}) => {
   const { t, i18n } = useTranslation();
   const Chevron = i18n.language === "he" ? ChevronLeft : ChevronRight;
   // Read off the money, not the rounded percent: 100.4% is over its limit.
@@ -41,8 +51,10 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
       ? "bg-rose-500/15 text-rose-400"
       : closeCount > 0
         ? "bg-amber-500/15 text-amber-400"
-        : "bg-emerald-500/15 text-emerald-400";
-  const HeaderIcon = items.length > 0 ? AlertTriangle : CheckCircle2;
+        : unread
+          ? "bg-[var(--surface-light)]/60 text-[var(--text-muted)]"
+          : "bg-emerald-500/15 text-emerald-400";
+  const HeaderIcon = items.length > 0 || unread ? AlertTriangle : CheckCircle2;
 
   const summary = [
     overCount > 0 && t("budget.overview.overCount", { count: overCount }),
@@ -127,7 +139,8 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
             </button>
           );
         })}
-        {items.length === 0 && (
+        {unread}
+        {items.length === 0 && !unread && (
           <p className="text-sm text-emerald-400 py-2">
             {t("budget.overview.allWithinLimits")}
           </p>

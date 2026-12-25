@@ -34,6 +34,7 @@ import { monthStatus } from "./overview/overviewStatus";
 import { monthlyAlerts, percentOf, rankRules, type MonthlyAlert } from "./overview/ruleMath";
 import { uncategorizedSummary } from "./monthTransactions";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LoadError } from "../common/LoadError";
 
 /** Months in the budget-vs-actual figure. Closed months compare cleanly. */
 const TREND_MONTHS = 12;
@@ -86,7 +87,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const today = new Date();
   const [{ year, month }, setPeriod] = useEntryPeriod("budget.period", initialYear, initialMonth);
 
-  const { data: overview, isLoading } = useQuery({
+  const { data: overview, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.overview(year, month, false),
     queryFn: () => budgetApi.getOverview(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -96,7 +97,11 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   // its leftovers (unbudgeted, uncategorized, refunds, goals) and the monthly
   // rules' fill, which ride along on the month analysis rather than being
   // asked of a second endpoint.
-  const { data: analysis } = useQuery({
+  const {
+    data: analysis,
+    isLoadingError: analysisFailed,
+    refetch: refetchAnalysis,
+  } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: () => budgetApi.getAnalysis(year, month, false).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -190,7 +195,16 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
     </BudgetCommandBar>
   );
 
-  if (isLoading || !overview) {
+  if (isLoadingError) {
+    return (
+      <div className="space-y-1.5">
+        {commandBar}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
+  if (!overview) {
     return (
       <div className="space-y-1.5">
         {commandBar}
@@ -241,6 +255,8 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           onOpen: () => openLongRule(rule),
         }))
     : [];
+  // Not the current month and not started either: nothing in it is settled.
+  const isPast = !isCurrent && overview.days_elapsed > 0;
   const attention = [...monthlyAttention, ...longAttention].sort(
     (a, b) => b.percent - a.percent,
   );
@@ -342,7 +358,18 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
         {/* The action: rules that need a decision. */}
         <div className="xl:col-span-5">
-          <AttentionList items={attention} isPast={!isCurrent} monthLabel={monthLabel} />
+          <AttentionList
+            items={attention}
+            isPast={isPast}
+            monthLabel={monthLabel}
+            unread={
+              analysis ? undefined : analysisFailed ? (
+                <LoadError onRetry={refetchAnalysis} size="inline" />
+              ) : (
+                <LoadingSpinner size="inline" />
+              )
+            }
+          />
         </div>
       </div>
 
@@ -369,6 +396,8 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
           <p className="type-card-title">{t("budget.overview.trendTitle")}</p>
           {trend.isLoading ? (
             <LoadingSpinner size="inline" />
+          ) : trend.isLoadingError ? (
+            <LoadError onRetry={trend.refetch} size="inline" />
           ) : trend.hasData ? (
             <BudgetTrendChart
               data={trend.data}
@@ -387,7 +416,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
       <LongRules
         rules={rankRules(longRules)}
         monthLabel={monthLabel}
-        isPast={!isCurrent}
+        isPast={isPast}
         onOpen={openLongRule}
       />
     </div>

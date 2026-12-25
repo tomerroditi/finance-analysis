@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { budgetApi } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
 import { formatMonthYear } from "../../../utils/dateFormatting";
 import { BudgetRuleGrid } from "./BudgetRuleGrid";
@@ -59,7 +60,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
     }
   };
 
-  const { data, isLoading, isPlaceholderData } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, isPlaceholderData, refetch } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: async () => {
       const res = await budgetApi.getAnalysis(year, month, false);
@@ -119,6 +120,15 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
       <div className="flex flex-1 flex-col min-h-0">
         {nav}
         <Skeleton variant="chart" className="h-16" />
+      </div>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
       </div>
     );
   }
