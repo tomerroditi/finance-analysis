@@ -87,7 +87,7 @@ export function GoalsHistoryPanel() {
   const [isolated, setIsolated] = useState<string | null>(null);
   const [mode, setMode] = useState<HistoryMode>("monthly");
 
-  const { data, isLoading, isLoadingError, refetch } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.savingsGoals.timeline(range),
     queryFn: async () => (await savingsGoalsApi.getTimeline(range)).data,
     // Nothing outside this panel reads the timeline, so a card that is never

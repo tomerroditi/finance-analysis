@@ -377,7 +377,7 @@ export function Dashboard() {
     queryFn: () => cashBalancesApi.getAll().then((res) => res.data),
   });
 
-  const { data: netWorthData, isLoading: netWorthLoading } = useQuery({
+  const { data: netWorthData, isPending: netWorthLoading } = useQuery({
     queryKey: qk.analytics.netWorthOverTime(),
     queryFn: async () => {
       const res = await analyticsApi.getNetWorthOverTime();
@@ -389,7 +389,7 @@ export function Dashboard() {
   // one of them is on the dashboard.
   const {
     data: allTransactions,
-    isLoading: transactionsLoading,
+    isPending: transactionsLoading,
     isLoadingError: transactionsFailed,
     refetch: refetchTransactions,
   } = useQuery({

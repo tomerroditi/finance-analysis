@@ -32,7 +32,7 @@ export function CashFlowForecastSection() {
   const { t, i18n } = useTranslation();
   const qk = useQueryKeys();
 
-  const { data, isLoading, isLoadingError, refetch } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.analytics.cashFlowForecast(),
     queryFn: async () => {
       const res = await analyticsApi.getCashFlowForecast();

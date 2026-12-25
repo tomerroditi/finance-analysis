@@ -121,7 +121,7 @@ export function RecurringSection() {
   const [showDismissed, setShowDismissed] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
 
-  const { data, isLoading, isLoadingError, refetch } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.analytics.recurring(showDismissed),
     queryFn: async () => {
       const res = await analyticsApi.getRecurring(showDismissed);
