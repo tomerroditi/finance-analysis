@@ -134,7 +134,9 @@ function CoverDetails({ report }: { report: ClearingHouseReport }) {
   const { t } = useTranslation();
   const amount = (value: number | null, monthly: boolean) =>
     !value ? (
-      <span className="font-normal text-[var(--text-muted)]">{t("insurance.clearingHouse.noCover")}</span>
+      <span className="font-normal text-[var(--text-muted)]">
+        {t(value === 0 ? "insurance.clearingHouse.noCover" : "insurance.clearingHouse.notReported")}
+      </span>
     ) : (
       <>
         {formatCurrency(value)}
@@ -282,7 +284,11 @@ export function PensionExplainers({
                 ? t("insurance.folds.coverSummary", {
                     amount: formatCurrency(latest.disability_monthly),
                   })
-                : t("insurance.folds.coverSummaryNone")
+                : t(
+                    latest.disability_monthly === 0
+                      ? "insurance.folds.coverSummaryNone"
+                      : "insurance.folds.coverSummaryUnknown",
+                  )
             }
           >
             <CoverDetails report={latest} />

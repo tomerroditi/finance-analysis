@@ -355,6 +355,13 @@ class TestMetadataBuilders:
 
         assert loan["balance"] == expected
 
+    def test_a_loan_keeps_unreported_amounts_unknown(self):
+        """Verify a loan with no amount or repayment reported reads as unknown."""
+        [loan] = build_loans([{"isLoanExistsState": True, "loanBalanceAmount": 900}])
+
+        assert loan["amount"] is None
+        assert loan["monthly_payment"] is None
+
     def test_representative_is_none_when_no_agent_is_appointed(self):
         """Verify a policy without an agent carries no representative."""
         assert build_representative({"hasRepresentativeState": False}) is None
@@ -373,6 +380,24 @@ class TestMetadataBuilders:
         assert report["survivor_spouse_monthly"] == 23400.0
         assert (report["report_number"], report["report_count"]) == (1, 7)
         assert report["subscription_expires"] == "2027-04-11"
+
+    def test_household_report_keeps_unreported_totals_unknown(self):
+        """Verify only a reported zero is a zero; a missing total stays ``None``."""
+        report = build_household_report(
+            "2026-08-31",
+            {
+                "savingConcentration": {
+                    "total_CurrentSavings": None,
+                    "total_WorkDisabilityAmountMonthly": 0,
+                    "total_DeathAmountMonthlyChild": "",
+                }
+            },
+        )
+
+        assert report["disability_monthly"] == 0.0
+        assert report["total_savings"] is None
+        assert report["survivor_child_monthly"] is None
+        assert report["forecast_monthly_pension"] is None
 
     @pytest.mark.parametrize(
         ("calc_date", "join_date", "expected"),

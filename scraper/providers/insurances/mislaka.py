@@ -150,7 +150,7 @@ def _money(value: Any) -> float:
     """Coerce a portal amount (number, numeric string or null) to a float.
 
     An unknown amount counts as 0. Where a zero would mean emptied or repaid
-    (a policy's balance, what a loan still owes), use ``_reported_money``.
+    (a policy's balance, what a loan still owes) or no cover, use ``_reported_money``.
     """
     return _reported_money(value) or 0.0
 
@@ -556,16 +556,16 @@ def build_loans(loans: Optional[list]) -> list[dict]:
     Returns
     -------
     list[dict]
-        One entry per loan: amount, outstanding balance (``None`` when the
-        portal gave none — a zero marks the loan repaid), interest, monthly
-        repayment, number of payments, start and end dates, and scope.
+        One entry per loan: amount, outstanding balance (a zero marks the loan
+        repaid) and monthly repayment (each ``None`` when the portal gave
+        none), interest, number of payments, start and end dates, and scope.
     """
     return [
         {
-            "amount": _money(loan.get("loanAmount")),
+            "amount": _reported_money(loan.get("loanAmount")),
             "balance": _reported_money(loan.get("loanBalanceAmount")),
             "interest_pct": loan.get("interestPercent"),
-            "monthly_payment": _money(loan.get("refundPaymentAmount")),
+            "monthly_payment": _reported_money(loan.get("refundPaymentAmount")),
             "payments_months": loan.get("paymentsInMonths"),
             "received": _iso_date(loan.get("loanReceiveDate")),
             "ends": _iso_date(loan.get("loanEndDate")),
@@ -622,28 +622,36 @@ def build_household_report(
     dict
         Totals at retirement, current savings, disability and survivor cover,
         and subscription status — the fields of ``clearing_house_reports``.
+        An amount the portal did not give is ``None``, never a zero: a zero
+        says there is no cover, or nothing saved.
     """
     totals = concentrations.get("savingConcentration") or {}
     event = concentrations.get("eventInfo") or {}
     incident = incident or {}
     return {
         "calc_date": calc_date,
-        "total_savings": _money(totals.get("total_CurrentSavings")),
-        "forecast_total_balance": _money(
+        "total_savings": _reported_money(totals.get("total_CurrentSavings")),
+        "forecast_total_balance": _reported_money(
             totals.get("total_AccumulatedBalanceForecasts")
         ),
-        "forecast_monthly_pension": _money(
+        "forecast_monthly_pension": _reported_money(
             totals.get("total_AccumulatedOldAgePensions")
         ),
-        "forecast_lump_sum": _money(
+        "forecast_lump_sum": _reported_money(
             totals.get("total_AccumulatedBalanceForecastOnePayment")
         ),
-        "disability_monthly": _money(totals.get("total_WorkDisabilityAmountMonthly")),
-        "survivor_spouse_monthly": _money(
+        "disability_monthly": _reported_money(
+            totals.get("total_WorkDisabilityAmountMonthly")
+        ),
+        "survivor_spouse_monthly": _reported_money(
             totals.get("total_DeathAmountMonthlyPartner")
         ),
-        "survivor_child_monthly": _money(totals.get("total_DeathAmountMonthlyChild")),
-        "death_lump_sum": _money(totals.get("total_LifeInsuranceOneTimePayment")),
+        "survivor_child_monthly": _reported_money(
+            totals.get("total_DeathAmountMonthlyChild")
+        ),
+        "death_lump_sum": _reported_money(
+            totals.get("total_LifeInsuranceOneTimePayment")
+        ),
         "report_number": event.get("numberOfIterations"),
         "report_count": event.get("allIterations"),
         "subscription_expires": _iso_date(incident.get("originalExpireDate")),
@@ -1261,8 +1269,7 @@ class MislakaScraper(BrowserScraper):
                 else _iso_date(product.get("pullingMoneyDate")),
                 "details": json.dumps(details, ensure_ascii=False),
                 "balance_history": [
-                    {"date": date, "balance": amount}
-                    for date, amount in history
+                    {"date": date, "balance": amount} for date, amount in history
                 ],
                 **({"is_emptied": True} if entry.get("is_emptied") else {}),
             },
