@@ -293,7 +293,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       label: t("budget.projectBurn"),
       trend: (
         <RuleSparkline
-          variant="burn"
           series={bucketByMonth(
             allTransactions as TrendTransaction[],
             monthKeys,
