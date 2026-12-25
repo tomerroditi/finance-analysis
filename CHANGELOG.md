@@ -1,3 +1,9 @@
+## v2.31.2 (2026-12-25)
+
+### Refactor
+
+- **frontend**: import date-fns functions directly (#513)
+
 ## v2.31.1 (2026-12-24)
 
 ### Fix
