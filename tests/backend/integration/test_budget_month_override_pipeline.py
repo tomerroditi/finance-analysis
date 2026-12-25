@@ -7,8 +7,6 @@ and that reverting to the real month clears the override. Uses a real
 in-memory SQLite database with seed fixtures.
 """
 
-from unittest.mock import patch
-
 import pytest
 from sqlalchemy.orm import Session
 
@@ -20,17 +18,7 @@ from backend.services.budget import MonthlyBudgetService
 from backend.services.budget.ledger import budget_months
 from backend.services.transactions_service import TransactionsService
 
-
-@pytest.fixture(autouse=True)
-def _mock_categories_cache(sample_categories_yaml):
-    """Mock the categories cache for all tests in this module."""
-    from backend.services.tagging_service import cache_key
-
-    with patch(
-        "backend.services.tagging_service._categories_cache",
-        {cache_key(): sample_categories_yaml},
-    ):
-        yield
+pytestmark = pytest.mark.usefixtures("sample_categories_cache")
 
 
 def _cc_jan_5_uid(db_session: Session) -> int:

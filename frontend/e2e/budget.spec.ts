@@ -302,6 +302,26 @@ test.describe("Budget", () => {
     const projectRows = page.getByTestId("ledger-figures");
     await expect(projectRows.first()).toBeVisible();
     await expect(page.getByTestId("ledger-sublabel")).toHaveCount(0);
+
+    // --- Showing split parents keeps the project up while it is asked again ---
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const withParents = /\/api\/budget\/projects\/.*include_split_parents=true/;
+    await page.route(withParents, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const splitParents = page.getByRole("button", { name: "Show split parents" });
+    await projectRows.first().click();
+    const asked = page.waitForRequest(withParents);
+    await splitParents.first().click();
+    await asked;
+    await expect(splitParents.first()).toHaveAttribute("aria-pressed", "true");
+    await expect(projectRows.first()).toBeVisible();
+    answer();
+    await expect(projectRows.first()).toBeVisible();
   });
 
   // Its own test because the assertion is about layout at a mobile width.

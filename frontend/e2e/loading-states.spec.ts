@@ -75,11 +75,15 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
   });
 
-  test("a card whose read failed says so, and 'Try Again' loads it", async ({ page }) => {
+  test("a card whose read failed says so, and 'Try again' loads it", async ({ page }) => {
     const failing = "**/api/analytics/net-worth-over-time*";
-    await page.route(failing, (route) =>
-      route.fulfill({ status: 500, json: { detail: "Internal server error" } }),
-    );
+    const alsoFailing =
+      /\/api\/(cash-balances|liabilities\/debt-over-time|analytics\/(recurring|expenses-by-category-over-time))/;
+    for (const reads of [failing, alsoFailing]) {
+      await page.route(reads, (route) =>
+        route.fulfill({ status: 500, json: { detail: "Internal server error" } }),
+      );
+    }
     await navigateTo(page, "/");
 
     const card = page.locator('[data-card-id="net_worth"]');
@@ -97,5 +101,30 @@ test.describe("Loading states", () => {
       timeout: 30_000,
     });
     await expect(failure).toHaveCount(0);
+
+    // --- Debt payments: the payments are drawn, the missing debt line named ---
+    await card.getByRole("button", { name: /^Debt payments$/ }).click();
+    await expect(failure).toBeVisible({ timeout: 15_000 });
+    await expect(card.locator(".recharts-bar-rectangle").first()).toBeVisible();
+    await expect(card.locator(".recharts-line-curve")).toHaveCount(0);
+
+    // --- The cash tile and the expense figures are unknown, not zero ---
+    const cash = page.getByTestId("health-kpis").getByTestId("kpi-card").nth(3);
+    await expect(cash).toContainText("--");
+    const spending = page.locator('[data-card-id="income_expenses"]');
+    await spending.scrollIntoViewIfNeeded();
+    await expect(spending.getByTestId("load-error")).toBeVisible({ timeout: 15_000 });
+    await expect(spending.getByTestId("kpi-expense").getByTestId("kpi-primary")).toHaveText("—");
+
+    // --- Recurring charges are not said to be none ---
+    const recurring = page.locator('[data-card-id="recurring"]');
+    await recurring.scrollIntoViewIfNeeded();
+    await expect(recurring.getByTestId("load-error")).toBeVisible({ timeout: 15_000 });
+    await expect(recurring.getByText(/No recurring charges/i)).toHaveCount(0);
+    await page.unroute(alsoFailing);
+    await recurring.getByRole("button", { name: "Try again" }).click();
+    await expect(recurring.getByTestId("recurring-pending-item").first()).toBeVisible({
+      timeout: 15_000,
+    });
   });
 });

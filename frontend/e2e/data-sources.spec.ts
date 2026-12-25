@@ -96,6 +96,15 @@ test.describe("DataSources", () => {
     await expect(page.getByText(/Enter an Israeli mobile number/)).toHaveCount(0);
     await expect(finishButton).toBeEnabled();
 
+    // The palette opened over the wizard takes its own Escape: what was typed
+    // into the wizard is still there.
+    await page.keyboard.press("Control+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    await expect(phoneInput).toHaveValue("501234567");
+
     await page.getByRole("button", { name: "Back" }).click();
 
     // --- another provider starts from an empty form ---
@@ -220,6 +229,10 @@ test.describe("DataSources", () => {
     // The button syncs the account that needs it, and only that one.
     await notice.getByRole("button", { name: "Sync now" }).click();
     await expect.poll(() => started.map((s) => s.provider)).toEqual(["hapoalim"]);
+    // The server refused, and the page says which account did not start.
+    await expect(page.getByRole("alert")).toContainText(
+      "Couldn't start the sync: Main Account",
+    );
 
     // Dismissing it clears the navigation's count too, and a reload does not
     // bring it back. The account itself stays marked.

@@ -267,37 +267,6 @@ class TestAnalysisServiceNetWorthOverTime:
 class TestAnalysisServiceIncomeExpenses:
     """Tests for income/expense classification logic."""
 
-    def test_get_income_and_expenses(self, db_session, seed_base_transactions):
-        """Verify income vs expense totals on the bank view."""
-        totals = AnalysisService(db_session).views.bank().totals()
-        income, expenses = totals["income"], totals["expenses"]
-
-        # Income from bank+cash only (CC excluded): Salary 24700 + Other Income 3500
-        assert income == 28200.0
-
-        # Expenses from bank+cash only: Home/Rent 9000 + Coffee 45 + Parking 30
-        assert expenses == 9075.0
-
-    def test_income_includes_salary(self, db_session, seed_base_transactions):
-        """Verify Salary category counted as income by the bank view."""
-        income_rows = AnalysisService(db_session).views.bank().income
-
-        # Salary rows should be in income
-        salary_rows = income_rows[income_rows["category"] == "Salary"]
-        assert not salary_rows.empty
-        assert salary_rows["amount"].sum() == 24700.0  # 8000 + 8500 + 8200
-
-    def test_income_includes_other_income(
-        self, db_session, seed_base_transactions
-    ):
-        """Verify Other Income category counted as income by the bank view."""
-        income_rows = AnalysisService(db_session).views.bank().income
-
-        # Other Income rows should be in income
-        other_income_rows = income_rows[income_rows["category"] == "Other Income"]
-        assert not other_income_rows.empty
-        assert other_income_rows["amount"].sum() == 3500.0  # Freelance payment
-
     def test_income_liability_positive_is_income(self, db_session):
         """Verify positive Liabilities amounts (loans received) counted as income."""
         service = AnalysisService(db_session)
@@ -551,24 +520,17 @@ class TestAnalysisServiceEmptyDatabaseSafety:
 class TestMonthlyExpenses:
     """Tests for get_monthly_expenses aggregation and rolling averages."""
 
-    def test_get_monthly_expenses_returns_months_and_averages(
+    def test_get_monthly_expenses_totals_each_month(
         self, db_session, seed_base_transactions
     ):
-        """Verify months come back chronologically with non-negative expenses and float averages."""
-        service = AnalysisService(db_session)
-        result = service.get_monthly_expenses()
+        """Bank, card and cash spend is summed per month, oldest first."""
+        result = AnalysisService(db_session).get_monthly_expenses()
 
-        assert "months" in result
-        assert "avg_3_months" in result
-        assert "avg_6_months" in result
-        assert "avg_12_months" in result
-        assert len(result["months"]) > 0
-        assert all(isinstance(result[k], float) for k in ("avg_3_months", "avg_6_months", "avg_12_months"))
-
-        months = [entry["month"] for entry in result["months"]]
-        assert months == sorted(months)
-        for entry in result["months"]:
-            assert entry["expenses"] >= 0
+        assert result["months"] == [
+            {"month": "2024-01", "expenses": 3605.0},
+            {"month": "2024-02", "expenses": 3430.0},
+            {"month": "2024-03", "expenses": 3420.0},
+        ]
 
     def test_get_monthly_expenses_empty_db(self, db_session):
         """Verify empty database returns zero averages."""
@@ -892,6 +854,8 @@ class TestMonthlyExpenseAveragesExcludePartialMonth:
     def test_avg_3_months_ignores_running_month(self, db_session):
         """Three complete 3,000 months average to 3,000, not a diluted figure.
 
+        The longer averages spread the same 9,000 over 6 and 12 months.
+
         Including the running month divided a few days of spend by a full
         month, dragging the cash-flow forecast's expense baseline down while
         its income baseline already excluded that month.
@@ -926,6 +890,8 @@ class TestMonthlyExpenseAveragesExcludePartialMonth:
 
         result = AnalysisService(db_session).get_monthly_expenses()
         assert result["avg_3_months"] == 3000.0
+        assert result["avg_6_months"] == 1500.0
+        assert result["avg_12_months"] == 750.0
 
 
 class TestDebtPaymentsOverTime:

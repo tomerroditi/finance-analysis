@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { delay, http, HttpResponse } from "msw";
-import { screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test-utils";
 import { TransactionsTable } from "./TransactionsTable";
@@ -229,9 +229,59 @@ describe("TransactionsTable", () => {
       await user.click(all);
       expect(screen.queryByTitle("Cancel selection")).not.toBeInTheDocument();
     });
+
+    it("select all adds the page to what is ticked, here and on other pages", async () => {
+      const user = userEvent.setup();
+      renderTable({ showSelection: true, showBulkActions: true, rowsPerPage: 3 });
+      const all = screen.getByRole("checkbox", { name: "Select all rows on this page" });
+
+      await user.click(screen.getByRole("checkbox", { name: "Select Fuel" }));
+      expect(all).not.toBeChecked();
+      await user.click(all);
+      expect(all).toBeChecked();
+      expect(selectedCount()).toBe("3");
+
+      await user.click(screen.getByRole("button", { name: "Next page" }));
+      await user.click(all);
+      expect(selectedCount()).toBe("5");
+
+      await user.click(all);
+      expect(selectedCount()).toBe("3");
+    });
   });
 
   describe("bulk actions", () => {
+    it("keeps a description typed while a new category is being saved", async () => {
+      let answer: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.post("/api/tagging/categories", async () => {
+          await held;
+          return HttpResponse.json({ status: "ok" });
+        }),
+      );
+      const user = userEvent.setup();
+      renderTable({
+        transactions: [makeTx({ source: "cash_transactions", description: "Kiosk" })],
+        showSelection: true,
+        showBulkActions: true,
+      });
+      await user.click(screen.getByRole("checkbox", { name: "Select Kiosk" }));
+      const bar = within(bulkBar());
+      await user.click(await bar.findByRole("button", { name: "Category" }));
+      await user.click(await screen.findByRole("button", { name: "Create new" }));
+      await user.type(screen.getByPlaceholderText("Enter name..."), "Hobbies{Enter}");
+
+      const description = bar.getByPlaceholderText("Description");
+      fireEvent.change(description, { target: { value: "Market stall" } });
+      answer();
+
+      await bar.findByRole("button", { name: "Hobbies" });
+      expect(description).toHaveValue("Market stall");
+    });
+
     it("sends an empty tag with a category picked alone, and names parts by their split", async () => {
       const user = userEvent.setup();
       const sent = captureBulkTags();

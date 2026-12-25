@@ -75,20 +75,13 @@ test.describe("Auto-tagging rules manager + editor", () => {
     await expect(valueInput).toBeVisible();
     await valueInput.fill("WOLT");
 
-    // Debounce in the modal is 300ms; wait for the preview query.
-    await page.waitForResponse(
-      (res) =>
-        res.url().includes("/api/tagging-rules/rules/preview") &&
-        res.request().method() === "POST",
-    );
-
     // The matches count and the rendered row count should both exceed 50,
     // proving the previous 50-row cap is gone.
     const matchesLabel = modal.getByText(/\d+\s*matches/).first();
-    await expect(matchesLabel).toBeVisible();
-    const labelText = await matchesLabel.textContent();
-    const matchCount = parseInt(labelText?.match(/(\d+)/)?.[1] ?? "0", 10);
-    expect(matchCount).toBeGreaterThan(50);
+    const readMatchCount = async () =>
+      parseInt((await matchesLabel.textContent())?.match(/(\d+)/)?.[1] ?? "0", 10);
+    await expect.poll(readMatchCount).toBeGreaterThan(50);
+    const matchCount = await readMatchCount();
 
     // The modal's preview table should render every match.
     const previewRows = modal.locator("table tbody tr");
@@ -176,7 +169,7 @@ test.describe("Auto-tagging rules manager + editor", () => {
     await expect(amountInput).toHaveValue("100");
   });
 
-  test("applying all rules surfaces a localized success toast", async ({
+  test("applying rules says it is running and what it tagged; a new category stays picked", async ({
     page,
   }) => {
     await navigateTo(page, "/categories");
@@ -191,5 +184,35 @@ test.describe("Auto-tagging rules manager + editor", () => {
       timeout: 15_000,
     });
     await expect(page.getByText(/transactions\.autoTagging\./)).toHaveCount(0);
+
+    // --- One rule's Apply is busy until the server answers, so a second
+    // click cannot send the same bulk retag again ---
+    const manager = page.getByRole("dialog", { name: "Auto-tagging rules" });
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(/\/api\/tagging-rules\/rules\/\d+\/apply/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const applyOne = manager.getByTestId("rule-card").first().getByTitle("Apply rule");
+    await applyOne.click();
+    await expect(applyOne).toHaveAttribute("aria-busy", "true");
+    await expect(applyOne).toBeDisabled();
+    answer();
+    await expect(applyOne).toBeEnabled();
+
+    // --- A category created in the editor has no tag yet, and still shows
+    // as the one picked ---
+    await manager.getByRole("button", { name: "New rule" }).click();
+    const editor = page.getByRole("dialog", { name: "Create rule" });
+    const picker = editor.getByRole("button", { name: /^Category/ }).filter({ visible: true });
+    await picker.click();
+    const listbox = page.getByRole("listbox");
+    await listbox.getByRole("button", { name: "Create new" }).click();
+    await listbox.getByPlaceholder("Enter name...").fill("Rule Hobby");
+    await listbox.getByRole("button", { name: "Save" }).click();
+    await expect(picker).toContainText("Rule Hobby");
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
     Plus,
@@ -20,6 +20,9 @@ import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { useConfirm } from "../../context/DialogContext";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
+import { usePendingRows } from "../../hooks/usePendingRows";
 import { qkPrefix } from "../../services/queryKeys";
 import { serverMessage } from "../../utils/serverMessage";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
@@ -85,6 +88,9 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     };
     useScrollLock(isOpen);
     useBackToClose(isOpen, close);
+    const dialogRef = useRef<HTMLDivElement>(null);
+    useEscapeToClose(dialogRef, close);
+    useDialogFocus(dialogRef, isOpen);
 
     const [success, setSuccess] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
@@ -142,9 +148,11 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
         onError: (err) => setError(serverMessage(err) ?? t("transactions.autoTagging.applyRulesFailed")),
     });
 
+    const applyingRules = usePendingRows<number>();
     const applySingleMutation = useMutation({
         mutationFn: ({ id, overwrite }: { id: number; overwrite: boolean }) => taggingApi.applyRule(id, overwrite),
-        onMutate: () => {
+        onMutate: ({ id }) => {
+            applyingRules.begin(id);
             setError(null);
             return { refresh: { skip: UNCHANGED_BY_RETAG } };
         },
@@ -152,6 +160,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
             flash(t("transactions.autoTagging.appliedRule", { count: res.data.tagged_count }));
         },
         onError: (err) => setError(serverMessage(err) ?? t("transactions.autoTagging.applyRuleFailed")),
+        onSettled: (_data, _error, { id }) => applyingRules.end(id),
     });
 
     const filteredRules = rules
@@ -185,10 +194,12 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
 
             {/* Modal */}
             <div
+                ref={dialogRef}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="rules-manager-title"
-                className="relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden"
+                tabIndex={-1}
+                className="outline-none relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden"
             >
                 {/* Header */}
                 <div className="flex items-center justify-between gap-3 px-4 md:px-6 py-3 md:py-4 border-b border-[var(--surface-light)] bg-[var(--surface)]">
@@ -289,14 +300,15 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                                 >
                                     <div className="flex justify-between items-start gap-2 mb-2">
                                         <h4 className="type-item-title truncate" dir="auto">{rule.name}</h4>
-                                        <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity shrink-0">
-                                            <button
+                                        <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:has-[[data-pending]]:opacity-100 transition-opacity shrink-0">
+                                            <PendingButton
+                                                pending={applyingRules.isPending(rule.id)}
                                                 onClick={() => applySingleMutation.mutate({ id: rule.id, overwrite: false })}
                                                 className="p-2 hover:bg-emerald-500/10 text-emerald-400 rounded"
                                                 title={t("transactions.autoTagging.applyRuleTitle")}
-                                            >
-                                                <Play size={16} />
-                                            </button>
+                                                icon={<Play size={16} />}
+                                                spinnerSize={16}
+                                            />
                                             <button
                                                 onClick={() => openEdit(rule)}
                                                 className="p-2 hover:bg-blue-500/10 text-blue-400 rounded"

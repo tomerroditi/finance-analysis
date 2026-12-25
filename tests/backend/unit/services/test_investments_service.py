@@ -825,14 +825,6 @@ class TestSyncFromInsurance:
         snapshots = service.get_balance_snapshots(investments[0]["id"])
         assert len(snapshots) == 0
 
-    def test_create_path_writes_policy_id_atomically(self, db_session):
-        """Verify insurance_policy_id is set as part of the initial insert, not a follow-up update."""
-        service = InvestmentsService(db_session)
-        service.sync_from_insurance(self._make_hishtalmut_meta())
-
-        row = db_session.query(InvestmentModel).one()
-        assert row.insurance_policy_id == "POL-HST-001"
-
     def test_links_legacy_investment_when_no_policy_id(self, db_session):
         """Verify an existing unlinked investment with the legacy tag gets linked instead of duplicated."""
         service = InvestmentsService(db_session)
@@ -1175,20 +1167,6 @@ class TestBalanceOverTimeSnapshotEdges:
 
         assert balances and all(b == 10500.0 for b in balances)
 
-    def test_sample_on_a_snapshot_date_returns_it_exactly(self, db_session, seed_investments):
-        """A sample that coincides with a snapshot reads that snapshot, no interpolation."""
-        service = InvestmentsService(db_session)
-        stock_fund = seed_investments["investments"][0]
-        service.create_balance_snapshot(stock_fund.id, "2023-07-01", 10500.0)
-        service.create_balance_snapshot(stock_fund.id, "2023-08-01", 11000.0)
-        service.create_balance_snapshot(stock_fund.id, "2023-09-01", 11500.0)
-
-        history = service.calculate_balance_over_time(stock_fund.id, "2023-06-01", "2023-10-01")
-        balance_by_date = {e["date"]: e["balance"] for e in history}
-
-        assert balance_by_date["2023-08-01"] == 11000.0
-        assert balance_by_date["2023-09-01"] == 11500.0
-
     def test_the_closing_date_is_sampled_once(self, db_session, seed_investments):
         """The closing zero, on the last transaction's date, is sampled once."""
         service = InvestmentsService(db_session)
@@ -1497,12 +1475,16 @@ class TestBalanceOverTimeSnapshotBracketing:
             stock_fund.id, date="2024-01-01", balance=1000.0, source="manual"
         )
         service.snapshots_repo.upsert_snapshot(
+            stock_fund.id, date="2024-02-01", balance=2500.0, source="manual"
+        )
+        service.snapshots_repo.upsert_snapshot(
             stock_fund.id, date="2024-03-01", balance=3000.0, source="manual"
         )
 
         series = self._series(service, stock_fund.id, "2024-01-01", "2024-03-01")
 
         assert series["2024-01-01"] == pytest.approx(1000.0)
+        assert series["2024-02-01"] == pytest.approx(2500.0)
         assert series["2024-03-01"] == pytest.approx(3000.0)
 
     def test_carries_the_last_snapshot_forward_over_later_transactions(

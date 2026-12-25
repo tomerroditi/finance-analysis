@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { renderWithProviders } from "../test-utils";
 import { server } from "../mocks/server";
 import { useScrapingStore } from "../stores/scrapingStore";
+import { CommandPalette } from "../components/layout/CommandPalette";
 import { DataSources } from "./DataSources";
 
 /** Records every DELETE /api/credentials/... URL the page issues. */
@@ -375,6 +376,33 @@ describe("DataSources", () => {
       expect(await screen.findByText(/couldn't load this provider's login form/i)).toBeInTheDocument();
       expect(screen.getByText("Select provider")).toBeInTheDocument();
       consoleError.mockRestore();
+    });
+
+    it("stays open when Escape closes the command palette over it", async () => {
+      server.use(
+        http.get("/api/credentials/fields/:provider", () =>
+          HttpResponse.json({ fields: ["username", "password"] }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<CommandPalette />);
+      await openProviderStep(user);
+      const providers = await screen.findAllByRole("button", { name: /Hapoalim/ });
+      await user.click(providers[providers.length - 1]);
+      const username = await screen.findByLabelText(/username/i);
+      await user.type(username, "dana");
+
+      await user.keyboard("{Control>}k{/Control}");
+      const palette = screen.getByRole("dialog", { name: "Search and commands" });
+      // jsdom loads no stylesheet, and the layer is what says which is on top.
+      palette.closest<HTMLElement>(".modal-overlay")!.style.zIndex = "70";
+      await user.keyboard("{Escape}");
+      expect(palette).not.toBeInTheDocument();
+      expect(username).toBeInTheDocument();
+      expect(username).toHaveValue("dana");
+
+      await user.keyboard("{Escape}");
+      expect(username).not.toBeInTheDocument();
     });
 
     it("lists providers only once the wizard opens, and reads fields without a write", async () => {

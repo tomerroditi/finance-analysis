@@ -146,15 +146,17 @@ class TestFixedVariableSplit:
         assert result["variable_spent"] == 6400.0
 
     def test_split_always_sums_to_the_month_total(self, db_session, frozen_today):
-        """Fixed plus variable is the month's spend, whatever the detector found."""
+        """Fixed plus variable is the month's spend, with something on both sides."""
         MonthlyBudgetService(db_session).create_rule(
             "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
         )
         self._seed_recurring_rent(db_session)
         _seed(db_session, "2026-03-11", "Food", "Groceries", -400.0, description="SUPER A")
         _seed(db_session, "2026-03-14", "Food", "Restaurants", -250.0, description="CAFE B")
+        _confirm_recurring(db_session)
 
         result = BudgetOverviewService(db_session).get_overview(2026, 3)
+        assert result["fixed_spent"] > 0 and result["variable_spent"] > 0
         assert result["fixed_spent"] + result["variable_spent"] == pytest.approx(
             result["monthly_spent"]
         )
@@ -647,21 +649,6 @@ class TestRuleShapesInTheWild:
         )
         assert envelope["budget"] == 30000.0
 
-    def test_current_month_inherits_rules_from_the_previous_month(
-        self, db_session, frozen_today
-    ):
-        """A live month with no rules yet still shows a budget.
-
-        Rules auto-fill forward, but only through ``get_monthly_analysis``.
-        Reading the raw view meant the Overview reported a zero budget for the
-        current month until the user happened to open the Monthly tab.
-        """
-        MonthlyBudgetService(db_session).create_rule(
-            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026
-        )
-        result = BudgetOverviewService(db_session).get_overview(2026, 3)
-        assert result["monthly_budget"] == 20000.0
-
     def test_fixed_charge_count_counts_what_landed_not_what_is_due(
         self, db_session, frozen_today
     ):
@@ -728,7 +715,11 @@ class TestOneLedger:
         assert result["total_out"] == 500.0
 
     def test_reading_the_overview_writes_no_rules(self, db_session, frozen_today):
-        """The inherited budget is shown, not copied into the month."""
+        """A live month with no rules shows last month's budget without copying it.
+
+        Rules auto-fill forward only through ``get_monthly_analysis``, so the
+        Overview has to work out the inherited budget on its own.
+        """
         monthly = MonthlyBudgetService(db_session)
         monthly.create_rule("Total Budget", 20000.0, "Total Budget", ["all_tags"], 2, 2026)
         before = len(monthly.get_all_rules())
