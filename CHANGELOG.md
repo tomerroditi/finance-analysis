@@ -1,3 +1,12 @@
+## v2.33.4 (2026-12-25)
+
+### Refactor
+
+- **services**: remove unused methods and pass-through wrappers (#566)
+- **scraper**: remove options, helpers and aliases nothing uses (#569)
+- **services**: drop repeated blocks and unused parameters behind the figures (#570)
+- **repositories**: share the database code investments, loans and rules repeat (#565)
+
 ## v2.33.3 (2026-12-25)
 
 ### Fix
