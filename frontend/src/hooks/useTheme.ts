@@ -1,17 +1,12 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { createListeners } from "../utils/listeners";
 
 export type Theme = "dark" | "light";
 
 const STORAGE_KEY = "fa.theme";
 const THEME_COLOR: Record<Theme, string> = { dark: "#0f172a", light: "#eef2f7" };
 
-const listeners = new Set<() => void>();
-function subscribe(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
-  };
-}
+const { subscribe, notify } = createListeners();
 
 /** The theme this browser chose; dark until it chooses otherwise. */
 export function readTheme(): Theme {
@@ -48,7 +43,7 @@ export function useTheme(): { theme: Theme; setTheme: (theme: Theme) => void } {
       // Storage unavailable: the theme lasts for this visit only.
     }
     applyTheme(next);
-    listeners.forEach((l) => l());
+    notify();
   }, []);
   return { theme, setTheme };
 }

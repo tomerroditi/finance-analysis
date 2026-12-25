@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { useDemoMode } from "../context/DemoModeContext";
+import { createListeners } from "../utils/listeners";
 
 const STORAGE_KEY_BASE = "fa.budgetAlertsDismissed";
 
@@ -33,14 +34,14 @@ function writeSet(key: string, value: Set<number>): void {
 // each held their own useState copy of the dismissed set and the bell's badge
 // stayed stale until a remount.
 const cache = new Map<string, Set<number>>();
-const subscribers = new Set<() => void>();
+const { subscribe, notify } = createListeners();
 
 // Another tab dismissed something: its write replaced the stored set, and the
 // next dismissal here has to add to that one, not to this tab's older copy.
 window.addEventListener("storage", ({ key }) => {
   if (key !== null && !key.startsWith(STORAGE_KEY_BASE)) return;
   cache.clear();
-  subscribers.forEach((fn) => fn());
+  notify();
 });
 
 function getCachedSet(key: string): Set<number> {
@@ -55,14 +56,7 @@ function getCachedSet(key: string): Set<number> {
 function setCachedSet(key: string, value: Set<number>): void {
   cache.set(key, value);
   writeSet(key, value);
-  subscribers.forEach((fn) => fn());
-}
-
-function subscribe(onChange: () => void): () => void {
-  subscribers.add(onChange);
-  return () => {
-    subscribers.delete(onChange);
-  };
+  notify();
 }
 
 /**
@@ -86,17 +80,6 @@ export function useBudgetAlertDismissals(year?: number, month?: number) {
     [dismissed],
   );
 
-  const dismiss = useCallback(
-    (ruleId: number) => {
-      const current = getCachedSet(key);
-      if (current.has(ruleId)) return;
-      const next = new Set(current);
-      next.add(ruleId);
-      setCachedSet(key, next);
-    },
-    [key],
-  );
-
   const dismissAll = useCallback(
     (ruleIds: number[]) => {
       const current = getCachedSet(key);
@@ -112,6 +95,8 @@ export function useBudgetAlertDismissals(year?: number, month?: number) {
     },
     [key],
   );
+
+  const dismiss = useCallback((ruleId: number) => dismissAll([ruleId]), [dismissAll]);
 
   return { isDismissed, dismiss, dismissAll };
 }
