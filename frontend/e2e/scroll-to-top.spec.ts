@@ -96,7 +96,9 @@ test.describe("back to top", () => {
     await button(page).scrollIntoViewIfNeeded();
     const pageTop = await topOf(page.locator("html"));
     await recordGlide(page, feed);
-    expect(await topOf(page.locator("html"))).toBe(pageTop);
+    // Never up. It may move down: a card above that fills in meanwhile pushes
+    // the page along to keep this one where it is on screen.
+    expect(await topOf(page.locator("html"))).toBeGreaterThanOrEqual(pageTop);
     await expect(button(page)).toHaveCount(0);
   });
 });
