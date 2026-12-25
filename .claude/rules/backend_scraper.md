@@ -129,7 +129,9 @@ SMS.
 Others report that the bank revokes the `idToken` when a new one is issued, and
 when the user logs in to the OneZero phone app
 (eshaham/israeli-bank-scrapers#1209, sergienko4/israeli-bank-scrapers#576 and
-#580). So a refused one (400/401/403, `ErrorIdTokenRevoke`,
+#580). It works the other way too: a sync's login signs the user out of the phone
+app (seen by the owner 2026-12-25; whether one that reuses the `idToken` does is
+not known). So a refused one (400/401/403, `ErrorIdTokenRevoke`,
 `ErrorInvalidToken`) falls back to the SMS once; a network failure, another
 server error or a bot-protection page fails the scrape without sending a code.
 The token is deleted when the account's login fields change, or it would go on
