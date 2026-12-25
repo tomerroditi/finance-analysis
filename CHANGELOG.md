@@ -1,3 +1,9 @@
+## v2.34.2 (2026-12-25)
+
+### Fix
+
+- **deps**: bump lucide-react from 0.562.0 to 1.94.0 in /frontend (#487)
+
 ## v2.34.1 (2026-12-25)
 
 ### Fix
