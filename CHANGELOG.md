@@ -1,3 +1,9 @@
+## v2.33.0 (2026-12-25)
+
+### Feat
+
+- **ui**: name the actions on investment, loan and account cards (#555)
+
 ## v2.32.8 (2026-12-25)
 
 ### Fix
