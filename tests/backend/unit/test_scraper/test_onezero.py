@@ -27,166 +27,60 @@ from scraper.utils.otp_rate_limit import (
 pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
-class TestRefreshedOtpToken:
-    """The scraper exposes a long-term token only when it obtains a fresh one."""
+class TestLoginAsksForACode:
+    """Every login sends an SMS code and uses its token once."""
 
-    def test_interactive_flow_records_fresh_token(self):
-        """No stored token → interactive flow sets refreshed_otp_long_term_token."""
-        scraper = OneZeroScraper(
-            provider="onezero",
-            credentials={"email": "e", "password": "p", "phoneNumber": "+15551234567"},
-            options=ScraperOptions(),
-        )
-        scraper.on_otp_request = AsyncMock(return_value="123456")
-
-        async def run():
-            with patch.object(
-                scraper, "_trigger_two_factor_auth",
-                new=AsyncMock(return_value={"success": True}),
-            ), patch.object(
-                scraper, "_get_long_term_token",
-                new=AsyncMock(return_value={"success": True, "long_term_token": "NEWTOKEN"}),
-            ):
-                return await scraper._resolve_otp_token()
-
-        token = asyncio.run(run())
-        assert token == "NEWTOKEN"
-        assert scraper.refreshed_otp_long_term_token == "NEWTOKEN"
-
-    def test_stored_token_leaves_refreshed_none(self):
-        """A stored token is reused and no fresh token is recorded."""
-        scraper = OneZeroScraper(
-            provider="onezero",
-            credentials={"email": "e", "password": "p", "otpLongTermToken": "STORED"},
-            options=ScraperOptions(),
-        )
-        token = asyncio.run(scraper._resolve_otp_token())
-        assert token == "STORED"
-        assert scraper.refreshed_otp_long_term_token is None
-
-
-def _http_error(status: int, error_type: str | None = None) -> httpx.HTTPStatusError:
-    """Build the error an HTTP reply raises, its body naming ``error_type``."""
-    body = {"errorResponse": {"correlationId": "c", "type": error_type}}
-    request = httpx.Request("POST", "https://identity.example.invalid")
-    return httpx.HTTPStatusError(
-        f"HTTP {status}",
-        request=request,
-        response=httpx.Response(status, json=body if error_type else None),
-    )
-
-
-class TestStoredTokenFallback:
-    """A rejected stored token falls back to the SMS flow once."""
-
-    def _scraper(self, on_otp: AsyncMock | None) -> OneZeroScraper:
-        """Build a scraper holding a stored token."""
+    def _scraper(self) -> OneZeroScraper:
+        """Build a scraper whose user types a code."""
         scraper = OneZeroScraper(
             provider="onezero",
             credentials={
                 "email": "e",
                 "password": "p",
                 "phoneNumber": "+15551234567",
-                "otpLongTermToken": "STALE",
+                "otpLongTermToken": "LEFTOVER",
             },
             options=ScraperOptions(),
         )
-        scraper.on_otp_request = on_otp
+        scraper.on_otp_request = AsyncMock(return_value="123456")
         return scraper
 
-    @pytest.mark.parametrize(
-        "rejection",
-        [
-            _http_error(400),
-            _http_error(401),
-            _http_error(403),
-            _http_error(500, "ErrorInvalidToken"),
-            onezero.OneZeroReplyError("API error — no resultData in response"),
-        ],
-        ids=["http-400", "http-401", "http-403", "http-500-invalid-token", "no-token-in-reply"],
-    )
-    def test_rejected_token_asks_for_a_code_and_records_the_new_token(
-        self, rejection
-    ):
-        """The stale token fails, a code is asked for, and the new token is kept."""
-        scraper = self._scraper(AsyncMock(return_value="123456"))
-        presented: list[str] = []
-
-        async def open_session(token: str) -> None:
-            """Reject the stale token, accept the fresh one."""
-            presented.append(token)
-            if token == "STALE":
-                raise rejection
+    def _login(self, scraper: OneZeroScraper, open_session: AsyncMock) -> tuple:
+        """Log in with the network mocked; return the result and the SMS mock."""
+        trigger = AsyncMock(return_value={"success": True})
 
         async def run():
             with patch.object(scraper, "_open_session", new=open_session), patch.object(
-                scraper,
-                "_trigger_two_factor_auth",
-                new=AsyncMock(return_value={"success": True}),
+                scraper, "_trigger_two_factor_auth", new=trigger
             ), patch.object(
-                scraper,
-                "_get_long_term_token",
-                new=AsyncMock(return_value={"success": True, "long_term_token": "FRESH"}),
+                scraper, "_verify_otp_code", new=AsyncMock(return_value="FRESH")
             ):
                 return await scraper.login()
 
-        assert asyncio.run(run()) == LoginResult.SUCCESS
-        assert presented == ["STALE", "FRESH"]
-        assert scraper.refreshed_otp_long_term_token == "FRESH"
+        return asyncio.run(run()), trigger
 
-    def test_without_a_code_prompt_the_failure_stands(self):
-        """With no way to ask for a code, a rejected token fails the login."""
-        scraper = self._scraper(None)
+    def test_the_code_s_token_opens_the_session(self):
+        """A code is asked for even when the credentials carry an old token."""
+        open_session = AsyncMock()
+        result, trigger = self._login(self._scraper(), open_session)
 
-        async def run():
-            with patch.object(
-                scraper, "_open_session", new=AsyncMock(side_effect=_http_error(401))
-            ):
-                return await scraper.login()
+        assert result == LoginResult.SUCCESS
+        trigger.assert_awaited_once_with("+15551234567")
+        open_session.assert_awaited_once_with("FRESH")
 
-        assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
+    def test_a_refused_login_sends_no_second_code(self):
+        """A login the bank refuses after the code fails, with one SMS sent."""
+        open_session = AsyncMock(side_effect=httpx.ConnectError("offline"))
+        result, trigger = self._login(self._scraper(), open_session)
 
-    @pytest.mark.parametrize(
-        "failure",
-        [
-            httpx.ConnectError("offline"),
-            httpx.ReadTimeout("slow"),
-            _http_error(500),
-            _http_error(500, "ErrorGeneral"),
-        ],
-        ids=["offline", "timeout", "http-500", "http-500-other-error"],
-    )
-    def test_a_failure_that_says_nothing_of_the_token_sends_no_sms(self, failure):
-        """The stored token is kept for the next run instead of being replaced."""
-        scraper = self._scraper(AsyncMock(return_value="123456"))
-        trigger = AsyncMock(return_value={"success": True})
+        assert result == LoginResult.UNKNOWN_ERROR
+        trigger.assert_awaited_once()
 
-        async def run():
-            with patch.object(
-                scraper, "_open_session", new=AsyncMock(side_effect=failure)
-            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
-                return await scraper.login()
-
-        assert asyncio.run(run()) == LoginResult.UNKNOWN_ERROR
-        trigger.assert_not_called()
-        assert scraper.credentials["otpLongTermToken"] == "STALE"
-
-    def test_an_edge_block_keeps_its_own_error_and_sends_no_sms(self):
-        """A block is recorded as one, whatever the token."""
-        scraper = self._scraper(AsyncMock(return_value="123456"))
-        trigger = AsyncMock(return_value={"success": True})
-
-        async def run():
-            with patch.object(
-                scraper,
-                "_open_session",
-                new=AsyncMock(side_effect=AutomationBlockedError("blocked")),
-            ), patch.object(scraper, "_trigger_two_factor_auth", new=trigger):
-                await scraper.login()
-
+    def test_an_edge_block_keeps_its_own_error(self):
+        """A bot-protection block is recorded as one."""
+        open_session = AsyncMock(side_effect=AutomationBlockedError("blocked"))
         with pytest.raises(AutomationBlockedError):
-            asyncio.run(run())
-        trigger.assert_not_called()
+            self._login(self._scraper(), open_session)
 
 
 def _make_scraper() -> OneZeroScraper:
@@ -454,7 +348,7 @@ class TestSmsProviderBlockCircuitBreaker:
         """The 401 ErrorOtpCode (wrong code, on verify) never arms the block.
 
         This body doesn't reach ``_trigger_two_factor_auth`` at all (it's a
-        ``/otp/verify`` response, checked by ``_get_long_term_token``), but
+        ``/otp/verify`` response, checked by ``_verify_otp_code``), but
         the detection helper must not treat it as a block marker if it ever
         saw a body like this on the prepare call.
         """

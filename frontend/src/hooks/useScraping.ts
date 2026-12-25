@@ -94,7 +94,7 @@ export function useScraping() {
     async (
       acc: Account,
       scrapingPeriodDays: number | null,
-      opts?: { force2fa?: boolean; credentials?: Record<string, string> },
+      credentials?: Record<string, string>,
     ) => {
       const res = await scrapingApi.start({
         service: acc.service,
@@ -103,8 +103,7 @@ export function useScraping() {
         ...(scrapingPeriodDays !== null && {
           scraping_period_days: scrapingPeriodDays,
         }),
-        ...(opts?.force2fa && { force_2fa: true }),
-        ...(opts?.credentials && { credentials: opts.credentials }),
+        ...(credentials && { credentials }),
       });
       trackStarted(res.data, acc);
     },
@@ -145,7 +144,6 @@ export function useScraping() {
     async (
       acc: Account,
       scrapingPeriodDays: number | null,
-      opts?: { force2fa?: boolean },
     ): Promise<"started" | "asking" | "refused" | "unreachable"> => {
       const fields = await fieldsToAsk(acc);
       if (fields.length > 0) {
@@ -153,12 +151,11 @@ export function useScraping() {
           account: acc,
           fields,
           scrapingPeriodDays,
-          force2fa: !!opts?.force2fa,
         });
         return "asking";
       }
       try {
-        await launchScrape(acc, scrapingPeriodDays, opts);
+        await launchScrape(acc, scrapingPeriodDays);
         return "started";
       } catch (e) {
         console.error("Failed to start scraper:", e);
@@ -182,12 +179,8 @@ export function useScraping() {
 
   // Start a single scraper
   const startScraper = useCallback(
-    async (
-      acc: Account,
-      scrapingPeriodDays: number | null,
-      opts?: { force2fa?: boolean },
-    ) => {
-      const outcome = await launch(acc, scrapingPeriodDays, opts);
+    async (acc: Account, scrapingPeriodDays: number | null) => {
+      const outcome = await launch(acc, scrapingPeriodDays);
       if (outcome === "refused") reportNotStarted([acc]);
     },
     [launch, reportNotStarted],

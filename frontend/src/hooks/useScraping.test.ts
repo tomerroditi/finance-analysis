@@ -193,39 +193,6 @@ describe("useScraping hydration from the backend", () => {
   });
 });
 
-describe("useScraping.startScraper force2fa", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it("sends force_2fa: true when opts.force2fa is set", async () => {
-    const { result } = renderScraping();
-    await act(async () => {
-      await result.current.startScraper(acc, 30, { force2fa: true });
-    });
-    await waitFor(() =>
-      expect(scrapingApi.start).toHaveBeenCalledWith(
-        expect.objectContaining({
-          service: "banks",
-          provider: "onezero",
-          account: "Acc",
-          scraping_period_days: 30,
-          force_2fa: true,
-        }),
-      ),
-    );
-  });
-
-  it("omits force_2fa when no opts are passed", async () => {
-    const { result } = renderScraping();
-    await act(async () => {
-      await result.current.startScraper(acc, null);
-    });
-    await waitFor(() => expect(scrapingApi.start).toHaveBeenCalledTimes(1));
-    const payload = (scrapingApi.start as unknown as ReturnType<typeof vi.fn>)
-      .mock.calls[0][0];
-    expect(payload.force_2fa).toBeUndefined();
-  });
-});
-
 describe("useScraping.scrapeAll", () => {
   beforeEach(() => vi.clearAllMocks());
 

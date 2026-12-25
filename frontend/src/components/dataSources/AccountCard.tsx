@@ -43,7 +43,7 @@ interface AccountCardProps {
   onResendTfa: () => void;
   resendCooldownRemaining: number;
   resendErrorInfo: ResendError | undefined;
-  onStartScrape: (opts?: { force2fa?: boolean }) => void;
+  onStartScrape: () => void;
   onAbortScrape: () => void;
   onOpenBalanceModal: () => void;
   /** Which of the details buttons is waiting for the account's details. */
@@ -302,7 +302,7 @@ export function AccountCard({
           ) : (
             <button
               type="button"
-              onClick={() => onStartScrape()}
+              onClick={onStartScrape}
               className={CARD_ACTION}
               title={t("dataSources.scrapeThisSource")}
               aria-label={t("dataSources.scrapeThisSource")}
@@ -329,20 +329,6 @@ export function AccountCard({
                     onEdit();
                   }}
                 />
-                {acc.provider === "onezero" && (
-                  <RowMenuItem
-                    icon={<Smartphone size={15} />}
-                    label={t("dataSources.forceTfa")}
-                    // Only this account is locked: it already has a live
-                    // scraper, and the backend would return that run's
-                    // process_id rather than honouring force_2fa.
-                    disabled={!!isActive}
-                    onClick={() => {
-                      closeMenu();
-                      onStartScrape({ force2fa: true });
-                    }}
-                  />
-                )}
                 <RowMenuItem
                   destructive
                   icon={<Trash2 size={15} />}

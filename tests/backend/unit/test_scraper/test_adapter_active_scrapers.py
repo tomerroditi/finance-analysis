@@ -45,7 +45,6 @@ def _run_with_scrape_result(adapter: ScraperAdapter, scrape_result) -> None:
     """Drive ``adapter.run()`` against a fake scraper returning ``scrape_result``."""
     fake_scraper = MagicMock()
     fake_scraper.scrape = AsyncMock(return_value=scrape_result)
-    fake_scraper.refreshed_otp_long_term_token = None
 
     fake_scraper_pkg = SimpleNamespace(
         create_scraper=MagicMock(return_value=fake_scraper),

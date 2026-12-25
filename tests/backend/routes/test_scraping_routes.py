@@ -58,14 +58,13 @@ class TestScrapingRoutes:
         mock_scraping.abort_scraping_process.assert_called_once_with(42)
 
     def test_start_scraping(self, test_client, mock_scraping):
-        """POST /api/scraping/start hands the account and force_2fa to the service."""
+        """POST /api/scraping/start hands the account to the service."""
         response = test_client.post(
             "/api/scraping/start",
             json={
                 "service": "banks",
                 "provider": "onezero",
                 "account": "Acc",
-                "force_2fa": True,
             },
         )
         assert response.status_code == 200
@@ -75,6 +74,5 @@ class TestScrapingRoutes:
             provider="onezero",
             account="Acc",
             scraping_period_days=None,
-            force_2fa=True,
             credentials=None,
         )

@@ -1335,7 +1335,6 @@
     "abortScraping": "Stop sync",
     "syncAccount": "Sync",
     "scrapeThisSource": "Sync this source",
-    "forceTfa": "Re-authenticate (force 2FA)",
     "showErrorDetails": "Show error details",
     "errorTechnicalDetails": "Technical details",
     "scrapeError": {
@@ -1416,8 +1415,7 @@
       "num": "Identification code",
       "nationalID": "National ID",
       "email": "Email",
-      "phoneNumber": "Phone number",
-      "otpLongTermToken": "OTP long-term token"
+      "phoneNumber": "Phone number"
     },
     "phoneLocalPlaceholder": "501234567",
     "invalidIsraeliMobile": "Enter an Israeli mobile number: 5 followed by 8 digits (e.g. +972 501234567).",

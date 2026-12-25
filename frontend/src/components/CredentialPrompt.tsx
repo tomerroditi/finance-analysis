@@ -95,10 +95,7 @@ function CredentialForm({ request, othersWaiting, onDone, onCancel }: Credential
     setIsStarting(true);
     setError(null);
     try {
-      await launchScrape(account, request.scrapingPeriodDays, {
-        force2fa: request.force2fa,
-        credentials: values,
-      });
+      await launchScrape(account, request.scrapingPeriodDays, values);
       onDone();
     } catch (err) {
       setError(serverMessage(err) ?? t("credentialPrompt.startFailed"));

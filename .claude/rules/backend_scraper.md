@@ -113,18 +113,17 @@ route sets from a threadpool via `set_otp_code()` — hence the captured event
 loop and `call_soon_threadsafe`. Cancel by passing the `OTP_CANCEL_SENTINEL`,
 which must stay in sync with `scraper.base.base_scraper`.
 
-Two things that look redundant and aren't:
-- **Live-adapter registry** — keyed so a second launch for a 2FA provider
-  doesn't fire a second `/otp/prepare` and a duplicate SMS.
-- **`_persist_refreshed_otp_token`** — providers issuing a rotated long-term
-  token need it written back after a successful run; the credential form has no
-  field for it, so nothing else can. It is merged into the credentials as they
-  are stored *now*, and not written at all once the account is disconnected.
+The live-adapter registry looks redundant and isn't: it is keyed so a second
+launch for a 2FA provider doesn't fire a second `/otp/prepare` and a duplicate
+SMS.
 
-OneZero falls back from a stored token to the SMS flow only when the bank turns
-the token down (HTTP 400/401/403, an `ErrorInvalidToken` body — which comes with
-HTTP 500 for an expired token — or an error reply); any other server error, a
-network failure or a bot-protection page fails the scrape without sending a code.
+**OneZero asks for a code at every login, on purpose.** The token
+`/otp/verify` returns was once saved as a "long-term token" to skip the next
+SMS. It carries a one-hour expiry (measured 2026-12-25), was refused with HTTP
+500 `ErrorInvalidToken` even inside that hour, and never opened a later session
+in the logs, so nothing stores it. Before saving one again, check its `exp` and
+that a second login with it works. `CredentialsRepository` deletes a token an
+earlier version left when the account is saved or disconnected.
 
 ## Accounts that don't save their whole login
 
@@ -141,8 +140,6 @@ earlier mode is deleted. Any new write of a login detail goes through it.
   refuses a missing required one (400).
 - Typed values live in the adapter for that run and nowhere else. A 2FA resend
   relaunches with the adapter's own copy, since they can't be re-read.
-- OneZero's long-term token is kept in `no_password` (it is useless without
-  the password) and never in `nothing`, which means an SMS every sync.
 - Such an account has no `next_run`: nobody is there to type.
 - In the frontend every sync goes through `useScraping.startScraper`, which
   reads the accounts list afresh and queues the account in

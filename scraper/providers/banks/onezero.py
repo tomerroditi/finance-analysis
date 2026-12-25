@@ -735,35 +735,6 @@ def _extract_result_data(response: dict, key: str) -> any:
     return result_data[key]
 
 
-def _is_auth_rejection(error: Exception) -> bool:
-    """Tell the bank refusing the sign-in apart from not reaching the bank.
-
-    Only a refusal says anything about the stored token. A dropped connection,
-    a timeout or a server error leaves it as good as it was, and asking for a
-    code then sends an SMS nobody needs for a login that fails all the same.
-    The bank answers an expired token with HTTP 500 and an
-    ``ErrorInvalidToken`` marker in the body, so the marker counts whatever
-    the status.
-
-    Parameters
-    ----------
-    error : Exception
-        What opening the session raised.
-
-    Returns
-    -------
-    bool
-        True for an HTTP 400, 401 or 403, an ``ErrorInvalidToken`` body, or a
-        reply without the token.
-    """
-    if isinstance(error, httpx.HTTPStatusError):
-        return (
-            error.response.status_code in (400, 401, 403)
-            or "ErrorInvalidToken" in error.response.text
-        )
-    return isinstance(error, OneZeroReplyError)
-
-
 def _is_sms_provider_block(error: httpx.HTTPStatusError) -> bool:
     """Detect whether an HTTP error is the Twilio SMS-provider block.
 
@@ -838,10 +809,6 @@ class OneZeroScraper(ApiScraper):
 
     _otp_context: Optional[str] = None
     _access_token: Optional[str] = None
-    # Set to the freshly obtained long-term token when the interactive OTP
-    # flow runs (None when a stored token was reused). The backend adapter
-    # reads this to persist a refreshed token after a forced re-auth.
-    refreshed_otp_long_term_token: Optional[str] = None
 
     async def initialize(self) -> None:
         """Create an mTLS-authenticated HTTP client.
@@ -941,7 +908,7 @@ class OneZeroScraper(ApiScraper):
         Re-runs the ``/otp/prepare`` flow for the credentials' phone number,
         which sends a fresh SMS and replaces ``self._otp_context`` with the
         new context. The subsequent ``/otp/verify`` (done by
-        ``_get_long_term_token`` when the user submits the code) reads
+        ``_verify_otp_code`` when the user submits the code) reads
         ``self._otp_context`` at call time, so the code the user reads from
         the new SMS matches the context it is verified against.
 
@@ -967,8 +934,8 @@ class OneZeroScraper(ApiScraper):
             )
         await self._trigger_two_factor_auth(phone_number)
 
-    async def _get_long_term_token(self, otp_code: str) -> dict:
-        """Exchange an OTP code for a long-term token.
+    async def _verify_otp_code(self, otp_code: str) -> str:
+        """Exchange an OTP code for the token that opens a session.
 
         Parameters
         ----------
@@ -977,8 +944,9 @@ class OneZeroScraper(ApiScraper):
 
         Returns
         -------
-        dict
-            Result with 'success' and 'long_term_token' keys.
+        str
+            The OTP token. It expires within the hour and has been refused on
+            a later login, so it is used for this login and never saved.
 
         Raises
         ------
@@ -987,7 +955,7 @@ class OneZeroScraper(ApiScraper):
         """
         if not self._otp_context:
             raise Exception(
-                "triggerTwoFactorAuth was not called before getLongTermToken()"
+                "triggerTwoFactorAuth was not called before the code was verified"
             )
 
         logger.debug("Requesting OTP token")
@@ -1006,39 +974,27 @@ class OneZeroScraper(ApiScraper):
                     "the verification code was rejected by the bank"
                 ) from error
             raise
-        otp_token = _extract_result_data(otp_verify_response, "otpToken")
-        return {"success": True, "long_term_token": otp_token}
+        return _extract_result_data(otp_verify_response, "otpToken")
 
     async def _resolve_otp_token(self) -> str:
-        """Resolve the OTP long-term token from credentials or OTP flow.
-
-        Uses the long-term token from credentials if available,
-        otherwise triggers the OTP flow via ``on_otp_request`` callback.
+        """Get an OTP token by sending a code and asking the user for it.
 
         Returns
         -------
         str
-            The OTP long-term token.
+            The OTP token.
 
         Raises
         ------
         Exception
-            If neither long-term token nor OTP callback is available.
+            If the phone number or the OTP callback is missing.
         """
-        otp_long_term_token = self.credentials.get("otpLongTermToken")
-        if otp_long_term_token:
-            return otp_long_term_token
-
         phone_number = self.credentials.get("phoneNumber")
         if not phone_number:
-            raise Exception(
-                "phoneNumber is required when otpLongTermToken is not provided"
-            )
+            raise Exception("phoneNumber is required to log in")
 
         if self.on_otp_request is None:
-            raise Exception(
-                "on_otp_request callback is required when otpLongTermToken is not provided"
-            )
+            raise Exception("on_otp_request callback is required to log in")
 
         logger.debug("Triggering OTP flow")
         await self._trigger_two_factor_auth(phone_number)
@@ -1051,34 +1007,15 @@ class OneZeroScraper(ApiScraper):
                 "Two-factor authentication canceled by the user"
             )
 
-        token_result = await self._get_long_term_token(otp_code)
-        self.refreshed_otp_long_term_token = token_result["long_term_token"]
-        return token_result["long_term_token"]
-
-    def _stored_token_failed(self, otp_token: str) -> bool:
-        """Return whether a failed login used a stored token an SMS could replace.
-
-        Parameters
-        ----------
-        otp_token : str
-            The token the failed login presented.
-
-        Returns
-        -------
-        bool
-            True when the token came from the stored credentials and an
-            interactive code can be asked for instead.
-        """
-        stored = self.credentials.get("otpLongTermToken")
-        return bool(stored) and otp_token == stored and self.on_otp_request is not None
+        return await self._verify_otp_code(otp_code)
 
     async def _open_session(self, otp_token: str) -> None:
-        """Exchange the long-term token and password for a session access token.
+        """Exchange the OTP token and password for a session access token.
 
         Parameters
         ----------
         otp_token : str
-            The OTP long-term token.
+            The OTP token.
         """
         logger.debug("Requesting id token")
         id_token_response = await fetch_post(
@@ -1107,8 +1044,8 @@ class OneZeroScraper(ApiScraper):
     async def login(self) -> LoginResult:
         """Authenticate with One Zero Bank.
 
-        Resolves the OTP token (from stored long-term token or interactive flow),
-        then obtains an ID token and session access token.
+        Every login asks for an SMS code, then obtains an ID token and a
+        session access token.
 
         Returns
         -------
@@ -1146,17 +1083,8 @@ class OneZeroScraper(ApiScraper):
         except ScraperError:
             raise
         except Exception as e:
-            if not (self._stored_token_failed(otp_token) and _is_auth_rejection(e)):
-                logger.error("Login failed: %s", e)
-                return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
-            # The stored long-term token was rejected (expired or revoked).
-            # Fall back to the SMS flow once rather than failing a scrape the
-            # user could finish by typing a code; the adapter saves the new one.
-            logger.info("Stored long-term token rejected; requesting a new code")
-            self.credentials = {
-                k: v for k, v in self.credentials.items() if k != "otpLongTermToken"
-            }
-            return await self.login()
+            logger.error("Login failed: %s", e)
+            return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
 
         return LoginResult.SUCCESS
 

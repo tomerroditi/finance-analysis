@@ -24,7 +24,11 @@ from backend.utils.crypto import decrypt_fields, encrypt_fields, is_encrypted
 
 logger = logging.getLogger(__name__)
 
-_SENSITIVE_FIELDS = ("password", "otpLongTermToken")
+_SENSITIVE_FIELDS = ("password",)
+
+# Keyring entries earlier versions wrote. Never saved or read again, only
+# deleted.
+_RETIRED_SECRETS = ("otpLongTermToken",)
 
 
 def _may_store(field: str, storage_mode: str) -> bool:
@@ -177,10 +181,9 @@ class CredentialsRepository:
         Returns
         -------
         dict[str, Any]
-            Credential fields dict for the account with its keyring fields
+            Credential fields dict for the account with its keyring password
             merged in. The "password" key is always present (an empty string
-            when none is stored); "otpLongTermToken" is present only when a
-            scrape has stored one, so a provider can log in without an SMS.
+            when none is stored).
 
         Raises
         ------
@@ -194,9 +197,6 @@ class CredentialsRepository:
             else decrypt_fields(cred.fields)
         )
         result["password"] = self._get_password(service, provider, account_name)
-        token = self._get_secret(service, provider, account_name, "otpLongTermToken")
-        if token:
-            result["otpLongTermToken"] = token
         return result
 
     def save_credentials(
@@ -228,9 +228,9 @@ class CredentialsRepository:
         A field the storage mode excludes is never written, whoever the caller
         is, and any value saved for it earlier is deleted.
 
-        Fields matching ``_SENSITIVE_FIELDS`` (password, otpLongTermToken) are
-        stored in the OS Keyring; all remaining fields are persisted to the
-        database. This method upserts: it creates a new credential row if one
+        The password is stored in the OS Keyring; all remaining fields are
+        persisted to the database. ``_RETIRED_SECRETS`` are never saved, and
+        one left by an earlier version is deleted. This method upserts: it creates a new credential row if one
         does not exist, or updates the fields on the existing row.
         """
         existing = self.db.execute(
@@ -245,16 +245,18 @@ class CredentialsRepository:
             if existing is not None
             else CredentialStorage.ALL.value
         )
-        fields = {k: v for k, v in credentials.items() if _may_store(k, mode)}
+        fields = {
+            k: v
+            for k, v in credentials.items()
+            if k not in _RETIRED_SECRETS and _may_store(k, mode)
+        }
+        self._delete_secrets(service, provider, account_name, _RETIRED_SECRETS)
 
         for sensitive_field in _SENSITIVE_FIELDS:
             value = fields.pop(sensitive_field, None)
             if not _may_store(sensitive_field, mode):
-                keyring_store.delete_secret(
-                    keyring_store.active_credentials_service(),
-                    keyring_store.credential_secret_name(
-                        service, provider, account_name, sensitive_field
-                    ),
+                self._delete_secrets(
+                    service, provider, account_name, (sensitive_field,)
                 )
             elif value is not None:
                 keyring_store.set_secret(
@@ -303,15 +305,23 @@ class CredentialsRepository:
         Notes
         -----
         After removing the database row, also deletes every Keyring entry
-        ``save_credentials`` can have written (``_SENSITIVE_FIELDS``: the
-        password and the OTP long-term token). Entries that do not exist are
-        silently ignored.
+        this or an earlier version can have written. Entries that do not exist
+        are silently ignored.
         """
         cred = self._find_credential(service, provider, account_name)
         self.db.delete(cred)
         self.db.commit()
 
-        for field in _SENSITIVE_FIELDS:
+        self._delete_secrets(
+            service, provider, account_name, _SENSITIVE_FIELDS + _RETIRED_SECRETS
+        )
+
+    @staticmethod
+    def _delete_secrets(
+        service: str, provider: str, account_name: str, fields: tuple[str, ...]
+    ) -> None:
+        """Delete an account's keyring entries for the given fields."""
+        for field in fields:
             keyring_store.delete_secret(
                 keyring_store.active_credentials_service(),
                 keyring_store.credential_secret_name(

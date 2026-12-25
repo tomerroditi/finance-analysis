@@ -14,6 +14,7 @@ from sqlalchemy import select
 from backend.errors import EntityNotFoundException, ValidationException
 from backend.models.credential import Credential
 from backend.repositories.credentials_repository import CredentialsRepository
+from backend.utils import keyring_store
 from backend.utils.crypto import ENCRYPTED_MARKER, decrypt_fields, is_encrypted
 
 
@@ -103,8 +104,8 @@ class TestCredentialsRepositoryRead:
         assert result["banks"]["hapoalim"]["Main Account"]["password"] == "secret123"
 
 
-class TestCredentialsRepositoryLongTermToken:
-    """The OTP long-term token is read back from the keyring with the rest."""
+class TestCredentialsRepositoryKeyring:
+    """What an account keeps in the keyring, and what is deleted from it."""
 
     @pytest.fixture
     def repo(self, db_session):
@@ -125,28 +126,41 @@ class TestCredentialsRepositoryLongTermToken:
             mk.errors = _real_keyring_errors
             yield CredentialsRepository(db_session)
 
-    def test_get_credentials_returns_the_stored_long_term_token(self, repo):
-        """A token a scrape saved is read back, so the next login skips the SMS."""
+    def test_a_token_is_never_saved_or_read(self, repo):
+        """One handed in is dropped, and one an earlier version left is deleted."""
+        account = ("banks", "onezero", "Joint")
+        service = keyring_store.active_credentials_service()
+        name = keyring_store.credential_secret_name(*account, "otpLongTermToken")
+        keyring_store.set_secret(service, name, "OLD")
+
         repo.save_credentials(
-            "banks",
-            "onezero",
-            "Joint",
-            {"email": "a@b.c", "password": "pw", "otpLongTermToken": "TOKEN"},
+            *account, {"email": "a@b.c", "password": "pw", "otpLongTermToken": "NEW"}
         )
-        creds = repo.get_credentials("banks", "onezero", "Joint")
-        assert creds["otpLongTermToken"] == "TOKEN"
-        assert creds["password"] == "pw"
-        assert creds["email"] == "a@b.c"
+
+        assert repo.get_credentials(*account) == {"email": "a@b.c", "password": "pw"}
+        assert keyring_store.get_secret(service, name) is None
+
+    def test_disconnecting_deletes_a_token_an_earlier_version_left(self, repo):
+        """No secret of the account stays in the keyring."""
+        account = ("banks", "onezero", "Joint")
+        repo.save_credentials(*account, {"email": "a@b.c", "password": "pw"})
+        service = keyring_store.active_credentials_service()
+        name = keyring_store.credential_secret_name(*account, "otpLongTermToken")
+        keyring_store.set_secret(service, name, "OLD")
+
+        repo.delete_credentials(*account)
+
+        assert keyring_store.get_secret(service, name) is None
 
     def test_no_password_mode_deletes_and_never_rewrites_the_password(self, repo):
         """Switching drops the saved password, keeps the rest, and stays so."""
         account = ("banks", "onezero", "Joint")
-        login = {"email": "a@b.c", "password": "pw", "otpLongTermToken": "TOKEN"}
+        login = {"email": "a@b.c", "password": "pw"}
         repo.save_credentials(*account, login)
 
         repo.save_credentials(*account, {"email": "a@b.c"}, storage_mode="no_password")
         assert repo.get_credentials(*account) == {
-            "email": "a@b.c", "password": "", "otpLongTermToken": "TOKEN",
+            "email": "a@b.c", "password": "",
         }
 
         repo.save_credentials(*account, login)
@@ -154,9 +168,9 @@ class TestCredentialsRepositoryLongTermToken:
         assert repo.get_credentials(*account)["password"] == ""
 
     def test_nothing_mode_erases_every_detail(self, repo, db_session):
-        """No field, password or token of the account is left anywhere."""
+        """No field or password of the account is left anywhere."""
         account = ("banks", "onezero", "Joint")
-        login = {"email": "a@b.c", "password": "pw", "otpLongTermToken": "TOKEN"}
+        login = {"email": "a@b.c", "password": "pw"}
         repo.save_credentials(*account, login)
 
         repo.save_credentials(*account, login, storage_mode="nothing")
@@ -167,11 +181,6 @@ class TestCredentialsRepositoryLongTermToken:
         [status] = repo.list_account_statuses()
         assert status["storage_mode"] == "nothing"
         assert status["has_password"] is False
-
-    def test_get_credentials_omits_an_absent_token(self, repo):
-        """An account with no stored token gets no empty token key."""
-        repo.save_credentials("banks", "leumi", "Main", {"username": "u", "password": "pw"})
-        assert "otpLongTermToken" not in repo.get_credentials("banks", "leumi", "Main")
 
 
 # ---------------------------------------------------------------------------
@@ -202,16 +211,6 @@ class TestCredentialsRepositoryWrite:
 
         result = seeded_repo.get_credentials("banks", "hapoalim", "Main Account")
         assert result["userCode"] == "new_code"
-
-    def test_save_credentials_extracts_otp_token(self, empty_repo, mock_keyring):
-        """Verify otpLongTermToken is stored in keyring, not in DB fields."""
-        empty_repo.save_credentials(
-            "banks", "onezero", "Account",
-            {"email": "test@example.com", "password": "pw", "otpLongTermToken": "token123"},
-        )
-
-        # Two keyring calls: password + otpLongTermToken
-        assert mock_keyring.set_password.call_count == 2
 
     def test_delete_credentials(self, seeded_repo, mock_keyring):
         """Verify deleting a credential removes DB row and keyring entries."""
