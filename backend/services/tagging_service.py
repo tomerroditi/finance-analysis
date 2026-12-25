@@ -27,6 +27,7 @@ from backend.repositories.transactions import (
     CreditCardRepository,
     TransactionsRepository,
 )
+from backend.utils import data_cache
 from backend.utils.db_path_cache import cache_key
 from backend.utils.text_utils import to_title_case
 
@@ -47,6 +48,10 @@ def _forget_categories(db_path: str | None) -> None:
         _categories_cache.clear()
     else:
         _categories_cache.pop(db_path, None)
+    # A read that landed between the commit and this drop saw the new database
+    # version with the old categories. Retire that version too, or whatever
+    # the read left behind keeps being served as current.
+    data_cache.clear()
 
 
 database.register_path_cache(_forget_categories)
