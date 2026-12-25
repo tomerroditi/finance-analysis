@@ -39,16 +39,16 @@ test.describe("Accounts that do not save their whole login", () => {
     await navigateTo(page, "/data-sources");
 
     // --- connect without saving the password ---
-    await page.getByRole("button", { name: "Connect Account", exact: true }).click();
-    await page.getByRole("button", { name: /Bank Account/ }).click();
+    await page.getByRole("button", { name: "Connect account", exact: true }).click();
+    await page.getByRole("button", { name: /Bank account/ }).click();
     await page.getByRole("img", { name: "Leumi" }).last().click();
     const form = page.locator(".modal-overlay");
-    await form.getByLabel("Display Name").fill(NAME);
+    await form.getByLabel("Display name").fill(NAME);
     await expect(form.getByLabel("Password", { exact: true })).toBeVisible();
     await form.getByRole("radio", { name: /Don't save the password/ }).check();
     await expect(form.getByLabel("Password", { exact: true })).toHaveCount(0);
     await form.getByLabel("Username").fill("leumi-user");
-    await form.getByRole("button", { name: "Finish Setup" }).click();
+    await form.getByRole("button", { name: "Finish setup" }).click();
 
     const card = page.locator(".group", { has: page.getByRole("heading", { name: NAME }) });
     await expect(card.getByTestId("asks-at-sync-chip")).toBeVisible();
@@ -57,7 +57,7 @@ test.describe("Accounts that do not save their whole login", () => {
     expect(await savedDetails(page)).toEqual({ username: "leumi-user", password: "" });
 
     // --- a sync asks for it, sends it once, and saves nothing ---
-    await card.getByRole("button", { name: "Sync This Source" }).click();
+    await card.getByRole("button", { name: "Sync this source" }).click();
     const prompt = page.getByTestId("credential-prompt");
     await expect(prompt.getByLabel("Password", { exact: true })).toBeFocused();
     await expect(prompt.getByLabel("Username")).toHaveCount(0);
@@ -73,31 +73,31 @@ test.describe("Accounts that do not save their whole login", () => {
     expect(await savedDetails(page)).toEqual({ username: "leumi-user", password: "" });
 
     // --- the next sync asks again; Escape drops it ---
-    await card.getByRole("button", { name: "Sync This Source" }).click();
+    await card.getByRole("button", { name: "Sync this source" }).click();
     await expect(prompt.getByLabel("Password", { exact: true })).toHaveValue("");
     await page.keyboard.press("Escape");
     await expect(prompt).toHaveCount(0);
 
     // --- switch to saving nothing: the username goes too ---
-    await card.getByRole("button", { name: "Edit Account" }).click();
+    await card.getByRole("button", { name: "Edit account" }).click();
     await expect(form.getByRole("radio", { name: /Don't save the password/ })).toBeChecked();
     await form.getByRole("radio", { name: /Don't save any login details/ }).check();
     await expect(form.getByLabel("Username")).toHaveCount(0);
-    await form.getByRole("button", { name: "Save Changes" }).click();
+    await form.getByRole("button", { name: "Save changes" }).click();
     await expect(form).toHaveCount(0);
     expect(await savedDetails(page)).toEqual({ password: "" });
     expect(await savedAccount(page)).toMatchObject({
       storage_mode: "nothing",
       needs_reentry: false,
     });
-    await card.getByRole("button", { name: "Sync This Source" }).click();
+    await card.getByRole("button", { name: "Sync this source" }).click();
     await expect(prompt.getByLabel("Username")).toBeVisible();
     await prompt.getByRole("button", { name: "Cancel" }).click();
 
     // --- going back to saving everything needs every detail ---
-    await card.getByRole("button", { name: "Edit Account" }).click();
+    await card.getByRole("button", { name: "Edit account" }).click();
     await form.getByRole("radio", { name: /Save everything/ }).check();
-    const save = form.getByRole("button", { name: "Save Changes" });
+    const save = form.getByRole("button", { name: "Save changes" });
     await expect(save).toBeDisabled();
     await form.getByLabel("Username").fill("leumi-user");
     await form.getByLabel("Password", { exact: true }).fill("kept-pw");
