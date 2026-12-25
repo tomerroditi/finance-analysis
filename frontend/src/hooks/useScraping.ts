@@ -2,8 +2,10 @@ import { useState, useEffect, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNotify } from "../context/DialogContext";
-import { scrapingApi } from "../services/api";
+import { credentialsApi, scrapingApi } from "../services/api";
 import { qkPrefix } from "../services/queryKeys";
+import { useCredentialPromptStore } from "../stores/credentialPromptStore";
+import { useQueryKeys } from "./useQueryKeys";
 import { useScrapingStore, isLive } from "../stores/scrapingStore";
 import type { Account, ResendError, ScraperState } from "../stores/scrapingStore";
 
@@ -47,7 +49,9 @@ export function useScraping() {
   const setResendCooldown = useScrapingStore((s) => s.setResendCooldown);
   const setResendError = useScrapingStore((s) => s.setResendError);
   const clearResendError = useScrapingStore((s) => s.clearResendError);
+  const enqueueCredentialRequest = useCredentialPromptStore((s) => s.enqueue);
   const queryClient = useQueryClient();
+  const qk = useQueryKeys();
   const { t } = useTranslation();
   const notify = useNotify();
 
@@ -85,32 +89,83 @@ export function useScraping() {
     [resendCooldownEnd],
   );
 
-  // Resolves whether the server refused to start it: a scrape that never
-  // started has no card state to show, so the caller has to say so.
+  // Launch a scrape and track it. Rejects when the server refuses it.
+  const launchScrape = useCallback(
+    async (
+      acc: Account,
+      scrapingPeriodDays: number | null,
+      opts?: { force2fa?: boolean; credentials?: Record<string, string> },
+    ) => {
+      const res = await scrapingApi.start({
+        service: acc.service,
+        provider: acc.provider,
+        account: acc.account_name,
+        ...(scrapingPeriodDays !== null && {
+          scraping_period_days: scrapingPeriodDays,
+        }),
+        ...(opts?.force2fa && { force_2fa: true }),
+        ...(opts?.credentials && { credentials: opts.credentials }),
+      });
+      trackStarted(res.data, acc);
+    },
+    [trackStarted],
+  );
+
+  // The login details an account does not save, always read afresh: a cached
+  // list can predate a change to what the account saves, and the prompt would
+  // then ask for the wrong ones. When the list can't be read the scrape is
+  // launched anyway: the server refuses one that lacks a detail.
+  const fieldsToAsk = useCallback(
+    async (acc: Account) => {
+      try {
+        const accounts = await queryClient.fetchQuery({
+          queryKey: qk.credentials.accounts(),
+          queryFn: () => credentialsApi.getAccounts().then((res) => res.data),
+          staleTime: 0,
+        });
+        return (
+          accounts.find(
+            (a) =>
+              a.service === acc.service &&
+              a.provider === acc.provider &&
+              a.account_name === acc.account_name,
+          )?.ask_at_sync ?? []
+        );
+      } catch {
+        return [];
+      }
+    },
+    [queryClient, qk],
+  );
+
+  // Launches a scrape, or asks for its missing login details first. Resolves
+  // whether the server refused to start it: a scrape that never started has no
+  // card state to show, so the caller has to say so.
   const launch = useCallback(
     async (
       acc: Account,
       scrapingPeriodDays: number | null,
       opts?: { force2fa?: boolean },
-    ): Promise<"started" | "refused" | "unreachable"> => {
-      try {
-        const res = await scrapingApi.start({
-          service: acc.service,
-          provider: acc.provider,
-          account: acc.account_name,
-          ...(scrapingPeriodDays !== null && {
-            scraping_period_days: scrapingPeriodDays,
-          }),
-          ...(opts?.force2fa && { force_2fa: true }),
+    ): Promise<"started" | "asking" | "refused" | "unreachable"> => {
+      const fields = await fieldsToAsk(acc);
+      if (fields.length > 0) {
+        enqueueCredentialRequest({
+          account: acc,
+          fields,
+          scrapingPeriodDays,
+          force2fa: !!opts?.force2fa,
         });
-        trackStarted(res.data, acc);
+        return "asking";
+      }
+      try {
+        await launchScrape(acc, scrapingPeriodDays, opts);
         return "started";
       } catch (e) {
         console.error("Failed to start scraper:", e);
         return reachedServer(e) ? "refused" : "unreachable";
       }
     },
-    [trackStarted],
+    [fieldsToAsk, enqueueCredentialRequest, launchScrape],
   );
 
   const reportNotStarted = useCallback(
@@ -323,6 +378,7 @@ export function useScraping() {
   const isAnyScraping = Object.values(runningScrapers).some(isLive);
 
   return {
+    launchScrape,
     startScraper,
     scrapeAll,
     submitTfa,

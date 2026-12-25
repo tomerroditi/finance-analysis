@@ -134,6 +134,6 @@ class TestResend2FACodeFallbackRestart:
         abort.assert_called_once_with(100)
         # Relaunch with no period → auto start date (period arg omitted / None).
         start.assert_called_once_with(
-            "banks", "hapoalim", "Acc", notify_otp=notify
+            "banks", "hapoalim", "Acc", notify_otp=notify, credentials=adapter.credentials
         )
         assert result == {"status": "restarted", "process_id": 101}

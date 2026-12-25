@@ -131,7 +131,11 @@ export function AccountCard({
             </span>
           </div>
           <div className="flex flex-wrap gap-x-1.5">
-            <AutoSyncChip schedule={schedule} onEdit={onEditSchedule} />
+            <AutoSyncChip
+              schedule={schedule}
+              onEdit={onEditSchedule}
+              asksAtSync={!!acc.ask_at_sync?.length}
+            />
             {needsSync && (
               <span
                 data-testid="needs-sync-badge"
