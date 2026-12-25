@@ -1,3 +1,13 @@
+## v2.32.2 (2026-12-25)
+
+### Fix
+
+- **frontend**: make dialogs animate, colours resolve and labels work (#522)
+
+### Perf
+
+- **api**: answer unchanged reads with an empty 304 (#520)
+
 ## v2.32.1 (2026-12-25)
 
 ### Perf
