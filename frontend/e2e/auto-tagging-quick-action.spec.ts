@@ -49,7 +49,7 @@ test.describe("Auto-tagging quick action", () => {
     await expect(bulkBar).toBeVisible({ timeout: 5_000 });
 
     const ruleButton = bulkBar.getByRole("button", {
-      name: /Add Rule|View Rule/,
+      name: /Add rule|View rule/,
     });
     await expect(ruleButton).toBeVisible();
 
@@ -130,7 +130,7 @@ test.describe("Auto-tagging quick action", () => {
     const bulkBar = page
       .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
       .last();
-    const ruleButton = bulkBar.getByRole("button", { name: /^Add Rule$/ });
+    const ruleButton = bulkBar.getByRole("button", { name: /^Add rule$/ });
     await expect(ruleButton).toBeVisible({ timeout: 5_000 });
     await expect(ruleButton).toBeEnabled();
 

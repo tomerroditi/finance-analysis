@@ -132,7 +132,7 @@ test.describe("Transactions", () => {
     // The demo's fuel rule matches every "PAZ" description, so narrowing the
     // PAZ results to rows no rule matches leaves nothing; clearing the search
     // brings back the credit-card rows the rules don't cover.
-    const withoutRule = page.getByRole("checkbox", { name: "Without Rule" });
+    const withoutRule = page.getByRole("checkbox", { name: "Without rule" });
     await expect(withoutRule).toBeEnabled();
     await withoutRule.check();
     await expect(page.getByText(/^0 of \d+ transactions$/)).toBeVisible();
@@ -192,7 +192,7 @@ test.describe("Transactions", () => {
     await search.fill("zzz-nothing");
     await expect(page.getByText("No matching transactions.")).toBeVisible();
     await expect(bulkBar).toHaveCount(0);
-    await page.getByRole("cell").getByRole("button", { name: "Clear All Filters" }).click();
+    await page.getByRole("cell").getByRole("button", { name: "Clear all filters" }).click();
     await expect(search).toHaveValue("");
     await expect(bulkBar).toBeVisible();
 

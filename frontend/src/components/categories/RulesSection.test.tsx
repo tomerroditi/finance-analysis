@@ -73,7 +73,7 @@ describe("RulesSection apply", () => {
   async function failToApply() {
     vi.spyOn(taggingApi, "applyRules").mockRejectedValueOnce(new Error("boom"));
     await openManager();
-    fireEvent.click(screen.getByRole("button", { name: "Apply Rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply rules" }));
     expect(await screen.findByText(failure)).toBeInTheDocument();
   }
 
@@ -81,7 +81,7 @@ describe("RulesSection apply", () => {
     await failToApply();
     vi.mocked(taggingApi.applyRules).mockReturnValue(new Promise(() => {}));
 
-    fireEvent.click(screen.getByRole("button", { name: "Apply Rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply rules" }));
 
     await waitFor(() => expect(screen.queryByText(failure)).toBeNull());
   });

@@ -120,15 +120,15 @@ test.describe("logical inset utilities", () => {
     // --- Toggle knob travels between states (LTR) ---
     // Budget Alerts defaults to on and persists to localStorage only, so
     // toggling it performs no backend write (this spec is read-only).
-    const alertsRow = page.getByRole("switch", { name: "Budget Alerts" });
+    const alertsRow = page.getByRole("switch", { name: "Budget alerts" });
 
     await expect(alertsRow).toBeChecked();
-    const ltrOn = await settledKnobOffset(page, "Budget Alerts");
+    const ltrOn = await settledKnobOffset(page, "Budget alerts");
     await alertsRow.click();
     // Confirm React actually re-rendered the off state before measuring, so a
     // knob that never moves fails on the offset assertion rather than here.
-    await expect.poll(() => knobIsOn(page, "Budget Alerts")).toBe(false);
-    const ltrOff = await settledKnobOffset(page, "Budget Alerts");
+    await expect.poll(() => knobIsOn(page, "Budget alerts")).toBe(false);
+    const ltrOff = await settledKnobOffset(page, "Budget alerts");
 
     expect(ltrOn).not.toBeNull();
     expect(ltrOff).not.toBeNull();

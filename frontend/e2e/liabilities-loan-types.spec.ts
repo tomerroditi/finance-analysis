@@ -52,14 +52,14 @@ test.describe("Liabilities loan types", () => {
       await expect(card).toBeVisible({ timeout: 15_000 });
 
       // Loan-type label + spread expression + effective rate line
-      await expect(card.getByText("Prime-Linked")).toBeVisible();
+      await expect(card.getByText("Prime-linked")).toBeVisible();
       await expect(card.getByText(/Prime-0\.5%/)).toBeVisible();
       await expect(card.getByText(/% interest/)).toBeVisible();
 
       // --- Emptying the lender clears it, on the card and on the server ---
       await expect(card.getByText("E2E Bank")).toBeVisible();
       await card.getByTitle("Edit").click();
-      const dialog = page.getByRole("dialog", { name: "Edit Liability" });
+      const dialog = page.getByRole("dialog", { name: "Edit liability" });
       await dialog.getByRole("textbox").nth(1).fill("");
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog).toBeHidden();

@@ -69,7 +69,7 @@ test.describe("Income & Expenses dashboard card", () => {
     await expect(card).toBeVisible({ timeout: 45_000 });
     await card.scrollIntoViewIfNeeded();
     await expect(
-      card.getByRole("heading", { name: "Income & Expenses" }),
+      card.getByRole("heading", { name: "Income & expenses" }),
     ).toBeVisible({
       timeout: 45_000,
     });
@@ -306,7 +306,7 @@ test.describe("Income & Expenses dashboard card", () => {
     await expect(income.getByText(/^\d{4}( to date)?$/).first()).toBeVisible();
 
     // The breakdown tabs fold too — one composition row per year.
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
     const yearlyComposition = card.getByTestId("composition-row");
     await expect(yearlyComposition.first()).toBeVisible({ timeout: 45_000 });
     const compositionKeys = await yearlyComposition.evaluateAll((els) =>
@@ -349,10 +349,10 @@ test.describe("Income & Expenses dashboard card", () => {
     await expect(refundInfo).toHaveCount(0);
     await card.getByTestId("refund-mode-info").click();
     await expect(refundInfo).toBeVisible();
-    await card.getByRole("heading", { name: "Income & Expenses" }).click();
+    await card.getByRole("heading", { name: "Income & expenses" }).click();
     await expect(refundInfo).toHaveCount(0);
 
-    for (const name of ["Projects Included", "Loans Included"]) {
+    for (const name of ["Projects included", "Loans included"]) {
       const chip = card.getByRole("button", { name, exact: true });
       await expect(chip).toBeVisible();
       await expect(chip).toHaveAttribute("aria-pressed", "false");
@@ -362,7 +362,7 @@ test.describe("Income & Expenses dashboard card", () => {
     ).toHaveCount(0);
 
     // --- Income Breakdown: composition rows with textless slices ---
-    await card.getByRole("button", { name: "Income Breakdown" }).click();
+    await card.getByRole("button", { name: "Income breakdown" }).click();
 
     const compositionRows = card.getByTestId("composition-row");
     await expect(compositionRows.first()).toBeVisible({ timeout: 45_000 });
@@ -395,11 +395,11 @@ test.describe("Income & Expenses dashboard card", () => {
     await expect(tooltip).toHaveText(/.+: .*\d.*\(\d+%\)/);
 
     // Leaving the chart dismisses it.
-    await card.getByRole("heading", { name: "Income & Expenses" }).hover();
+    await card.getByRole("heading", { name: "Income & expenses" }).hover();
     await expect(tooltip).toHaveCount(0);
 
     // --- Expenses Breakdown renders composition rows too ---
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
 
     await expect(compositionRows.first()).toBeVisible({ timeout: 45_000 });
     expect(await compositionRows.count()).toBeGreaterThan(0);
@@ -492,7 +492,7 @@ test.describe("Income & Expenses dashboard card", () => {
     // so a name carried across is a filter that matches nothing.
     await expenseSegments.first().click();
     await expect(card.getByTestId("series-focus-chip")).toBeVisible();
-    await card.getByRole("button", { name: "Income Breakdown" }).click();
+    await card.getByRole("button", { name: "Income breakdown" }).click();
     await expect(card.getByTestId("series-focus-chip")).toHaveCount(0);
     await expect(compositionRows.first()).toBeVisible();
   });
@@ -518,7 +518,7 @@ test.describe("Income & Expenses dashboard card", () => {
     await expect(income.getByText("Per month")).toBeVisible();
 
     // --- Income Breakdown: a donut, with the legend closed by default ---
-    await card.getByRole("button", { name: "Income Breakdown" }).click();
+    await card.getByRole("button", { name: "Income breakdown" }).click();
     await expect(card.getByTestId("donut-chart")).toBeVisible({ timeout: 45_000 });
     await expect(card.getByTestId("composition-row")).toHaveCount(0);
     await expect(card.getByTestId("breakdown-legend-row")).toHaveCount(0);
@@ -585,7 +585,7 @@ test.describe("Income & Expenses dashboard card", () => {
         .textContent();
       const kpi = await card.getByTestId("kpi-expense").getByTestId("kpi-primary").textContent();
 
-      await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+      await card.getByRole("button", { name: "Expenses breakdown" }).click();
       await expect(card.getByTestId("donut-chart")).toBeVisible({ timeout: 45_000 });
       const legendToggle = card.getByRole("button", { name: "Breakdown", exact: true });
       if ((await legendToggle.getAttribute("aria-expanded")) === "false") {
@@ -635,8 +635,8 @@ test.describe("Income & Expenses dashboard card", () => {
     // The projects chip used to reach only the ledger, and could not even
     // reach the project spend paid by credit card there: a bill row carries
     // the category "Credit Cards", so no category filter can see inside it.
-    await card.getByRole("button", { name: "Projects Included" }).click();
-    await expect(card.getByRole("button", { name: "Projects Excluded" })).toBeVisible();
+    await card.getByRole("button", { name: "Projects included" }).click();
+    await expect(card.getByRole("button", { name: "Projects excluded" })).toBeVisible();
     const noProjects = await settled(all.ledger);
     expect(noProjects.kpi).toBe(noProjects.ledger);
     expect(noProjects.legend).toBe(noProjects.ledger);
@@ -653,8 +653,8 @@ test.describe("Income & Expenses dashboard card", () => {
 
     // Loan payments are money out until this chip says otherwise, and it must
     // move every reading at once.
-    await card.getByRole("button", { name: "Loans Included" }).click();
-    await expect(card.getByRole("button", { name: "Loans Excluded" })).toBeVisible();
+    await card.getByRole("button", { name: "Loans included" }).click();
+    await expect(card.getByRole("button", { name: "Loans excluded" })).toBeVisible();
     const noLoans = await settled(noProjects.ledger);
     expect(noLoans.kpi).toBe(noLoans.ledger);
     expect(noLoans.legend).toBe(noLoans.ledger);
@@ -683,7 +683,7 @@ test.describe("Income & Expenses dashboard card", () => {
       }),
     );
     const card = await openCard(page);
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
 
     const august = card.locator('[data-testid="composition-row"][data-month="2026-08"]');
     await expect(august).toBeVisible({ timeout: 45_000 });
