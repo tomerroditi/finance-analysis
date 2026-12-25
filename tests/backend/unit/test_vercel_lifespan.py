@@ -37,10 +37,9 @@ class TestVercelLifespanNoKeyring:
     def test_lifespan_starts_without_keyring_on_vercel(self, monkeypatch):
         """Entering the lifespan under VERCEL must not reach keyring-backed code.
 
-        ``keyring_store`` is the only module that imports ``keyring``, and this
-        process has loaded it already, so a stray import would not fail here
-        the way it does on Vercel. The test therefore also checks that no
-        startup task ran and neither module was imported again.
+        ``keyring_store`` tolerates a missing ``keyring``, so a stray import
+        raises nothing here. The test therefore also checks that no startup
+        task ran and neither module was imported again.
         """
         monkeypatch.setenv("VERCEL", "1")
 
