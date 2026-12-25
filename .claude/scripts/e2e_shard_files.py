@@ -2,7 +2,7 @@
 """
 Print the spec files for one e2e shard, packed by recorded duration.
 
-CI runs the suite as a 4-job matrix. Playwright's own ``--shard=i/N`` splits by
+CI runs the suite as a 6-job matrix. Playwright's own ``--shard=i/N`` splits by
 test *count*, which left one job at 2.5 m of tests beside another at 1 m — and
 the slowest job is the PR's wall clock. This hands CI the same duration-packed
 split ``e2e_parallel_isolated.py`` uses locally, read from the committed
@@ -10,7 +10,7 @@ split ``e2e_parallel_isolated.py`` uses locally, read from the committed
 
 Usage (from ``frontend/``)::
 
-    npx playwright test $(python3 ../.claude/scripts/e2e_shard_files.py 2 4)
+    npx playwright test $(python3 ../.claude/scripts/e2e_shard_files.py 2 6)
 
 Paths are printed relative to ``frontend/``, space-separated, lifecycle specs
 first — ``demo.setup.ts`` / ``demo.teardown.ts`` must be in every shard or

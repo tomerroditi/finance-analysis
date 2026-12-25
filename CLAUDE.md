@@ -133,7 +133,7 @@ Routes (FastAPI) -> Services (Business Logic) -> Repositories (Data Access) -> S
 
 ## Branch & PR Workflow
 
-- **PRs target `main`.** Feature branches branch off `main` and merge back into `main`. CI on a PR to `main` runs backend pytest, frontend lint/build/vitest, **the full 4-shard Playwright e2e suite**, and the Schemathesis API-fuzz job — unless the PR is knowledge-only (`**/*.md`, `docs/**`, `.claude/rules/**`), which starts neither `ci.yml` nor CodeQL (`paths-ignore`). The merge triggers `release.yml`: commitizen bumps the version and builds the Windows installer + GitHub release. macOS bundles are no longer built in CI — see `.claude/rules/installation_and_updates.md`.
+- **PRs target `main`.** Feature branches branch off `main` and merge back into `main`. CI on a PR to `main` runs backend pytest, frontend lint/build/vitest, **the full 6-shard Playwright e2e suite**, and the Schemathesis API-fuzz job — unless the PR is knowledge-only (`**/*.md`, `docs/**`, `.claude/rules/**`), which starts neither `ci.yml` nor CodeQL (`paths-ignore`). The merge triggers `release.yml`: commitizen bumps the version and builds the Windows installer + GitHub release. macOS bundles are no longer built in CI — see `.claude/rules/installation_and_updates.md`.
 - Use a Conventional Commits subject on the merge — it drives the Commitizen version bump, and every feature merge now cuts a release.
 - **`dev` is dormant, not the default target.** The repo used to stage feature branches on `dev` and ship via `dev → main` release merges; that stopped being practised around 2026-07 and `dev` has since fallen far behind `main`. Don't branch from it or target it. `ci.yml` still gates the e2e job on `dev` as well as `main`, so the old flow would work if revived — but revive it deliberately, don't drift back into it. See `.claude/rules/ci_and_release.md`.
 
@@ -214,7 +214,7 @@ shared DB → no cross-shard races → every shard runs concurrently.
 
 **Measured 2026-09-05 on a 12-core M-series Mac (8P+4E): 72 s for 4 shards vs
 ~240 s serial — 3.3×.** This is the local default in the checklist above; CI
-keeps its single-backend-per-job 4-shard matrix, but packs its shards the same
+keeps its single-backend-per-job 6-shard matrix, but packs its shards the same
 way (below) and serves the production build rather than the dev server.
 
 **The runner only ever drives servers it started.** A shard pinned to a
@@ -256,7 +256,7 @@ a positional filter falls back to `--shard`. Because each shard is given
 explicit files, `demo.setup.ts` and `demo.teardown.ts` must be in every
 shard's list — their projects match nothing otherwise and Demo Mode is never
 enabled. CI uses the same packing: each matrix job runs
-`playwright test $(python3 ../.claude/scripts/e2e_shard_files.py N 4)` —
+`playwright test $(python3 ../.claude/scripts/e2e_shard_files.py N 6)` —
 count-based `--shard=N/4` had left one job at 2.5 min of tests beside another
 at 1 min. CI also runs against `vite build` + `vite preview` instead of
 `npm run dev` (each test's fresh browser context otherwise re-fetches hundreds
