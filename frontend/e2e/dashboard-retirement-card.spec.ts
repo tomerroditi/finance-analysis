@@ -60,7 +60,7 @@ test.describe("Dashboard early-retirement card", () => {
       .getByText("Hidden cards", { exact: true })
       .locator("xpath=..");
     const retirementRow = hiddenSection
-      .getByText("Early Retirement", { exact: true })
+      .getByText("Early retirement", { exact: true })
       .locator("xpath=..");
     await expect(retirementRow).toBeVisible();
     await expect(retirementRow.getByText(/^Beta$/i)).toHaveCount(0);

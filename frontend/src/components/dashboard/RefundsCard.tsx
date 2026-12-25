@@ -195,7 +195,7 @@ export function RefundsCard() {
               {stats.open.length > 5 && (
                 <button
                   onClick={goToRefunds}
-                  className="w-full text-2xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors py-1"
+                  className="w-full text-2xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors py-1"
                 >
                   {t("dashboard.refundsCard.moreCount", {
                     count: stats.open.length - 5,

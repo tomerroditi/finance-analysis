@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useId } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { consumeNavigationIntent } from "../utils/navigationIntents";
 import { useEntryState } from "../hooks/useEntryState";
@@ -13,9 +13,11 @@ import RefundsView from "../components/transactions/RefundsView";
 import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
 import { FilterPanel } from "../components/transactions/FilterPanel";
 import { DEFAULT_FILTERS, useTransactionFilters } from "../hooks/useTransactionFilters";
+import { ScrollToTopButton } from "../components/common/ScrollToTopButton";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
+import { LoadError } from "../components/common/LoadError";
 import { EmptyState } from "../components/common/EmptyState";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 
@@ -30,6 +32,7 @@ import { rowsOfService } from "../writePlans";
 import type { Transaction } from "../types/transaction";
 import { isUncategorized } from "../utils/uncategorized";
 import { PendingButton } from "../components/common/PendingButton";
+import { ActionDivider } from "../components/common/ActionDivider";
 
 /**
  * The databases (real, demo) whose cash history was already seeded into cash
@@ -42,6 +45,7 @@ const cashMigrated = new Set<boolean>();
 
 function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQueryClient> }) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const confirm = useConfirm();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -49,7 +53,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
   const [newAccountName, setNewAccountName] = useState("");
   const [newBalance, setNewBalance] = useState("");
 
-  const { data: balances = [], isLoading } = useCashBalances();
+  const { data: balances = [], isPending, isLoadingError, refetch } = useCashBalances();
   const { isDemoMode } = useDemoMode();
 
   useEffect(() => {
@@ -134,8 +138,10 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
         </button>
       </div>
 
-      {isLoading ? (
+      {isPending ? (
         <Skeleton variant="text" lines={3} className="py-2" />
+      ) : isLoadingError ? (
+        <LoadError size="inline" onRetry={refetch} />
       ) : balances.length === 0 ? (
         <div className="text-center py-8">
           <p className="text-[var(--text-muted)] text-sm">
@@ -159,7 +165,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                       type="number"
                       value={editValue}
                       onChange={(e) => setEditValue(e.target.value)}
-                      className="w-32 px-2 py-1 bg-[var(--input-bg)] border border-[var(--input-border)] rounded text-[var(--text)] text-end"
+                      className="w-32 px-2 py-1 bg-[var(--surface-base)] border border-[var(--surface-light)] rounded text-[var(--text)] text-end"
                       placeholder="0"
                       min="0"
                       autoFocus
@@ -195,6 +201,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                     >
                       <DollarSign size={16} className="text-amber-400" />
                     </button>
+                    <ActionDivider />
                     <PendingButton
                       pending={deleteMutation.isPending && deleteMutation.variables === balance.account_name}
                       onClick={async () => {
@@ -222,30 +229,32 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
       {showAddForm && (
         <div className="mt-4 bg-[var(--surface-light)] rounded-lg p-4 space-y-3">
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1">
+            <label htmlFor={`${fieldId}-envelope-name`} className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.envelopeName")}
             </label>
             <input
+              id={`${fieldId}-envelope-name`}
               type="text"
               value={newAccountName}
               onChange={(e) => setNewAccountName(e.target.value)}
               placeholder={t("transactions.envelopeNamePlaceholder")}
-              className="w-full px-3 py-2 bg-[var(--input-bg)] border border-[var(--input-border)] rounded text-[var(--text)]"
+              className="w-full px-3 py-2 bg-[var(--surface-base)] border border-[var(--surface-light)] rounded text-[var(--text)]"
               onKeyPress={(e) => {
                 if (e.key === "Enter") handleAddAccount();
               }}
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1">
+            <label htmlFor={`${fieldId}-current-balance`} className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.currentBalance")}
             </label>
             <input
+              id={`${fieldId}-current-balance`}
               type="number"
               value={newBalance}
               onChange={(e) => setNewBalance(e.target.value)}
               placeholder="0"
-              className="w-full px-3 py-2 bg-[var(--input-bg)] border border-[var(--input-border)] rounded text-[var(--text)]"
+              className="w-full px-3 py-2 bg-[var(--surface-base)] border border-[var(--surface-light)] rounded text-[var(--text)]"
               min="0"
               onKeyPress={(e) => {
                 if (e.key === "Enter") handleAddAccount();
@@ -326,7 +335,12 @@ export function Transactions() {
     (rows: Transaction[]) => rowsOfService(rows, selectedService),
     [selectedService],
   );
-  const { data: transactions, isLoading } = useQuery({
+  const {
+    data: transactions,
+    isPending,
+    isLoadingError,
+    refetch,
+  } = useQuery({
     queryKey: qk.transactions.list(undefined, includeSplitParents),
     queryFn: () =>
       transactionsApi.getAll(undefined, includeSplitParents).then((res) => res.data as Transaction[]),
@@ -380,7 +394,7 @@ export function Transactions() {
   ] as const;
 
   return (
-    <div className="relative">
+    <div className="group/page relative">
       <div className="space-y-1.5 min-w-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-2 md:gap-4 overflow-x-auto scrollbar-auto-hide pb-1">
@@ -414,11 +428,16 @@ export function Transactions() {
         >
           {selectedService === "refunds" ? (
             <RefundsView />
-          ) : isLoading ? (
+          ) : isPending ? (
             <div className="p-8 space-y-4">
               <Skeleton variant="text" lines={1} className="w-48" />
               <Skeleton variant="card" className="h-64" />
             </div>
+          ) : isLoadingError ? (
+            <>
+              {selectedService === "cash" && <CashBalancesCard queryClient={queryClient} />}
+              <LoadError onRetry={refetch} />
+            </>
           ) : selectedService === "all" && (transactions?.length ?? 0) === 0 ? (
             <EmptyState
               title={t("emptyStates.transactions.title")}
@@ -531,6 +550,17 @@ export function Transactions() {
                       })}
                     </p>
                   )}
+                {/* The open filter panel has its own clear button once a filter is on. */}
+                {phoneRows.length === 0 &&
+                  (phoneFilterCount > 0 ? !phoneFiltersOpen : !!phoneFilters.filterText) && (
+                  <button
+                    type="button"
+                    onClick={resetPhoneFilters}
+                    className="w-full rounded-lg border border-[var(--primary)]/30 py-2 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+                  >
+                    {t("transactions.filters.clearAll")}
+                  </button>
+                )}
                 <RecentTransactionsFeed
                   embedded
                   fullPage
@@ -583,6 +613,10 @@ export function Transactions() {
           )}
         </div>
       </div>
+
+      {/* Above the phone's tab bar; out of the way of the bulk actions bar,
+          which takes the same spot while rows are selected. */}
+      <ScrollToTopButton className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 group-has-[[data-testid=bulk-actions-bar]]/page:hidden" />
 
       <TagReviewQueue
         isOpen={reviewOpen && !!transactions}

@@ -99,6 +99,31 @@ test.describe("Split transaction modal stable keys", () => {
     );
     expect(remaining).not.toContain("22");
     expect(remaining).toEqual(["11", "33", "44"]);
+
+    // A category created in one part is saved while the others are filled in:
+    // its answer must not put back the amounts as they were when it was asked.
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/tagging/categories", async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.continue();
+    });
+    const dialog = page.getByRole("dialog", { name: /split transaction/i });
+    await dialog.getByRole("button", { name: /select category/i }).first().click();
+    const listbox = page.getByRole("listbox");
+    await listbox.getByRole("button", { name: "Create new" }).click();
+    await listbox.getByPlaceholder("Enter name...").fill("Split Hobby");
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/api/tagging/categories"),
+    );
+    await listbox.getByRole("button", { name: "Save" }).click();
+    await amountInputs.nth(2).fill("55");
+    answer();
+    expect((await stored).ok()).toBeTruthy();
+    await expect(dialog.getByRole("button", { name: "Category Split Hobby" })).toBeVisible();
+    await expect(amountInputs.nth(2)).toHaveValue("55");
   });
 
   // Formerly flows/transaction-split.spec.ts: splits an expense into two
@@ -298,7 +323,7 @@ test.describe("Split transaction modal stable keys", () => {
     const card = page.locator('[data-card-id="income_expenses"]');
     await expect(card).toBeVisible({ timeout: 45_000 });
     await card.scrollIntoViewIfNeeded();
-    await card.getByRole("button", { name: "Expenses Breakdown" }).click();
+    await card.getByRole("button", { name: "Expenses breakdown" }).click();
     const month = card.locator(`[data-testid="composition-row"][data-month="${latest}"]`);
     await expect(month).toBeVisible({ timeout: 45_000 });
     await month.getByRole("button", { name: /^Food:/ }).hover();
@@ -399,7 +424,7 @@ test.describe("Split transaction modal stable keys", () => {
 
     // --- Edit split opens on both parts, and replaces them ---
     await (await menuItem(first, "Edit split")).click();
-    const dialog = page.getByRole("dialog", { name: "Edit Split" });
+    const dialog = page.getByRole("dialog", { name: "Edit split" });
     const amounts = dialog.getByRole("spinbutton");
     await expect(amounts).toHaveCount(2);
     await amounts.nth(0).fill("10");

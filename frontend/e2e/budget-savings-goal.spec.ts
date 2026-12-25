@@ -277,10 +277,25 @@ test.describe("Paying for a budget out of a savings goal", () => {
     await save.getByRole("button").first().click();
     await page.getByRole("option", { name: tagged![0], exact: true }).click();
     await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    // Every frame counts: it used to be drawn once below the page, unplaced.
+    await page.evaluate(() => {
+      const bottoms: number[] = [];
+      Object.assign(window, { panelBottoms: bottoms });
+      const record = () => {
+        const drawn = document.querySelector('[data-testid="multiselect-panel"]');
+        if (drawn) bottoms.push(drawn.getBoundingClientRect().bottom);
+        if (bottoms.length < 5) requestAnimationFrame(record);
+      };
+      requestAnimationFrame(record);
+    });
     await save.getByRole("button").nth(1).click();
 
     const panel = page.getByTestId("multiselect-panel");
     await expect(panel).toBeVisible();
+    const panelBottoms = () =>
+      page.evaluate(() => (window as unknown as { panelBottoms: number[] }).panelBottoms);
+    await expect.poll(async () => (await panelBottoms()).length).toBe(5);
+    expect(Math.max(...(await panelBottoms()))).toBeLessThanOrEqual(700);
     const panelBox = (await panel.boundingBox())!;
     expect(panelBox.y).toBeGreaterThanOrEqual(0);
     expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(700);

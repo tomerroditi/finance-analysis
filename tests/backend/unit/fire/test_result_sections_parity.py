@@ -18,21 +18,16 @@ and the spouse increment, none of which any balance shows directly.
 
 from __future__ import annotations
 
-import json
 import re
-from datetime import date
 from functools import lru_cache
-from pathlib import Path
 
 import pytest
 
 import parity
 from backend.services.fire.engine import Simulator
 from backend.services.fire.reference_form import plan_from_reference
+from backend.services.fire.solver import evaluate_goals
 from test_corpus_parity import KNOWN_GAPS
-
-FIXTURES = Path(__file__).resolve().parents[4] / "research" / "zeke_retire_calc" / "fixtures"
-RECORDED_IN = date(2026, 9, 1)
 
 ANNUITY_ROW = re.compile(
     r"קצבה מגיל (\d+) בגובה ([\d,]+\.\d) ₪(?: \(מקדם ([\d.]+) \))?")
@@ -220,9 +215,6 @@ class TestGoalChecklist:
     @pytest.mark.parametrize("name", _settled_yearly())
     def test_same_rows_with_the_same_verdicts(self, name):
         """One row per goal, in the reference's own order, met or not."""
-        from backend.services.fire.reference_form import plan_from_reference
-        from backend.services.fire.solver import evaluate_goals
-
         fixture, result = _run(name)
         block = fixture["summary"]
         block = block[block.find("עמידה ביעדים"):block.find("מצב נכסים")]

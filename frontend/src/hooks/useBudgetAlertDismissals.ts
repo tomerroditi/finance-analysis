@@ -35,6 +35,14 @@ function writeSet(key: string, value: Set<number>): void {
 const cache = new Map<string, Set<number>>();
 const subscribers = new Set<() => void>();
 
+// Another tab dismissed something: its write replaced the stored set, and the
+// next dismissal here has to add to that one, not to this tab's older copy.
+window.addEventListener("storage", ({ key }) => {
+  if (key !== null && !key.startsWith(STORAGE_KEY_BASE)) return;
+  cache.clear();
+  subscribers.forEach((fn) => fn());
+});
+
 function getCachedSet(key: string): Set<number> {
   let value = cache.get(key);
   if (!value) {

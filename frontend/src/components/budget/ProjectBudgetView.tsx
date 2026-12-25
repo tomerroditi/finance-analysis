@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, Trash2, PenSquare } from "lucide-react";
 import { budgetApi, type ProjectStatus } from "../../services/api";
 import { ProjectModal } from "../modals/ProjectModal";
@@ -15,6 +15,7 @@ import { RuleSparkline } from "./RuleSparkline";
 import { BudgetGoalLink } from "./BudgetGoalLink";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LoadError } from "../common/LoadError";
 import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { projectPlan } from "./budgetPlans";
@@ -27,6 +28,8 @@ import {
 } from "../../utils/budgetTrends";
 import type { Transaction } from "../../types/transaction";
 import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
+import { EmptyState } from "../common/EmptyState";
 
 interface ProjectBudgetRule {
   id: number;
@@ -55,6 +58,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   initialProject,
 }) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   const confirm = useConfirm();
   const notify = useNotify();
   const [selectedProject, setSelectedProject] = useEntryState<string>(
@@ -79,7 +83,12 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
 
   // One read answers both "which projects" and "which are finished" — the
   // picker has to label the closed ones, so a plain name list is not enough.
-  const { data: projectsStatus = [], isPending: isProjectsLoading } = useQuery({
+  const {
+    data: projectsStatus = [],
+    isPending: isProjectsLoading,
+    isLoadingError: projectsFailed,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: qk.budget.projectsStatus(),
     queryFn: () => budgetApi.getProjectsStatus().then((res) => res.data),
   });
@@ -102,11 +111,23 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     setSelectedProject((firstOpen ?? projectsStatus[0]).name);
   }, [projectsStatus, selectedProject, setSelectedProject]);
 
-  const { data: projectDetails, isPending: isDetailsLoading } = useQuery({
+  const {
+    data: projectDetails,
+    isPending: isDetailsLoading,
+    isLoadingError: detailsFailed,
+    refetch: refetchDetails,
+  } = useQuery({
     queryKey: qk.budget.projectDetails(selectedProject, includeSplitParents),
     queryFn: () =>
       budgetApi.getProjectDetails(selectedProject, includeSplitParents).then((res) => res.data),
     enabled: !!selectedProject,
+    // "Show split parents" is another read of the same project, so the page
+    // stays up while it loads; another project's figures never stand in.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryHash ===
+      hashKey(qk.budget.projectDetails(selectedProject, !includeSplitParents))
+        ? previous
+        : undefined,
   });
 
   // Every write refreshes along `projectPlan`: the project list and the
@@ -288,6 +309,11 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     },
   ];
 
+  const openNewProject = () => {
+    setIsEditMode(false);
+    setIsProjectModalOpen(true);
+  };
+
   return (
     <div className="space-y-1.5">
       <BudgetCommandBar
@@ -295,10 +321,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
         actions={
           <>
             <button
-              onClick={() => {
-                setIsEditMode(false);
-                setIsProjectModalOpen(true);
-              }}
+              onClick={openNewProject}
               className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
             >
               <Plus size={18} className="shrink-0" />
@@ -325,6 +348,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                     ? t("budget.reopenProject")
                     : t("budget.closeProject")}
                 </PendingButton>
+                <ActionDivider />
                 <PendingButton
                   pending={deleteMutation.isPending}
                   onClick={handleDeleteProject}
@@ -346,7 +370,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
             phone it is a full line, so the actions wrap below it rather than
             squeezing the select down. */}
         <div className="flex w-full md:w-auto items-center gap-2 min-w-0">
-          <label className="text-xs md:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
+          <label id={`${fieldId}-select-project-label`} htmlFor={`${fieldId}-select-project`} className="text-xs md:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
             {t("budget.selectProject")}
           </label>
           <div
@@ -354,6 +378,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
             data-testid="project-picker"
           >
             <SelectDropdown
+              id={`${fieldId}-select-project`}
               options={projectsStatus.map((p: ProjectStatus) => ({
                 label: p.closed
                   ? t("budget.projectClosedOption", { name: p.name })
@@ -365,7 +390,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
               placeholder={
                 isProjectsLoading
                   ? t("common.loading")
-                  : projects.length === 0
+                  : projects.length === 0 && !projectsFailed
                     ? t("budget.noProjects")
                     : t("budget.selectProject")
               }
@@ -437,11 +462,21 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
         <LoadingSpinner />
       )}
 
-      {!isProjectsLoading && !selectedProject && projects.length === 0 && (
-        <div className="text-center text-[var(--text-muted)] py-8 md:py-12 bg-[var(--surface)] rounded-xl border border-dashed border-[var(--surface-light)]">
-          <h3 className="type-card-title mb-2">{t("budget.noProjectsFound")}</h3>
-          <p className="mb-4">{t("budget.createProjectToStart")}</p>
-        </div>
+      {(projectsFailed || detailsFailed) && (
+        <LoadError
+          onRetry={() => {
+            if (projectsFailed) void refetchProjects();
+            if (detailsFailed) void refetchDetails();
+          }}
+        />
+      )}
+
+      {!isProjectsLoading && !projectsFailed && !selectedProject && projects.length === 0 && (
+        <EmptyState
+          title={t("budget.noProjectsFound")}
+          description={t("budget.createProjectToStart")}
+          cta={{ label: t("budget.newProject"), onClick: openNewProject }}
+        />
       )}
 
       <ProjectModal

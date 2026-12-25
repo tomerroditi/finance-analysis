@@ -628,28 +628,6 @@ fragment MovementsFragment on Movements {
 }"""
 
 
-def _mask_phone(phone_number: object) -> str:
-    """Mask a phone number down to its last 4 digits for logging.
-
-    Every log line that mentions a phone number must go through this — the
-    prepare path masked it while the SMS-provider-block branch 15 lines
-    later logged it in full, defeating the masking for exactly the users
-    hitting a problem.
-
-    Parameters
-    ----------
-    phone_number : object
-        The raw phone number (may be None).
-
-    Returns
-    -------
-    str
-        ``"***"`` plus at most the trailing 4 characters.
-    """
-    text = str(phone_number or "")
-    return f"***{text[-4:]}" if len(text) > 4 else "***"
-
-
 def _movement_date_str(movement: dict) -> str:
     """Israel-local ``YYYY-MM-DD`` date a movement is recorded under.
 
@@ -907,9 +885,6 @@ class OneZeroScraper(ApiScraper):
             (Twilio) as blocked, or if a prior call already recorded such
             a block and the cooldown hasn't elapsed yet.
         """
-        # Masked from the caller's value: normalizing never changes the last
-        # four digits, and it keeps the normalized number out of every log.
-        masked_phone = _mask_phone(phone_number)
         # Accounts saved before the +972 form was enforced may hold the local
         # 05X form, which the OTP endpoint rejects.
         phone_number = normalize_israeli_mobile(phone_number)
@@ -929,9 +904,7 @@ class OneZeroScraper(ApiScraper):
         )
         device_token = _extract_result_data(device_token_response, "deviceToken")
 
-        logger.debug(
-            "Sending OTP to phone number ending in %s", masked_phone
-        )
+        logger.debug("Sending OTP to the account's phone number")
         try:
             otp_prepare_response = await fetch_post(
                 f"{IDENTITY_SERVER_URL}/otp/prepare",
@@ -946,8 +919,7 @@ class OneZeroScraper(ApiScraper):
             if not _is_sms_provider_block(error):
                 raise
             logger.warning(
-                "SMS provider blocked phone number %s; arming cooldown",
-                masked_phone,
+                "SMS provider blocked the account's phone number; arming cooldown"
             )
             otp_prepare_rate_limiter.record_provider_block(phone_number)
             raise OtpProviderBlockedError(OTP_PROVIDER_BLOCKED_MESSAGE) from error

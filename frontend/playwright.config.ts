@@ -91,6 +91,7 @@ const READ_ONLY_SPECS = [
   "**/rtl-chevrons.spec.ts",
   "**/rtl-logical-insets.spec.ts",
   "**/loading-states.spec.ts",
+  "**/scroll-to-top.spec.ts",
 ];
 
 const chromiumUse = {

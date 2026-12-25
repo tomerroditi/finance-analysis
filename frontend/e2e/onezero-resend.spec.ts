@@ -1,5 +1,5 @@
 import { test, expect, request } from "@playwright/test";
-import { enableDemoMode, navigateTo, API_BASE } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 const PROCESS_ID = 4242;
 
@@ -53,18 +53,8 @@ async function setOneZeroCredential(create: boolean) {
 
 test.describe("OneZero resend-in-place 2FA", () => {
   test.beforeAll(async () => {
-    // Build the demo DB before writing the throwaway credential into it —
-    // this doesn't go through a `page`, so it carries the demo header
-    // itself rather than relying on `enableDemoMode`'s localStorage seeding
-    // (which needs a browser context).
-    const ctx = await request.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
-    try {
-      await ctx.post(`${API_BASE}/testing/demo/reset`);
-    } finally {
-      await ctx.dispose();
-    }
+    // Build the demo DB before writing the throwaway credential into it.
+    await resetDemoData();
     await setOneZeroCredential(true);
   });
 
@@ -168,11 +158,7 @@ test.describe("OneZero resend-in-place 2FA", () => {
       .getByRole("heading", { name: ONEZERO_ACCOUNT, exact: true })
       .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
 
-    const reauth = card.getByRole("button", {
-      name: /Re-authenticate|אימות מחדש/,
-    });
-    await expect(reauth).toBeVisible();
-    await reauth.click();
+    await chooseCardAction(page, card, /Re-authenticate|אימות מחדש/);
 
     // Wait for the forced-2FA start to land, then for the status poll
     // (stubbed to "waiting_for_2fa") to flip the card into the inline 2FA

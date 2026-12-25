@@ -15,6 +15,7 @@ import { UninstallSection } from "../components/settings/UninstallSection";
 import { DashboardLayoutManager } from "../components/settings/DashboardLayoutManager";
 import { NotificationsSection } from "../components/settings/NotificationsSection";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
+import { LoadError } from "../components/common/LoadError";
 import { PendingButton } from "../components/common/PendingButton";
 import { NumberInput } from "../components/common/NumberInput";
 
@@ -96,7 +97,7 @@ function AlertThresholdInput({
         if (percent >= MIN_ALERT_PERCENT) onChange(percent / 100);
       }}
       onBlur={() => setTyped(null)}
-      className="w-16 bg-[var(--surface)] border border-[var(--surface-light)] rounded-md px-2 py-1 text-white text-sm outline-none text-end"
+      className="w-16 bg-[var(--surface)] border border-[var(--surface-light)] rounded-md px-2 py-1 text-white text-sm outline-none focus:border-[var(--primary)] text-end"
     />
   );
 }
@@ -130,7 +131,12 @@ export function Settings() {
   const qk = useQueryKeys();
   const [restoringFile, setRestoringFile] = useState<string | null>(null);
 
-  const { data: backups = [], isPending: isBackupsLoading } = useQuery({
+  const {
+    data: backups = [],
+    isPending: isBackupsLoading,
+    isLoadingError: backupsFailed,
+    refetch: refetchBackups,
+  } = useQuery({
     queryKey: qk.backups.list(),
     queryFn: () => backupApi.list().then((res) => res.data),
   });
@@ -192,7 +198,7 @@ export function Settings() {
   };
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-300">
+    <div className="space-y-1.5">
       <h1 className="type-page-title px-1">{t("settings.title")}</h1>
       <div className="grid grid-cols-1 items-start gap-1.5 lg:grid-cols-2">
         <div className="space-y-1.5">
@@ -200,10 +206,10 @@ export function Settings() {
           <div className="space-y-5">
         {/* Language Toggle */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-2 block">
+          <p className="type-label text-[var(--text-muted)] mb-2 block">
             {t("settings.language")}
-          </label>
-          <div className="relative flex bg-[var(--surface-light)] rounded-lg p-1" dir="ltr">
+          </p>
+          <div role="group" aria-label={t("settings.language")} className="relative flex bg-[var(--surface-light)] rounded-lg p-1" dir="ltr">
             {/* Sliding highlight - always uses left/right to avoid RTL flip */}
             <div
               className="absolute top-1 bottom-1 w-[calc(50%-2px)] bg-[var(--primary-solid)] rounded-md shadow-sm transition-all duration-200"
@@ -228,10 +234,10 @@ export function Settings() {
 
         {/* Theme */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-2 block">
+          <p className="type-label text-[var(--text-muted)] mb-2 block">
             {t("settings.theme")}
-          </label>
-          <div className="flex bg-[var(--surface-light)] rounded-lg p-1" data-testid="theme-toggle">
+          </p>
+          <div role="group" aria-label={t("settings.theme")} className="flex bg-[var(--surface-light)] rounded-lg p-1" data-testid="theme-toggle">
             {(["dark", "light"] as const).map((option) => (
               <button
                 key={option}
@@ -311,9 +317,9 @@ export function Settings() {
         {/* Database Backup */}
         <div>
           <div className="flex items-center justify-between mb-3">
-            <label className="type-label text-[var(--text-muted)]">
+            <span className="type-label text-[var(--text-muted)]">
               {t("settings.backup")}
-            </label>
+            </span>
             <PendingButton
               pending={createBackupMutation.isPending}
               onClick={() => createBackupMutation.mutate()}
@@ -327,6 +333,8 @@ export function Settings() {
 
           {isBackupsLoading ? (
             <LoadingSpinner size="inline" />
+          ) : backupsFailed ? (
+            <LoadError size="inline" onRetry={refetchBackups} />
           ) : backups.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] text-center py-3">
               {t("settings.noBackups")}

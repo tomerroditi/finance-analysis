@@ -128,7 +128,7 @@ export function EmptyState({
             <button
               type="button"
               onClick={cta.onClick}
-              className="px-4 py-2 rounded-lg bg-[var(--primary-solid)] text-white font-medium hover:bg-[var(--primary)]/90 transition-colors w-full sm:w-auto"
+              className="px-4 py-2 rounded-lg bg-[var(--primary-solid)] text-white font-medium hover:bg-[var(--primary-solid-hover)] transition-colors w-full sm:w-auto"
             >
               {cta.label}
             </button>

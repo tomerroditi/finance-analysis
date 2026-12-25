@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, CalendarRange, CheckCircle2, ChevronLeft, ChevronRight, Layers } from "lucide-react";
 import { formatCurrency } from "../../../utils/numberFormatting";
@@ -20,6 +20,11 @@ interface AttentionListProps {
   /** A settled month lists monthly rules only — the others have no limit for it. */
   isPast: boolean;
   monthLabel: string;
+  /**
+   * What stands in for the monthly rules while they are not in hand: a spinner,
+   * or a failed read and its retry. "All within limits" is not claimed then.
+   */
+  unread?: ReactNode;
 }
 
 /**
@@ -29,10 +34,16 @@ interface AttentionListProps {
  * separate tile that counted every kind while a settled month's list showed
  * monthly rules only, so the two disagreed about the same month.
  */
-export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, monthLabel }) => {
+export const AttentionList: React.FC<AttentionListProps> = ({
+  items,
+  isPast,
+  monthLabel,
+  unread,
+}) => {
   const { t, i18n } = useTranslation();
   const Chevron = i18n.language === "he" ? ChevronLeft : ChevronRight;
-  const overCount = items.filter((item) => item.percent > 100).length;
+  // Read off the money, not the rounded percent: 100.4% is over its limit.
+  const overCount = items.filter((item) => item.remaining < 0).length;
   const closeCount = items.length - overCount;
 
   const tone =
@@ -40,8 +51,10 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
       ? "bg-rose-500/15 text-rose-400"
       : closeCount > 0
         ? "bg-amber-500/15 text-amber-400"
-        : "bg-emerald-500/15 text-emerald-400";
-  const HeaderIcon = items.length > 0 ? AlertTriangle : CheckCircle2;
+        : unread
+          ? "bg-[var(--surface-light)]/60 text-[var(--text-muted)]"
+          : "bg-emerald-500/15 text-emerald-400";
+  const HeaderIcon = items.length > 0 || unread ? AlertTriangle : CheckCircle2;
 
   const summary = [
     overCount > 0 && t("budget.overview.overCount", { count: overCount }),
@@ -78,7 +91,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
 
       <div className="flex flex-col gap-1.5">
         {items.map((item) => {
-          const isOver = item.percent > 100;
+          const isOver = item.remaining < 0;
           const KindIcon = item.kind === "project" ? Layers : CalendarRange;
           return (
             <button
@@ -105,7 +118,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
               <span className="flex flex-col items-end shrink-0">
                 <span
                   dir="ltr"
-                  className={`text-xs font-mono font-bold ${isOver ? "text-rose-400" : "text-amber-400"}`}
+                  className={`text-xs tabular-nums font-bold ${isOver ? "text-rose-400" : "text-amber-400"}`}
                 >
                   {item.percent}%
                 </span>
@@ -126,7 +139,8 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
             </button>
           );
         })}
-        {items.length === 0 && (
+        {unread}
+        {items.length === 0 && !unread && (
           <p className="text-sm text-emerald-400 py-2">
             {t("budget.overview.allWithinLimits")}
           </p>

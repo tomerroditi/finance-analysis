@@ -99,31 +99,6 @@ def _is_pending(transaction: dict) -> bool:
     return "debCrdDate" not in transaction
 
 
-def _to_amount(value: object) -> float:
-    """Coerce a raw API amount to ``float``.
-
-    The Cal API returns amounts as numbers or as strings depending on the
-    endpoint. Multiplying a string by an int is Python string-repetition,
-    which silently yields ``''`` for a negative multiplier instead of
-    raising — so the value must be coerced before any arithmetic.
-
-    Thin alias for the shared :func:`scraper.utils.to_amount`, kept so this
-    module's call sites read locally. Every provider now shares one
-    implementation.
-
-    Parameters
-    ----------
-    value : object
-        Raw amount from the API (number, numeric string, or None).
-
-    Returns
-    -------
-    float
-        The parsed amount, or ``0.0`` when it cannot be parsed.
-    """
-    return to_amount(value)
-
-
 def _convert_parsed_data_to_transactions(
     data: list[dict],
     pending_data: dict | None = None,
@@ -215,11 +190,11 @@ def _convert_parsed_data_to_transactions(
             if is_pending_txn
             else txn.get("amtBeforeConvAndIndex", 0)
         )
-        # `_to_amount` is a genuine porting requirement, not a behaviour
+        # `to_amount` is a genuine porting requirement, not a behaviour
         # change: in JS `"100.0" * -1` coerces to -100, but in Python it is
         # string repetition and silently yields `''`.
-        charged_amount = _to_amount(raw_charged) * -1
-        original_amount = _to_amount(txn.get("trnAmt", 0)) * (1 if is_credit else -1)
+        charged_amount = to_amount(raw_charged) * -1
+        original_amount = to_amount(txn.get("trnAmt", 0)) * (1 if is_credit else -1)
 
         if is_pending_txn:
             processed_date_local = purchase_date_local
@@ -231,11 +206,7 @@ def _convert_parsed_data_to_transactions(
                 processed_date_local = purchase_date_local
 
         # Matches upstream: only REGULAR and STANDING_ORDER are NORMAL.
-        # A credit therefore types as INSTALLMENTS, which `combine_installments`
-        # would filter out — but that option is never enabled in this app
-        # (it defaults to False and nothing sets it), so the path is
-        # unreachable. Left faithful to upstream rather than diverging for a
-        # case that cannot occur here.
+        # A credit therefore types as INSTALLMENTS.
         txn_type = (
             TransactionType.NORMAL
             if trn_type_code in (TrnTypeCode.REGULAR, TrnTypeCode.STANDING_ORDER)
@@ -739,11 +710,7 @@ class VisaCalScraper(BrowserScraper):
 
         # Months are fetched whole, so charges are kept from the first one's
         # first day: a charge can post after a scrape that covered its date.
-        txns = filter_old_transactions(
-            transactions,
-            start_month,
-            self.options.combine_installments,
-        )
+        txns = filter_old_transactions(transactions, start_month)
 
         # Card-level debit wins; fall back to the account-level total.
         next_debit = frame.get("nextTotalDebit") if frame else None

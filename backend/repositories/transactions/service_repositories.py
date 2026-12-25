@@ -27,11 +27,9 @@ from backend.models.transaction import (
     SplitTransaction,
     TransactionBase,
 )
+from backend.utils.log_sanitize import scrub
 
 logger = logging.getLogger(__name__)
-
-DEPOSIT_TYPE = "deposit"
-WITHDRAWAL_TYPE = "withdrawal"
 
 
 @dataclass
@@ -42,7 +40,6 @@ class ManualTransactionDTO:
     account_name: str
     description: str
     amount: float
-    transaction_type: Literal["deposit", "withdrawal"] | None = None
     provider: str | None = None
     account_number: str | None = None
     category: str | None = None
@@ -277,8 +274,8 @@ class ServiceRepository:
         except SQLAlchemyError:
             logger.exception(
                 "Account delete failed for %s/%s in %s",
-                provider,
-                account_name,
+                scrub(provider),
+                scrub(account_name),
                 self.model.__tablename__,
             )
             self.db.rollback()
@@ -407,18 +404,13 @@ class ServiceRepository:
         self.db.execute(stmt)
         self.db.commit()
 
-    def add_transaction(self, transaction: ManualTransactionDTO) -> bool:
+    def add_transaction(self, transaction: ManualTransactionDTO) -> None:
         """Insert a manually created transaction into this service's table.
 
         Parameters
         ----------
         transaction : ManualTransactionDTO
             Data transfer object with all transaction fields.
-
-        Returns
-        -------
-        bool
-            True once the row is inserted.
 
         Raises
         ------
@@ -453,7 +445,6 @@ class ServiceRepository:
 
             self.db.add(new_tx)
             self.db.commit()
-            return True
         except SQLAlchemyError:
             logger.exception("Insert failed in %s", self.model.__tablename__)
             self.db.rollback()

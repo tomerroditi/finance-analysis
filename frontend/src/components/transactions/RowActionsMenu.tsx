@@ -3,10 +3,44 @@ import { createPortal } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
+import { SavingSpinner } from "../common/PendingButton";
 
 /** Class list for a labelled entry of a {@link RowActionsMenu}. */
 export const ROW_MENU_ITEM =
   "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-start text-sm text-[var(--text-default)] transition-colors hover:bg-[var(--surface-light)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+
+/** Added to a menu's Delete: a line above it, clear of the entry before. */
+export const ROW_MENU_ITEM_DELETE =
+  "relative mt-2 text-red-400 before:absolute before:inset-x-0 before:-top-1 before:h-px before:bg-[var(--surface-light)]";
+
+/** A labelled button in a card's action row, beside its {@link RowActionsMenu}. */
+export const CARD_ACTION =
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--surface-light)] px-2.5 py-2 text-xs font-bold text-[var(--text)] transition-colors hover:bg-[var(--surface-light)]/70 disabled:cursor-not-allowed disabled:opacity-50";
+
+interface RowMenuItemProps {
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  /** Red, with a line above it: the menu's Delete, which comes last. */
+  destructive?: boolean;
+  disabled?: boolean;
+}
+
+/** One labelled entry of a {@link RowActionsMenu}. */
+export function RowMenuItem({ icon, label, onClick, destructive, disabled }: RowMenuItemProps) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      onClick={onClick}
+      className={`${ROW_MENU_ITEM} ${destructive ? ROW_MENU_ITEM_DELETE : ""}`}
+    >
+      <span className={`shrink-0 ${destructive ? "" : "text-[var(--text-muted)]"}`}>{icon}</span>
+      <span>{label}</span>
+    </button>
+  );
+}
 
 interface RowActionsMenuProps {
   /**
@@ -17,6 +51,8 @@ interface RowActionsMenuProps {
   children: (close: () => void) => ReactNode;
   /** A roomier trigger, for a card that is tapped rather than a dense table row. */
   size?: "row" | "card";
+  /** An action chosen here is waiting for the server: the trigger spins. */
+  busy?: boolean;
 }
 
 /**
@@ -31,7 +67,7 @@ interface RowActionsMenuProps {
  * opens inside it, shrinking that dialog to the menu's footprint. It sits above
  * the dialogs' layer, since the Refunds view's cards also open in one.
  */
-export function RowActionsMenu({ children, size = "row" }: RowActionsMenuProps) {
+export function RowActionsMenu({ children, size = "row", busy = false }: RowActionsMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -71,6 +107,8 @@ export function RowActionsMenu({ children, size = "row" }: RowActionsMenuProps) 
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-busy={busy || undefined}
+        disabled={busy}
         aria-label={t("tooltips.moreActions")}
         title={t("tooltips.moreActions")}
         onClick={(e) => {
@@ -83,7 +121,11 @@ export function RowActionsMenu({ children, size = "row" }: RowActionsMenuProps) 
             : "text-[var(--text-muted)] hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
         }`}
       >
-        <MoreHorizontal size={size === "card" ? 18 : 14} />
+        {busy ? (
+          <SavingSpinner size={size === "card" ? 18 : 14} />
+        ) : (
+          <MoreHorizontal size={size === "card" ? 18 : 14} />
+        )}
       </button>
       {open &&
         createPortal(

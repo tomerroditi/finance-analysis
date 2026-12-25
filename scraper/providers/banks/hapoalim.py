@@ -35,12 +35,10 @@ def _account_log_id(account_number: object) -> str:
     as well as the number itself — so nothing about the account needs to
     reach the log at all.
 
-    This deliberately departs from the last-4 masking used by
-    ``onezero._mask_phone``: the last four digits of a bank account are
-    themselves commonly used to identify it, and unlike a phone number
-    there is no operator flow here that needs a human-recognisable
-    fragment. Hashing is also the shape static analysis recognises as
-    sanitising, so the alert closes in code rather than by dismissal.
+    A digest rather than the last four digits: those are themselves
+    commonly used to identify a bank account. Hashing is also the shape
+    static analysis recognises as sanitising, so the alert closes in code
+    rather than by dismissal.
 
     Parameters
     ----------
@@ -239,61 +237,17 @@ async def _fetch_poalim_xsrf_within_page(page, url: str, page_uuid: str):
         )
 
 
-async def _get_extra_scrap(
-    txns_result: dict, base_url: str, page, account_number: str
-) -> dict:
-    """Fetch additional PFM transaction details for each transaction.
-
-    Parameters
-    ----------
-    txns_result : dict
-        The initial transaction result with 'transactions' key.
-    base_url : str
-        Base PFM URL prefix.
-    page : Page
-        Playwright page instance.
-    account_number : str
-        The account identifier.
-
-    Returns
-    -------
-    dict
-        Updated transaction result with enriched reference numbers.
-    """
-    enriched = []
-    for transaction in txns_result.get("transactions", []):
-        pfm_details = transaction.get("pfmDetails", "")
-        serial_number = transaction.get("serialNumber")
-        if serial_number != 0 and pfm_details:
-            url = f"{base_url}{pfm_details}&accountId={account_number}&lang=he"
-            extra_details = await fetch_get_within_page(page, url, ignore_errors=True)
-            if extra_details and isinstance(extra_details, list) and len(extra_details) > 0:
-                txn_number = extra_details[0].get("transactionNumber")
-                if txn_number:
-                    transaction = {
-                        **transaction,
-                        "referenceNumber": txn_number,
-                        "additionalInformation": extra_details,
-                    }
-        enriched.append(transaction)
-    return {"transactions": enriched}
-
-
 async def _get_account_transactions(
-    base_url: str,
     api_site_url: str,
     page,
     account_number: str,
     start_date: str,
     end_date: str,
-    additional_transaction_information: bool = False,
 ) -> list[Transaction]:
     """Fetch and convert transactions for a single account.
 
     Parameters
     ----------
-    base_url : str
-        The base URL for PFM detail requests.
     api_site_url : str
         The REST API base URL.
     page : Page
@@ -304,8 +258,6 @@ async def _get_account_transactions(
         Start date in YYYYMMDD format.
     end_date : str
         End date in YYYYMMDD format.
-    additional_transaction_information : bool
-        Whether to fetch extra PFM details per transaction.
 
     Returns
     -------
@@ -335,11 +287,6 @@ async def _get_account_transactions(
         raise ScraperError(
             "Hapoalim's transactions reply has no transaction list "
             f"(it has: {', '.join(sorted(txns_result)) or 'nothing'})"
-        )
-
-    if additional_transaction_information and txns_result["transactions"]:
-        txns_result = await _get_extra_scrap(
-            txns_result, base_url, page, account_number
         )
 
     return _convert_transactions(txns_result["transactions"] or [])
@@ -436,8 +383,11 @@ class HapoalimScraper(BrowserScraper):
     expecting it.
     """
 
-    async def login(self) -> LoginResult:
+    async def _login_flow(self) -> LoginResult:
         """Log in to Hapoalim, handling the SMS-OTP challenge if it appears.
+
+        Runs inside ``BrowserScraper.login``, which reports a bot-protection
+        page as a block. Errors are left to ``scrape``, which records them.
 
         Flow:
 
@@ -460,43 +410,38 @@ class HapoalimScraper(BrowserScraper):
         LoginResult
             SUCCESS / INVALID_PASSWORD / CHANGE_PASSWORD / UNKNOWN_ERROR.
         """
-        try:
-            possible_results = _get_possible_login_results()
+        possible_results = _get_possible_login_results()
 
-            self._emit_progress("navigating to login page")
-            await self.navigate_to(LOGIN_URL)
-            await wait_until_element_found(self.page, ".login-btn")
+        self._emit_progress("navigating to login page")
+        await self.navigate_to(LOGIN_URL)
+        await wait_until_element_found(self.page, ".login-btn")
 
-            await self._human_delay(0.5, 1.0)
-            await self._human_mouse_move()
-            await self._human_delay(0.3, 0.7)
+        await self._human_delay(0.5, 1.0)
+        await self._human_mouse_move()
+        await self._human_delay(0.3, 0.7)
 
-            self._emit_progress("filling login credentials")
-            await self.page.click("#userCode")
-            await self._human_delay(0.1, 0.3)
-            await self._type_like_human("#userCode", self.credentials["userCode"])
-            await self._human_delay(0.3, 0.8)
+        self._emit_progress("filling login credentials")
+        await self.page.click("#userCode")
+        await self._human_delay(0.1, 0.3)
+        await self._type_like_human("#userCode", self.credentials["userCode"])
+        await self._human_delay(0.3, 0.8)
 
-            await self.page.click("#password")
-            await self._human_delay(0.1, 0.3)
-            await self._type_like_human("#password", self.credentials["password"])
-            await self._human_delay(0.5, 1.0)
+        await self.page.click("#password")
+        await self._human_delay(0.1, 0.3)
+        await self._type_like_human("#password", self.credentials["password"])
+        await self._human_delay(0.5, 1.0)
 
-            self._emit_progress("submitting login form")
-            await self.page.click(".login-btn")
+        self._emit_progress("submitting login form")
+        await self.page.click(".login-btn")
 
-            post_state = await self._wait_for_post_login_state()
+        post_state = await self._wait_for_post_login_state()
 
-            if post_state == "needs_otp":
-                otp_result = await self._handle_otp_challenge()
-                if otp_result != LoginResult.SUCCESS:
-                    return otp_result
+        if post_state == "needs_otp":
+            otp_result = await self._handle_otp_challenge()
+            if otp_result != LoginResult.SUCCESS:
+                return otp_result
 
-            return await self._detect_login_result(possible_results)
-
-        except Exception as exc:
-            logger.error("Hapoalim login failed: %s", exc)
-            return self._fail_login(LoginResult.UNKNOWN_ERROR, exc)
+        return await self._detect_login_result(possible_results)
 
     async def _wait_for_post_login_state(self) -> str:
         """Race-wait for the post-submit state.
@@ -651,7 +596,6 @@ class HapoalimScraper(BrowserScraper):
                 api_site_url, self.page, account_number
             )
             txns = await _get_account_transactions(
-                BASE_URL,
                 api_site_url,
                 self.page,
                 account_number,

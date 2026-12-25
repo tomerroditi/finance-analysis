@@ -28,6 +28,45 @@ const large = part(12, -70, "Food", "Restaurants");
 const amounts = async () =>
   (await screen.findAllByRole<HTMLInputElement>("spinbutton")).map((input) => input.value);
 
+describe("SplitTransactionModal creating a category inline", () => {
+  it("keeps the amounts typed and parts added while it is being saved", async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post("/api/tagging/categories", async () => {
+        await held;
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+    const user = userEvent.setup();
+    const whole: Transaction = {
+      unique_id: "50",
+      source: "bank_transactions",
+      description: "HARDWARE STORE",
+      amount: -100,
+      date: "2026-03-10",
+      category: "Food",
+      tag: "Groceries",
+    };
+    renderWithProviders(<SplitTransactionModal transaction={whole} onClose={() => {}} />);
+    expect(await amounts()).toEqual(["50", "50"]);
+    await user.click(screen.getAllByRole("button", { name: /^Category/ })[0]);
+    await user.click(await screen.findByRole("button", { name: "Create new" }));
+    await user.type(screen.getByPlaceholderText("Enter name..."), "Hobbies{Enter}");
+
+    fireEvent.change(screen.getAllByRole("spinbutton")[1], { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: /add split/i }));
+    answer();
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^Category/ })[0]).toHaveTextContent("Hobbies"),
+    );
+    expect(await amounts()).toEqual(["50", "20", ""]);
+  });
+});
+
 describe("SplitTransactionModal on a transaction already split", () => {
   it("opens on every part, whichever one it was opened from", async () => {
     // A budget pool lists only the parts it claims, so the rest are read.
@@ -39,7 +78,7 @@ describe("SplitTransactionModal on a transaction already split", () => {
     renderWithProviders(<SplitTransactionModal transaction={small} onClose={() => {}} />);
 
     expect(await amounts()).toEqual(["70", "30"]);
-    expect(screen.getByRole("dialog", { name: "Edit Split" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit split" })).toBeInTheDocument();
   });
 
   it("replaces the parts of the transaction behind them", async () => {

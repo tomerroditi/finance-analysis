@@ -268,7 +268,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     await expect(page.getByTestId("budget-status-band")).toBeVisible({ timeout: 30_000 });
 
     const write = await hold(page, "**/api/budget/rules/*", "DELETE");
-    const remove = page.getByRole("button", { name: "Delete Rule" }).filter({ visible: true }).and(
+    const remove = page.getByRole("button", { name: "Delete rule" }).filter({ visible: true }).and(
       page.locator(":enabled"),
     );
     const target = remove.first();
@@ -279,7 +279,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     // The rule cannot be removed until the server says which month it left, so
     // the button says it is working instead of only greying out.
     await expect.poll(() => write.sent()).toBe(true);
-    const busy = page.locator('button[aria-busy="true"][aria-label="Delete Rule"]').filter({ visible: true });
+    const busy = page.locator('button[aria-busy="true"][aria-label="Delete rule"]').filter({ visible: true });
     await expect(busy).toHaveCount(1);
     await expect(busy.locator("svg.animate-spin")).toBeVisible();
 
@@ -322,7 +322,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     // out. Wait for the first part to show its category before picking the
     // second's.
     await expect(
-      dialog.getByRole("button", { name: tx.category!, exact: true }).first(),
+      dialog.getByRole("button", { name: `Category ${tx.category!}`, exact: true }).first(),
     ).toBeVisible();
     await dialog.getByRole("button", { name: /select category/i }).click();
     await page.getByRole("listbox").getByRole("option", { name: tx.category!, exact: true }).click();

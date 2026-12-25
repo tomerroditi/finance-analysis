@@ -226,18 +226,6 @@ export function Liabilities() {
         ? "delete"
         : null;
 
-  // Generating writes transactions, so it reaches everything they feed; only
-  // the static reads are left alone. The open analysis goes first.
-  const generateMutation = useMutation({
-    mutationFn: (id: number) => liabilitiesApi.generateTransactions(id),
-    onMutate: (id: number) => ({
-      refresh: {
-        first: [["liabilities", "analysis", id], ["liabilities", "list"]],
-        skip: UNCHANGED_BY_RETAG,
-      },
-    }),
-  });
-
   // Summary calculations
   const activeLiabilities =
     liabilities?.filter((l: Liability) => !l.is_paid_off) || [];
@@ -323,7 +311,7 @@ export function Liabilities() {
   if (listFailed) return <LoadError onRetry={refetchLiabilities} />;
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500 pb-20">
+    <div className="space-y-1.5 pb-20">
       {activeLiabilities.length > 0 ? (
         <OpenDebtOverview loans={activeLiabilities} />
       ) : paidOffLiabilities.length > 0 ? (
@@ -599,8 +587,6 @@ export function Liabilities() {
         analysisData={analysisData}
         loadFailed={analysisFailed}
         onRetry={refetchAnalysis}
-        onGenerate={() => generateMutation.mutate(analysisModalId!)}
-        isGenerating={generateMutation.isPending}
       />
     </div>
   );

@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { renderWithProviders } from "../test-utils";
 import { server } from "../mocks/server";
 import { useScrapingStore } from "../stores/scrapingStore";
+import { CommandPalette } from "../components/layout/CommandPalette";
 import { DataSources } from "./DataSources";
 
 /** Records every DELETE /api/credentials/... URL the page issues. */
@@ -22,15 +23,24 @@ function captureCredentialDeletes(transactionsDeleted = 0) {
   return requested;
 }
 
+const actionMenus = () => screen.getAllByRole("button", { name: "More actions" });
+
+/** Picks an entry of the nth account card's "More actions" menu. */
+async function chooseAccountAction(
+  user: ReturnType<typeof userEvent.setup>,
+  card: number,
+  name: string,
+) {
+  await user.click(actionMenus()[card]);
+  await user.click(screen.getByRole("menuitem", { name }));
+}
+
 /** Opens the disconnect modal for the first connected account. */
 async function openDisconnectModal(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => {
     expect(screen.getByRole("heading", { name: /Main Account/i })).toBeInTheDocument();
   });
-  const disconnectButtons = screen.getAllByRole("button", {
-    name: /disconnect account/i,
-  });
-  await user.click(disconnectButtons[0]);
+  await chooseAccountAction(user, 0, "Disconnect account");
   return screen.getByRole("dialog");
 }
 
@@ -271,8 +281,6 @@ describe("DataSources", () => {
   });
 
   describe("opening an account's details", () => {
-    const viewButtons = () => screen.getAllByRole("button", { name: "View Details" });
-
     it("says so when the details cannot be loaded, and leaves the page usable", async () => {
       server.use(
         http.get(
@@ -284,16 +292,16 @@ describe("DataSources", () => {
       const user = userEvent.setup();
       await renderWithAccounts();
 
-      await user.click(viewButtons()[0]);
+      await chooseAccountAction(user, 0, "View details");
 
       expect(await screen.findByText(/couldn't load this account's details/i)).toBeInTheDocument();
-      expect(viewButtons()[0]).toBeEnabled();
+      expect(actionMenus()[0]).toBeEnabled();
       expect(document.body).not.toHaveClass("modal-open");
 
       // A new account must not start out as the one that failed to open.
       await user.click(screen.getAllByRole("button", { name: /connect account/i })[0]);
-      expect(screen.getByRole("heading", { name: "Connect New Account" })).toBeInTheDocument();
-      expect(screen.getByText("Choose Service Type")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Connect new account" })).toBeInTheDocument();
+      expect(screen.getByText("Choose service type")).toBeInTheDocument();
       consoleError.mockRestore();
     });
 
@@ -311,9 +319,9 @@ describe("DataSources", () => {
       const user = userEvent.setup();
       await renderWithAccounts();
 
-      await user.click(viewButtons()[0]);
-      expect(viewButtons()[0]).toHaveAttribute("aria-busy", "true");
-      await user.click(viewButtons()[1]);
+      await chooseAccountAction(user, 0, "View details");
+      expect(actionMenus()[0]).toHaveAttribute("aria-busy", "true");
+      await chooseAccountAction(user, 1, "View details");
       expect(await screen.findByDisplayValue("user of Max Card")).toBeInTheDocument();
 
       releaseFirst();
@@ -328,8 +336,8 @@ describe("DataSources", () => {
       renderWithProviders(<DataSources />);
       await screen.findByRole("heading", { name: /Main Account/i });
       await user.click(screen.getAllByRole("button", { name: /connect account/i })[0]);
-      await user.click(screen.getByRole("button", { name: /^Bank Account/ }));
-      await screen.findByText("Select Provider");
+      await user.click(screen.getByRole("button", { name: /^Bank account/ }));
+      await screen.findByText("Select provider");
     }
 
     it("starts a clean form when another provider is picked", async () => {
@@ -366,8 +374,35 @@ describe("DataSources", () => {
       await user.click(await screen.findByRole("button", { name: /Leumi/ }));
 
       expect(await screen.findByText(/couldn't load this provider's login form/i)).toBeInTheDocument();
-      expect(screen.getByText("Select Provider")).toBeInTheDocument();
+      expect(screen.getByText("Select provider")).toBeInTheDocument();
       consoleError.mockRestore();
+    });
+
+    it("stays open when Escape closes the command palette over it", async () => {
+      server.use(
+        http.get("/api/credentials/fields/:provider", () =>
+          HttpResponse.json({ fields: ["username", "password"] }),
+        ),
+      );
+      const user = userEvent.setup();
+      renderWithProviders(<CommandPalette />);
+      await openProviderStep(user);
+      const providers = await screen.findAllByRole("button", { name: /Hapoalim/ });
+      await user.click(providers[providers.length - 1]);
+      const username = await screen.findByLabelText(/username/i);
+      await user.type(username, "dana");
+
+      await user.keyboard("{Control>}k{/Control}");
+      const palette = screen.getByRole("dialog", { name: "Search and commands" });
+      // jsdom loads no stylesheet, and the layer is what says which is on top.
+      palette.closest<HTMLElement>(".modal-overlay")!.style.zIndex = "70";
+      await user.keyboard("{Escape}");
+      expect(palette).not.toBeInTheDocument();
+      expect(username).toBeInTheDocument();
+      expect(username).toHaveValue("dana");
+
+      await user.keyboard("{Escape}");
+      expect(username).not.toBeInTheDocument();
     });
 
     it("lists providers only once the wizard opens, and reads fields without a write", async () => {
@@ -391,8 +426,8 @@ describe("DataSources", () => {
       });
 
       await user.click(screen.getAllByRole("button", { name: /connect account/i })[0]);
-      await user.click(screen.getByRole("button", { name: /^Bank Account/ }));
-      await screen.findByText("Select Provider");
+      await user.click(screen.getByRole("button", { name: /^Bank account/ }));
+      await screen.findByText("Select provider");
       const providerButtons = await screen.findAllByRole("button", { name: /Hapoalim/ });
       await user.click(providerButtons[providerButtons.length - 1]);
 

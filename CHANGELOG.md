@@ -1,3 +1,140 @@
+## v2.33.3 (2026-12-25)
+
+### Fix
+
+- **dashboard**: keep quick legend clicks, long periods and old dates honest (#556)
+- **frontend**: say when a page's read failed instead of "nothing here" (#551)
+- **budget**: say when a budget read failed instead of showing no budget (#536)
+
+### Refactor
+
+- **backend**: remove constants and re-exports nothing uses (#564)
+
+## v2.33.2 (2026-12-25)
+
+### Fix
+
+- **budget**: make the overview, project and goal-link figures add up (#553)
+- **dashboard**: say when a card's read failed instead of showing nothing (#548)
+
+## v2.33.1 (2026-12-25)
+
+### Fix
+
+- **frontend**: correct provider names, rounded amounts, light-theme colours and a stale toast (#552)
+- **frontend**: say when a sync could not start or stop, and send a new category once (#550)
+- **frontend**: make the rule editor preview, new category and rule buttons behave (#549)
+- **frontend**: keep what was typed or ticked when a dialog answers late (#544)
+
+## v2.33.0 (2026-12-25)
+
+### Feat
+
+- **ui**: name the actions on investment, loan and account cards (#555)
+
+## v2.32.8 (2026-12-25)
+
+### Fix
+
+- **tagging**: put a month-end card purchase on the right monthly bill (#547)
+- **demo**: bring an old demo database fully up to date, and reset it while it is in use (#538)
+- **tagging-rules**: skip a stored rule that names no condition instead of matching everything (#542)
+- **transactions**: count split parts stored under the old service name (#540)
+- **liabilities**: close a pension loan repaid early on the day it was seen repaid (#543)
+- **savings-goals**: refuse closing a closed goal, and keep a future start out of free cash (#537)
+- **investments**: let a liquidity date or fee be cleared, and scope balance edits to their investment (#530)
+- **savings-goals**: keep goals' money when an upgrade skips several versions (#535)
+- **dev**: make the developer scripts and scraper CLI do what they document (#539)
+- **launcher**: wait out a slow first start, and probe prod where it listens (#541)
+- **insurance**: fail a HaPhoenix sync when a policy page does not load (#534)
+
+## v2.32.7 (2026-12-25)
+
+### Fix
+
+- **scraper**: report a Hapoalim login the bank blocked as a block (#533)
+- **insurance**: keep an unknown pension or loan balance from reading as zero (#531)
+- **scraper**: fail a Beinleumi-group sync whose page never loaded (#529)
+- **scraper**: fail a Leumi sync that could not read the account (#528)
+
+## v2.32.6 (2026-12-25)
+
+### Fix
+
+- **deps**: update axios and es-toolkit to clear security warnings (#527)
+
+## v2.32.5 (2026-12-25)
+
+### Fix
+
+- **frontend**: place dropdown panels before they are first drawn (#526)
+
+## v2.32.4 (2026-12-25)
+
+### Fix
+
+- **frontend**: line up table numbers, set Delete apart, give empty states a button (#525)
+
+## v2.32.3 (2026-12-25)
+
+### Fix
+
+- **security**: close the open code-scanning and dependency warnings (#492)
+
+## v2.32.2 (2026-12-25)
+
+### Fix
+
+- **frontend**: make dialogs animate, colours resolve and labels work (#522)
+
+### Perf
+
+- **api**: answer unchanged reads with an empty 304 (#520)
+
+## v2.32.1 (2026-12-25)
+
+### Perf
+
+- **demo**: stop deploying versions of the demo nobody opens (#524)
+
+## v2.32.0 (2026-12-25)
+
+### Feat
+
+- **liabilities**: add a loan's missing payments by hand or from its plan (#523)
+- **insurance**: close an emptied study fund's investment (#521)
+
+### Perf
+
+- **recurring**: rule merchants out without a pandas object each (#519)
+- **budget**: claim transactions once per category, tag and month (#515)
+
+## v2.31.3 (2026-12-25)
+
+### Fix
+
+- **liabilities**: show the balance the fund reports for a pension loan (#518)
+- **insurance**: drop an emptied pension or study fund to zero (#516)
+- **budget**: list partly returned refunds with the pending ones (#517)
+
+## v2.31.2 (2026-12-25)
+
+### Refactor
+
+- **frontend**: import date-fns functions directly (#513)
+
+## v2.31.1 (2026-12-24)
+
+### Fix
+
+- **budget**: lead the overview with what is left today, without a pace projection (#506)
+
+## v2.31.0 (2026-12-24)
+
+### Feat
+
+- **transactions**: add a back-to-top button to long transaction lists (#505)
+
 ## v2.30.0 (2026-12-23)
 
 ### Feat

@@ -50,6 +50,7 @@ test.describe("dashboard budget card", () => {
             fixed_charge_count: 9,
             monthly_spent: 24690,
             monthly_budget: 40000,
+            free_to_spend: 2965,
           },
         });
       });
@@ -78,8 +79,11 @@ test.describe("dashboard budget card", () => {
       // The card leads with the answer, and lists what the money went on with
       // the amounts in one column.
       await expect(card.getByTestId("overview-headline")).toContainText("₪");
+      // Budget minus spent, with no month-end guess beside it.
+      await expect(card.getByTestId("overview-headline")).toContainText("15,310");
+      await expect(card.getByTestId("overview-status-chip")).toHaveCount(0);
+      await expect(card.getByTestId("budget-commitment-bar")).toContainText("2,965");
       // One ₪ for the whole headline block, on the big figure.
-      await expect(card.getByTestId("overview-status-chip")).not.toContainText("₪");
       await expect(card.getByText(/left of \W*40,000/)).not.toContainText("₪");
       const amountEdges = await card
         .getByTestId("budget-commitment-bar")

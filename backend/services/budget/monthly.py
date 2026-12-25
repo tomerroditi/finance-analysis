@@ -552,10 +552,7 @@ class MonthlyBudgetService(BudgetService):
 
         savings_goals = SavingsGoalService(self.db).get_month(year, month)
 
-        pending_refunds = self.pending_refunds_service.get_all_pending(status="pending")
-        budget_adjustment = self.pending_refunds_service.get_budget_adjustment(
-            year, month
-        )
+        open_refunds = self.pending_refunds_service.get_open()
 
         skipped_yearly = sorted(set(getattr(self, "_auto_fill_skipped", [])))
 
@@ -563,8 +560,8 @@ class MonthlyBudgetService(BudgetService):
             "rules": view or [],
             "project_spending": project_summary,
             "pending_refunds": {
-                "items": pending_refunds,
-                "total_expected": budget_adjustment,
+                "items": open_refunds,
+                "total_expected": sum(r["remaining"] for r in open_refunds),
             },
             "savings_goals": savings_goals,
             "copied_from": copied_from,

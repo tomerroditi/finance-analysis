@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
 import { transactionsApi } from "../../services/api";
@@ -34,6 +34,7 @@ export function TransactionFormModal({
     onSuccess,
 }: TransactionFormModalProps) {
     const { t } = useTranslation();
+    const fieldId = useId();
     const notify = useNotify();
     const isEditMode = !!transaction;
 
@@ -189,17 +190,18 @@ export function TransactionFormModal({
                     <div className="space-y-4">
                         {/* Date */}
                         <div>
-                            <label className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
+                            <label htmlFor={`${fieldId}-date`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                                 {t("common.date")}
                             </label>
                             <input
+                                id={`${fieldId}-date`}
                                 type="date"
                                 disabled={isEditMode && !isManual}
                                 value={formData.date}
                                 onChange={(e) =>
                                     setFormData({ ...formData, date: e.target.value })
                                 }
-                                className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all font-mono"
+                                className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all tabular-nums"
                                 required
                             />
                         </div>
@@ -207,11 +209,12 @@ export function TransactionFormModal({
                         {/* Account Name - Shown only on Create or if Manual Edit */}
                         {(isManual) && (
                             <div>
-                                <label className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
+                                <label id={`${fieldId}-account-name-label`} htmlFor={`${fieldId}-account-name`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                                     {t("modals.transactionForm.accountName")}
                                 </label>
                                 {isCashTransaction ? (
                                     <SelectDropdown
+                                        id={`${fieldId}-account-name`}
                                         options={cashBalances.map((b: { account_name: string }) => ({
                                             label: b.account_name,
                                             value: b.account_name,
@@ -225,6 +228,7 @@ export function TransactionFormModal({
                                     />
                                 ) : (
                                     <input
+                                        id={`${fieldId}-account-name`}
                                         type="text"
                                         value={formData.account_name}
                                         onChange={(e) =>
@@ -240,10 +244,11 @@ export function TransactionFormModal({
 
                         {/* Description */}
                         <div>
-                            <label className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
+                            <label htmlFor={`${fieldId}-description`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                                 {t("common.description")}
                             </label>
                             <input
+                                id={`${fieldId}-description`}
                                 type="text"
                                 disabled={isEditMode && !isManual}
                                 value={formData.description}
@@ -257,7 +262,7 @@ export function TransactionFormModal({
 
                         {/* Amount and Type */}
                         <div>
-                            <label className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
+                            <label htmlFor={`${fieldId}-amount`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                                 {t("common.amount")}
                             </label>
                             <div className="flex gap-2">
@@ -284,6 +289,7 @@ export function TransactionFormModal({
                                         ₪
                                     </span>
                                     <input
+                                        id={`${fieldId}-amount`}
                                         type="number"
                                         step="0.01"
                                         min="0"
@@ -295,7 +301,7 @@ export function TransactionFormModal({
                                                 amount: parseAmountInput(e.target.value),
                                             })
                                         }
-                                        className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl ps-10 pe-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all font-mono"
+                                        className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl ps-10 pe-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all tabular-nums"
                                         required
                                     />
                                 </div>
@@ -304,10 +310,11 @@ export function TransactionFormModal({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--surface-light)] mt-4">
                             <div>
-                                <label className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
+                                <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                                     {t("common.category")}
                                 </label>
                                 <SelectDropdown
+                                    id={`${fieldId}-category`}
                                     options={categories ? Object.keys(categories).map((cat) => ({ label: cat, value: cat })) : []}
                                     value={formData.category}
                                     onChange={(val) =>
@@ -320,16 +327,18 @@ export function TransactionFormModal({
                                     placeholder={t("modals.transactionForm.selectCategory")}
                                     onCreateNew={async (name) => {
                                         const formatted = await createCategory(name);
-                                        setFormData({ ...formData, category: formatted, tag: "" });
+                                        // The rest of the form can change while the name is saved.
+                                        setFormData((form) => ({ ...form, category: formatted, tag: "" }));
                                     }}
                                 />
                             </div>
 
                             <div>
-                                <label className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
+                                <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                                     {t("common.tag")}
                                 </label>
                                 <SelectDropdown
+                                    id={`${fieldId}-tag`}
                                     options={availableTags.map((tag: string) => ({ label: tag, value: tag }))}
                                     value={formData.tag}
                                     onChange={(val) =>
@@ -338,8 +347,11 @@ export function TransactionFormModal({
                                     placeholder={t("modals.transactionForm.selectTag")}
                                     disabled={!formData.category}
                                     onCreateNew={async (name) => {
-                                        const formatted = await createTag(formData.category, name);
-                                        setFormData({ ...formData, tag: formatted });
+                                        const { category } = formData;
+                                        const formatted = await createTag(category, name);
+                                        setFormData((form) =>
+                                            form.category === category ? { ...form, tag: formatted } : form,
+                                        );
                                     }}
                                 />
                             </div>

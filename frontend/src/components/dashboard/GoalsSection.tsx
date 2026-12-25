@@ -348,7 +348,17 @@ export function GoalsSection() {
       ) : isLoadingError ? (
         <LoadError onRetry={refetch} />
       ) : goals.length === 0 ? (
-        <p className="text-[var(--text-muted)] text-sm py-6 text-center">{t("dashboard.goals.empty")}</p>
+        <div className="py-6 text-center">
+          <p className="text-sm text-[var(--text-muted)]">{t("dashboard.goals.empty")}</p>
+          <button
+            type="button"
+            onClick={() => setEditing("new")}
+            data-testid="goals-empty-add"
+            className="mt-3 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--primary-solid-hover)]"
+          >
+            {t("dashboard.goals.add")}
+          </button>
+        </div>
       ) : (
         /* The list scrolls in place past a few goals, so a dozen of them do
            not carry the history panel off the screen — but only once a cap

@@ -59,9 +59,9 @@ export function AboutPanel() {
 
   return (
     <div>
-      <label className="type-label text-[var(--text-muted)] mb-2 block">
+      <p className="type-label text-[var(--text-muted)] mb-2 block">
         {t("updates.aboutTitle")}
-      </label>
+      </p>
       <div className="space-y-2 rounded-lg bg-[var(--surface-light)]/40 p-3">
         <div className="flex items-center justify-between text-xs">
           <span className="text-[var(--text-muted)]">{t("updates.currentVersion")}</span>

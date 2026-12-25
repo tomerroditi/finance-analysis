@@ -426,6 +426,38 @@ class TestServerHealthy:
             port = sock.getsockname()[1]
         assert prod.Server("127.0.0.1", port).healthy(timeout=2) is False
 
+    def test_probes_the_address_the_server_is_bound_to(self, monkeypatch):
+        """Verify a server bound to one address is probed there, under an allowlisted Host.
+
+        Probing loopback instead never gets an answer, so the watchdog would
+        restart a working server for ever.
+        """
+        requests = []
+
+        def refuse(request, timeout):
+            requests.append(request)
+            raise OSError("refused")
+
+        monkeypatch.setattr(prod.urllib.request, "urlopen", refuse)
+        prod.Server("192.168.1.5", 8080).healthy()
+        assert requests[0].full_url == "http://192.168.1.5:8080/health"
+        assert requests[0].get_header("Host") == "127.0.0.1:8080"
+
+    @pytest.mark.parametrize(
+        ("bind_host", "expected"),
+        [
+            ("127.0.0.1", "127.0.0.1"),
+            ("localhost", "127.0.0.1"),
+            ("0.0.0.0", "127.0.0.1"),
+            ("::", "127.0.0.1"),
+            ("", "127.0.0.1"),
+            ("fd7a::1", "[fd7a::1]"),
+        ],
+    )
+    def test_probe_host(self, bind_host, expected):
+        """Verify a wildcard bind is probed on loopback and IPv6 is bracketed."""
+        assert prod.probe_host(bind_host) == expected
+
 
 class TestBuildEnv:
     """Tests for build_env()."""

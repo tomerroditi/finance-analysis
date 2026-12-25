@@ -46,15 +46,15 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
         <thead>
           <tr className="border-b border-[var(--surface-light)]">
             <th className={`${headClass} text-start`}>{t("fire.annuity.colSource")}</th>
-            <th className={`${headClass} text-center`}>{t("fire.annuity.colFrom")}</th>
-            <th className={`${headClass} text-end`}>{t("fire.annuity.colMonthly")}</th>
+            <th className={`${headClass} text-right`}>{t("fire.annuity.colFrom")}</th>
+            <th className={`${headClass} text-right`}>{t("fire.annuity.colMonthly")}</th>
           </tr>
         </thead>
         {owners.map((owner) => (
           <tbody key={owner} data-testid="fire-annuity-group">
             {owner && owners.length > 1 && (
               <tr>
-                <td colSpan={3} className="px-2 pt-3 pb-1 text-xs font-semibold text-[var(--text-primary)]" dir="auto">
+                <td colSpan={3} className="px-2 pt-3 pb-1 text-xs font-semibold text-[var(--text)]" dir="auto">
                   {owner}
                 </td>
               </tr>
@@ -63,7 +63,7 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
               .filter((a) => a.owner === owner)
               .map((annuity, index) => (
                 <tr key={index} className="border-b border-[var(--surface-light)]/50">
-                  <td className={`${cellClass} text-[var(--text-primary)]`}>
+                  <td className={`${cellClass} text-[var(--text)]`}>
                     <div dir="auto">
                       {annuity.description || t(`fire.annuitySource.${annuity.source}`)}
                       <span className="text-[var(--text-muted)]">
@@ -75,11 +75,11 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
                       <KindBadge recognised={annuity.recognised} />
                     </div>
                   </td>
-                  <td className={`${cellClass} text-center whitespace-nowrap text-[var(--text-secondary)]`}>
+                  <td className={`${cellClass} text-right whitespace-nowrap tabular-nums text-[var(--text-muted)]`}>
                     {annuity.claim_age.toFixed(0)}
                   </td>
-                  <td className={`${cellClass} text-end whitespace-nowrap`}>
-                    <div className="font-medium text-[var(--text-primary)]">
+                  <td className={`${cellClass} text-right whitespace-nowrap`}>
+                    <div className="font-medium text-[var(--text)]">
                       {formatCurrency(annuity.monthly)}
                     </div>
                     {annuity.factor ? (
@@ -97,7 +97,7 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
             <td colSpan={2} className={`${cellClass} text-xs text-[var(--text-muted)]`}>
               {t("fire.annuity.total")}
             </td>
-            <td className={`${cellClass} text-end whitespace-nowrap font-semibold text-[var(--text-primary)]`}>
+            <td className={`${cellClass} text-right whitespace-nowrap font-semibold text-[var(--text)]`}>
               {formatCurrency(total)}
             </td>
           </tr>
@@ -127,7 +127,7 @@ export function DrawdownTable({ segments }: { segments: FireWithdrawal[] }) {
           <tr className="border-b border-[var(--surface-light)]">
             <th className={`${headClass} text-start`}>{t("fire.withdrawal.colSource")}</th>
             <th className={`${headClass} text-start`}>{t("fire.withdrawal.colAges")}</th>
-            <th className={`${headClass} text-end`}>{t("fire.withdrawal.colMonthly")}</th>
+            <th className={`${headClass} text-right`}>{t("fire.withdrawal.colMonthly")}</th>
           </tr>
         </thead>
         <tbody>
@@ -136,12 +136,12 @@ export function DrawdownTable({ segments }: { segments: FireWithdrawal[] }) {
             const width = Math.max(((segment.to_age - segment.from_age) / span) * 100, 1.5);
             return (
               <tr key={index} className="border-b border-[var(--surface-light)]/50" data-testid="fire-withdrawal-row">
-                <td className={`${cellClass} text-[var(--text-primary)]`} dir="auto">
+                <td className={`${cellClass} text-[var(--text)]`} dir="auto">
                   {segment.description || flowLabel(segment.source, t)}
                 </td>
                 <td className={`${cellClass} sm:w-[40%]`}>
                   <div className="flex flex-wrap items-baseline justify-between gap-x-2 whitespace-nowrap">
-                    <span dir="ltr" className="text-[var(--text-secondary)]">
+                    <span dir="ltr" className="text-[var(--text-muted)]">
                       {segment.from_age.toFixed(1)}–{segment.to_age.toFixed(1)}
                     </span>
                     <span className="text-2xs text-[var(--text-muted)]">
@@ -155,7 +155,7 @@ export function DrawdownTable({ segments }: { segments: FireWithdrawal[] }) {
                     />
                   </div>
                 </td>
-                <td className={`${cellClass} text-end whitespace-nowrap font-medium text-[var(--text-primary)]`}>
+                <td className={`${cellClass} text-right whitespace-nowrap font-medium text-[var(--text)]`}>
                   {formatCurrency(segment.monthly_average)}
                 </td>
               </tr>

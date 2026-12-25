@@ -9,7 +9,7 @@ export default defineConfig({
     setupFiles: ["./vitest.setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     globals: true,
-    // Vitest empties stylesheets by default, `?raw` included.
-    css: { include: [/\/src\/index\.css/] },
+    // Vitest empties stylesheets by default; designRules.test.ts reads this one.
+    css: { include: [/src\/index\.css/] },
   },
 });

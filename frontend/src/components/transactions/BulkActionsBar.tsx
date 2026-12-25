@@ -1,9 +1,11 @@
+import type { Dispatch, SetStateAction } from "react";
 import { CheckCircle2, Eraser, Trash2, X } from "lucide-react";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useTranslation } from "react-i18next";
 import type { Transaction } from "../../types/transaction";
 import { RuleQuickAction } from "./RuleQuickAction";
 import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 export interface BulkEditData {
   date: string;
@@ -17,7 +19,7 @@ export interface BulkEditData {
 interface BulkActionsBarProps {
   selectedCount: number;
   bulkEditData: BulkEditData;
-  onBulkEditDataChange: (data: BulkEditData) => void;
+  onBulkEditDataChange: Dispatch<SetStateAction<BulkEditData>>;
   amountType: "expense" | "income";
   onAmountTypeChange: (type: "expense" | "income") => void;
   allSelectedAreManual: boolean;
@@ -64,7 +66,7 @@ export function BulkActionsBar({
           border, so the radius has to live on a non-scrolling parent. */}
       <div className="grow min-w-0 px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center gap-3 md:gap-6 overflow-y-auto">
       <div className="flex items-center gap-2">
-        <div className="w-8 h-8 rounded-full bg-[var(--primary-solid)] text-[var(--on-solid)] flex items-center justify-center text-sm font-bold shadow-lg shadow-[var(--primary)]/20">
+        <div className="w-8 h-8 rounded-full bg-[var(--primary-solid)] text-white flex items-center justify-center text-sm font-bold shadow-lg shadow-[var(--primary)]/20">
           {selectedCount}
         </div>
         <span className="text-sm font-medium">{t("transactions.bulk.selected")}</span>
@@ -140,7 +142,8 @@ export function BulkActionsBar({
             size="sm"
             onCreateNew={async (name) => {
               const formatted = await onCreateCategory(name);
-              onBulkEditDataChange({ ...bulkEditData, category: formatted, tag: "" });
+              // The other fields can change while the name is saved.
+              onBulkEditDataChange((data) => ({ ...data, category: formatted, tag: "" }));
             }}
           />
         </div>
@@ -156,8 +159,11 @@ export function BulkActionsBar({
             placeholder={t("common.tag")}
             size="sm"
             onCreateNew={async (name) => {
-              const formatted = await onCreateTag(bulkEditData.category, name);
-              onBulkEditDataChange({ ...bulkEditData, tag: formatted });
+              const { category } = bulkEditData;
+              const formatted = await onCreateTag(category, name);
+              onBulkEditDataChange((data) =>
+                data.category === category ? { ...data, tag: formatted } : data,
+              );
             }}
           />
         </div>
@@ -186,15 +192,6 @@ export function BulkActionsBar({
         >
           <Eraser size={20} />
         </button>
-        {showDelete && (
-          <button
-            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-all"
-            onClick={onBulkDelete}
-            title={t("tooltips.deleteSelected")}
-          >
-            <Trash2 size={18} />
-          </button>
-        )}
         <button
           className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--text-muted)]"
           onClick={onClearSelection}
@@ -202,6 +199,18 @@ export function BulkActionsBar({
         >
           <X size={20} />
         </button>
+        {showDelete && (
+          <>
+            <ActionDivider />
+            <button
+              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-all"
+              onClick={onBulkDelete}
+              title={t("tooltips.deleteSelected")}
+            >
+              <Trash2 size={18} />
+            </button>
+          </>
+        )}
       </div>
       </div>
     </div>

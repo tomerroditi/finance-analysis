@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, TrendingUp } from "lucide-react";
@@ -52,21 +52,25 @@ export type InvestmentFormState = {
  * non-empty `"0"` — is distinguishable from a field the user never
  * touched: an emptiness check (not truthiness) decides omission, and a
  * non-empty value is sent as a number.
+ *
+ * With `clearEmpty` an empty field is sent as `null`, which the update
+ * endpoint reads as "remove the stored value"; omitting it would keep it.
  */
 function khFields(
   type: string,
   liquidity_date: string,
   commission_deposit: string,
   commission_management: string,
+  clearEmpty = false,
 ): Record<string, unknown> {
   if (!KH_TYPES.has(type)) return {};
-  return {
-    ...(liquidity_date ? { liquidity_date } : {}),
-    ...(commission_deposit !== "" ? { commission_deposit: Number(commission_deposit) } : {}),
-    ...(commission_management !== ""
-      ? { commission_management: Number(commission_management) }
-      : {}),
+  const fields = {
+    liquidity_date: liquidity_date || null,
+    commission_deposit: commission_deposit !== "" ? Number(commission_deposit) : null,
+    commission_management: commission_management !== "" ? Number(commission_management) : null,
   };
+  if (clearEmpty) return fields;
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
 }
 
 /**
@@ -99,8 +103,9 @@ export type InvestmentEditFormState = {
  * `type` is omitted entirely when the investment is owned by the scraped
  * insurance pipeline (`insurancePolicyId != null`) — the backend rejects a
  * `type` change on those records with a 400, and this keeps an unrelated
- * rename from tripping that guard. The KH-only fields follow the same
- * emptiness-based omission as the create form (see `khFields`).
+ * rename from tripping that guard. An emptied KH-only field is sent as `null`
+ * so the stored value goes (see `khFields`); on a scraped policy those fields
+ * are locked, and an empty one is omitted.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function buildInvestmentUpdatePayload(
@@ -113,7 +118,13 @@ export function buildInvestmentUpdatePayload(
     rate_spread: form.rate_spread,
     notes: form.notes,
     ...(form.insurancePolicyId == null ? { type: form.type } : {}),
-    ...khFields(form.type, form.liquidity_date, form.commission_deposit, form.commission_management),
+    ...khFields(
+      form.type,
+      form.liquidity_date,
+      form.commission_deposit,
+      form.commission_management,
+      form.insurancePolicyId == null,
+    ),
   };
 }
 
@@ -139,8 +150,7 @@ const EDIT_FORM_RESET: InvestmentEditFormState & { investmentId: number | null }
  * `"0"` rather than `""` — mirroring `khFields`' distinction between "the
  * user set this to 0%" and "this was never set". A truthiness-based seed
  * (`inv.commission_deposit || ""`) would silently turn a stored `0` back
- * into `""`, and the next save would omit the field entirely, reverting
- * the fee to whatever the backend previously had for it.
+ * into `""`, and the next save would clear the fee.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function seedEditForm(
@@ -164,6 +174,7 @@ export function seedEditForm(
 
 export function Investments() {
   const { t } = useTranslation();
+  const fieldId = useId();
   const qk = useQueryKeys();
   const navigate = useNavigate();
   const [showDemoConfirm, setShowDemoConfirm] = useState(false);
@@ -377,7 +388,7 @@ export function Investments() {
   if (listFailed) return <LoadError onRetry={refetchInvestments} />;
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500 pb-20">
+    <div className="space-y-1.5 pb-20">
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm font-medium">
           {t("investments.failedToLoad")}
@@ -390,10 +401,10 @@ export function Investments() {
       )}
 
       {/* Active Investments */}
-      <div>
+      <div className="pt-4">
         {activeInvestments.length > 0 ? (
           <>
-            <div className="flex items-center justify-between mb-4 md:mb-6">
+            <div className="flex items-center justify-between gap-2 mb-3 md:mb-4">
               <h2 className="type-section-title flex items-center gap-2">
                 {t("investments.activeInvestments")}
                 <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
@@ -403,7 +414,7 @@ export function Investments() {
               <button
                 onClick={() => setIsAddOpen(true)}
                 disabled={Object.keys(filteredCategories).length === 0}
-                className="flex items-center gap-2 px-4 md:px-6 py-2 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 md:gap-2 md:px-6 py-2 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
                 title={
                   Object.keys(filteredCategories).length === 0
                     ? t("investments.allTagsInUse")
@@ -478,8 +489,8 @@ export function Investments() {
 
       {/* Closed Investments */}
       {closedInvestments.length > 0 && (
-        <div className="pt-8 border-t border-[var(--surface-light)]">
-          <h2 className="type-section-title mb-4 md:mb-6 flex items-center gap-2 text-[var(--text-muted)]">
+        <div className="pt-6">
+          <h2 className="type-section-title mb-3 md:mb-4 flex items-center gap-2 text-[var(--text-muted)]">
             {t("investments.closedInvestments")}
             <span className="text-2xs font-bold bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
               {closedInvestments.length}
@@ -536,10 +547,11 @@ export function Investments() {
         <div className="p-4 md:p-6 overflow-y-auto">
             <div className="space-y-4">
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-date`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.date")}
                 </label>
                 <input
+                  id={`${fieldId}-date`}
                   type="date"
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                   value={balanceForm.date}
@@ -549,10 +561,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-current-market-value`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.currentMarketValue")}
                 </label>
                 <input
+                  id={`${fieldId}-current-market-value`}
                   type="number"
                   step="0.01"
                   placeholder={t("investments.currentMarketValuePlaceholder")}
@@ -610,10 +623,11 @@ export function Investments() {
       >
         <div className="p-4 md:p-6 overflow-y-auto">
             <div>
-              <label className="type-label block text-[var(--text-muted)] mb-2">
+              <label htmlFor={`${fieldId}-close-date`} className="type-label block text-[var(--text-muted)] mb-2">
                 {t("investments.closeDate")}
               </label>
               <input
+                id={`${fieldId}-close-date`}
                 type="date"
                 className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                 value={closeForm.date}
@@ -663,10 +677,11 @@ export function Investments() {
         <div className="p-4 md:p-6 overflow-y-auto">
             <div className="space-y-4">
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-name`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.name")}
                 </label>
                 <input
+                  id={`${fieldId}-name`}
                   type="text"
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                   value={editForm.name}
@@ -674,10 +689,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-type-label`} htmlFor={`${fieldId}-type`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.type")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-type`}
                   options={INVESTMENT_TYPES.map(([value, key]) => ({
                     label: t(`investments.types.${key}`),
                     value,
@@ -691,10 +707,11 @@ export function Investments() {
               {KH_TYPES.has(editForm.type) && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-liquidity-date`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.liquidityDate")}
                     </label>
                     <input
+                      id={`${fieldId}-liquidity-date`}
                       type="date"
                       disabled={editForm.insurancePolicyId != null}
                       className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium disabled:opacity-60 disabled:cursor-not-allowed"
@@ -705,10 +722,11 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-deposit-fee`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.depositFee")}
                     </label>
                     <input
+                      id={`${fieldId}-deposit-fee`}
                       type="number"
                       step="0.01"
                       dir="ltr"
@@ -724,10 +742,11 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-management-fee`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.managementFee")}
                     </label>
                     <input
+                      id={`${fieldId}-management-fee`}
                       type="number"
                       step="0.01"
                       dir="ltr"
@@ -754,10 +773,11 @@ export function Investments() {
                   <div className="grid grid-cols-2 gap-3">
                     {editForm.interest_rate_type === "prime_linked" ? (
                       <div>
-                        <label className="type-label block text-[var(--text-muted)] mb-2">
+                        <label htmlFor={`${fieldId}-spread-vs-prime`} className="type-label block text-[var(--text-muted)] mb-2">
                           {t("investments.spreadVsPrime")}
                         </label>
                         <NumberInput
+                          id={`${fieldId}-spread-vs-prime`}
                           step="0.01"
                           placeholder={t("investments.spreadPlaceholder")}
                           dir={editForm.rate_spread ? "ltr" : undefined}
@@ -768,10 +788,11 @@ export function Investments() {
                       </div>
                     ) : (
                       <div>
-                        <label className="type-label block text-[var(--text-muted)] mb-2">
+                        <label htmlFor={`${fieldId}-interest-rate-pct`} className="type-label block text-[var(--text-muted)] mb-2">
                           {t("investments.interestRatePct")}
                         </label>
                         <NumberInput
+                          id={`${fieldId}-interest-rate-pct`}
                           step="0.01"
                           className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                           value={editForm.interest_rate}
@@ -780,10 +801,11 @@ export function Investments() {
                       </div>
                     )}
                     <div>
-                      <label className="type-label block text-[var(--text-muted)] mb-2">
+                      <label htmlFor={`${fieldId}-rate-type`} className="type-label block text-[var(--text-muted)] mb-2">
                         {t("investments.rateType")}
                       </label>
                       <select
+                        id={`${fieldId}-rate-type`}
                         className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                         value={editForm.interest_rate_type}
                         onChange={(e) => setEditForm({ ...editForm, interest_rate_type: e.target.value })}
@@ -802,10 +824,11 @@ export function Investments() {
                 </>
               )}
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-notes`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.notes")}
                 </label>
                 <textarea
+                  id={`${fieldId}-notes`}
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium resize-none"
                   rows={3}
                   value={editForm.notes}
@@ -854,10 +877,11 @@ export function Investments() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 mb-4 md:mb-6">
               <div className="sm:col-span-2">
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-investment-name`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.investmentName")}
                 </label>
                 <input
+                  id={`${fieldId}-investment-name`}
                   type="text"
                   placeholder={t("investments.investmentNamePlaceholder")}
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
@@ -868,10 +892,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.category")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-category`}
                   options={Object.keys(filteredCategories).map((cat) => ({ label: cat, value: cat }))}
                   value={newInvestment.category}
                   onChange={(val) =>
@@ -885,10 +910,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("common.tag")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-tag`}
                   options={newInvestment.category && filteredCategories[newInvestment.category] ? filteredCategories[newInvestment.category].map((tag: string) => ({ label: tag, value: tag })) : []}
                   value={newInvestment.tag}
                   onChange={(val) =>
@@ -907,10 +933,11 @@ export function Investments() {
                 />
               </div>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-type-2-label`} htmlFor={`${fieldId}-type-2`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.type")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-type-2`}
                   options={INVESTMENT_TYPES.map(([value, key]) => ({
                     label: t(`investments.types.${key}`),
                     value,
@@ -925,10 +952,11 @@ export function Investments() {
               {KH_TYPES.has(newInvestment.type) && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-liquidity-date-2`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.liquidityDate")}
                     </label>
                     <input
+                      id={`${fieldId}-liquidity-date-2`}
                       type="date"
                       className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
                       value={newInvestment.liquidity_date}
@@ -938,10 +966,11 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-deposit-fee-2`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.depositFee")}
                     </label>
                     <input
+                      id={`${fieldId}-deposit-fee-2`}
                       type="number"
                       step="0.01"
                       dir="ltr"
@@ -956,10 +985,11 @@ export function Investments() {
                     />
                   </div>
                   <div>
-                    <label className="type-label block text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-management-fee-2`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("investments.managementFee")}
                     </label>
                     <input
+                      id={`${fieldId}-management-fee-2`}
                       type="number"
                       step="0.01"
                       dir="ltr"
@@ -978,10 +1008,11 @@ export function Investments() {
               {RATE_TYPES.has(newInvestment.type) && (
               <>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label id={`${fieldId}-rate-type-2-label`} htmlFor={`${fieldId}-rate-type-2`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.rateType")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-rate-type-2`}
                   options={[
                     { label: t("investments.fixedRate"), value: "fixed" },
                     { label: t("investments.variableRate"), value: "variable" },
@@ -995,10 +1026,11 @@ export function Investments() {
               </div>
               {newInvestment.interest_rate_type === "prime_linked" ? (
                 <div>
-                  <label className="type-label block text-[var(--text-muted)] mb-2">
+                  <label htmlFor={`${fieldId}-spread-vs-prime-2`} className="type-label block text-[var(--text-muted)] mb-2">
                     {t("investments.spreadVsPrime")}
                   </label>
                   <NumberInput
+                    id={`${fieldId}-spread-vs-prime-2`}
                     step="0.1"
                     placeholder={t("investments.spreadPlaceholder")}
                     dir={newInvestment.rate_spread ? "ltr" : undefined}
@@ -1014,10 +1046,11 @@ export function Investments() {
                 </div>
               ) : (
                 <div>
-                  <label className="type-label block text-[var(--text-muted)] mb-2">
+                  <label htmlFor={`${fieldId}-int-rate`} className="type-label block text-[var(--text-muted)] mb-2">
                     {t("investments.intRate")}
                   </label>
                   <NumberInput
+                    id={`${fieldId}-int-rate`}
                     step="0.1"
                     className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium"
                     value={newInvestment.interest_rate}
@@ -1028,10 +1061,11 @@ export function Investments() {
               </>
               )}
               <div className="sm:col-span-2">
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-notes-2`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("investments.notes")}
                 </label>
                 <textarea
+                  id={`${fieldId}-notes-2`}
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all h-24 font-medium"
                   value={newInvestment.notes}
                   onChange={(e) =>

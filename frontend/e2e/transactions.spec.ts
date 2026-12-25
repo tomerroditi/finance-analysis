@@ -132,7 +132,7 @@ test.describe("Transactions", () => {
     // The demo's fuel rule matches every "PAZ" description, so narrowing the
     // PAZ results to rows no rule matches leaves nothing; clearing the search
     // brings back the credit-card rows the rules don't cover.
-    const withoutRule = page.getByRole("checkbox", { name: "Without Rule" });
+    const withoutRule = page.getByRole("checkbox", { name: "Without rule" });
     await expect(withoutRule).toBeEnabled();
     await withoutRule.check();
     await expect(page.getByText(/^0 of \d+ transactions$/)).toBeVisible();
@@ -159,15 +159,23 @@ test.describe("Transactions", () => {
     await page.keyboard.press("Enter");
     await expect(amount).toHaveAttribute("aria-sort", "descending");
 
-    // --- Amounts line up: every one ends at the same edge, as its header
-    // does, with two decimals. (Sorted descending, so these are income.) ---
-    const amounts = page.getByTestId("tx-amount");
-    await expect(amounts.first()).toHaveText(/\.\d{2}\D*$/);
-    const rightEdges = await amounts.evaluateAll((spans) =>
-      spans.map((span) => Math.round(span.getBoundingClientRect().right)),
-    );
-    expect(rightEdges.length).toBeGreaterThan(5);
-    expect(new Set(rightEdges).size).toBe(1);
+    // --- Amounts end where their header's label ends, two decimals each ---
+    const edge = await page.evaluate(() => {
+      const right = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().right;
+      };
+      const header = document.querySelector('th[aria-sort="descending"] span')!;
+      const cells = [...document.querySelectorAll('[data-testid="tx-amount"]')].slice(0, 5);
+      return {
+        header: right(header),
+        cells: cells.map((cell) => right(cell)),
+        texts: cells.map((cell) => cell.firstChild!.textContent ?? ""),
+      };
+    });
+    for (const x of edge.cells) expect(Math.abs(x - edge.header)).toBeLessThan(2);
+    for (const text of edge.texts) expect(text).toMatch(/\.\d{2}\D*$/);
 
     // --- The page buttons have names ---
     await page.getByRole("button", { name: "Next page" }).click();
@@ -184,7 +192,20 @@ test.describe("Transactions", () => {
     await search.fill("zzz-nothing");
     await expect(page.getByText("No matching transactions.")).toBeVisible();
     await expect(bulkBar).toHaveCount(0);
-    await search.fill("");
+    await page.getByRole("cell").getByRole("button", { name: "Clear all filters" }).click();
+    await expect(search).toHaveValue("");
+    await expect(bulkBar).toBeVisible();
+
+    // --- With one row ticked the header box takes the rest of the page, and
+    // the next press gives it back ---
+    const selectPage = page.getByRole("checkbox", { name: "Select all rows on this page" });
+    const boxes = rows.getByRole("checkbox", { name: /^Select / });
+    await expect(selectPage).not.toBeChecked();
+    await selectPage.check();
+    await expect(bulkBar).toContainText(`${await boxes.count()}selected`);
+    await selectPage.uncheck();
+    await expect(bulkBar).toHaveCount(0);
+    await rows.first().getByRole("checkbox", { name: /^Select / }).check();
     await expect(bulkBar).toBeVisible();
 
     // --- Another account type is another list: nothing stays selected ---

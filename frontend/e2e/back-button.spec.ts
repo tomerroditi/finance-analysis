@@ -71,7 +71,7 @@ test.describe("back button", () => {
 
     // --- A tab click replaces the entry: Back leaves the page instead of
     // walking every tab the user glanced at ---
-    await tab("Monthly Budget").click();
+    await tab("Monthly budget").click();
     await expect(page).toHaveURL(/\/budget\?tab=monthly$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/categories$/);

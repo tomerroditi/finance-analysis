@@ -17,7 +17,6 @@ const base: BudgetOverview = {
   committed_remaining: 1_000,
   free_to_spend: 5_000,
   variable_per_day: 300,
-  projected: 9_000,
   charges_due: [],
   projects_month_spent: 0,
   yearly_month_spent: 0,
@@ -26,29 +25,27 @@ const base: BudgetOverview = {
 };
 
 describe("monthStatus", () => {
-  it("leads a live month with what is free", () => {
+  it("leads a live month with budget minus what was spent", () => {
     expect(monthStatus(base)).toMatchObject({
-      kind: "free",
-      amount: 5_000,
-      delta: 1_000,
+      kind: "left",
+      amount: 6_000,
     });
   });
 
-  it("turns to the overspend when the projection passes the budget", () => {
-    expect(monthStatus({ ...base, projected: 11_500 })).toMatchObject({
-      kind: "over",
-      amount: 1_500,
-    });
-  });
-
-  it("reports the larger shortfall when free money is already negative", () => {
+  it("still shows what is left when unpaid bills exceed it", () => {
     expect(
-      monthStatus({ ...base, free_to_spend: -2_000, projected: 10_500 }),
-    ).toMatchObject({ kind: "over", amount: 2_000 });
+      monthStatus({ ...base, monthly_spent: 9_500, free_to_spend: -500 }),
+    ).toEqual({ kind: "billsExceedLeft", amount: 500 });
+  });
+
+  it("reports only the overspend that already happened", () => {
+    expect(
+      monthStatus({ ...base, monthly_spent: 10_400, free_to_spend: -1_400 }),
+    ).toEqual({ kind: "over", amount: 400 });
   });
 
   it("reads a settled month as closed under or over its budget", () => {
-    const closed = { ...base, is_current_month: false, projected: null, days_elapsed: 30 };
+    const closed = { ...base, is_current_month: false, days_elapsed: 30 };
     expect(monthStatus(closed)).toMatchObject({ kind: "closedUnder", amount: 6_000 });
     expect(monthStatus({ ...closed, monthly_spent: 12_000 })).toMatchObject({
       kind: "closedOver",
@@ -58,7 +55,7 @@ describe("monthStatus", () => {
 
   it("does not call a month that has not begun closed", () => {
     expect(
-      monthStatus({ ...base, is_current_month: false, projected: null, days_elapsed: 0 }),
+      monthStatus({ ...base, is_current_month: false, days_elapsed: 0 }),
     ).toMatchObject({ kind: "notStarted", amount: 10_000 });
   });
 

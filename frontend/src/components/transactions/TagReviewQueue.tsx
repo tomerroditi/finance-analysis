@@ -592,7 +592,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                         className={`min-w-0 flex-1 rounded-lg border bg-[var(--background)] px-2.5 py-1.5 text-sm outline-none ${
                           matchValid
                             ? "border-[var(--surface-light)] focus:border-[var(--primary)]"
-                            : "border-rose-500/60"
+                            : "border-rose-500/60 focus:border-rose-500"
                         }`}
                       />
                       {matchText !== describe(current) && (

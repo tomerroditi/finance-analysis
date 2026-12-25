@@ -77,6 +77,11 @@ export function BudgetGoalLink({
     onError: () => notify.error(t("budget.goalLink.failed")),
   });
 
+  // The two writes share one mutation; each button spins only for its own.
+  const linkingGoalId =
+    mutation.isPending && mutation.variables.link ? mutation.variables.goalId : null;
+  const isUnlinking = mutation.isPending && !mutation.variables.link;
+
   // A closed goal keeps what it already pays for, but nothing new can be
   // pointed at it: its history is frozen.
   const openGoals = (goals ?? []).filter(
@@ -142,7 +147,7 @@ export function BudgetGoalLink({
               return (
                 <PendingButton
                   key={goal.id}
-                  pending={mutation.isPending && mutation.variables?.goalId === goal.id}
+                  pending={linkingGoalId === goal.id}
                   ownSpinner
                   onClick={() => mutation.mutate({ goalId: goal.id, link: true })}
                   disabled={mutation.isPending || isFunding}
@@ -156,7 +161,7 @@ export function BudgetGoalLink({
                   <span className="text-sm truncate" dir="auto" title={goal.name}>
                     {goal.name}
                   </span>
-                  {mutation.isPending && mutation.variables?.goalId === goal.id ? (
+                  {linkingGoalId === goal.id ? (
                     <SavingSpinner />
                   ) : isFunding ? (
                     <span className="text-xs font-medium text-[var(--primary-text)] shrink-0">
@@ -184,7 +189,8 @@ export function BudgetGoalLink({
             <div className="flex justify-between items-center gap-2 pt-2">
               {fundingGoal ? (
                 <PendingButton
-                  pending={mutation.isPending}
+                  pending={isUnlinking}
+                  disabled={mutation.isPending}
                   onClick={() => mutation.mutate({ goalId: fundingGoal.id, link: false })}
                   className="px-3 py-2 rounded-lg text-sm font-medium text-rose-400 hover:bg-[var(--surface-light)] disabled:opacity-50 transition-colors"
                 >

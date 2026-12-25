@@ -80,7 +80,7 @@ describe("ProjectBudgetList uncovered spending", () => {
       [bank],
     );
 
-    expect(screen.getAllByText("Uncategorized Spending").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Uncategorized spending").length).toBeGreaterThan(0);
     expect(uncoveredFigure()).toHaveTextContent("65");
   });
 });

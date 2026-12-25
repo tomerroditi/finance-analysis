@@ -51,7 +51,11 @@ test.describe("Onboarding flows", () => {
     await finish.click();
 
     await page.waitForURL(/\/data-sources$/);
-    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    // The page itself, by what it says with nothing connected: the wizard's
+    // own heading is still on screen for a moment after the address changes.
+    await expect(
+      page.getByRole("heading", { name: /No Accounts Connected/i }),
+    ).toBeVisible();
 
     // Side-effect check: real path must NOT have toggled Demo Mode. Demo
     // Mode is a localStorage flag now, so read it directly rather than
@@ -85,7 +89,8 @@ test.describe("Onboarding flows", () => {
 
     await finish.click();
     await page.waitForURL((url) => url.pathname === "/");
-    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    // The dashboard, filled with the demo household's data.
+    await expect(page.getByTestId("needs-you")).toBeVisible({ timeout: 45_000 });
   });
 
   test("Skip for now bails out to the dashboard at any step", async ({

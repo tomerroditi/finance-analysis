@@ -286,16 +286,6 @@ class TestProjectClosedRoutes:
         assert test_client.delete(url).status_code == 200
         assert test_client.get("/api/budget/projects").json() == []
 
-    def test_projects_status_defaults_to_open(
-        self, test_client, seed_project_transactions
-    ):
-        """GET /api/budget/projects/status lists every project as open."""
-        response = test_client.get("/api/budget/projects/status")
-        assert response.status_code == 200
-        status = {entry["name"]: entry["closed"] for entry in response.json()}
-        assert status["Wedding"] is False
-        assert status["Renovation"] is False
-
     def test_close_project_marks_it_closed(
         self, test_client, seed_project_transactions
     ):
@@ -329,16 +319,6 @@ class TestProjectClosedRoutes:
             f"/api/budget/overview/{today.year}/{today.month}"
         ).json()["long_envelopes"]
         assert "Wedding" not in [e["name"] for e in after]
-
-    def test_closed_project_still_has_a_detail_page(
-        self, test_client, seed_project_transactions
-    ):
-        """Its own tab keeps working, and says the project is closed."""
-        test_client.put("/api/budget/projects/Wedding/closed", json={"closed": True})
-
-        response = test_client.get("/api/budget/projects/Wedding")
-        assert response.status_code == 200
-        assert response.json()["closed"] is True
 
     def test_reopen_project_clears_the_flag(
         self, test_client, seed_project_transactions
@@ -496,8 +476,8 @@ class TestCategoryConflictsRoutes:
 class TestBudgetOverviewRoute:
     """Tests for GET /api/budget/overview/{year}/{month}."""
 
-    def test_overview_returns_the_cross_kind_shape(self, test_client):
-        """The endpoint answers with every key the Overview tab reads."""
+    def test_overview_of_an_empty_month_is_all_zeroes(self, test_client):
+        """Every key the Overview tab reads is there, zeroed, not an error."""
         response = test_client.get("/api/budget/overview/2026/3")
         assert response.status_code == 200
         body = response.json()
@@ -508,21 +488,12 @@ class TestBudgetOverviewRoute:
             "variable_spent",
             "committed_remaining",
             "free_to_spend",
-            "projected",
-            "charges_due",
             "projects_month_spent",
             "yearly_month_spent",
             "total_out",
-            "long_envelopes",
         ):
-            assert key in body
-
-    def test_overview_on_an_empty_month_is_not_an_error(self, test_client):
-        """A month with no rules and no spend answers with zeroes."""
-        response = test_client.get("/api/budget/overview/2026/3")
-        assert response.status_code == 200
-        body = response.json()
-        assert body["monthly_spent"] == 0.0
+            assert body[key] == 0.0, key
+        assert body["charges_due"] == []
         assert body["long_envelopes"] == []
 
     def test_overview_reports_the_total_budget_rule(self, test_client, db_session):

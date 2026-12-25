@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useCategories } from "../../hooks/useCategories";
 import { SelectDropdown } from "../common/SelectDropdown";
@@ -25,6 +25,7 @@ export function BudgetRuleModal({
   selectedMonth,
 }: BudgetRuleModalProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const { createCategory } = useCategoryTagCreate();
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -124,10 +125,11 @@ export function BudgetRuleModal({
     >
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 overflow-y-auto">
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1.5">
+            <label htmlFor={`${fieldId}-rule-name`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("modals.budgetRule.ruleName")}
             </label>
             <input
+              id={`${fieldId}-rule-name`}
               type="text"
               required
               value={name}
@@ -139,10 +141,11 @@ export function BudgetRuleModal({
           </div>
 
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1.5">
+            <label htmlFor={`${fieldId}-amount`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("common.amount")} (ILS)
             </label>
             <input
+              id={`${fieldId}-amount`}
               type="number"
               required
               min="0"
@@ -156,10 +159,11 @@ export function BudgetRuleModal({
           {!isTotalBudgetRule && (
           <>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1.5">
+            <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("common.category")}
             </label>
             <SelectDropdown
+              id={`${fieldId}-category`}
               options={categories.map((c: string) => ({ label: c, value: c }))}
               value={category}
               onChange={(val) => {
@@ -183,9 +187,9 @@ export function BudgetRuleModal({
 
           <div>
             <div className="flex justify-between items-center mb-1.5">
-              <label className="type-label block text-[var(--text-muted)]">
+              <span className="type-label block text-[var(--text-muted)]">
                 {t("modals.budgetRule.tags")}
-              </label>
+              </span>
               {availableTags.length > 0 && !isProjectRule && (
                 <button
                   type="button"
@@ -208,6 +212,7 @@ export function BudgetRuleModal({
               <input
                 type="text"
                 value={selectedTags.join(", ")}
+                aria-label={t("modals.budgetRule.tags")}
                 className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none font-medium disabled:opacity-50"
                 disabled
               />
@@ -215,11 +220,12 @@ export function BudgetRuleModal({
               <div className="bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl overflow-hidden">
               <div className="p-3 max-h-48 overflow-y-auto space-y-2">
                 {availableTags.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
+                  <div role="group" aria-label={t("modals.budgetRule.tags")} className="flex flex-wrap gap-2">
                     {(availableTags as string[]).map((tag) => (
                       <button
                         key={tag}
                         type="button"
+                        aria-pressed={selectedTags.includes(tag)}
                         onClick={() => handleTagToggle(tag)}
                         className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                           selectedTags.includes(tag)

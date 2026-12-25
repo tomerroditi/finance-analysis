@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle } from "lucide-react";
 import { Modal } from "../common/Modal";
@@ -61,6 +62,7 @@ export function LiabilityCreateModal({
   onSubmit,
 }: Props) {
   const { t } = useTranslation();
+  const fieldId = useId();
 
   return (
     <Modal
@@ -72,10 +74,11 @@ export function LiabilityCreateModal({
       <div className="p-4 md:p-6 overflow-y-auto">
         <div className="space-y-4">
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label htmlFor={`${fieldId}-name`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.name")} *
             </label>
             <input
+              id={`${fieldId}-name`}
               type="text"
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
               value={form.name}
@@ -83,10 +86,11 @@ export function LiabilityCreateModal({
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label htmlFor={`${fieldId}-lender`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.lender")}
             </label>
             <input
+              id={`${fieldId}-lender`}
               type="text"
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
               value={form.lender}
@@ -94,10 +98,11 @@ export function LiabilityCreateModal({
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.tag")} *
             </label>
             <SelectDropdown
+              id={`${fieldId}-tag`}
               options={availableTags.map((tag: string) => ({ label: tag, value: tag }))}
               value={form.tag}
               onChange={onTagChange}
@@ -132,10 +137,11 @@ export function LiabilityCreateModal({
           {tagDetection && !tagDetection.has_receipt && (
             <>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-principal-amount`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("liabilities.principalAmount")} *
                 </label>
                 <input
+                  id={`${fieldId}-principal-amount`}
                   type="number"
                   step="0.01"
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
@@ -146,10 +152,11 @@ export function LiabilityCreateModal({
                 />
               </div>
               <div>
-                <label className="type-label block text-[var(--text-muted)] mb-2">
+                <label htmlFor={`${fieldId}-start-date`} className="type-label block text-[var(--text-muted)] mb-2">
                   {t("liabilities.startDate")} *
                 </label>
                 <input
+                  id={`${fieldId}-start-date`}
                   type="date"
                   className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
                   value={form.start_date}
@@ -160,10 +167,11 @@ export function LiabilityCreateModal({
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="type-label block text-[var(--text-muted)] mb-2">
+              <label id={`${fieldId}-loan-type-label`} htmlFor={`${fieldId}-loan-type`} className="type-label block text-[var(--text-muted)] mb-2">
                 {t("liabilities.loanType")} *
               </label>
               <SelectDropdown
+                id={`${fieldId}-loan-type`}
                 options={LOAN_TYPES.map((value) => ({
                   label: t(`liabilities.loanTypes.${value}`),
                   value,
@@ -173,10 +181,11 @@ export function LiabilityCreateModal({
               />
             </div>
             <div>
-              <label className="type-label block text-[var(--text-muted)] mb-2">
+              <label id={`${fieldId}-amortization-method-label`} htmlFor={`${fieldId}-amortization-method`} className="type-label block text-[var(--text-muted)] mb-2">
                 {t("liabilities.amortizationMethod")} *
               </label>
               <SelectDropdown
+                id={`${fieldId}-amortization-method`}
                 options={AMORTIZATION_METHODS.map((value) => ({
                   label: t(`liabilities.amortizationMethods.${value}`),
                   value,
@@ -194,10 +203,11 @@ export function LiabilityCreateModal({
             currentRates={currentRates}
           />
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label htmlFor={`${fieldId}-term-months`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.termMonths")} *
             </label>
             <input
+              id={`${fieldId}-term-months`}
               type="number"
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
               value={form.term_months}
@@ -205,10 +215,11 @@ export function LiabilityCreateModal({
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-2">
+            <label htmlFor={`${fieldId}-notes`} className="type-label block text-[var(--text-muted)] mb-2">
               {t("liabilities.notes")}
             </label>
             <textarea
+              id={`${fieldId}-notes`}
               className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium resize-none"
               rows={3}
               value={form.notes}

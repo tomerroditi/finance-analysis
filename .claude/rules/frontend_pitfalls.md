@@ -237,7 +237,7 @@ Use the same `queryKey` array for the same data everywhere. The shared hooks enf
 ### Writes refresh through their plan, not `onSuccess`
 A `useMutation` does not invalidate on its own: the app-wide mutation cache
 sweeps after every write along the `RefreshPlan` its `onMutate` returns
-(CLAUDE.md → PWA / Offline Cache). Feedback on click, spinners for writes
+(`frontend_writes.md`). Feedback on click, spinners for writes
 that wait, and failure toasts: `frontend_writes.md`.
 
 ### But don't fan out — narrow keys + setQueryData patches
@@ -499,6 +499,11 @@ beside the scroll region, inside a `relative isolate` wrapper: on touch phones
 the outer 60px of each side of the screen scrolls the page, the middle scrolls
 the list, and taps pass through to the row. The transactions feed uses it.
 The strips must stay *outside* the scroller — inside it they would scroll it.
+
+A long list also gets `<ScrollToTopButton />` (`components/common/ScrollToTopButton.tsx`)
+as the **last child inside** what scrolls: the feed passes its `scrollerRef`,
+the Transactions page leaves it out and scrolls the page. It is sticky, so at
+the end it settles under the last row instead of covering it.
 
 Enforced by `frontend/src/cappedScrollRegions.test.ts` (a source scan, runs in
 `npm test`), with the behavioural half in `e2e/savings-goals.spec.ts`.

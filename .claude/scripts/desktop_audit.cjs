@@ -19,7 +19,11 @@
  */
 const fs = require("fs");
 const path = require("path");
-const { chromium } = require("playwright");
+// Playwright is installed under frontend/, which is not on this file's
+// module path.
+const { chromium } = require(
+  require.resolve("playwright", { paths: [path.join(__dirname, "../../frontend")] }),
+);
 
 const PAGES = [
   ["dashboard", "/"],
@@ -29,12 +33,14 @@ const PAGES = [
   ["budget-yearly", "/budget?tab=yearly"],
   ["budget-projects", "/budget?tab=projects"],
   ["categories", "/categories"],
+  ["wealth", "/wealth"],
   ["investments", "/investments"],
   ["liabilities", "/liabilities"],
   ["insurances", "/insurances"],
   ["early-retirement", "/early-retirement"],
   ["data-sources", "/data-sources"],
   ["data-flow", "/data-flow"],
+  ["settings", "/settings"],
 ];
 
 function parseArgs(argv) {

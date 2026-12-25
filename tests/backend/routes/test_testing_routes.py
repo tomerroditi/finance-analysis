@@ -1,18 +1,10 @@
 """Tests for the /api/testing utility endpoints."""
 
-import pytest
+from sqlalchemy.orm import Session
 
 from backend.config import AppConfig
 from backend.database import get_engine
 from backend.models.base import Base
-
-
-@pytest.fixture(autouse=True)
-def _clear_forced_mode():
-    """Ensure no test leaks a process-wide demo pin into its neighbours."""
-    AppConfig._forced_mode = None
-    yield
-    AppConfig._forced_mode = None
 
 
 def _isolate_demo_user_dir(tmp_path, monkeypatch) -> None:
@@ -117,6 +109,52 @@ class TestDemoSchemaSync:
             config.reset_demo_mode(token)
 
 
+    def test_rows_and_columns_from_before_a_feature_are_brought_forward(
+        self, tmp_path, monkeypatch
+    ):
+        """Old budget rules get a kind, and a retired column stops blocking goals."""
+        import sqlalchemy as sa
+
+        from backend.demo_setup import sync_demo_schema
+        from backend.services.savings_goals import SavingsGoalService
+
+        _isolate_demo_user_dir(tmp_path, monkeypatch)
+        config = AppConfig()
+        token = config.set_demo_mode(True)
+        try:
+            with get_engine().begin() as conn:
+                conn.execute(sa.text("ALTER TABLE budget_rules DROP COLUMN period_type"))
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO budget_rules (name, amount, category, tags, year, "
+                        "month, created_at, updated_at) VALUES ('Food', 100, 'Food', "
+                        "'all_tags', 2026, 9, '2026-09-01', '2026-09-01')"
+                    )
+                )
+                conn.execute(sa.text("DROP TABLE savings_goals"))
+                conn.execute(
+                    sa.text(
+                        "CREATE TABLE savings_goals (id INTEGER PRIMARY KEY, "
+                        "name TEXT NOT NULL, target_amount REAL NOT NULL, "
+                        "current_amount REAL NOT NULL, target_date TEXT, "
+                        "created_at DATETIME, updated_at DATETIME)"
+                    )
+                )
+
+            sync_demo_schema()
+
+            with get_engine().connect() as conn:
+                kind = conn.execute(
+                    sa.text("SELECT period_type FROM budget_rules")
+                ).scalar_one()
+            assert kind == "monthly"
+            with Session(get_engine()) as db:
+                goals = SavingsGoalService(db).create(name="Trip", target_amount=500)
+            assert [g["name"] for g in goals] == ["Trip"]
+        finally:
+            config.reset_demo_mode(token)
+
+
 class TestDemoPrepare:
     """Tests for the idempotent demo-database prepare endpoint."""
 
@@ -138,23 +176,7 @@ class TestDemoPrepare:
         assert response.json()["created"] is True
         assert calls == ["built"]
 
-    def test_is_a_noop_when_present(self, test_client, monkeypatch):
-        """Verify a second call does not rebuild and wipe a live demo session."""
-        calls = []
-        monkeypatch.setattr(
-            "backend.demo_setup.prepare_demo_database",
-            lambda: calls.append("built"),
-        )
-        monkeypatch.setattr(
-            "backend.routes.testing.demo_database_exists", lambda: True
-        )
-
-        response = test_client.post("/api/testing/demo/prepare")
-
-        assert response.json()["created"] is False
-        assert calls == []
-
-    def test_existing_database_has_its_schema_brought_up_to_date(
+    def test_existing_database_is_kept_with_its_schema_brought_up_to_date(
         self, test_client, monkeypatch
     ):
         """A demo DB from an older version gains tables added since, keeping its data."""

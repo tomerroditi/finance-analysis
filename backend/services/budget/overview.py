@@ -10,7 +10,7 @@ calls every first week an overspend. Instead the month's monthly-pool spend is
 split into recurring charges that were always going to happen and day-to-day
 spend, and the recurring charges still due before month end are held back as
 *committed*. Deciding whether a transaction is one of those recurring charges
-relies on :meth:`RecurringService.normalize_description`, so the split has to
+relies on :func:`recurring_detection.normalize`, so the split has to
 happen here rather than in the client, where the normalisation rules would have
 to be duplicated and would silently drift.
 
@@ -53,6 +53,7 @@ from backend.services.budget.core import BudgetService, _today
 from backend.services.budget.monthly import MonthlyBudgetService
 from backend.services.budget.project import ProjectBudgetService
 from backend.services.budget.yearly import YearlyBudgetService
+from backend.services.recurring_detection import normalize
 from backend.services.recurring_service import RecurringService
 from backend.services.running_month import RunningMonth
 
@@ -101,9 +102,6 @@ class BudgetOverviewService(BudgetService):
             - ``free_to_spend`` — budget less spend less commitments. Negative
               when the month is already past its budget.
             - ``variable_per_day`` — variable spend over elapsed days.
-            - ``projected`` — spend plus commitments plus the variable rate for
-              the days left. ``None`` when the month is not current, because a
-              settled month has a final figure rather than a projection.
             - ``charges_due`` — the individual charges behind
               ``committed_remaining``, each ``{label, amount, expected_date}``.
             - ``projects_month_spent``, ``yearly_month_spent`` — what the month
@@ -156,11 +154,6 @@ class BudgetOverviewService(BudgetService):
         committed_remaining = float(sum(charge["amount"] for charge in charges_due))
 
         variable_per_day = variable_spent / days_elapsed if days_elapsed else 0.0
-        projected = (
-            monthly_spent + committed_remaining + variable_per_day * days_left
-            if is_current
-            else None
-        )
 
         long_envelopes = self._yearly_envelopes(
             claims, month_rows, year
@@ -204,7 +197,6 @@ class BudgetOverviewService(BudgetService):
                 monthly_budget - monthly_spent - committed_remaining, 2
             ),
             "variable_per_day": round(variable_per_day, 2),
-            "projected": None if projected is None else round(projected, 2),
             "charges_due": charges_due,
             "projects_month_spent": round(projects_month_spent, 2),
             "yearly_month_spent": round(yearly_month_spent, 2),
@@ -244,7 +236,7 @@ class BudgetOverviewService(BudgetService):
         fixed_count = 0
         for txn in month_data:
             value = float(txn.get(amount) or 0.0) * -1
-            if RecurringService.normalize_description(txn.get(description)) in keys:
+            if normalize(txn.get(description)) in keys:
                 fixed += value
                 fixed_count += 1
             else:
@@ -281,10 +273,7 @@ class BudgetOverviewService(BudgetService):
             return []
         descriptions = claims[TransactionsTableFields.DESCRIPTION.value]
         normalized = descriptions.map(
-            {
-                text: RecurringService.normalize_description(text)
-                for text in descriptions.dropna().unique()
-            }
+            {text: normalize(text) for text in descriptions.dropna().unique()}
         )
         wanted = {item["normalized"] for item in recurring}
         latest = (
@@ -411,7 +400,7 @@ class BudgetOverviewService(BudgetService):
         """
         if project_rules.empty:
             return 0.0
-        anchor = project_rules[project_rules[TAGS].apply(BudgetService._is_all_tags)]
+        anchor = project_rules[project_rules[TAGS].apply(ledger.is_all_tags)]
         if not anchor.empty:
             return float(anchor.iloc[0][AMOUNT] or 0.0)
         return float(project_rules[AMOUNT].max() or 0.0)

@@ -19,6 +19,8 @@ import { isAllTagsRule } from "../../utils/budgetRules";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatMonthCompact } from "../../utils/dateFormatting";
 import { bucketByMonth, monthKeysOfYear } from "../../utils/budgetTrends";
+import { EmptyState } from "../common/EmptyState";
+import { LoadError } from "../common/LoadError";
 
 const MONTHS_IN_YEAR = 12;
 
@@ -59,7 +61,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
     setAlertDismissed(false);
   }, [year]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });
@@ -197,16 +199,18 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
       ]
     : [];
 
+  const openNewRule = () => {
+    setEditRule(null);
+    setModalOpen(true);
+  };
+
   return (
     <div className="space-y-1.5">
       <BudgetCommandBar
         tabs={tabs}
         actions={
           <button
-            onClick={() => {
-              setEditRule(null);
-              setModalOpen(true);
-            }}
+            onClick={openNewRule}
             className={`inline-flex items-center justify-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
           >
             <Plus size={18} className="shrink-0" />
@@ -262,8 +266,14 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
 
       {isLoading ? (
         <p className="text-[var(--text-muted)] text-sm py-8 text-center">{t("common.loading")}</p>
+      ) : isLoadingError ? (
+        <LoadError onRetry={refetch} />
       ) : rules.length === 0 ? (
-        <p className="text-[var(--text-muted)] text-sm py-8 text-center">{t("budget.yearly.empty")}</p>
+        <EmptyState
+          title={t("budget.yearly.emptyTitle")}
+          description={t("budget.yearly.emptyHint")}
+          cta={{ label: t("budget.yearly.addRule"), onClick: openNewRule }}
+        />
       ) : (
         <div className="w-full space-y-1.5">
             {rules.map((entry) => {

@@ -106,7 +106,7 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
         self,
         transaction: ManualTransactionDTO,
         service: str,
-    ) -> bool:
+    ) -> None:
         """Add a manually created transaction to the appropriate sub-repository.
 
         Parameters
@@ -116,23 +116,19 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
         service : str
             Target service; must be ``"cash"`` or ``"manual_investments"``.
 
-        Returns
-        -------
-        bool
-            True if successfully inserted.
-
         Raises
         ------
         ValidationException
             If ``service`` is not ``"cash"`` or ``"manual_investments"``.
         """
         if service == Services.CASH.value:
-            return self.cash_repo.add_transaction(transaction)
-        if service == Services.MANUAL_INVESTMENTS.value:
-            return self.manual_investments_repo.add_transaction(transaction)
-        raise ValidationException(
-            f"service must be 'cash' or 'manual_investments'. Got '{service}'"
-        )
+            self.cash_repo.add_transaction(transaction)
+        elif service == Services.MANUAL_INVESTMENTS.value:
+            self.manual_investments_repo.add_transaction(transaction)
+        else:
+            raise ValidationException(
+                f"service must be 'cash' or 'manual_investments'. Got '{service}'"
+            )
 
     def get_cashflow_transactions(self, **kwargs: Any) -> pd.DataFrame:
         """Get transactions for aggregate totals (income, expenses, balances).
@@ -505,17 +501,6 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
         except ValueError:
             return None
 
-    def get_all_table_names(self) -> list[str]:
-        """Return the list of all transaction table names.
-
-        Returns
-        -------
-        list[str]
-            Copy of the class-level ``tables`` list containing the five
-            transaction table name strings.
-        """
-        return self.tables.copy()
-
     def count_uncategorized(self) -> int:
         """Count uncategorized transactions across the merged (non-insurance) view.
 
@@ -561,7 +546,7 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
                         SplitTransaction.category.is_(None),
                         SplitTransaction.category.in_(self.UNCATEGORIZED_VALUES),
                     ),
-                    SplitTransaction.source == repo.table,
+                    SplitTransaction.source.in_(table_aliases(repo.table)),
                     exists(
                         select(1).where(
                             model.unique_id == SplitTransaction.transaction_id
@@ -621,7 +606,7 @@ class TransactionsRepository(IngestionMixin, SplitsMixin):
                 .join(model, model.unique_id == SplitTransaction.transaction_id)
                 .where(
                     SplitTransaction.category.is_not(None),
-                    SplitTransaction.source == repo.table,
+                    SplitTransaction.source.in_(table_aliases(repo.table)),
                 )
                 .group_by(SplitTransaction.category)
             )

@@ -6,6 +6,7 @@ import { AlertTriangle, X } from "lucide-react";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
 import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
+import { LoadError } from "../common/LoadError";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
 
@@ -17,7 +18,7 @@ interface BudgetAlertsPopupProps {
 export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { data, isLoading } = useBudgetAlerts();
+  const { data, isLoading, isLoadingError, refetch } = useBudgetAlerts();
   const { isDismissed, dismiss, dismissAll } = useBudgetAlertDismissals(
     data?.year,
     data?.month,
@@ -78,6 +79,8 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
             <p className="text-sm text-[var(--text-muted)] text-center py-6">
               {t("budgetAlerts.loading")}
             </p>
+          ) : isLoadingError ? (
+            <LoadError onRetry={refetch} />
           ) : visibleAlerts.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)] text-center py-6">
               {t("budgetAlerts.empty")}
@@ -116,7 +119,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
 
                   <div className="w-full bg-[var(--surface-light)] rounded-full h-2 overflow-hidden mb-2">
                     <div
-                      className={`h-2 rounded-full ${colorClass} transition-all duration-500 ease-out`}
+                      className={`h-2 rounded-full ${colorClass} transition-all duration-300 ease-out`}
                       style={{ width: `${percent}%` }}
                     />
                   </div>
@@ -130,7 +133,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
                     </span>
                     <span className="flex items-center gap-2">
                       <span
-                        className={`font-bold font-mono ${
+                        className={`font-bold tabular-nums ${
                           isCritical ? "text-rose-400" : "text-amber-400"
                         }`}
                         dir="ltr"

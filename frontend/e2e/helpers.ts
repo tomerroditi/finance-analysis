@@ -34,15 +34,25 @@ const DEMO_MODE_STORAGE_KEY = "fad_demo_mode";
  */
 let demoPrepared: Promise<void> | null = null;
 
-function ensureDemoDatabase(): Promise<void> {
-  demoPrepared ??= (async () => {
-    const ctx: APIRequestContext = await request.newContext();
-    try {
-      await ctx.post(`${API_BASE}/testing/demo/prepare`);
-    } finally {
-      await ctx.dispose();
+/**
+ * POST to the demo-data endpoints and fail on a refusal. Playwright resolves
+ * a 500 like any other answer, so an unchecked call left the spec to assert
+ * against whatever data its predecessor had written.
+ */
+async function postDemoData(action: "prepare" | "reset") {
+  const ctx: APIRequestContext = await request.newContext();
+  try {
+    const res = await ctx.post(`${API_BASE}/testing/demo/${action}`);
+    if (!res.ok()) {
+      throw new Error(`demo/${action} answered ${res.status()}: ${await res.text()}`);
     }
-  })().catch((err) => {
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+function ensureDemoDatabase(): Promise<void> {
+  demoPrepared ??= postDemoData("prepare").catch((err) => {
     demoPrepared = null;
     throw err;
   });
@@ -81,12 +91,7 @@ export async function disableDemoMode(page: Page) {
  * demo data; it affects every client currently in Demo Mode.
  */
 export async function resetDemoData() {
-  const ctx: APIRequestContext = await request.newContext();
-  try {
-    await ctx.post(`${API_BASE}/testing/demo/reset`);
-  } finally {
-    await ctx.dispose();
-  }
+  await postDemoData("reset");
 }
 
 /**
@@ -183,4 +188,10 @@ export async function scrollFeedUntil(feed: Locator, row: Locator): Promise<bool
     });
     await rows.nth(count).waitFor({ timeout: 2_000 }).catch(() => {});
   }
+}
+
+/** Pick an entry of a card's "More actions" menu, which is portaled out of it. */
+export async function chooseCardAction(page: Page, card: Locator, name: string | RegExp) {
+  await card.getByRole("button", { name: /More actions|פעולות נוספות/ }).click();
+  await page.getByRole("menuitem", { name }).click();
 }

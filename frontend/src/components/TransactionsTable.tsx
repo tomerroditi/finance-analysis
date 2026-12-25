@@ -26,7 +26,7 @@ import { TransactionEditorModal } from "./modals/TransactionEditorModal";
 import { tagRow, taggingApi, transactionsApi } from "../services/api";
 import { formatDate } from "../utils/dateFormatting";
 import { humanizeProvider, humanizeService } from "../utils/textFormatting";
-import { RowActionsMenu, ROW_MENU_ITEM } from "./transactions/RowActionsMenu";
+import { RowActionsMenu, ROW_MENU_ITEM, ROW_MENU_ITEM_DELETE } from "./transactions/RowActionsMenu";
 import {
   DEFAULT_FILTERS,
   useTransactionFilters,
@@ -177,7 +177,7 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className={`group flex w-full items-center px-4 ${compact ? "py-2" : "py-3"} transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] ${numeric ? "justify-end rtl:justify-start" : "justify-start"}`}
+        className={`group flex w-full items-center px-4 ${compact ? "py-2" : "py-3"} transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] justify-start ${numeric ? "ltr:flex-row-reverse gap-1" : ""}`}
       >
         <span className="truncate">{label}</span>
         <SortIcon columnKey={sortKey} sortConfig={sortConfig} />
@@ -280,9 +280,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     applyFilters(updates);
     setCurrentPage(1);
   };
-  const resetFilters = () => {
+  const clearAllFilters = () => {
     clearFilters();
     setCurrentPage(1);
+    onOnlyUntaggedChange?.(false);
   };
 
   // The host's filter and search are applied when they change, not on every
@@ -555,17 +556,20 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     [sortedTransactions, selectedIds],
   );
 
-  const toggleSelectAll = () => {
-    if (selectedTransactions.length > 0) {
-      clearSelection();
-    } else {
-      setSelectedIds(new Set(paginatedTransactions.map(rowKey)));
-    }
-  };
-
   const isAllSelected =
     paginatedTransactions.length > 0 &&
     paginatedTransactions.every((tx) => selectedIds.has(rowKey(tx)));
+
+  // Only this page's rows: ones ticked on another page keep their tick.
+  const toggleSelectAll = () => {
+    const next = new Set(selectedIds);
+    for (const key of paginatedTransactions.map(rowKey)) {
+      if (isAllSelected) next.delete(key);
+      else next.add(key);
+    }
+    if (next.size === 0) clearSelection();
+    else setSelectedIds(next);
+  };
 
   // The parts of a split add up to it, so its details are not edited in bulk.
   const allSelectedAreManual = selectedTransactions.every(
@@ -794,7 +798,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
             {onAddTransaction && (
               <button
                 onClick={onAddTransaction}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-hover)] transition-colors text-xs font-medium shrink-0"
+                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors text-xs font-medium shrink-0"
               >
                 <Plus size={14} />
                 <span>{t("transactions.addTransaction")}</span>
@@ -812,10 +816,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               filters={filters}
               options={filterOptions}
               onFilterChange={updateFilters}
-              onReset={() => {
-                resetFilters();
-                onOnlyUntaggedChange?.(false);
-              }}
+              onReset={clearAllFilters}
               activeFilterCount={activeFilterCount}
               compact={compact}
             />
@@ -1137,7 +1138,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                                 <button
                                   type="button"
                                   role="menuitem"
-                                  className={`${ROW_MENU_ITEM} text-red-400`}
+                                  className={`${ROW_MENU_ITEM} ${ROW_MENU_ITEM_DELETE}`}
                                   onClick={() => {
                                     close();
                                     void requestDelete(tx);
@@ -1195,6 +1196,15 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   {filters.filterText || activeFilterCount > 0
                     ? t("transactions.noMatchingTransactions")
                     : t("transactions.noTransactionsFound")}
+                  {(!!filters.filterText || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="mx-auto mt-2 block rounded-lg px-3 py-1.5 font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
+                    >
+                      {t("transactions.filters.clearAll")}
+                    </button>
+                  )}
                 </td>
               </tr>
             )}

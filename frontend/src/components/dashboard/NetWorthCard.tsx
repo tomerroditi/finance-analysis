@@ -56,7 +56,12 @@ export function NetWorthCard() {
     enabled: netWorthView === "debt_payments",
   });
 
-  const { data: debtOverTime } = useQuery<{ total: { date: string; balance: number }[] }>({
+  const {
+    data: debtOverTime,
+    isPending: isDebtLoading,
+    isLoadingError: debtFailed,
+    refetch: refetchDebt,
+  } = useQuery<{ total: { date: string; balance: number }[] }>({
     queryKey: qk.liabilities.debtOverTime(),
     queryFn: async () => (await liabilitiesApi.getDebtOverTime()).data,
     enabled: netWorthView === "debt_payments",
@@ -140,13 +145,13 @@ export function NetWorthCard() {
 
   const renderChart = () => {
     if (netWorthView === "debt_payments") {
+      if (isDebtPaymentsLoading || isDebtLoading) return <LoadingSpinner />;
       if (!debtSeries) {
-        if (isDebtPaymentsLoading) return <LoadingSpinner />;
         if (debtPaymentsFailed) return <LoadError onRetry={refetchDebtPayments} />;
         return <p className="text-[var(--text-muted)]">{t("common.noData")}</p>;
       }
       const lastTag = debtSeries.allTags[debtSeries.allTags.length - 1];
-      return (
+      const chart = (
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={debtSeries.rows} margin={{ top: 8, bottom: 4, left: 0, right: 0 }}>
             <XAxis dataKey="month" {...AXIS_DEFAULTS} tickFormatter={formatMonthCompact} />
@@ -162,21 +167,23 @@ export function NetWorthCard() {
                 style: { fill: CHART_TEXT_COLOR, fontSize: CHART_FONT_SIZE },
               }}
             />
-            <YAxis
-              yAxisId="right"
-              orientation="right"
-              axisLine={false}
-              tickLine={false}
-              tick={{ fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE }}
-              tickFormatter={formatAxisNumber}
-              width={56}
-              label={{
-                value: t("dashboard.outstandingDebt"),
-                angle: 90,
-                position: "insideRight",
-                style: { fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE },
-              }}
-            />
+            {!debtFailed && (
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE }}
+                tickFormatter={formatAxisNumber}
+                width={56}
+                label={{
+                  value: t("dashboard.outstandingDebt"),
+                  angle: 90,
+                  position: "insideRight",
+                  style: { fill: DEBT_TOTAL_COLOR, fontSize: CHART_FONT_SIZE },
+                }}
+              />
+            )}
             <Tooltip cursor={false} content={chartTooltip} />
             <Legend content={<ChartLegend />} />
             {debtSeries.allTags.map((tag, i) => (
@@ -191,18 +198,31 @@ export function NetWorthCard() {
                 isAnimationActive={false}
               />
             ))}
-            <Line
-              yAxisId="right"
-              dataKey="debt"
-              name={t("dashboard.outstandingDebt")}
-              type="monotone"
-              stroke={DEBT_TOTAL_COLOR}
-              strokeWidth={3}
-              dot={false}
-              isAnimationActive={false}
-            />
+            {!debtFailed && (
+              <Line
+                yAxisId="right"
+                dataKey="debt"
+                name={t("dashboard.outstandingDebt")}
+                type="monotone"
+                stroke={DEBT_TOTAL_COLOR}
+                strokeWidth={3}
+                dot={false}
+                isAnimationActive={false}
+              />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
+      );
+      if (!debtFailed) return chart;
+      // The payments still stand on their own; only the debt line is missing.
+      return (
+        <div className="h-full flex flex-col">
+          <div className="flex flex-wrap items-center justify-center gap-x-2">
+            <span className="text-xs font-bold">{t("dashboard.outstandingDebt")}</span>
+            <LoadError onRetry={refetchDebt} size="inline" />
+          </div>
+          <div className="flex-1 min-h-0">{chart}</div>
+        </div>
       );
     }
 
@@ -336,7 +356,7 @@ export function NetWorthCard() {
                   const latest = netWorthData[netWorthData.length - 1];
                   const findMonthsAgo = (n: number) => {
                     const target = monthsAgoKey(n);
-                    return [...netWorthData].reverse().find((d) => d.month <= target) ?? netWorthData[0];
+                    return [...netWorthData].reverse().find((d) => d.month <= target);
                   };
                   const periods = [
                     { label: t("dashboard.change10Y"), months: 120 },
@@ -349,6 +369,10 @@ export function NetWorthCard() {
                   ];
                   return periods.map(({ label, months }) => {
                     const past = findMonthsAgo(months);
+                    // The history does not reach that far back: measured from
+                    // its first month, "10Y" would be the change of a shorter
+                    // time under the wrong name.
+                    if (!past) return null;
                     const delta = latest.net_worth - past.net_worth;
                     const pct = past.net_worth !== 0 ? (delta / Math.abs(past.net_worth)) * 100 : null;
                     const isPositive = delta >= 0;

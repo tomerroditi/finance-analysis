@@ -5,9 +5,6 @@ it reaches the scraper adapter, which reaches Playwright. The scrape
 *history* is a plain DB read with no such dependency, so it lives here
 instead: the hosted demo has no Playwright, and without this split every
 data source there reports "Never synced".
-
-``ScrapingService`` delegates to this class rather than keeping a second
-copy of the logic.
 """
 
 from typing import Any

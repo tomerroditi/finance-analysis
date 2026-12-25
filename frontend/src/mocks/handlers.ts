@@ -494,7 +494,6 @@ export const handlers = [
       committed_remaining: 0,
       free_to_spend: 0,
       variable_per_day: 0,
-      projected: null,
       charges_due: [],
       projects_month_spent: 0,
       yearly_month_spent: 0,
@@ -728,6 +727,8 @@ export const handlers = [
         { date: "2024-02-01", expected_payment: 2900, actual_payment: 2900, difference: 0 },
         { date: "2024-03-01", expected_payment: 2900, actual_payment: 0, difference: -2900 },
       ],
+      recorded_payments: [],
+      missing_payments: [{ payment_number: 2, date: "2024-03-01", amount: 2900 }],
       summary: {
         total_receipts: 500000,
         total_payments: 2900,

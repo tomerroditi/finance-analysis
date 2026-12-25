@@ -25,7 +25,7 @@ async function main() {
     await enableDemoMode(page);
     await page.addInitScript((l) => {
       sessionStorage.setItem("onboardingDismissedAt", String(Date.now()));
-      localStorage.setItem("i18nextLng", l);
+      localStorage.setItem("language", l);
     }, lang);
 
     for (const target of TARGETS) {

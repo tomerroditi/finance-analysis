@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { delay, http, HttpResponse } from "msw";
-import { screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test-utils";
 import { TransactionsTable } from "./TransactionsTable";
@@ -229,9 +229,59 @@ describe("TransactionsTable", () => {
       await user.click(all);
       expect(screen.queryByTitle("Cancel selection")).not.toBeInTheDocument();
     });
+
+    it("select all adds the page to what is ticked, here and on other pages", async () => {
+      const user = userEvent.setup();
+      renderTable({ showSelection: true, showBulkActions: true, rowsPerPage: 3 });
+      const all = screen.getByRole("checkbox", { name: "Select all rows on this page" });
+
+      await user.click(screen.getByRole("checkbox", { name: "Select Fuel" }));
+      expect(all).not.toBeChecked();
+      await user.click(all);
+      expect(all).toBeChecked();
+      expect(selectedCount()).toBe("3");
+
+      await user.click(screen.getByRole("button", { name: "Next page" }));
+      await user.click(all);
+      expect(selectedCount()).toBe("5");
+
+      await user.click(all);
+      expect(selectedCount()).toBe("3");
+    });
   });
 
   describe("bulk actions", () => {
+    it("keeps a description typed while a new category is being saved", async () => {
+      let answer: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      server.use(
+        http.post("/api/tagging/categories", async () => {
+          await held;
+          return HttpResponse.json({ status: "ok" });
+        }),
+      );
+      const user = userEvent.setup();
+      renderTable({
+        transactions: [makeTx({ source: "cash_transactions", description: "Kiosk" })],
+        showSelection: true,
+        showBulkActions: true,
+      });
+      await user.click(screen.getByRole("checkbox", { name: "Select Kiosk" }));
+      const bar = within(bulkBar());
+      await user.click(await bar.findByRole("button", { name: "Category" }));
+      await user.click(await screen.findByRole("button", { name: "Create new" }));
+      await user.type(screen.getByPlaceholderText("Enter name..."), "Hobbies{Enter}");
+
+      const description = bar.getByPlaceholderText("Description");
+      fireEvent.change(description, { target: { value: "Market stall" } });
+      answer();
+
+      await bar.findByRole("button", { name: "Hobbies" });
+      expect(description).toHaveValue("Market stall");
+    });
+
     it("sends an empty tag with a category picked alone, and names parts by their split", async () => {
       const user = userEvent.setup();
       const sent = captureBulkTags();
@@ -390,7 +440,7 @@ describe("TransactionsTable", () => {
         }),
       );
       renderTable({ transactions: [makePart(12, -70)], showActions: true });
-      await user.click(screen.getByRole("button", { name: "Mark as Pending Refund" }));
+      await user.click(screen.getByRole("button", { name: "Mark as pending refund" }));
 
       await waitFor(() =>
         expect(sent).toEqual([
@@ -442,15 +492,15 @@ describe("TransactionsTable", () => {
       expect(mark.tagName).toBe("SPAN");
       expect(mark.title).toMatch(/^Refund closed/);
       expect(mark.querySelector(".animate-pulse")).toBeNull();
-      expect(screen.queryByTitle("Cancel Pending Refund Request")).not.toBeInTheDocument();
-      expect(screen.queryByTitle("Mark as Pending Refund")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Cancel pending refund request")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Mark as pending refund")).not.toBeInTheDocument();
     });
 
     it("keeps offering to cancel one still awaited", async () => {
       withRefunds([refund({})]);
       renderTable({ transactions: [makeTx({ unique_id: "1" })], showActions: true });
 
-      expect(await screen.findByTitle("Cancel Pending Refund Request")).toBeEnabled();
+      expect(await screen.findByTitle("Cancel pending refund request")).toBeEnabled();
     });
 
     it("shows the refund awaited on a whole purchase on every part of it", async () => {
@@ -460,7 +510,7 @@ describe("TransactionsTable", () => {
         showActions: true,
       });
 
-      expect(await screen.findAllByTitle("Cancel Pending Refund Request")).toHaveLength(2);
+      expect(await screen.findAllByTitle("Cancel pending refund request")).toHaveLength(2);
     });
   });
 
@@ -476,7 +526,7 @@ describe("TransactionsTable", () => {
         showFilter: true,
         onOnlyUntaggedChange,
       });
-      const toggle = screen.getByRole("checkbox", { name: "Only Untagged" });
+      const toggle = screen.getByRole("checkbox", { name: "Only untagged" });
 
       await user.click(toggle);
       expect(onOnlyUntaggedChange).toHaveBeenLastCalledWith(true);
@@ -504,7 +554,7 @@ describe("TransactionsTable", () => {
   describe("add transaction button", () => {
     it("shows add button when onAddTransaction is provided with showFilter", () => {
       renderTable({ showFilter: true, onAddTransaction: vi.fn() });
-      expect(screen.getByText("Add Transaction")).toBeInTheDocument();
+      expect(screen.getByText("Add transaction")).toBeInTheDocument();
     });
   });
 

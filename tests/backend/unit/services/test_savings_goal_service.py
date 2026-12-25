@@ -20,7 +20,7 @@ from backend.models.savings_goal import (
     SavingsGoal,
 )
 from backend.repositories.savings_goal_repository import SavingsGoalRepository
-from backend.services.savings_goals import DAYS_PER_MONTH, SavingsGoalService
+from backend.services.savings_goals import SavingsGoalService
 from tests.backend.unit.services.savings_goal_helpers import (
     add_txn,
     month_str,
@@ -28,24 +28,11 @@ from tests.backend.unit.services.savings_goal_helpers import (
 )
 
 
-def _months_until(target_date: str) -> int:
-    """Mirror the service's month-diff formula relative to today."""
-    today = pd.Timestamp.today().normalize()
-    target = pd.Timestamp(target_date)
-    return max(0, (target.year - today.year) * 12 + (target.month - today.month))
-
-
-def _runway_months_until(target_date: str) -> float:
-    """Mirror the service's day-based runway relative to today.
-
-    `months_remaining` (above) is a calendar-month difference that ignores
-    the day of month; `monthly_needed` is deliberately sized off the real
-    runway in days instead, so a goal due on the 1st two months out isn't
-    treated as two full months when only ~39 days remain.
-    """
-    today = pd.Timestamp.today().normalize()
-    target = pd.Timestamp(target_date)
-    return max(0, (target - today).days) / DAYS_PER_MONTH
+def _pin_today(monkeypatch, today: str) -> None:
+    """Make the target-date maths read ``today`` as the current day."""
+    monkeypatch.setattr(
+        pd.Timestamp, "today", classmethod(lambda cls, tz=None: pd.Timestamp(today))
+    )
 
 
 def _months_ahead(months: int) -> str:
@@ -260,6 +247,19 @@ class TestGoalLifecycle:
         assert reopened["available"] == 300
         assert all(e["source"] != ENTRY_CLOSE for e in reopened["entries"])
         assert service.get_free_cash()["free_cash"] == 700
+
+    def test_close_of_a_closed_goal_is_refused(self, db_session, service):
+        """A second close must not move the month the goal stopped claiming."""
+        created = _only(service.create(name="Vacation", target_amount=1000))
+        service.close(created["id"])
+        goal = db_session.get(SavingsGoal, created["id"])
+        goal.closed_month = "2024-03"
+        db_session.commit()
+
+        with pytest.raises(ValidationException):
+            service.close(created["id"])
+
+        assert _only(service.get_all())["closed_month"] == "2024-03"
 
     def test_close_missing_raises_not_found(self, service):
         """Closing an unknown goal surfaces a 404-mapped exception."""
@@ -611,17 +611,16 @@ class TestSavingsGoalEnrichment:
         assert after["remaining"] == 600
         assert after["progress_pct"] == 40.0
 
-    def test_future_target_date_sets_monthly_needed(self, service):
+    def test_future_target_date_sets_monthly_needed(self, service, monkeypatch):
         """A dated goal reports the contribution needed over its real runway."""
-        target_date = _months_ahead(5)
+        _pin_today(monkeypatch, "2026-03-15")
         goal = _only(
-            service.create(name="Trip", target_amount=1000, target_date=target_date)
+            service.create(name="Trip", target_amount=1000, target_date="2026-08-15")
         )
 
-        assert goal["months_remaining"] == _months_until(target_date)
-        assert goal["monthly_needed"] == pytest.approx(
-            round(1000 / _runway_months_until(target_date), 2)
-        )
+        assert goal["months_remaining"] == 5
+        # 153 days left, at 30.44 days a month.
+        assert goal["monthly_needed"] == pytest.approx(198.95)
 
     def test_past_target_date_needs_full_remaining_now(self, service):
         """An overdue goal asks for everything that is left, immediately."""
@@ -690,20 +689,30 @@ class TestSuggestedThisMonth:
 
         assert goal["suggested_this_month"] == 300
 
-    def test_target_date_drives_the_suggestion_without_a_monthly_amount(self, service):
-        """Remaining over the runway; funding part of it lowers it by as much."""
-        target_date = _months_ahead(5)
+    def test_older_deposits_leave_only_the_rest_to_suggest(self, service):
+        """Money put in long ago lowers what is left, not this month's amount."""
         goal = _only(
-            service.create(name="Trip", target_amount=1000, target_date=target_date)
+            service.create(name="Trip", target_amount=5000, monthly_amount=800)
         )
-        runway = _runway_months_until(target_date)
-        assert goal["suggested_this_month"] == pytest.approx(1000 / runway, abs=0.01)
+
+        after = _only(service.add_entry(goal["id"], 4800, entry_date="2020-01-01"))
+
+        assert after["suggested_this_month"] == 200
+
+    def test_target_date_drives_the_suggestion_without_a_monthly_amount(self, service):
+        """The date sizes the suggestion; funding part of it lowers it by as much."""
+        goal = _only(
+            service.create(
+                name="Trip", target_amount=1000, target_date=_months_ahead(5)
+            )
+        )
+        needed = goal["monthly_needed"]
+        assert needed > 50
+        assert goal["suggested_this_month"] == pytest.approx(needed, abs=0.01)
 
         after = _only(service.add_entry(goal["id"], 50))
 
-        assert after["suggested_this_month"] == pytest.approx(
-            1000 / runway - 50, abs=0.01
-        )
+        assert after["suggested_this_month"] == pytest.approx(needed - 50, abs=0.01)
 
     def test_no_monthly_amount_and_no_date_suggests_nothing(self, service):
         """Without a plan there is nothing to suggest."""
@@ -732,28 +741,15 @@ class TestRunwayUsesRealDays:
     def test_monthly_needed_accounts_for_partial_first_month(
         self, service, monkeypatch
     ):
-        """A goal due early next month asks for more than a naive month split.
-
-        Today is pinned mid-month: on the 1st, a target on the 1st two months
-        out is two whole months away, so there is no partial first month and
-        the runway is no shorter than the calendar-month count.
-        """
-        mid_month = pd.Timestamp.today().normalize().replace(day=15)
-        monkeypatch.setattr(
-            pd.Timestamp, "today", classmethod(lambda cls, tz=None: mid_month)
-        )
-        target_ts = (
-            pd.Timestamp.today().normalize() + pd.DateOffset(months=2)
-        ).replace(day=1)
-        target_date = target_ts.strftime("%Y-%m-%d")
+        """A goal due on the 1st two months out gets 47 days, not two whole months."""
+        _pin_today(monkeypatch, "2026-03-15")
         goal = _only(
-            service.create(name="Soon", target_amount=1000, target_date=target_date)
+            service.create(name="Soon", target_amount=1000, target_date="2026-05-01")
         )
 
-        runway = _runway_months_until(target_date)
-        assert goal["monthly_needed"] == pytest.approx(round(1000 / runway, 2))
-        # The calendar-month count would understate the required contribution.
-        assert goal["monthly_needed"] > 1000 / max(1, _months_until(target_date))
+        assert goal["months_remaining"] == 2
+        # Two calendar months would ask for only 500.
+        assert goal["monthly_needed"] == pytest.approx(647.66)
 
 
 class TestReadModels:

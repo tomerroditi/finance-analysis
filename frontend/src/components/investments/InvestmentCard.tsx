@@ -7,7 +7,6 @@ import {
   BarChart2,
   DollarSign,
   Pencil,
-  Settings,
 } from "lucide-react";
 import type { Investment } from "../../services/api";
 import { Skeleton } from "../common/Skeleton";
@@ -19,7 +18,7 @@ import {
   formatChange,
   formatPercentChange,
 } from "../../utils/numberFormatting";
-import { PendingButton } from "../common/PendingButton";
+import { CARD_ACTION, RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
 
 export interface AllocationItem {
   id: number;
@@ -168,7 +167,7 @@ export function InvestmentCard({
       </div>
 
       {/* Metrics Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 md:gap-3 mb-3 md:mb-4">
+      <div className="grid grid-cols-3 gap-2 md:gap-3 mb-3 md:mb-4">
         <div className="text-center px-1 py-2 rounded-lg bg-[var(--surface-base)]">
           <p className="type-label text-[var(--text-muted)]">{t("investments.deposits")}</p>
           <p className="text-sm font-bold text-white mt-0.5">
@@ -254,74 +253,66 @@ export function InvestmentCard({
         )}
       </div>
 
-      <div className="mt-auto flex items-center justify-between pt-4 border-t border-[var(--surface-light)]">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[var(--surface-light)]">
         <div className="flex gap-2">
-          {!inv.is_closed ? (
-            <button
-              onClick={() => onClose(inv.id)}
-              className="p-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-all"
-              title={t("common.close")}
-            >
-              <PowerOff size={16} />
+          <button
+            type="button"
+            onClick={() => onViewAnalysis(inv.id)}
+            className={CARD_ACTION}
+            aria-label={t("investments.viewAnalysis")}
+          >
+            <BarChart2 size={14} /> {t("investments.analysis")}
+          </button>
+          {!inv.is_closed && (
+            <button type="button" onClick={() => onUpdateBalance(inv.id)} className={CARD_ACTION}>
+              <DollarSign size={14} /> {t("investments.updateBalance")}
             </button>
-          ) : (
-            <PendingButton
-              pending={writing === "reopen"}
-              disabled={writing !== null}
-              onClick={() => onReopen(inv.id)}
-              className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-all disabled:opacity-60"
-              title={t("investments.reopen")}
-              icon={<Power size={16} />}
-              spinnerSize={16}
-            />
           )}
-          <PendingButton
-            pending={writing === "delete"}
-            disabled={writing !== null}
-            onClick={async () => {
-              const ok = await confirm({
-                title: t("common.deleteTitle"),
-                message: t("investments.confirmDelete"),
-                confirmLabel: t("common.delete"),
-                isDestructive: true,
-              });
-              if (ok) onDelete(inv.id);
-            }}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-red-400 transition-all disabled:opacity-60"
-            title={t("common.delete")}
-            icon={<Trash2 size={16} />}
-            spinnerSize={16}
-          />
+        </div>
+        <div className="flex items-center gap-1">
           {inv.notes && (
-            <div className="p-2 rounded-lg bg-[var(--surface-light)] flex items-center">
+            <div className="flex items-center p-2">
               <InfoTooltip text={inv.notes} iconSize={16} width={192} />
             </div>
           )}
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => onEdit(inv)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("common.edit")}
-          >
-            <Settings size={16} />
-          </button>
-          {!inv.is_closed && (
-            <button
-              onClick={() => onUpdateBalance(inv.id)}
-              className="p-2 rounded-lg bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 transition-all"
-              title={t("investments.updateBalance")}
-            >
-              <DollarSign size={16} />
-            </button>
-          )}
-          <button
-            onClick={() => onViewAnalysis(inv.id)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("investments.viewAnalysis")}
-          >
-            <BarChart2 size={16} />
-          </button>
+          <RowActionsMenu size="card" busy={writing !== null}>
+            {(closeMenu) => (
+              <>
+                <RowMenuItem
+                  icon={<Pencil size={15} />}
+                  label={t("common.edit")}
+                  onClick={() => {
+                    closeMenu();
+                    onEdit(inv);
+                  }}
+                />
+                <RowMenuItem
+                  icon={inv.is_closed ? <Power size={15} /> : <PowerOff size={15} />}
+                  label={t(inv.is_closed ? "investments.reopen" : "investments.closeInvestment")}
+                  onClick={() => {
+                    closeMenu();
+                    if (inv.is_closed) onReopen(inv.id);
+                    else onClose(inv.id);
+                  }}
+                />
+                <RowMenuItem
+                  destructive
+                  icon={<Trash2 size={15} />}
+                  label={t("common.delete")}
+                  onClick={async () => {
+                    closeMenu();
+                    const ok = await confirm({
+                      title: t("common.deleteTitle"),
+                      message: t("investments.confirmDelete"),
+                      confirmLabel: t("common.delete"),
+                      isDestructive: true,
+                    });
+                    if (ok) onDelete(inv.id);
+                  }}
+                />
+              </>
+            )}
+          </RowActionsMenu>
         </div>
       </div>
     </div>

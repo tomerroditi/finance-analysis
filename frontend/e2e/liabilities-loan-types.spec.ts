@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 // Mutating spec (kept out of READ_ONLY_SPECS): creates a prime-linked loan
 // through the API and verifies the Liabilities page renders the new
@@ -52,14 +52,14 @@ test.describe("Liabilities loan types", () => {
       await expect(card).toBeVisible({ timeout: 15_000 });
 
       // Loan-type label + spread expression + effective rate line
-      await expect(card.getByText("Prime-Linked")).toBeVisible();
+      await expect(card.getByText("Prime-linked")).toBeVisible();
       await expect(card.getByText(/Prime-0\.5%/)).toBeVisible();
       await expect(card.getByText(/% interest/)).toBeVisible();
 
       // --- Emptying the lender clears it, on the card and on the server ---
       await expect(card.getByText("E2E Bank")).toBeVisible();
-      await card.getByTitle("Edit").click();
-      const dialog = page.getByRole("dialog", { name: "Edit Liability" });
+      await chooseCardAction(page, card, "Edit");
+      const dialog = page.getByRole("dialog", { name: "Edit liability" });
       await dialog.getByRole("textbox").nth(1).fill("");
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog).toBeHidden();

@@ -280,7 +280,7 @@ function DoneStep({
       <button
         type="button"
         onClick={onFinish}
-        className="px-6 py-3 rounded-xl bg-[var(--primary-solid)] text-white font-bold hover:bg-[var(--primary)]/90 transition-colors w-full sm:w-auto"
+        className="px-6 py-3 rounded-xl bg-[var(--primary-solid)] text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-colors w-full sm:w-auto"
       >
         {isReal
           ? t("onboarding.goToDataSources")

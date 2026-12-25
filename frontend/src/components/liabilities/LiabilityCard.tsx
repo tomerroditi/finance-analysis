@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BarChart2, Info, Landmark, Pencil, Power, PowerOff, Trash2 } from "lucide-react";
+import { BarChart2, Info, Landmark, Pencil, Power, CheckCircle2, Trash2 } from "lucide-react";
 import type { Liability } from "../../services/api";
 import { useConfirm } from "../../context/DialogContext";
 import { formatDate, formatMonthYearShort, todayISO } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
-import { PendingButton } from "../common/PendingButton";
+import { CARD_ACTION, RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
 import { plannedEnd } from "./debtSummary";
 
 function CardStat({ label, value }: { label: string; value: string }) {
@@ -173,50 +173,15 @@ export function LiabilityCard({
       </div>
 
       {/* Actions */}
-      <div className="mt-auto flex items-center justify-between pt-4 border-t border-[var(--surface-light)]">
-        <div className="flex gap-2">
-          {!isPaidOff && (
-            <button
-              onClick={() => onPayOff(liability)}
-              className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-all"
-              title={t("liabilities.payOff")}
-            >
-              <PowerOff size={16} />
-            </button>
-          )}
-          {/* A loan its own payments cleared has nothing to reopen. */}
-          {isPaidOff && !liability.fully_repaid && (
-            <PendingButton
-              pending={writing === "reopen"}
-              disabled={writing !== null}
-              onClick={() => onReopen(liability.id)}
-              className="p-2 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-all disabled:opacity-60"
-              title={t("liabilities.reopen")}
-              icon={<Power size={16} />}
-              spinnerSize={16}
-            />
-          )}
-          <PendingButton
-            pending={writing === "delete"}
-            disabled={writing !== null}
-            onClick={async () => {
-              const ok = await confirm({
-                title: t("common.deleteTitle"),
-                message: t("liabilities.confirmDelete"),
-                confirmLabel: t("common.delete"),
-                isDestructive: true,
-              });
-              if (ok) onDelete(liability.id);
-            }}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-red-400 transition-all disabled:opacity-60"
-            title={t("common.delete")}
-            icon={<Trash2 size={16} />}
-            spinnerSize={16}
-          />
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[var(--surface-light)]">
+        <button type="button" onClick={() => onAnalysis(liability.id)} className={CARD_ACTION}>
+          <BarChart2 size={14} /> {t("liabilities.analysis")}
+        </button>
+        <div className="flex items-center gap-1">
           {liability.notes && (
             <div className="relative">
               <button
-                className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] cursor-help hover:text-white transition-colors"
+                className="p-2 rounded-lg text-[var(--text-muted)] cursor-help hover:text-[var(--text)] transition-colors"
                 onClick={() => setShowNotes(!showNotes)}
                 aria-label={t("liabilities.notes")}
               >
@@ -225,28 +190,63 @@ export function LiabilityCard({
               {showNotes && (
                 <>
                   <div className="fixed inset-0 z-[9]" onClick={() => setShowNotes(false)} />
-                  <div className="absolute bottom-full start-0 mb-2 w-48 max-w-[calc(100vw-3rem)] p-2 rounded-lg bg-[var(--surface-light)] text-xs z-10 shadow-xl border border-white/5">
+                  <div className="absolute bottom-full end-0 mb-2 w-48 max-w-[calc(100vw-3rem)] p-2 rounded-lg bg-[var(--surface-light)] text-xs z-10 shadow-xl border border-white/5">
                     {liability.notes}
                   </div>
                 </>
               )}
             </div>
           )}
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => onEdit(liability)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("common.edit")}
-          >
-            <Pencil size={16} />
-          </button>
-          <button
-            onClick={() => onAnalysis(liability.id)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-          >
-            <BarChart2 size={16} /> {t("liabilities.analysis")}
-          </button>
+          <RowActionsMenu size="card" busy={writing !== null}>
+            {(closeMenu) => (
+              <>
+                <RowMenuItem
+                  icon={<Pencil size={15} />}
+                  label={t("common.edit")}
+                  onClick={() => {
+                    closeMenu();
+                    onEdit(liability);
+                  }}
+                />
+                {!isPaidOff && (
+                  <RowMenuItem
+                    icon={<CheckCircle2 size={15} />}
+                    label={t("liabilities.payOff")}
+                    onClick={() => {
+                      closeMenu();
+                      onPayOff(liability);
+                    }}
+                  />
+                )}
+                {/* A loan its own payments cleared has nothing to reopen. */}
+                {isPaidOff && !liability.fully_repaid && (
+                  <RowMenuItem
+                    icon={<Power size={15} />}
+                    label={t("liabilities.reopen")}
+                    onClick={() => {
+                      closeMenu();
+                      onReopen(liability.id);
+                    }}
+                  />
+                )}
+                <RowMenuItem
+                  destructive
+                  icon={<Trash2 size={15} />}
+                  label={t("common.delete")}
+                  onClick={async () => {
+                    closeMenu();
+                    const ok = await confirm({
+                      title: t("common.deleteTitle"),
+                      message: t("liabilities.confirmDelete"),
+                      confirmLabel: t("common.delete"),
+                      isDestructive: true,
+                    });
+                    if (ok) onDelete(liability.id);
+                  }}
+                />
+              </>
+            )}
+          </RowActionsMenu>
         </div>
       </div>
     </div>

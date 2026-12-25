@@ -1,5 +1,5 @@
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
 import { Modal } from "../common/Modal";
@@ -26,6 +26,7 @@ interface Props {
  */
 export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRule }) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   // Mounted closed beside every yearly view, so only fetched once opened.
   const { data: categoriesMap } = useCategories({ enabled: isOpen });
 
@@ -101,10 +102,11 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
     >
       <div className="p-4 md:p-6 space-y-4 overflow-y-auto">
         <div>
-          <label className="type-label block text-[var(--text-muted)] mb-1.5">
+          <label htmlFor={`${fieldId}-name`} className="type-label block text-[var(--text-muted)] mb-1.5">
             {t("budget.yearly.nameLabel")}
           </label>
           <input
+            id={`${fieldId}-name`}
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -115,10 +117,11 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1.5">
+            <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("budget.yearly.categoryLabel")}
             </label>
             <SelectDropdown
+              id={`${fieldId}-category`}
               value={category}
               onChange={(v) => {
                 setCategory(v);
@@ -129,10 +132,11 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1.5">
+            <label htmlFor={`${fieldId}-amount`} className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("budget.yearly.amountLabel")}
             </label>
             <input
+              id={`${fieldId}-amount`}
               type="number"
               min="0"
               step="0.01"
@@ -145,7 +149,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
         </div>
 
         <div>
-          <label className="type-label block text-[var(--text-muted)] mb-1.5">
+          <label id={`${fieldId}-tags-label`} htmlFor={`${fieldId}-tags`} className="type-label block text-[var(--text-muted)] mb-1.5">
             {t("budget.yearly.tagsLabel")}
           </label>
           {/* An envelope usually covers a whole category (every "Vacations"
@@ -153,6 +157,7 @@ export const YearlyRuleModal: React.FC<Props> = ({ isOpen, onClose, year, editRu
               exception — hence the select-all row. The monthly rule modal
               has had the same control for as long as it has had tags. */}
           <MultiSelect
+            id={`${fieldId}-tags`}
             options={tagOptions}
             selected={tags}
             onChange={(selected) => {

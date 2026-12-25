@@ -467,14 +467,6 @@ class TestRecurringConfirmation:
                 [{"normalized": "   ", "decision": "confirmed"}]
             )
 
-    def test_invalid_decision_is_rejected(self, db_session):
-        """Only the three known verdicts are accepted."""
-        norm = self._seed_netflix(db_session)
-        with pytest.raises(ValidationException):
-            RecurringService(db_session).set_decisions(
-                [{"normalized": norm, "decision": "maybe"}]
-            )
-
 
 def _from(base: str, offsets: list[int]) -> list[str]:
     """Return ``base`` shifted by each offset in days, as YYYY-MM-DD strings."""
@@ -529,6 +521,51 @@ class TestAnchorScore:
         dates = pd.Series(pd.to_datetime(["2026-01-03", "2026-02-14", "2026-03-27"]))
         assert recurring_detection.anchor_score(dates) < 0.7
 
+
+
+class TestDetectStreams:
+    """The pass over every merchant, on hand-built frames."""
+
+    TODAY = pd.Timestamp("2026-06-20")
+
+    @staticmethod
+    def _frame(rows: list[tuple]) -> pd.DataFrame:
+        """Build a frame from ``(date, description, amount)`` tuples."""
+        frame = pd.DataFrame(rows, columns=["date", "description", "amount"])
+        return frame.assign(category="Bills")
+
+    def test_a_stream_is_found_among_merchants_that_are_not(self):
+        """Neighbours with too few, irregular or refunded charges change nothing."""
+        months = [f"2026-{month:02d}-05" for month in range(1, 7)]
+        rows = [(day, "Aaa Cafe", -20.0) for day in ("2026-01-02", "2026-01-03")]
+        rows += [
+            (day, "Market", -80.0)
+            for day in ("2026-01-02", "2026-01-04", "2026-03-20", "2026-04-02")
+        ]
+        rows += [(day, f"Netflix {i}", -50.0) for i, day in enumerate(months)]
+        rows += [(day, "Netflixer", -30.0) for day in months]
+        rows += [(day, "Netflixer", 30.0) for day in months]
+        rows += [("2026-02-05", None, -50.0), ("2026-03-05", "1234", -50.0)]
+
+        streams = recurring_detection.detect_streams(
+            self._frame(rows), self.TODAY, recurring_detection.OUTFLOW
+        )
+
+        assert [(s["normalized"], s["occurrences"]) for s in streams] == [("netflix", 6)]
+        assert streams[0]["first_date"] == "2026-01-05"
+        assert streams[0]["last_date"] == "2026-06-05"
+        assert streams[0]["amount"] == 50.0
+
+    def test_rows_that_all_cancel_out_give_no_streams(self):
+        """A history whose every charge was refunded the same day is empty."""
+        rows = [("2026-01-05", "Gym", -99.0), ("2026-01-05", "Gym", 99.0)]
+        for direction in (recurring_detection.OUTFLOW, recurring_detection.INFLOW):
+            assert (
+                recurring_detection.detect_streams(
+                    self._frame(rows), self.TODAY, direction
+                )
+                == []
+            )
 
 
 class TestFalsePositivesRejected:
@@ -1079,18 +1116,24 @@ class TestIncomeDueRemaining:
             today=today
         ) == {"amount": 0.0, "items": [], "has_streams": False}
 
-    def test_a_quarterly_stream_only_counts_in_the_month_it_falls(self, db_session):
+    @pytest.mark.parametrize(
+        ("days_since_last", "owed"),
+        [(85, 5000.0), (45, 0.0)],
+        ids=["due-later-this-month", "due-in-a-later-month"],
+    )
+    def test_a_quarterly_stream_only_counts_in_the_month_it_falls(
+        self, db_session, days_since_last, owed
+    ):
         """A longer cadence is read off its next expected date, not the calendar."""
-        today = pd.Timestamp.today().normalize()
-        for n in range(1, 5):
-            date = today - pd.Timedelta(days=91 * n + 40)
+        today = pd.Timestamp("2026-03-15")
+        for n in range(4):
+            date = today - pd.Timedelta(days=91 * n + days_since_last)
             _add_income(
                 db_session, "QUARTERLY DIVIDEND", 5000.0,
                 date.strftime("%Y-%m-%d"), category="Other Income",
             )
         db_session.commit()
 
-        # Next expected lands ~50 days out — a different month entirely.
         assert RecurringService(db_session).get_income_due_remaining(
             today=today
-        )["amount"] == 0.0
+        )["amount"] == owed

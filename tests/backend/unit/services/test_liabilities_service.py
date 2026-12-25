@@ -1,14 +1,12 @@
 """Tests for LiabilitiesService using real in-memory SQLite database."""
 
 from datetime import date
-from unittest.mock import patch
 
 import pandas as pd
 import pytest
-from sqlalchemy import select
 
 from backend.errors import ValidationException
-from backend.models.liability import Liability, LiabilityTransaction
+from backend.models.liability import Liability
 from backend.models.transaction import BankTransaction
 from backend.services.liabilities_service import LiabilitiesService, _optional_number
 
@@ -198,55 +196,6 @@ class TestLiabilitiesService:
         assert result["receipt"] is None
         assert len(result["payments"]) == 1
 
-    @patch("backend.services.liabilities_service.date", _FakeDate)
-    def test_generate_missing_transactions(self, db_session, seed_liabilities):
-        """Verify generate_missing_transactions fills months without payments, and only once."""
-        # Car Loan: start 2023-06-01, payments exist for Jul/Aug/Sep 2023
-        # _FakeDate.today() returns 2023-12-15 so months Oct/Nov/Dec should be generated
-        _FakeDate._today = date(2023, 12, 15)
-
-        service = LiabilitiesService(db_session)
-        car_loan = seed_liabilities["liabilities"][0]
-
-        created = service.generate_missing_transactions(car_loan.id)
-        assert created == 3  # Oct, Nov, Dec
-
-        # Verify transactions were inserted
-        gen_txns = db_session.execute(
-            select(LiabilityTransaction).where(
-                LiabilityTransaction.liability_id == car_loan.id
-            )
-        ).scalars().all()
-        assert len(gen_txns) == 3
-        assert all(t.amount < 0 for t in gen_txns)
-        assert {t.payment_number for t in gen_txns} == {4, 5, 6}
-
-        assert service.generate_missing_transactions(car_loan.id) == 0
-
-    @patch("backend.services.liabilities_service.date", _FakeDate)
-    @pytest.mark.parametrize(
-        ("paid_off_date", "expected_dates"),
-        [
-            ("2023-11-01", ["2023-10-01", "2023-11-01"]),
-            ("2023-11-20", ["2023-10-01", "2023-11-01"]),
-            ("2023-10-31", ["2023-10-01"]),
-            ("2023-09-15", []),
-        ],
-    )
-    def test_generate_stops_when_the_loan_was_paid_off(
-        self, db_session, seed_liabilities, paid_off_date, expected_dates
-    ):
-        """Verify a paid-off loan gets no payment dated after it was settled."""
-        _FakeDate._today = date(2024, 6, 15)
-        service = LiabilitiesService(db_session)
-        car_loan = seed_liabilities["liabilities"][0]
-        service.mark_paid_off(car_loan.id, paid_off_date)
-
-        assert service.generate_missing_transactions(car_loan.id) == len(expected_dates)
-
-        generated = service.liabilities_repo.get_liability_transactions(car_loan.id)
-        assert [t.date for t in generated] == expected_dates
-
     def test_rows_of_both_kinds_carry_no_nan(self, db_session, seed_liabilities):
         """Verify a column only one kind of row fills reads None in the other."""
         service = LiabilitiesService(db_session)
@@ -278,25 +227,6 @@ class TestLiabilitiesService:
 
         record = service.get_liability(car_loan.id)
         assert (record["name"], record["interest_rate"]) == ("Car Loan", 4.5)
-
-    @patch("backend.services.liabilities_service.date", _FakeDate)
-    def test_get_liability_transactions_includes_generated(self, db_session, seed_liabilities):
-        """Verify get_liability_transactions merges real and generated transactions."""
-        _FakeDate._today = date(2023, 11, 15)
-
-        service = LiabilitiesService(db_session)
-        car_loan = seed_liabilities["liabilities"][0]
-
-        # Generate 2 missing months (Oct, Nov)
-        service.generate_missing_transactions(car_loan.id)
-
-        transactions = service.get_liability_transactions(car_loan.id)
-        # 4 real (1 disbursement + 3 payments) + 2 generated
-        assert len(transactions) == 6
-
-        # Verify generated ones have the liability_transactions source
-        generated = [t for t in transactions if t.get("source") == "liability_transactions"]
-        assert len(generated) == 2
 
 
 class TestAmortizationStrategies:

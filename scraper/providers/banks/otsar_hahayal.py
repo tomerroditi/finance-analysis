@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import logging
-
 from scraper.providers.banks.beinleumi_group import BeinleumiGroupBaseScraper
-
-logger = logging.getLogger(__name__)
 
 
 class OtsarHahayalScraper(BeinleumiGroupBaseScraper):

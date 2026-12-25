@@ -47,7 +47,7 @@ export function ChartLegend({
 }: ChartLegendProps) {
   // A double-click also fires two clicks, so a click holds back long enough to
   // find out which it was. Held in a ref: a pending click must not re-render.
-  const pendingClick = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingClick = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   const entries = (payload ?? []).filter(
     (e) => e.value !== undefined && e.payload?.legendType !== "none" && e.type !== "none",
@@ -58,16 +58,23 @@ export function ChartLegend({
     entry.dataKey !== undefined ? String(entry.dataKey) : String(entry.value);
 
   const handleClick = (key: string) => {
-    if (pendingClick.current) return;
-    pendingClick.current = setTimeout(() => {
+    const waiting = pendingClick.current;
+    if (waiting?.key === key) return;
+    if (waiting) {
+      // A click on another series can't be the second half of a double.
+      clearTimeout(waiting.timer);
+      onToggle?.(waiting.key);
+    }
+    const timer = setTimeout(() => {
       pendingClick.current = null;
       onToggle?.(key);
     }, DOUBLE_CLICK_GRACE_MS);
+    pendingClick.current = { key, timer };
   };
 
   const handleDoubleClick = (key: string) => {
     if (pendingClick.current) {
-      clearTimeout(pendingClick.current);
+      clearTimeout(pendingClick.current.timer);
       pendingClick.current = null;
     }
     onIsolate?.(key);

@@ -369,18 +369,6 @@ class SimulationResult:
     gross_monthly_factor: float = 1.0
     """Monthly discount factor for the shortfall slice (`SHORTFALL_DISCOUNT_PCT`)."""
 
-    def unallocated_surplus(self) -> list[float]:
-        """Return the reference's puzzling "unplanned expense" series.
-
-        It is simply the month-on-month increase in the checking account —
-        surplus that found no destination. Reproduced here so the chart can be
-        drawn the same way.
-        """
-        out = [0.0]
-        for prev, cur in zip(self.months, self.months[1:], strict=False):
-            out.append(max(cur.cash - prev.cash, 0.0))
-        return out
-
 
 class Simulator:
     """Runs one scenario with a *given* retirement month.
