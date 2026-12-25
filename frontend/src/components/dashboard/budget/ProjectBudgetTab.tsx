@@ -11,6 +11,7 @@ import { LoadError } from "../../common/LoadError";
 import { ProjectModal } from "../../modals/ProjectModal";
 import { useConfirm, useNotify } from "../../../context/DialogContext";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
+import { serverMessage } from "../../../utils/serverMessage";
 import { projectPlan } from "../../budget/budgetPlans";
 import { budgetLink } from "../../../utils/budgetNavigation";
 import { BudgetRuleGrid } from "./BudgetRuleGrid";
@@ -66,8 +67,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
       setIsModalOpen(false);
     },
     onError: (error: unknown) => {
-      const axiosErr = error as { response?: { data?: { detail?: string } } };
-      notify.error(axiosErr.response?.data?.detail || t("budget.failedCreateProject"));
+      notify.error(serverMessage(error) ?? t("budget.failedCreateProject"));
     },
   });
 

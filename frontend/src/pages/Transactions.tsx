@@ -5,7 +5,7 @@ import { consumeNavigationIntent } from "../utils/navigationIntents";
 import { useEntryState } from "../hooks/useEntryState";
 import { useTransactionsService } from "../hooks/useTransactionsService";
 import { useTranslation } from "react-i18next";
-import { transactionsApi, cashBalancesApi, taggingApi } from "../services/api";
+import { transactionsApi, cashBalancesApi } from "../services/api";
 import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { TransactionsTable } from "../components/TransactionsTable";
@@ -24,6 +24,7 @@ import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopo
 import { TransactionFormModal } from "../components/modals/TransactionFormModal";
 import { formatCurrency } from "../utils/numberFormatting";
 import { useConfirm } from "../context/DialogContext";
+import { useCategoryIcons } from "../hooks/useCategories";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import { useDemoMode } from "../context/DemoModeContext";
@@ -350,11 +351,7 @@ export function Transactions() {
 
   const uncategorizedCount = transactions?.filter(isUncategorized).length ?? 0;
 
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-    enabled: reviewOpen || isPhone,
-  });
+  const { data: categoryIcons } = useCategoryIcons({ enabled: reviewOpen || isPhone });
 
   // A phone gets the dashboard's feed instead of the table: a row there is
   // two lines with its actions under a tap, where the table's seven columns

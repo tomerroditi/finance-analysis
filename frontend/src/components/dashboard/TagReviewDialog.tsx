@@ -4,8 +4,9 @@ import { LoadError } from "../common/LoadError";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import { Modal } from "../common/Modal";
 import { TagReviewQueue } from "../transactions/TagReviewQueue";
+import { useCategoryIcons } from "../../hooks/useCategories";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { taggingApi, transactionsApi } from "../../services/api";
+import { transactionsApi } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 
 /**
@@ -22,10 +23,7 @@ export function TagReviewDialog({ onClose }: { onClose: () => void }) {
     queryFn: () =>
       transactionsApi.getAll(undefined, false).then((res) => res.data as Transaction[]),
   });
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-  });
+  const { data: categoryIcons } = useCategoryIcons();
 
   if (transactions) {
     return (

@@ -1,6 +1,7 @@
 import { useState, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useCategories } from "../../hooks/useCategories";
+import { serverMessage } from "../../utils/serverMessage";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { Modal } from "../common/Modal";
@@ -94,10 +95,7 @@ export function BudgetRuleModal({
       onClose();
     } catch (err) {
       console.error("Failed to save budget rule", err);
-      setError(
-        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-          t("budget.categoryConflict.saveFailed"),
-      );
+      setError(serverMessage(err) ?? t("budget.categoryConflict.saveFailed"));
     } finally {
       setIsSubmitting(false);
     }

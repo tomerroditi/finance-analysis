@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useScrollToDashboardCard } from "../hooks/useScrollToDashboardCard";
 import { useQuery } from "@tanstack/react-query";
+import { useCategoryIcons } from "../hooks/useCategories";
 import { DollarSign } from "lucide-react";
 import {
   analyticsApi,
@@ -9,7 +10,6 @@ import {
   bankBalancesApi,
   investmentsApi,
   transactionsApi,
-  taggingApi,
   scrapingApi,
   type BankBalance,
 } from "../services/api";
@@ -404,13 +404,7 @@ export function Dashboard() {
   const { data: onboardingStatus } = useOnboardingStatus();
   const firstLoadSettled = useFirstLoadSettled();
 
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: async () => {
-      const res = await taggingApi.getIcons();
-      return res.data;
-    },
-  });
+  const { data: categoryIcons } = useCategoryIcons();
 
   // ---- Render ----
 
