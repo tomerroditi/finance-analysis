@@ -6,20 +6,17 @@ import { SelectDropdown } from "../common/SelectDropdown";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
 import type { CurrentRates } from "../../services/api";
-import { AMORTIZATION_METHODS, LOAN_TYPES, hasRateTerms } from "./loanTypes";
-import { LoanRateFields } from "./LoanRateFields";
+import { AMORTIZATION_METHODS, FIELD_LABEL, hasRateTerms } from "./loanTypes";
+import { LiabilityField, LiabilityNotesField, LoanTypeField } from "./LiabilityFields";
+import { LoanRateFields, type LoanRateForm } from "./LoanRateFields";
 import { PendingButton } from "../common/PendingButton";
 
-export interface NewLiabilityForm {
+export interface NewLiabilityForm extends LoanRateForm {
   name: string;
   lender: string;
   tag: string;
   principal_amount: string;
-  interest_rate: string;
-  loan_type: string;
   amortization_method: string;
-  rate_spread: string;
-  rate_reset_months: string;
   term_months: string;
   start_date: string;
   notes: string;
@@ -73,32 +70,18 @@ export function LiabilityCreateModal({
     >
       <div className="p-4 md:p-6 overflow-y-auto">
         <div className="space-y-4">
+          <LiabilityField
+            label={`${t("liabilities.name")} *`}
+            value={form.name}
+            onChange={(name) => setForm({ ...form, name })}
+          />
+          <LiabilityField
+            label={t("liabilities.lender")}
+            value={form.lender}
+            onChange={(lender) => setForm({ ...form, lender })}
+          />
           <div>
-            <label htmlFor={`${fieldId}-name`} className="type-label block text-[var(--text-muted)] mb-2">
-              {t("liabilities.name")} *
-            </label>
-            <input
-              id={`${fieldId}-name`}
-              type="text"
-              className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-          </div>
-          <div>
-            <label htmlFor={`${fieldId}-lender`} className="type-label block text-[var(--text-muted)] mb-2">
-              {t("liabilities.lender")}
-            </label>
-            <input
-              id={`${fieldId}-lender`}
-              type="text"
-              className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-              value={form.lender}
-              onChange={(e) => setForm({ ...form, lender: e.target.value })}
-            />
-          </div>
-          <div>
-            <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label block text-[var(--text-muted)] mb-2">
+            <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className={FIELD_LABEL}>
               {t("liabilities.tag")} *
             </label>
             <SelectDropdown
@@ -136,52 +119,29 @@ export function LiabilityCreateModal({
           </div>
           {tagDetection && !tagDetection.has_receipt && (
             <>
-              <div>
-                <label htmlFor={`${fieldId}-principal-amount`} className="type-label block text-[var(--text-muted)] mb-2">
-                  {t("liabilities.principalAmount")} *
-                </label>
-                <input
-                  id={`${fieldId}-principal-amount`}
-                  type="number"
-                  step="0.01"
-                  className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-                  value={form.principal_amount}
-                  onChange={(e) =>
-                    setForm({ ...form, principal_amount: e.target.value })
-                  }
-                />
-              </div>
-              <div>
-                <label htmlFor={`${fieldId}-start-date`} className="type-label block text-[var(--text-muted)] mb-2">
-                  {t("liabilities.startDate")} *
-                </label>
-                <input
-                  id={`${fieldId}-start-date`}
-                  type="date"
-                  className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-                  value={form.start_date}
-                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                />
-              </div>
+              <LiabilityField
+                label={`${t("liabilities.principalAmount")} *`}
+                type="number"
+                step="0.01"
+                value={form.principal_amount}
+                onChange={(principal_amount) => setForm({ ...form, principal_amount })}
+              />
+              <LiabilityField
+                label={`${t("liabilities.startDate")} *`}
+                type="date"
+                value={form.start_date}
+                onChange={(start_date) => setForm({ ...form, start_date })}
+              />
             </>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <LoanTypeField
+              label={`${t("liabilities.loanType")} *`}
+              value={form.loan_type}
+              onChange={(loan_type) => setForm({ ...form, loan_type })}
+            />
             <div>
-              <label id={`${fieldId}-loan-type-label`} htmlFor={`${fieldId}-loan-type`} className="type-label block text-[var(--text-muted)] mb-2">
-                {t("liabilities.loanType")} *
-              </label>
-              <SelectDropdown
-                id={`${fieldId}-loan-type`}
-                options={LOAN_TYPES.map((value) => ({
-                  label: t(`liabilities.loanTypes.${value}`),
-                  value,
-                }))}
-                value={form.loan_type}
-                onChange={(loan_type: string) => setForm({ ...form, loan_type })}
-              />
-            </div>
-            <div>
-              <label id={`${fieldId}-amortization-method-label`} htmlFor={`${fieldId}-amortization-method`} className="type-label block text-[var(--text-muted)] mb-2">
+              <label id={`${fieldId}-amortization-method-label`} htmlFor={`${fieldId}-amortization-method`} className={FIELD_LABEL}>
                 {t("liabilities.amortizationMethod")} *
               </label>
               <SelectDropdown
@@ -202,30 +162,16 @@ export function LiabilityCreateModal({
             onChange={(fields) => setForm({ ...form, ...fields })}
             currentRates={currentRates}
           />
-          <div>
-            <label htmlFor={`${fieldId}-term-months`} className="type-label block text-[var(--text-muted)] mb-2">
-              {t("liabilities.termMonths")} *
-            </label>
-            <input
-              id={`${fieldId}-term-months`}
-              type="number"
-              className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
-              value={form.term_months}
-              onChange={(e) => setForm({ ...form, term_months: e.target.value })}
-            />
-          </div>
-          <div>
-            <label htmlFor={`${fieldId}-notes`} className="type-label block text-[var(--text-muted)] mb-2">
-              {t("liabilities.notes")}
-            </label>
-            <textarea
-              id={`${fieldId}-notes`}
-              className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium resize-none"
-              rows={3}
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            />
-          </div>
+          <LiabilityField
+            label={`${t("liabilities.termMonths")} *`}
+            type="number"
+            value={form.term_months}
+            onChange={(term_months) => setForm({ ...form, term_months })}
+          />
+          <LiabilityNotesField
+            value={form.notes}
+            onChange={(notes) => setForm({ ...form, notes })}
+          />
         </div>
         <div className="flex gap-3 mt-6">
           <button

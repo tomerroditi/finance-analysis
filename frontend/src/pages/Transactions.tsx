@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useId } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { consumeNavigationIntent } from "../utils/navigationIntents";
 import { useEntryState } from "../hooks/useEntryState";
 import { useTransactionsService } from "../hooks/useTransactionsService";
@@ -18,8 +18,7 @@ import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactio
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
 import { LoadError } from "../components/common/LoadError";
-import { EmptyState } from "../components/common/EmptyState";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
+import { ConnectAccountsEmptyState } from "../components/common/ConnectAccountsEmptyState";
 
 import { TransactionFormModal } from "../components/modals/TransactionFormModal";
 import { formatCurrency } from "../utils/numberFormatting";
@@ -288,7 +287,6 @@ const EMPTY_ROWS: Transaction[] = [];
 export function Transactions() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [selectedService, setSelectedService] = useTransactionsService();
   const [includeSplitParents, setIncludeSplitParents] = useEntryState(
     "transactions.splitParents",
@@ -311,7 +309,6 @@ export function Transactions() {
     "transactions.onlyUntagged",
     wantsUntagged,
   );
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   useEffect(() => {
     if (wantsUntagged) setFilterOnlyUntagged(true);
@@ -436,33 +433,9 @@ export function Transactions() {
               <LoadError onRetry={refetch} />
             </>
           ) : selectedService === "all" && (transactions?.length ?? 0) === 0 ? (
-            <EmptyState
+            <ConnectAccountsEmptyState
               title={t("emptyStates.transactions.title")}
               description={t("emptyStates.transactions.description")}
-              steps={[
-                {
-                  title: t("emptyStates.connectStep.title"),
-                  description: t("emptyStates.connectStep.description"),
-                },
-                {
-                  title: t("emptyStates.scrapeStep.title"),
-                  description: t("emptyStates.scrapeStep.description"),
-                },
-                {
-                  title: t("emptyStates.analyseStep.title"),
-                  description: t("emptyStates.analyseStep.description"),
-                },
-              ]}
-              cta={{
-                label: t("emptyStates.connectAccounts"),
-                onClick: () => navigate("/data-sources"),
-              }}
-              demoOffer={() => setShowDemoConfirm(true)}
-              footer={
-                showDemoConfirm ? (
-                  <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-                ) : undefined
-              }
             />
           ) : (
             <>
