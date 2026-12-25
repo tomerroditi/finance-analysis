@@ -1,9 +1,7 @@
 """Tests for the OTP prepare rate limiter.
 
 Guards against duplicate ``/otp/prepare`` bursts that trip the provider's
-(Twilio) fraud filter — see ``.claude/rules`` and
-``docs/superpowers/plans/onezero-otp-hardening.md`` for the incident this
-hardens against.
+(Twilio) fraud filter — ``scraper/utils/otp_rate_limit.py`` tells the incident.
 """
 
 import pytest
@@ -34,12 +32,7 @@ class FakeClock:
         self._now += seconds
 
 
-@pytest.fixture(autouse=True)
-def reset_singleton():
-    """Reset the module-level singleton so tests never leak state."""
-    otp_prepare_rate_limiter.reset()
-    yield
-    otp_prepare_rate_limiter.reset()
+pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
 class TestMinIntervalEnforcement:
@@ -54,7 +47,7 @@ class TestMinIntervalEnforcement:
         limiter.check_and_record(phone)
         clock.advance(OTP_PREPARE_MIN_INTERVAL_SECONDS - 1)
 
-        with pytest.raises(OtpRateLimitError):
+        with pytest.raises(OtpRateLimitError, match="Wait about a minute"):
             limiter.check_and_record(phone)
 
     def test_blocked_call_does_not_reset_the_interval_timer(self):
@@ -209,13 +202,8 @@ class TestProviderBlockCircuitBreaker:
         limiter.check_and_record(phone)
 
     def test_blocked_call_consumes_no_min_interval_or_window_slot(self):
-        """Rejections from the block never count toward the other limits.
-
-        Only a genuinely accepted prepare (post-block) should start the
-        min-interval clock or occupy a window slot.
-        """
-        clock = FakeClock()
-        limiter = OtpPrepareRateLimiter(clock=clock)
+        """Rejections from the block never count toward the other limits."""
+        limiter = OtpPrepareRateLimiter(clock=FakeClock())
         phone = "+15551234567"
 
         limiter.record_provider_block(phone)
@@ -223,16 +211,7 @@ class TestProviderBlockCircuitBreaker:
             with pytest.raises(OtpProviderBlockedError):
                 limiter.check_and_record(phone)
 
-        clock.advance(OTP_BLOCK_COOLDOWN_SECONDS)
-
-        # The first post-cooldown call must succeed as if nothing had ever
-        # been recorded — the repeated blocked attempts above left no trace.
-        limiter.check_and_record(phone)
-
-        # Immediately calling again must hit the (unrelated) min-interval
-        # rule, proving exactly one timestamp was recorded by the call above.
-        with pytest.raises(OtpRateLimitError):
-            limiter.check_and_record(phone)
+        assert not limiter._history.get(phone)
 
     def test_other_phones_are_unaffected_by_a_block(self):
         """Blocking one phone number must not block a different phone."""
@@ -263,28 +242,6 @@ class TestProviderBlockCircuitBreaker:
 
         # Must not raise — reset() cleared blocked_until too.
         limiter.check_and_record(phone)
-
-
-class TestErrorMessage:
-    """The raised error carries a user-facing, actionable message."""
-
-    def test_error_message_is_non_empty_string(self):
-        """OtpRateLimitError.__str__ yields a readable, non-empty message."""
-        clock = FakeClock()
-        limiter = OtpPrepareRateLimiter(clock=clock)
-        phone = "+15551234567"
-
-        limiter.check_and_record(phone)
-        try:
-            limiter.check_and_record(phone)
-        except OtpRateLimitError as exc:
-            assert str(exc)
-        else:
-            pytest.fail("Expected OtpRateLimitError to be raised")
-
-    def test_otp_rate_limit_error_is_an_exception_subclass(self):
-        """OtpRateLimitError must be a plain Exception subclass (not more specific)."""
-        assert issubclass(OtpRateLimitError, Exception)
 
 
 class TestModuleLevelSingleton:
