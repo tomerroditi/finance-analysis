@@ -1131,7 +1131,14 @@
       "amount": "סכום",
       "name": "א–ת"
     },
-    "alsoThisMonth": "עוד החודש"
+    "alsoThisMonth": "עוד החודש",
+    "otherBreakdown": {
+      "show": "הצג לפי קטגוריה",
+      "hide": "הסתר פירוט לפי קטגוריה",
+      "count_one": "עסקה אחת",
+      "count_two": "שתי עסקאות",
+      "count_other": "{{count}} עסקאות"
+    }
   },
   "budgetAlerts": {
     "title": "התראות תקציב",
