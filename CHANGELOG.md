@@ -1,3 +1,12 @@
+## v2.33.1 (2026-12-25)
+
+### Fix
+
+- **frontend**: correct provider names, rounded amounts, light-theme colours and a stale toast (#552)
+- **frontend**: say when a sync could not start or stop, and send a new category once (#550)
+- **frontend**: make the rule editor preview, new category and rule buttons behave (#549)
+- **frontend**: keep what was typed or ticked when a dialog answers late (#544)
+
 ## v2.33.0 (2026-12-25)
 
 ### Feat
