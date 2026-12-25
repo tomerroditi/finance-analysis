@@ -19,7 +19,9 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -571,9 +573,16 @@ def sqlite_sidecar_paths(db_path: str) -> list[str]:
 _SWAP_TIMEOUT_SECONDS = 10.0
 _SWAP_RETRY_SECONDS = 0.05
 
+#: Held by whatever rebuilds or alters the demo database. Two at once would
+#: share a staging file, or add the same column twice.
+_rebuild_lock = threading.Lock()
+
 
 def _install_snapshot(
-    source: str, destination: str, timeout: float = _SWAP_TIMEOUT_SECONDS
+    source: str,
+    destination: str,
+    timeout: float = _SWAP_TIMEOUT_SECONDS,
+    finish: Callable[[str], None] | None = None,
 ) -> None:
     """Put the frozen snapshot in place without tearing it under live readers.
 
@@ -604,6 +613,9 @@ def _install_snapshot(
         The demo database to replace.
     timeout : float, optional
         Seconds to keep trying while the destination is open elsewhere.
+    finish : Callable[[str], None], optional
+        Called with the copy's path before it is put in place, to make every
+        change the snapshot still needs while no request can see it.
 
     Raises
     ------
@@ -612,7 +624,12 @@ def _install_snapshot(
         database is left in place.
     """
     staging = f"{destination}.incoming"
+    for leftover in sqlite_sidecar_paths(staging):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(leftover)
     shutil.copy2(source, staging)
+    if finish is not None:
+        finish(staging)
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -628,12 +645,25 @@ def _install_snapshot(
             time.sleep(_SWAP_RETRY_SECONDS)
 
 
+def _finish_demo_database(db_path: str) -> None:
+    """Bring a fresh copy of the snapshot to today's schema and today's dates."""
+    engine = database.create_db_engine(db_path)
+    try:
+        _bring_schema_up_to_date(engine)
+        _backfill_reported_loan_balances(engine)
+        _shift_dates(engine, (date.today() - DEMO_REFERENCE_DATE).days)
+    finally:
+        engine.dispose()
+
+
 def prepare_demo_database() -> None:
     """Copy the frozen demo DB into the demo-mode location and shift dates.
 
-    Resets the SQLAlchemy engine, copies ``backend/resources/demo_data.db``
-    over the configured demo DB path, applies any missing schema deltas, then
-    shifts every date column so the dataset is anchored to today.
+    Copies ``backend/resources/demo_data.db`` beside the configured demo DB
+    path, applies any missing schema deltas there, shifts every date column so
+    the dataset is anchored to today, and only then puts the finished file in
+    place. Requests running meanwhile see the old database or the new one,
+    never a half-built one, whose missing columns answered 500.
 
     Safe to call repeatedly — each call yields a fresh copy with dates
     re-anchored to ``date.today()``.
@@ -652,17 +682,13 @@ def prepare_demo_database() -> None:
         demo_db_path = config.get_db_path()
         source = _source_db_path()
 
-        if os.path.exists(source):
-            os.makedirs(os.path.dirname(demo_db_path), exist_ok=True)
-            _install_snapshot(source, demo_db_path)
-
-        database.reset_engines()
-        engine = database.get_engine()
-        _bring_schema_up_to_date(engine)
-        _backfill_reported_loan_balances(engine)
-
-        offset_days = (date.today() - DEMO_REFERENCE_DATE).days
-        _shift_dates(engine, offset_days)
+        os.makedirs(os.path.dirname(demo_db_path), exist_ok=True)
+        with _rebuild_lock:
+            if os.path.exists(source):
+                _install_snapshot(source, demo_db_path, finish=_finish_demo_database)
+            else:
+                _finish_demo_database(demo_db_path)
+            database.reset_engines()
     finally:
         config.reset_demo_mode(token)
 
@@ -697,7 +723,8 @@ def sync_demo_schema() -> None:
     config = AppConfig()
     token = config.set_demo_mode(True)
     try:
-        _bring_schema_up_to_date(database.get_engine())
+        with _rebuild_lock:
+            _bring_schema_up_to_date(database.get_engine())
     finally:
         config.reset_demo_mode(token)
 
