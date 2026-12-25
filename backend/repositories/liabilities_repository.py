@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 from backend.constants.categories import LIABILITIES_CATEGORY
 from backend.errors import EntityAlreadyExistsException, EntityNotFoundException
 from backend.models.liability import Liability, LiabilityTransaction
-from backend.repositories._sql import orm_rows_to_frame
+from backend.repositories._sql import TagTrackedMixin, orm_rows_to_frame
 
 
-class LiabilitiesRepository:
+class LiabilitiesRepository(TagTrackedMixin):
     """Repository for managing liability tracking records using ORM."""
+
+    model = Liability
 
     def __init__(self, db: Session) -> None:
         """Initialize the repository.
@@ -210,18 +212,7 @@ class LiabilitiesRepository:
         EntityNotFoundException
             If no liability with the given ID exists.
         """
-        stmt = (
-            update(Liability)
-            .where(Liability.id == liability_id)
-            .values(is_paid_off=1, paid_off_date=paid_off_date)
-        )
-        result = self.db.execute(stmt)
-
-        if result.rowcount == 0:
-            self.db.rollback()
-            raise EntityNotFoundException(f"No liability found with ID {liability_id}")
-
-        self.db.commit()
+        self.update_liability(liability_id, is_paid_off=1, paid_off_date=paid_off_date)
 
     def reopen(self, liability_id: int) -> None:
         """Reopen a paid-off liability.
@@ -236,18 +227,7 @@ class LiabilitiesRepository:
         EntityNotFoundException
             If no liability with the given ID exists.
         """
-        stmt = (
-            update(Liability)
-            .where(Liability.id == liability_id)
-            .values(is_paid_off=0, paid_off_date=None)
-        )
-        result = self.db.execute(stmt)
-
-        if result.rowcount == 0:
-            self.db.rollback()
-            raise EntityNotFoundException(f"No liability found with ID {liability_id}")
-
-        self.db.commit()
+        self.update_liability(liability_id, is_paid_off=0, paid_off_date=None)
 
     def get_liability_transactions(
         self, liability_id: int
@@ -360,45 +340,6 @@ class LiabilitiesRepository:
 
     def commit(self) -> None:
         """Commit the current transaction."""
-        self.db.commit()
-
-    def get_names_by_category_tag(self, category: str, tag: str) -> list[str]:
-        """Names of the liabilities tracked under a category and tag.
-
-        Parameters
-        ----------
-        category : str
-            Category name to filter by.
-        tag : str
-            Tag name to filter by.
-
-        Returns
-        -------
-        list[str]
-            Names of the matching liabilities, open or not.
-        """
-        stmt = select(Liability.name).where(
-            Liability.category == category, Liability.tag == tag
-        )
-        return list(self.db.execute(stmt).scalars())
-
-    def rename_tag(self, category: str, old_tag: str, new_tag: str) -> None:
-        """Point every liability tracked under ``old_tag`` at ``new_tag``.
-
-        Parameters
-        ----------
-        category : str
-            Category the tag belongs to.
-        old_tag : str
-            Current tag name.
-        new_tag : str
-            New tag name.
-        """
-        self.db.execute(
-            update(Liability)
-            .where(Liability.category == category, Liability.tag == old_tag)
-            .values(tag=new_tag)
-        )
         self.db.commit()
 
     def delete_liability(self, liability_id: int) -> None:
