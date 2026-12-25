@@ -1332,6 +1332,7 @@
     "errorTechnicalDetails": "Technical details",
     "scrapeError": {
       "INVALID_PASSWORD": "The provider rejected the saved login. Edit the account and re-enter its credentials.",
+      "INVALID_OTP": "The verification code was not accepted. Sync again and enter the new code.",
       "CHANGE_PASSWORD": "The provider requires a password change. Set a new password on their site, then update it here.",
       "ACCOUNT_BLOCKED": "The provider has blocked this account. Contact them to unblock it, then try again.",
       "TWO_FACTOR_RETRIEVER_MISSING": "This account needs a verification code, but none could be requested. Reconnect the account.",
