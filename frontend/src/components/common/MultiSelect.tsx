@@ -11,6 +11,8 @@ const PANEL_MAX_HEIGHT_PX = 208;
 
 interface MultiSelectProps {
   options: string[];
+  /** Ties the trigger to its `<label id={`${id}-label`} htmlFor={id}>`. */
+  id?: string;
   selected: string[];
   onChange: (selected: string[]) => void;
   placeholder?: string;
@@ -27,6 +29,7 @@ interface MultiSelectProps {
 
 export const MultiSelect: React.FC<MultiSelectProps> = ({
   options,
+  id,
   selected,
   onChange,
   placeholder = "Select...",
@@ -36,6 +39,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const panelStyle = useAnchoredPanel(buttonRef, isOpen, {
@@ -66,7 +70,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     const handler = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
-        buttonRef.current?.contains(target) ||
+        triggerRef.current?.contains(target) ||
         dropdownRef.current?.contains(target)
       )
         return;
@@ -106,50 +110,67 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     ]);
   };
 
-  const clearAll = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  // Escape puts away the panel only: a dialog around it reads a prevented
+  // Escape as already answered.
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!isOpen || e.key !== "Escape") return;
+    e.preventDefault();
+    closeDropdown();
+    buttonRef.current?.focus();
+  };
+
+  const clearAll = () => {
     onChange([]);
+    // The clear button goes with the selection; keep the keyboard here.
+    buttonRef.current?.focus({ preventScroll: true });
   };
 
   return (
     <div className="relative">
-      <button
-        ref={buttonRef}
-        onClick={() => (isOpen ? closeDropdown() : setIsOpen(true))}
-        type="button"
-        className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg hover:border-[var(--primary)]/50 transition-colors text-start"
-      >
-        <span
-          className={`truncate ${selected.length === 0 ? "text-[var(--text-muted)]" : "text-[var(--text-default)]"}`}
+      <div ref={triggerRef} className="relative">
+        <button
+          ref={buttonRef}
+          id={id}
+          aria-labelledby={id && `${id}-label ${id}-value`}
+          onClick={() => (isOpen ? closeDropdown() : setIsOpen(true))}
+          onKeyDown={handleKeyDown}
+          type="button"
+          className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg hover:border-[var(--primary)]/50 transition-colors text-start"
         >
-          {selected.length === 0
-            ? placeholder
-            : t("common.countSelected", { count: selected.length })}
-        </span>
-        <div className="flex items-center gap-1 ms-1 shrink-0">
-          {selected.length > 0 && (
-            <button
-              type="button"
-              onClick={clearAll}
-              aria-label={t("common.clearSelection")}
-              className="p-0.5 hover:bg-[var(--surface-light)] rounded transition-colors"
-            >
-              <X size={10} className="text-[var(--text-muted)]" />
-            </button>
-          )}
+          <span
+            id={id && `${id}-value`}
+            className={`truncate ${selected.length === 0 ? "text-[var(--text-muted)]" : "text-[var(--text-default)] pe-5"}`}
+          >
+            {selected.length === 0
+              ? placeholder
+              : t("common.countSelected", { count: selected.length })}
+          </span>
           <ChevronDown
             size={12}
-            className={`text-[var(--text-muted)] transition-transform ${isOpen ? "rotate-180" : ""}`}
+            className={`ms-1 shrink-0 text-[var(--text-muted)] transition-transform ${isOpen ? "rotate-180" : ""}`}
           />
-        </div>
-      </button>
+        </button>
+        {/* Beside the trigger, not in it: a button inside a button is not
+            reachable by keyboard or screen reader. */}
+        {selected.length > 0 && (
+          <button
+            type="button"
+            onClick={clearAll}
+            onKeyDown={handleKeyDown}
+            aria-label={t("common.clearSelection")}
+            className="absolute end-7 top-1/2 -translate-y-1/2 p-0.5 hover:bg-[var(--surface-light)] rounded transition-colors"
+          >
+            <X size={10} className="text-[var(--text-muted)]" />
+          </button>
+        )}
+      </div>
 
       {selected.length > 0 && (
         <div className="flex flex-wrap gap-1 mt-1">
           {selected.slice(0, 2).map((s) => (
             <span
               key={s}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary)] text-[10px] font-medium max-w-full"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--primary)]/10 text-[var(--primary-text)] text-2xs font-medium max-w-full"
             >
               <span className="truncate" dir="auto">
                 {s.length > 18 ? s.slice(0, 18) + "..." : s}
@@ -168,7 +189,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
             </span>
           ))}
           {selected.length > 2 && (
-            <span className="text-[10px] text-[var(--text-muted)] py-0.5">
+            <span className="text-2xs text-[var(--text-muted)] py-0.5">
               {t("common.countMore", { count: selected.length - 2 })}
             </span>
           )}
@@ -180,6 +201,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
           <div
             ref={dropdownRef}
             data-testid="multiselect-panel"
+            onKeyDown={handleKeyDown}
             className="fixed bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg shadow-xl flex flex-col outline-none overflow-hidden"
             style={{ ...panelStyle, zIndex: 9999 }}
           >
@@ -207,7 +229,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
                 type="button"
                 data-testid="multiselect-select-all"
                 onClick={toggleAllFiltered}
-                className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-[var(--primary)] hover:bg-[var(--surface-light)] border-b border-[var(--surface-light)] transition-colors text-start"
+                className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-[var(--primary-text)] hover:bg-[var(--surface-light)] border-b border-[var(--surface-light)] transition-colors text-start"
               >
                 <CheckCheck size={12} className="shrink-0" />
                 <span className="truncate">
@@ -215,7 +237,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
                     ? t("common.deselectAll")
                     : t("common.selectAll")}
                 </span>
-                <span className="ms-auto text-[10px] text-[var(--text-muted)]" dir="ltr">
+                <span className="ms-auto text-2xs text-[var(--text-muted)]" dir="ltr">
                   {filteredOptions.length}
                 </span>
               </button>

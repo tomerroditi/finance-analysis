@@ -150,7 +150,13 @@ test.describe("Early retirement plan", () => {
     // Legends name each row rather than leaking the engine's keys.
     const incomeChart = page.getByTestId("fire-chart-income");
     await expect(incomeChart.locator(".recharts-legend-item-text").first()).toBeVisible();
-    await expect(incomeChart.getByText(/portfolio\d|keren\d|state_pension/)).toHaveCount(0);
+    await expect(incomeChart.getByText(/portfolio\d|keren\d|state_pension|tax_refund/)).toHaveCount(0);
+    // Selling a portfolio withholds tax that each January hands part of back.
+    await expect(
+      incomeChart
+        .locator(".recharts-legend-item-text")
+        .filter({ hasText: /^(Annual tax refund|החזר מס שנתי)$/ }),
+    ).toBeVisible();
     const assetChart = page.getByTestId("fire-chart-assets");
     await expect(assetChart.locator(".recharts-legend-item-text").first()).toBeVisible();
     await expect(assetChart.getByText(/^(cash|portfolio\d|keren\d|pension\d|realestate\d)$/)).toHaveCount(0);
@@ -164,7 +170,11 @@ test.describe("Early retirement plan", () => {
 
     // Annuities and the drawdown read as tables.
     await expect(page.getByTestId("fire-annuities").locator("thead th")).toHaveCount(3);
-    await expect(page.getByTestId("fire-withdrawal-row").first()).toBeVisible();
+    const drawdown = page.getByTestId("fire-withdrawal-row");
+    await expect(drawdown.first()).toBeVisible();
+    // One row per account: a January refund does not cut an account's stretch in two.
+    const sources = await drawdown.locator("td:first-child").allTextContents();
+    expect(new Set(sources).size).toBe(sources.length);
 
     // --- a partner with no date of birth asks for setup, not an error -----
     await partnerSection.getByRole("checkbox").check();
@@ -196,13 +206,61 @@ test.describe("Early retirement plan", () => {
     await expect(cash).toHaveValue("12345");
     await expect(page.getByTestId("fire-relink-balance")).toBeVisible();
 
-    const resetButtons = page.getByRole("button", { name: /^(Reset|איפוס)$/ });
-    await resetButtons.first().click();
-    // The confirmation's own Reset is the last one on the page.
-    await expect(resetButtons).toHaveCount(2);
-    await resetButtons.last().click();
+    const resetButton = page.getByRole("button", { name: /^(Reset|איפוס)$/ }).first();
+    const question = page.getByRole("alertdialog");
+    await resetButton.click();
+    // Escape is a "no": the plan keeps what was typed.
+    await expect(question).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(question).toBeHidden();
+    await expect(cash).toHaveValue("12345");
+
+    await resetButton.click();
+    await question.getByRole("button", { name: /^(Reset|איפוס)$/ }).click();
     await expect(cash).toHaveValue(tracked);
     await expect(page.getByTestId("fire-linked-balance")).toBeVisible();
+  });
+
+  test("a property from the investments page stays linked to it through a save", async ({
+    page,
+  }) => {
+    // The demo household owns no property, so the plan is given one.
+    const saved: Record<string, string>[] = [];
+    let plan: { fields: Record<string, string>; tracked: { rows: Record<string, unknown[]> } };
+    await page.route("**/api/fire/plan", async (route) => {
+      if (route.request().method() === "PUT") {
+        const { fields } = route.request().postDataJSON() as { fields: Record<string, string> };
+        saved.push(fields);
+        await route.fulfill({ json: { ...plan, saved: true, fields } });
+        return;
+      }
+      const response = await route.fetch();
+      plan = await response.json();
+      plan.fields = {
+        ...plan.fields,
+        num_realestate_fields: "1",
+        realestateValue1: "1500000",
+        realestateRise1: "0.0",
+        realestateSource1: "investment:9001",
+      };
+      plan.tracked.rows.realestate = [
+        {
+          source: "investment:9001",
+          label: "Haifa apartment",
+          fields: { realestateValue: "1500000" },
+          seed: { realestateRise: "0.0" },
+        },
+      ];
+      await route.fulfill({ response, json: plan });
+    });
+
+    await navigateTo(page, "/early-retirement");
+    await page.getByTestId("fire-toggle-realestate").click();
+    await expect(page.getByTestId("fire-row-realestate-1")).toContainText("Haifa apartment");
+
+    await page.getByTestId("fire-plan-save").click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0].realestateSource1).toBe("investment:9001");
   });
 
   test.describe("on a phone", () => {
@@ -213,6 +271,22 @@ test.describe("Early retirement plan", () => {
         page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
+      // Names what sticks out, so a failure says which element to look at.
+      const sticksOut = () =>
+        page.evaluate(() => {
+          const edge = document.documentElement.clientWidth;
+          return [...document.querySelectorAll("body *")]
+            .filter((el) => {
+              const box = el.getBoundingClientRect();
+              return box.width > 0 && (box.right > edge + 0.01 || box.left < -0.01);
+            })
+            .map((el) => {
+              const box = el.getBoundingClientRect();
+              const text = (el.textContent ?? "").slice(0, 30);
+              return `${el.tagName} "${el.getAttribute("class") ?? ""}" [${text}] ${box.left}..${box.right}`;
+            })
+            .join("\n");
+        });
 
       for (const lang of ["en", "he"]) {
         await page.addInitScript((l) => localStorage.setItem("language", l), lang);
@@ -225,7 +299,7 @@ test.describe("Early retirement plan", () => {
         }
         // Closed help panels used to keep their full width in layout, so every
         // icon near the end edge pushed the page wider than the screen.
-        expect(await overflow(), `${lang}: closed help`).toBe(0);
+        expect(await overflow(), `${lang}: closed help\n${await sticksOut()}`).toBe(0);
 
         for (const id of ["balance", "base_problem_max_age"]) {
           const help = page.getByTestId(`fire-help-${id}`);

@@ -49,7 +49,7 @@ test.describe("Auto-tagging quick action", () => {
     await expect(bulkBar).toBeVisible({ timeout: 5_000 });
 
     const ruleButton = bulkBar.getByRole("button", {
-      name: /Add Rule|View Rule/,
+      name: /Add rule|View rule/,
     });
     await expect(ruleButton).toBeVisible();
 
@@ -67,7 +67,7 @@ test.describe("Auto-tagging quick action", () => {
     const dialogBox = await modal.getByRole("dialog").boundingBox();
     expect(dialogBox?.height ?? 0).toBeGreaterThan(500);
 
-    if (/Add Rule/.test(label)) {
+    if (/Add rule/.test(label)) {
       // "Add Rule" pre-fills a description-contains condition from the
       // selected transaction. The seeded keyword is a VERBATIM substring of the
       // description (merchant prefix up to the first generic word / number), so
@@ -80,16 +80,7 @@ test.describe("Auto-tagging quick action", () => {
       await expect(valueInput).not.toHaveValue("");
 
       // The editor's live preview must report a non-zero match count.
-      await page.waitForResponse(
-        (res) =>
-          res.url().includes("/api/tagging-rules/rules/preview") &&
-          res.request().method() === "POST",
-      );
-      const matchesLabel = modal.getByText(/\d+\s*matches/).first();
-      await expect(matchesLabel).toBeVisible();
-      const labelText = await matchesLabel.textContent();
-      const matchCount = parseInt(labelText?.match(/(\d+)/)?.[1] ?? "0", 10);
-      expect(matchCount).toBeGreaterThan(0);
+      await expect(modal.getByText(/^[1-9]\d*\s*matches/).first()).toBeVisible();
     }
   });
 
@@ -130,7 +121,7 @@ test.describe("Auto-tagging quick action", () => {
     const bulkBar = page
       .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
       .last();
-    const ruleButton = bulkBar.getByRole("button", { name: /^Add Rule$/ });
+    const ruleButton = bulkBar.getByRole("button", { name: /^Add rule$/ });
     await expect(ruleButton).toBeVisible({ timeout: 5_000 });
     await expect(ruleButton).toBeEnabled();
 
@@ -162,17 +153,6 @@ test.describe("Auto-tagging quick action", () => {
 
     // And the OR rule actually matches transactions (description is trivially a
     // substring of itself) — the live preview must be non-zero.
-    await page.waitForResponse(
-      (res) =>
-        res.url().includes("/api/tagging-rules/rules/preview") &&
-        res.request().method() === "POST",
-    );
-    const matchesLabel = modal.getByText(/\d+\s*matches/).first();
-    await expect(matchesLabel).toBeVisible();
-    const matchCount = parseInt(
-      (await matchesLabel.textContent())?.match(/(\d+)/)?.[1] ?? "0",
-      10,
-    );
-    expect(matchCount).toBeGreaterThan(0);
+    await expect(modal.getByText(/^[1-9]\d*\s*matches/).first()).toBeVisible();
   });
 });

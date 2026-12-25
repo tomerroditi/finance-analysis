@@ -260,12 +260,12 @@ test.describe("Dashboard half-width blocks", () => {
     // never "Cash Balance"). Waiting on it guarantees the header finished
     // loading before we interact — otherwise the still-skeleton header would
     // let a locator resolve to a same-named chart tab further down the page.
-    const cashBalanceLabel = page.getByText("Cash Balance", { exact: true });
+    const cashBalanceLabel = page.getByText("Cash balance", { exact: true });
     await expect(cashBalanceLabel).toBeVisible({ timeout: 45_000 });
 
     // Scope to the Net Worth KPI card via its label's card ancestor.
     const netWorthCard = page
-      .getByText("Net Worth", { exact: true })
+      .getByText("Net worth", { exact: true })
       .first()
       .locator("xpath=ancestor::*[contains(@class,'rounded-xl')][1]");
 

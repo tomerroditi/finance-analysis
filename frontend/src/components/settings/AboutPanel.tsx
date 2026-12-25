@@ -21,13 +21,14 @@ function formatRelative(iso: string | null | undefined, lang: string): string {
 
 /**
  * About panel inside Settings: shows current vs latest version with a
- * manual "Check now" button. Falls back to the `versionInfo` query when
- * the update check is disabled (dev) or errored.
+ * manual "Check now" button. Falls back to the `versionInfo` query for the
+ * current version when the update check is disabled (dev) or errored, and
+ * only calls the app up to date once a check has said so.
  */
 export function AboutPanel() {
   const { t, i18n } = useTranslation();
   const { data: version } = useVersionInfo();
-  const { data: update } = useUpdateCheck();
+  const { data: update, isLoading: isChecking, isError: checkErrored } = useUpdateCheck();
   const [pending, setPending] = useState<UpdateInfo | null>(null);
   const queryClient = useQueryClient();
 
@@ -50,17 +51,17 @@ export function AboutPanel() {
   const checkedAt = effective?.checked_at ?? null;
   const probeFailed = effective?.error === "unavailable";
 
-  const statusLine = probeFailed
-    ? t("updates.checkFailed")
-    : isOutdated
-      ? t("updates.outdated")
-      : t("updates.upToDate");
+  // Nothing has been checked in a dev build, so there is nothing to say.
+  let statusLine: string | null = null;
+  if (probeFailed || (!effective && checkErrored)) statusLine = t("updates.checkFailed");
+  else if (effective) statusLine = t(isOutdated ? "updates.outdated" : "updates.upToDate");
+  else if (isChecking) statusLine = t("updates.checking");
 
   return (
     <div>
-      <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+      <p className="type-label text-[var(--text-muted)] mb-2 block">
         {t("updates.aboutTitle")}
-      </label>
+      </p>
       <div className="space-y-2 rounded-lg bg-[var(--surface-light)]/40 p-3">
         <div className="flex items-center justify-between text-xs">
           <span className="text-[var(--text-muted)]">{t("updates.currentVersion")}</span>
@@ -76,11 +77,13 @@ export function AboutPanel() {
             </span>
           </div>
         )}
-        <div className="text-xs text-[var(--text)] pt-1" dir="auto">
-          {statusLine}
-        </div>
+        {statusLine && (
+          <div className="text-xs text-[var(--text)] pt-1" dir="auto">
+            {statusLine}
+          </div>
+        )}
         {checkedAt && (
-          <div className="text-[10px] text-[var(--text-muted)]" dir="auto">
+          <div className="text-2xs text-[var(--text-muted)]" dir="auto">
             {t("updates.lastCheckedAt", {
               when: formatRelative(checkedAt, i18n.language),
             })}
@@ -102,7 +105,7 @@ export function AboutPanel() {
               href={downloadHref}
               target="_blank"
               rel="noreferrer noopener"
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
             >
               {t("updates.download")}
             </a>
@@ -111,7 +114,7 @@ export function AboutPanel() {
             href="https://github.com/tomerroditi/finance-analysis/releases"
             target="_blank"
             rel="noreferrer noopener"
-            className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+            className="inline-flex items-center gap-1 text-2xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
           >
             {t("updates.openReleases")}
             <ExternalLink size={10} />

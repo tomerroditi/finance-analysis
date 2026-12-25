@@ -4,6 +4,7 @@ import {
   barCap,
   formatPeriodLabel,
   isYearKey,
+  meterShare,
   sliceWindow,
   splitPeriod,
   toAllComposition,
@@ -254,6 +255,20 @@ describe("barCap", () => {
   });
 });
 
+
+describe("meterShare", () => {
+  it("reads a total against the scale", () => {
+    expect(meterShare(40, 160)).toBe(25);
+  });
+
+  it("stops at full for a total above the scale", () => {
+    expect(meterShare(500, 160)).toBe(100);
+  });
+
+  it("is empty, never negative, for a period that ended in credit", () => {
+    expect(meterShare(-700, 160)).toBe(0);
+  });
+});
 
 describe("toLedger", () => {
   it("totals each month from the same rows the breakdown tabs draw", () => {

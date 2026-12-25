@@ -62,9 +62,9 @@ export function UninstallSection() {
 
   return (
     <div>
-      <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+      <p className="type-label text-[var(--text-muted)] mb-2 block">
         {t("uninstall.sectionTitle")}
-      </label>
+      </p>
       <p className="text-xs text-[var(--text-muted)] mb-3" dir="auto">
         {t("uninstall.sectionBlurb")}
       </p>

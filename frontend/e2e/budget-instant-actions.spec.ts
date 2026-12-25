@@ -7,15 +7,18 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } 
  * the previous month and splitting it all change the list and the rule's
  * figures while the write itself is still held — so nothing the server says
  * can be what changed them — and the server's answer agrees once it lands.
+ * A part of a split transaction answers the same way, addressed as the part.
  */
 
 interface LedgerTx {
   unique_id: number | string;
   source: string;
   category: string | null;
+  tag: string | null;
   amount: number;
   date: string;
   split_id?: number | null;
+  parent_unique_id?: number | null;
 }
 
 interface AnalysisRule {
@@ -24,6 +27,18 @@ interface AnalysisRule {
 }
 
 const rowKey = (tx: { source: string; unique_id: number | string }) => `${tx.source}_${tx.unique_id}`;
+
+type Api = Awaited<ReturnType<typeof request.newContext>>;
+
+/** The current month's rules with the rows each claims, as the backend has them. */
+async function monthRules(ctx: Api): Promise<AnalysisRule[]> {
+  const now = new Date();
+  const analysis = await ctx.get(
+    `${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`,
+  );
+  expect(analysis.ok()).toBeTruthy();
+  return ((await analysis.json()) as { rules: AnalysisRule[] }).rules;
+}
 
 /**
  * An expense of the current month that a named monthly rule holds, dated in
@@ -34,12 +49,10 @@ async function pickRuleExpense(): Promise<{ tx: LedgerTx; rule: string }> {
   const now = new Date();
   const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
   try {
-    const [analysis, refunds] = await Promise.all([
-      ctx.get(`${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`),
+    const [rules, refunds] = await Promise.all([
+      monthRules(ctx),
       ctx.get(`${API_BASE}/pending-refunds/`),
     ]);
-    expect(analysis.ok()).toBeTruthy();
-    const { rules } = (await analysis.json()) as { rules: AnalysisRule[] };
     const marked = new Set(
       ((await refunds.json()) as { source_table: string; source_id: number }[]).map(
         (r) => `${r.source_table}_${r.source_id}`,
@@ -65,6 +78,32 @@ async function pickRuleExpense(): Promise<{ tx: LedgerTx; rule: string }> {
   }
 }
 
+/** Split a row into two halves tagged like it, and return the first as the budget lists it. */
+async function splitInHalves(tx: LedgerTx): Promise<LedgerTx> {
+  const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
+  try {
+    const half = Math.round((tx.amount / 2) * 100) / 100;
+    const split = await ctx.post(`${API_BASE}/transactions/${tx.unique_id}/split`, {
+      data: {
+        source: tx.source,
+        splits: [half, Math.round((tx.amount - half) * 100) / 100].map((amount) => ({
+          amount,
+          category: tx.category,
+          tag: tx.tag ?? "",
+        })),
+      },
+    });
+    expect(split.ok()).toBeTruthy();
+    const part = (await monthRules(ctx))
+      .flatMap(({ data }) => data)
+      .find((row) => row.source === tx.source && row.parent_unique_id === Number(tx.unique_id));
+    expect(part, "a part of the split row").toBeTruthy();
+    return part!;
+  } finally {
+    await ctx.dispose();
+  }
+}
+
 /** The figures cell of one monthly rule row, e.g. "120 ₪ / 800 ₪". */
 const ruleFigures = (page: Page, name: string) =>
   page
@@ -77,7 +116,7 @@ const visibleRow = (page: Page, key: string) =>
   page.locator(`[data-tx-key="${key}"]`).filter({ visible: true });
 
 /** Hold every request a predicate matches until `release` is called. */
-async function hold(page: Page, url: string, method: string) {
+async function hold(page: Page, url: string | RegExp, method: string) {
   const held: Route[] = [];
   let holding = true;
   await page.route(url, (route) =>
@@ -92,8 +131,18 @@ async function hold(page: Page, url: string, method: string) {
   };
 }
 
-/** Open the Monthly tab, expand `rule`'s list and bring `tx`'s row on screen. */
+/**
+ * Open the Monthly tab, expand `rule`'s list and bring `tx`'s row on screen.
+ *
+ * The list asks for the refunds its rows carry only once it is open, and a
+ * held write has nothing to patch until they are here.
+ */
 async function openRow(page: Page, rule: string, tx: LedgerTx) {
+  const refundsRead = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/pending-refunds/") && r.request().method() === "GET" && r.ok(),
+    { timeout: 60_000 },
+  );
   await navigateTo(page, "/budget");
   await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
   await expect(page.getByTestId("budget-status-band")).toBeVisible({ timeout: 30_000 });
@@ -101,6 +150,7 @@ async function openRow(page: Page, rule: string, tx: LedgerTx) {
   const list = page.getByTestId("budget-tx-list").filter({ visible: true }).first();
   const row = visibleRow(page, rowKey(tx));
   expect(await scrollFeedUntil(list.locator("[data-scroll-root]"), row)).toBe(true);
+  await (await refundsRead).finished();
   return row;
 }
 
@@ -139,6 +189,54 @@ test.describe("Monthly budget row actions answer on click", () => {
     await expect(row.getByTitle("Pending refund")).toBeVisible();
   });
 
+  test("a split part is marked by itself, and undoing the split puts the whole row back", async ({
+    page,
+  }) => {
+    const { tx, rule } = await pickRuleExpense();
+    const part = await splitInHalves(tx);
+    const row = await openRow(page, rule, part);
+    const parts = page
+      .locator(`[data-tx-key^="${tx.source}_split_"]`)
+      .filter({ visible: true });
+    await expect(parts).toHaveCount(2);
+
+    // --- The refund is awaited on this part, not on its sibling ---
+    const mark = await hold(page, "**/api/pending-refunds/", "POST");
+    const marked = page.waitForRequest(
+      (r) => r.url().endsWith("/api/pending-refunds/") && r.method() === "POST",
+    );
+    await row.getByTitle("Mark as pending refund").click();
+    await expect(row.getByTitle("Pending refund", { exact: true })).toBeVisible();
+    await expect(parts.getByTitle("Pending refund", { exact: true })).toHaveCount(1);
+    expect((await marked).postDataJSON()).toMatchObject({
+      source_type: "split",
+      source_id: part.split_id,
+      source_table: tx.source,
+    });
+    const refetched = monthRefetched(page);
+    await mark.release();
+    await refetched;
+    await expect(row.getByTitle("Pending refund", { exact: true })).toBeVisible();
+
+    // --- Undoing the split: the whole row is back while the write is held ---
+    const undo = await hold(
+      page,
+      new RegExp(`/api/transactions/${tx.unique_id}/split\\?`),
+      "DELETE",
+    );
+    await row.getByRole("button", { name: "More actions" }).click();
+    await row.getByRole("button", { name: "Undo split" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Undo split" }).click();
+    await expect(visibleRow(page, rowKey(tx))).toHaveCount(1);
+    await expect(parts).toHaveCount(0);
+    await expect.poll(() => undo.sent()).toBe(true);
+    const settled = monthRefetched(page);
+    await undo.release();
+    await settled;
+    await expect(visibleRow(page, rowKey(tx))).toHaveCount(1);
+    await expect(parts).toHaveCount(0);
+  });
+
   test("a refused refund mark undoes itself and says so", async ({ page }) => {
     const { tx, rule } = await pickRuleExpense();
     const row = await openRow(page, rule, tx);
@@ -170,7 +268,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     await expect(page.getByTestId("budget-status-band")).toBeVisible({ timeout: 30_000 });
 
     const write = await hold(page, "**/api/budget/rules/*", "DELETE");
-    const remove = page.getByRole("button", { name: "Delete Rule" }).filter({ visible: true }).and(
+    const remove = page.getByRole("button", { name: "Delete rule" }).filter({ visible: true }).and(
       page.locator(":enabled"),
     );
     const target = remove.first();
@@ -181,7 +279,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     // The rule cannot be removed until the server says which month it left, so
     // the button says it is working instead of only greying out.
     await expect.poll(() => write.sent()).toBe(true);
-    const busy = page.locator('button[aria-busy="true"][aria-label="Delete Rule"]').filter({ visible: true });
+    const busy = page.locator('button[aria-busy="true"][aria-label="Delete rule"]').filter({ visible: true });
     await expect(busy).toHaveCount(1);
     await expect(busy.locator("svg.animate-spin")).toBeVisible();
 
@@ -224,7 +322,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     // out. Wait for the first part to show its category before picking the
     // second's.
     await expect(
-      dialog.getByRole("button", { name: tx.category!, exact: true }).first(),
+      dialog.getByRole("button", { name: `Category ${tx.category!}`, exact: true }).first(),
     ).toBeVisible();
     await dialog.getByRole("button", { name: /select category/i }).click();
     await page.getByRole("listbox").getByRole("option", { name: tx.category!, exact: true }).click();

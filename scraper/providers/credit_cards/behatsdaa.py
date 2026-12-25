@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, datetime
 from typing import Optional
 
@@ -21,6 +22,11 @@ logger = logging.getLogger(__name__)
 BASE_URL = "https://www.behatsdaa.org.il"
 LOGIN_URL = f"{BASE_URL}/login"
 PURCHASE_HISTORY_URL = "https://back.behatsdaa.org.il/api/purchases/purchaseHistory"
+
+# The site root alone: every page of the site, the login page included, starts
+# with the same address.
+HOME_PAGE_PATTERN = re.compile(rf"^{re.escape(BASE_URL)}/?(?:[?#].*)?$", re.IGNORECASE)
+INVALID_DETAILS_SELECTOR = ".custom-input-error-label"
 
 
 def _variant_to_transaction(variant: dict) -> Optional[Transaction]:
@@ -107,6 +113,9 @@ class BehatsdaaScraper(BrowserScraper):
             else:
                 logger.debug("Submit button not found")
 
+        async def is_invalid_password(**kwargs) -> bool:
+            return await page.is_visible(INVALID_DETAILS_SELECTOR)
+
         return LoginOptions(
             login_url=LOGIN_URL,
             fields=[
@@ -118,12 +127,11 @@ class BehatsdaaScraper(BrowserScraper):
             ],
             check_readiness=check_readiness,
             possible_results={
-                LoginResult.SUCCESS: [f"{BASE_URL}/"],
-                LoginResult.INVALID_PASSWORD: [
-                    ".custom-input-error-label"
-                ],
+                LoginResult.SUCCESS: [HOME_PAGE_PATTERN],
+                LoginResult.INVALID_PASSWORD: [is_invalid_password],
             },
             submit_button_selector=submit_button_action,
+            login_refused=is_invalid_password,
         )
 
     async def fetch_data(self) -> list[AccountResult]:

@@ -48,9 +48,6 @@ def to_title_case(text: str | None) -> str | None:
     if text is None:
         return None
 
-    if not text or not text.strip():
-        return text
-
     def process_part(part: str) -> str:
         """Upper-case an initialism, capitalize anything else."""
         return part.upper() if part.upper() in INITIALISMS else part.capitalize()

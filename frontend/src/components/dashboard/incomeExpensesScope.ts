@@ -61,32 +61,50 @@ function byPeriod<T extends { month: string }>(a: T, b: T): number {
   return a.month.localeCompare(b.month);
 }
 
-/** Sum monthly totals rows into one row per calendar year. */
-export function toYearlyLedger(rows: LedgerRow[]): LedgerRow[] {
-  const years = new Map<string, LedgerRow>();
+const yearOf = (month: string) => month.slice(0, 4);
+const allPeriods = () => ALL_PERIOD;
+
+/** Sum totals rows into one row per period. */
+function foldLedger(rows: LedgerRow[], periodOf: (month: string) => string): LedgerRow[] {
+  const periods = new Map<string, LedgerRow>();
   for (const row of rows) {
-    const year = row.month.slice(0, 4);
-    const acc = years.get(year) ?? { month: year, income: 0, expenses: 0 };
+    const month = periodOf(row.month);
+    const acc = periods.get(month) ?? { month, income: 0, expenses: 0 };
     acc.income += row.income;
     acc.expenses += row.expenses;
-    years.set(year, acc);
+    periods.set(month, acc);
   }
-  return [...years.values()].sort(byPeriod);
+  return [...periods.values()].sort(byPeriod);
 }
 
-/** Sum monthly breakdown rows into one row per calendar year, series by series. */
-export function toYearlyComposition(rows: CompositionRow[]): CompositionRow[] {
-  const years = new Map<string, CompositionRow>();
+/** Sum breakdown rows into one row per period, series by series. */
+function foldComposition(
+  rows: CompositionRow[],
+  periodOf: (month: string) => string,
+): CompositionRow[] {
+  const periods = new Map<string, CompositionRow>();
   for (const row of rows) {
-    const year = row.month.slice(0, 4);
-    const acc = years.get(year) ?? { month: year, values: {} };
+    const month = periodOf(row.month);
+    const acc = periods.get(month) ?? { month, values: {} };
     for (const [name, value] of Object.entries(row.values)) {
       acc.values[name] = (acc.values[name] ?? 0) + value;
     }
-    years.set(year, acc);
+    periods.set(month, acc);
   }
-  return [...years.values()].sort(byPeriod);
+  return [...periods.values()].sort(byPeriod);
 }
+
+/** One totals row per calendar year. */
+export const toYearlyLedger = (rows: LedgerRow[]) => foldLedger(rows, yearOf);
+
+/** One breakdown row per calendar year. */
+export const toYearlyComposition = (rows: CompositionRow[]) => foldComposition(rows, yearOf);
+
+/** The single all-scope totals row; none when there is nothing to sum. */
+export const toAllLedger = (rows: LedgerRow[]) => foldLedger(rows, allPeriods);
+
+/** The single all-scope breakdown row; none when there is nothing to sum. */
+export const toAllComposition = (rows: CompositionRow[]) => foldComposition(rows, allPeriods);
 
 /** A calendar year's total, with how many months of it the series actually covers. */
 export type YearTotal = { year: string; value: number; months: number };
@@ -155,29 +173,6 @@ export function toLedger(income: CompositionRow[], expenses: CompositionRow[]): 
   return [...rows.values()].sort(byPeriod);
 }
 
-/** Sum every monthly totals row into the single all-scope row. */
-export function toAllLedger(rows: LedgerRow[]): LedgerRow[] {
-  if (rows.length === 0) return [];
-  const acc: LedgerRow = { month: ALL_PERIOD, income: 0, expenses: 0 };
-  for (const row of rows) {
-    acc.income += row.income;
-    acc.expenses += row.expenses;
-  }
-  return [acc];
-}
-
-/** Sum every monthly breakdown row into the single all-scope row, series by series. */
-export function toAllComposition(rows: CompositionRow[]): CompositionRow[] {
-  if (rows.length === 0) return [];
-  const acc: CompositionRow = { month: ALL_PERIOD, values: {} };
-  for (const row of rows) {
-    for (const [name, value] of Object.entries(row.values)) {
-      acc.values[name] = (acc.values[name] ?? 0) + value;
-    }
-  }
-  return [acc];
-}
-
 /** The "YYYY-MM" key `offset` months before `today` (0 = this month). */
 function monthKeyBefore(today: Date, offset: number): string {
   const d = new Date(today.getFullYear(), today.getMonth() - offset, 1);
@@ -240,6 +235,17 @@ export function barCap(values: number[], multiplier = 1.6): number {
   if (positives.length === 0) return 1;
   const median = positives[Math.floor(positives.length / 2)];
   return (median || positives[positives.length - 1] || 1) * multiplier;
+}
+
+/**
+ * How much of a meter a period's total fills, as a percentage of its scale.
+ *
+ * A period that ends in credit has a negative total, and a negative width is
+ * invalid CSS: the browser drops it and the meter falls back to full, showing
+ * a month that cost nothing as the most expensive one.
+ */
+export function meterShare(total: number, cap: number): number {
+  return Math.min(Math.max((total / cap) * 100, 0), 100);
 }
 
 /**

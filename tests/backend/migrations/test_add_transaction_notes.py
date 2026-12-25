@@ -1,17 +1,9 @@
-"""Tests for the migration that gives every transaction a note.
-
-``backend.database.get_database_url`` is monkeypatched so Alembic's online
-``env.py`` targets the throwaway file instead of the user's real data DB.
-"""
-
-import os
+"""Tests for the migration that gives every transaction a note."""
 
 import sqlalchemy as sa
 from alembic import command
-from alembic.config import Config
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-ALEMBIC_DIR = os.path.join(PROJECT_ROOT, "backend", "alembic")
+from tests.backend.migrations.alembic_helpers import alembic_config, upgrade_from
 
 _TRANSACTION_TABLES = (
     "bank_transactions",
@@ -56,17 +48,8 @@ CREATE TABLE refund_source_notes (
 _LONG_NOTE = "refund " * 20
 
 
-def _config(url: str) -> Config:
-    """Return an Alembic config aimed at ``url``."""
-    cfg = Config()
-    cfg.set_main_option("script_location", ALEMBIC_DIR)
-    cfg.set_main_option("sqlalchemy.url", url)
-    return cfg
-
-
-def _upgrade(tmp_path, monkeypatch, *, with_source_notes: bool = True) -> sa.Engine:
+def _upgrade(url: str, *, with_source_notes: bool = True) -> sa.Engine:
     """Build the pre-migration tables with a few rows and upgrade them twice."""
-    url = f"sqlite:///{tmp_path / 'notes.db'}"
     engine = sa.create_engine(url)
     with engine.begin() as conn:
         for table in _TRANSACTION_TABLES:
@@ -95,21 +78,17 @@ def _upgrade(tmp_path, monkeypatch, *, with_source_notes: bool = True) -> sa.Eng
                 # Points at a transaction that no longer exists.
                 "('bank_transactions', 99, 'orphan')"
             )
-    monkeypatch.setattr("backend.database.get_database_url", lambda *a, **k: url)
-    cfg = _config(url)
-    command.stamp(cfg, "d7c9e1a3b5f2")
-    command.upgrade(cfg, "c4e6a8b0d2f3")
-    command.stamp(cfg, "d7c9e1a3b5f2")
-    command.upgrade(cfg, "c4e6a8b0d2f3")
+    for _ in range(2):
+        upgrade_from(url, "d7c9e1a3b5f2", "c4e6a8b0d2f3")
     return engine
 
 
 class TestAddTransactionNotes:
     """Every transaction table gains ``note``; refund-source notes move into it."""
 
-    def test_every_transaction_table_gains_a_note_column(self, tmp_path, monkeypatch):
+    def test_every_transaction_table_gains_a_note_column(self, db_url):
         """All five tables have the column, and it starts out empty."""
-        engine = _upgrade(tmp_path, monkeypatch, with_source_notes=False)
+        engine = _upgrade(db_url, with_source_notes=False)
         try:
             inspector = sa.inspect(engine)
             for table in _TRANSACTION_TABLES:
@@ -126,9 +105,9 @@ class TestAddTransactionNotes:
 
         assert [n[0] for n in notes] == [None, None, None]
 
-    def test_refund_source_notes_move_onto_their_transactions(self, tmp_path, monkeypatch):
+    def test_refund_source_notes_move_onto_their_transactions(self, db_url):
         """Each note lands on the row of its own table, whole, and the side table goes."""
-        engine = _upgrade(tmp_path, monkeypatch)
+        engine = _upgrade(db_url)
         try:
             with engine.begin() as conn:
                 bank = conn.exec_driver_sql(
@@ -149,11 +128,11 @@ class TestAddTransactionNotes:
         assert [tuple(r) for r in card] == [("c1", "store credit")]
         assert "refund_source_notes" not in tables
 
-    def test_downgrade_drops_the_column(self, tmp_path, monkeypatch):
+    def test_downgrade_drops_the_column(self, db_url):
         """Downgrading leaves the transaction tables as they were."""
-        engine = _upgrade(tmp_path, monkeypatch)
+        engine = _upgrade(db_url)
         try:
-            command.downgrade(_config(str(engine.url)), "d7c9e1a3b5f2")
+            command.downgrade(alembic_config(db_url), "d7c9e1a3b5f2")
             inspector = sa.inspect(engine)
             for table in _TRANSACTION_TABLES:
                 columns = {c["name"] for c in inspector.get_columns(table)}

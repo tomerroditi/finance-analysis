@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useId } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { transactionsApi } from "../../services/api";
+import { tagRow, transactionsApi } from "../../services/api";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
 import { useCategories } from "../../hooks/useCategories";
@@ -15,9 +15,11 @@ import { PendingButton } from "../common/PendingButton";
 import { NoteField } from "../transactions/NoteField";
 import { NOTE_MAX_LENGTH, cleanNote, noteTarget } from "../../utils/transactionNote";
 import { patchTransactionNote } from "../../writePlans";
+import { isManualEntry, isOfSplit, isPart, wholeId } from "../../utils/rowAddress";
+import type { Transaction } from "../../types/transaction";
 
 interface TransactionEditorModalProps {
-  transaction: { unique_id: string; source?: string; description?: string; desc?: string; amount: number; date: string; category?: string; tag?: string; account_name?: string; provider?: string; note?: string | null };
+  transaction: Transaction;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -28,12 +30,14 @@ export function TransactionEditorModal({
   onSuccess,
 }: TransactionEditorModalProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const notify = useNotify();
   const queryClient = useQueryClient();
-  const isManual =
-    transaction.source?.includes("cash") ||
-    transaction.source?.includes("manual_investment");
-  const isCash = transaction.source?.includes("cash");
+  const part = isPart(transaction);
+  const isManual = isManualEntry(transaction);
+  const isCash = isManual && !!transaction.source?.includes("cash");
+  // Its parts add up to its amount, so a split transaction's amount is fixed.
+  const amountLocked = !isManual || isOfSplit(transaction);
 
   // `amount` is `number | ""` so clearing the field is representable. A bare
   // `parseFloat(e.target.value)` stored NaN, React rendered "NaN" back into
@@ -58,6 +62,7 @@ export function TransactionEditorModal({
   });
   const note = cleanNote(formData.note);
   const noteTooLong = note.length > NOTE_MAX_LENGTH;
+  const noteChanged = note !== (transaction.note ?? "");
 
   const { createCategory, createTag } = useCategoryTagCreate();
 
@@ -72,31 +77,35 @@ export function TransactionEditorModal({
   // plan — the touched budget month first.
   const updateMutation = useMutation({
     meta: { reportsOwnError: true },
-    mutationFn: (amount: number) =>
-      transactionsApi.update(transaction.unique_id, {
+    mutationFn: async (amount: number) => {
+      if (part) {
+        const tagged = await tagRow(transaction, formData.category, formData.tag);
+        const target = noteTarget(transaction);
+        if (target && noteChanged) {
+          await transactionsApi.update(target.unique_id, { source: target.source, note });
+        }
+        return tagged;
+      }
+      return transactionsApi.update(String(wholeId(transaction) ?? ""), {
         ...formData,
         note,
-        amount,
+        amount: amountLocked ? undefined : amount,
         source: transaction.source,
-      }),
+      });
+    },
     // A new date or amount changes the row's month or cost, which only the
     // server can place; a plain retag moves it in the budget right away, and
     // a note is on every list the moment it is saved.
     onMutate: (amount) => {
       const target = noteTarget(transaction);
       const restoreNote =
-        target && note !== (transaction.note ?? "")
+        target && noteChanged
           ? patchTransactionNote(queryClient, target, note)
           : undefined;
       const retag =
         formData.date === transaction.date && amount === transaction.amount
           ? patchBudgetForRetag(queryClient, [
-              {
-                source: transaction.source ?? "",
-                unique_id: transaction.unique_id,
-                category: formData.category,
-                tag: formData.tag,
-              },
+              { ...transaction, category: formData.category, tag: formData.tag },
             ])
           : undefined;
       if (!restoreNote) return retag;
@@ -137,35 +146,41 @@ export function TransactionEditorModal({
       titleId="transaction-editor-title"
     >
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 overflow-y-auto">
-          {!isManual && (
+          {amountLocked && (
             <div className="bg-blue-500/10 border border-blue-500/20 text-blue-400 p-3 rounded-xl text-xs mb-4">
-              {t("modals.transactionForm.readOnlyNote")}
+              {part
+                ? t("transactions.splitPart.readOnlyNote")
+                : isManual
+                  ? t("transactions.splitPart.amountLocked")
+                  : t("modals.transactionForm.readOnlyNote")}
             </div>
           )}
 
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1">
+              <label htmlFor={`${fieldId}-date`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                 {t("common.date")}
               </label>
               <input
+                id={`${fieldId}-date`}
                 type="date"
                 disabled={!isManual}
                 value={formData.date}
                 onChange={(e) =>
                   setFormData({ ...formData, date: e.target.value })
                 }
-                className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all font-mono"
+                className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all tabular-nums"
               />
             </div>
 
             {isManual && (
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1">
+                <label id={`${fieldId}-account-name-label`} htmlFor={`${fieldId}-account-name`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                   {t("modals.transactionForm.accountName")}
                 </label>
                 {isCash ? (
                   <SelectDropdown
+                    id={`${fieldId}-account-name`}
                     options={cashBalances.map((b: { account_name: string }) => ({
                       label: b.account_name,
                       value: b.account_name,
@@ -178,6 +193,7 @@ export function TransactionEditorModal({
                   />
                 ) : (
                   <input
+                    id={`${fieldId}-account-name`}
                     type="text"
                     value={formData.account_name}
                     onChange={(e) =>
@@ -190,10 +206,11 @@ export function TransactionEditorModal({
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1">
+              <label htmlFor={`${fieldId}-description`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                 {t("common.description")}
               </label>
               <input
+                id={`${fieldId}-description`}
                 type="text"
                 disabled={!isManual}
                 value={formData.description}
@@ -205,7 +222,7 @@ export function TransactionEditorModal({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1">
+              <label htmlFor={`${fieldId}-amount`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                 {t("common.amount")}
               </label>
               <div className="relative">
@@ -213,9 +230,10 @@ export function TransactionEditorModal({
                   ₪
                 </span>
                 <input
+                  id={`${fieldId}-amount`}
                   type="number"
                   step="0.01"
-                  disabled={!isManual}
+                  disabled={amountLocked}
                   value={formData.amount}
                   onChange={(e) =>
                     setFormData({
@@ -223,17 +241,18 @@ export function TransactionEditorModal({
                       amount: parseAmountInput(e.target.value),
                     })
                   }
-                  className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl ps-10 pe-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all font-mono"
+                  className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl ps-10 pe-4 py-2.5 text-sm outline-none focus:border-[var(--primary)] disabled:opacity-50 transition-all tabular-nums"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--surface-light)] mt-4">
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1">
+                <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                   {t("common.category")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-category`}
                   options={categories ? Object.keys(categories).map((cat) => ({ label: cat, value: cat })) : []}
                   value={formData.category}
                   onChange={(val) =>
@@ -246,16 +265,18 @@ export function TransactionEditorModal({
                   placeholder={t("modals.transactionForm.selectCategory")}
                   onCreateNew={async (name) => {
                     const formatted = await createCategory(name);
-                    setFormData({ ...formData, category: formatted, tag: "" });
+                    // The rest of the form can change while the name is saved.
+                    setFormData((form) => ({ ...form, category: formatted, tag: "" }));
                   }}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 ms-1">
+                <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label block text-[var(--text-muted)] mb-1.5 ms-1">
                   {t("common.tag")}
                 </label>
                 <SelectDropdown
+                  id={`${fieldId}-tag`}
                   options={availableTags.map((tag: string) => ({ label: tag, value: tag }))}
                   value={formData.tag}
                   onChange={(val) =>
@@ -264,8 +285,11 @@ export function TransactionEditorModal({
                   placeholder={t("modals.transactionForm.selectTag")}
                   disabled={!formData.category}
                   onCreateNew={async (name) => {
-                    const formatted = await createTag(formData.category, name);
-                    setFormData({ ...formData, tag: formatted });
+                    const { category } = formData;
+                    const formatted = await createTag(category, name);
+                    setFormData((form) =>
+                      form.category === category ? { ...form, tag: formatted } : form,
+                    );
                   }}
                 />
               </div>
@@ -281,17 +305,13 @@ export function TransactionEditorModal({
             <RuleQuickAction
               transactions={[
                 {
-                  unique_id: transaction.unique_id,
-                  source: transaction.source,
+                  ...transaction,
                   description: formData.description,
                   // Rule preview needs a number; an in-progress empty field
                   // falls back to the transaction's own amount.
                   amount:
                     formData.amount === "" ? transaction.amount : formData.amount,
                   date: formData.date,
-                  category: transaction.category,
-                  tag: transaction.tag,
-                  provider: transaction.provider,
                   account_name: formData.account_name,
                 },
               ]}
@@ -313,7 +333,7 @@ export function TransactionEditorModal({
               pending={updateMutation.isPending}
               type="submit"
               disabled={noteTooLong}
-              className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
+              className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all disabled:opacity-60"
             >
               {t("modals.transactionForm.saveChanges")}
             </PendingButton>

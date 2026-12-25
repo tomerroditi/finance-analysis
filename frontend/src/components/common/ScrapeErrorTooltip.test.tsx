@@ -84,6 +84,13 @@ describe("ScrapeErrorTooltip", () => {
       expect(screen.queryByText(/unexpected reason/i)).not.toBeInTheDocument();
     });
 
+    it("explains a mistyped verification code", () => {
+      renderWithProviders(<ScrapeErrorTooltip message={MESSAGE} errorType="INVALID_OTP" />);
+
+      expect(screen.getByText(/verification code was not accepted/i)).toBeInTheDocument();
+      expect(screen.queryByText(/unexpected reason/i)).not.toBeInTheDocument();
+    });
+
     it("falls back to generic copy for an unrecognised errorType", () => {
       // A category the backend adds later must not leak a raw i18n key path.
       renderWithProviders(

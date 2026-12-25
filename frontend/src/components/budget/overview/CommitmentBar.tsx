@@ -52,12 +52,11 @@ interface CommitmentBarProps {
   overview: BudgetOverview;
   /** Bar thickness in pixels. */
   height?: number;
-  /** Drop the per-segment sub-line, for the narrow dashboard card. */
+  /** One row per segment, amounts in a column, for the narrow dashboard card. */
   compact?: boolean;
   /**
-   * Hide the "free to spend" legend entry. The card states that figure in the
-   * chip beside its total, so repeating it there costs a whole legend row for
-   * nothing.
+   * Hide the legend entry for what is left, for a host whose headline already
+   * states that figure.
    */
   hideFreeInLegend?: boolean;
 }
@@ -103,11 +102,18 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
   // that limit when it was breached, so the scale is whichever is larger.
   const scale = Math.max(spent, budget, 1);
   const markerPercent = (budget / scale) * 100;
+  // A closed month's overspill is part of what was spent, so its block takes
+  // the place of the last money that went out (day-to-day, then fixed) rather
+  // than being drawn on top of it. Otherwise the bar is longer than the month
+  // and the marker no longer sits where the budget does.
+  const overspill = isCurrent ? 0 : over;
+  const variableWithin = Math.max(variable, 0) - overspill;
+  const fixedWithin = Math.max(fixed, 0) + Math.min(variableWithin, 0);
 
   const segments: Segment[] = [
     {
       key: "fixed",
-      grow: Math.max(fixed, 0),
+      grow: Math.max(fixedWithin, 0),
       style: FIXED_FILL,
       label: t("budget.overview.fixedCharged"),
       amount: fixed,
@@ -115,7 +121,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
     },
     {
       key: "variable",
-      grow: Math.max(variable, 0),
+      grow: Math.max(variableWithin, 0),
       style: VARIABLE_FILL,
       label: isCurrent
         ? t("budget.overview.variableSpent")
@@ -145,9 +151,12 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
       style: TRACK,
       label: t("budget.overview.freeToSpend"),
       amount: free,
-      sub: t("budget.overview.perDay", {
-        amount: formatCurrency(daysLeft > 0 ? free / daysLeft : free),
-      }),
+      sub:
+        free > 0
+          ? t("budget.overview.perDay", {
+              amount: formatCurrency(daysLeft > 0 ? free / daysLeft : free),
+            })
+          : undefined,
     });
   } else if (over > 0) {
     segments.push({
@@ -203,28 +212,46 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
         )}
       </span>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(158px,1fr))] gap-x-4 gap-y-2.5 mt-2.5">
-        {legend.map((segment) => (
-          <div key={segment.key} className="flex items-start gap-2 min-w-0">
-            <Swatch style={segment.style} />
-            <div className="flex flex-col gap-px min-w-0">
-              <span className="flex items-baseline gap-1.5">
-                <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
-                  {segment.label}
-                </span>
-                <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
-                  {formatCurrency(segment.amount)}
-                </span>
+      {compact ? (
+        <div className="flex flex-col gap-1.5 mt-3">
+          {legend.map((segment) => (
+            <div key={segment.key} className="flex items-start gap-2">
+              <Swatch style={segment.style} />
+              <span className="flex-1 min-w-0 text-xs text-[var(--text-muted)]">
+                {segment.label}
               </span>
-              {!compact && segment.sub && (
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {segment.sub}
-                </span>
-              )}
+              <span dir="ltr" className="text-xs font-bold tabular-nums whitespace-nowrap">
+                {formatCurrency(segment.amount)}
+              </span>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(158px,1fr))] gap-x-4 gap-y-2.5 mt-2.5">
+          {legend.map((segment) => (
+            <div key={segment.key} className="flex items-start gap-2 min-w-0">
+              <Swatch style={segment.style} />
+              <div className="flex flex-col gap-px min-w-0">
+                {/* Wraps: a long label beside a five-digit amount is wider than
+                    a phone's half-card column, and pushed the card sideways. */}
+                <span className="flex flex-wrap items-baseline gap-x-1.5">
+                  <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
+                    {segment.label}
+                  </span>
+                  <span dir="ltr" className="text-xs font-bold tabular-nums whitespace-nowrap">
+                    {formatCurrency(segment.amount)}
+                  </span>
+                </span>
+                {segment.sub && (
+                  <span className="text-2xs text-[var(--text-muted)]">
+                    {segment.sub}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

@@ -45,6 +45,19 @@ test.describe("command palette", () => {
     await expect(page.getByPlaceholder("Search descriptions and notes...")).toHaveValue(/NETFLIX/i);
     await expect(page.locator("tbody tr").first()).toContainText(/NETFLIX/i);
 
+    // --- Opened over a dialog, one Escape closes the palette alone ---
+    await page.locator("tbody tr").first().getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: /note/i }).click();
+    const dialog = page.getByRole("dialog", { name: /note/i });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await expect(input).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
     // --- The palette reaches the Settings page, where the theme switches
     // at once and survives a reload ---
     await page.keyboard.press("Control+k");

@@ -6,8 +6,8 @@ import {
   fieldLabelKey,
   helpKey,
   holds,
-  initialScenario,
   isFieldVisible,
+  normalizeScenario,
   swapRows,
   type FieldSpec,
 } from "./schema";
@@ -50,7 +50,7 @@ describe("field explanations", () => {
 describe("one-time rows", () => {
   it.each(["expense", "income"])("a one-time %s row asks only for a date and an amount", (prefix) => {
     const section = prefix;
-    const fields = { ...initialScenario(), [`${prefix}StartType1`]: "one_time" };
+    const fields = { ...normalizeScenario({}), [`${prefix}StartType1`]: "one_time" };
     const shown = SECTIONS.find((s) => s.key === section)!
       .fields.filter((f) => f.kind !== "hidden" && isFieldVisible(f, fields, "1"))
       .map((f) => f.name);
@@ -59,7 +59,7 @@ describe("one-time rows", () => {
   });
 
   it("a recurring row ending on a date shows its end date", () => {
-    const fields = { ...initialScenario(), expenseStartType1: "from_date", expenseEndType1: "to_date" };
+    const fields = { ...normalizeScenario({}), expenseStartType1: "from_date", expenseEndType1: "to_date" };
     expect(isFieldVisible(field("expense", "expenseEndDate"), fields, "1")).toBe(true);
     expect(isFieldVisible(field("expense", "expenseRise"), fields, "1")).toBe(true);
     expect(fieldLabelKey(field("expense", "expenseStartDate"), fields, "1")).toBe("fire.field.startDate");

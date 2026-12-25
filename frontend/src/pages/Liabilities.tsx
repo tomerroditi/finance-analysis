@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
@@ -14,286 +14,71 @@ import { AXIS_DEFAULTS, CHART_COLORS, formatAxisNumber } from "../utils/chartSty
 import { ChartTooltip } from "../components/charts/ChartTooltip";
 import { ChartLegend } from "../components/charts/ChartLegend";
 import { DonutChart } from "../components/charts/DonutChart";
-import {
-  Plus,
-  Landmark,
-  Trash2,
-  Power,
-  PowerOff,
-  BarChart2,
-  Pencil,
-  Info,
-} from "lucide-react";
-import { liabilitiesApi, ratesApi, type Liability } from "../services/api";
+import { Landmark, Plus } from "lucide-react";
+import { analyticsApi, liabilitiesApi, ratesApi, type Liability } from "../services/api";
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
+import { LoadError } from "../components/common/LoadError";
 import { formatCurrency } from "../utils/numberFormatting";
 import { formatDate, formatShortDate, todayISO } from "../utils/dateFormatting";
 import { useCategories } from "../hooks/useCategories";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
-import { useConfirm } from "../context/DialogContext";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../components/budget/budgetOptimistic";
 import {
   LiabilityCreateModal,
+  type NewLiabilityForm,
   type TagDetection,
 } from "../components/liabilities/LiabilityCreateModal";
-import { LiabilityEditModal } from "../components/liabilities/LiabilityEditModal";
-import { LiabilityPayOffModal } from "../components/liabilities/LiabilityPayOffModal";
 import {
-  LiabilityAnalysisModal,
-  type AnalysisData,
-} from "../components/liabilities/LiabilityAnalysisModal";
-import { PendingButton } from "../components/common/PendingButton";
+  debtChart,
+  TOTAL_DEBT_KEY,
+  type DebtOverTimeData,
+} from "../components/liabilities/debtOverTime";
+import { LiabilityEditModal, type EditLiabilityForm } from "../components/liabilities/LiabilityEditModal";
+import { isPrimeBased } from "../components/liabilities/loanTypes";
+import { LiabilityPayOffModal } from "../components/liabilities/LiabilityPayOffModal";
+import { LiabilityAnalysisModal } from "../components/liabilities/LiabilityAnalysisModal";
+import type { AnalysisData } from "../components/liabilities/analysisView";
+import { LiabilityCard } from "../components/liabilities/LiabilityCard";
+import { NoOpenDebtOverview, OpenDebtOverview } from "../components/liabilities/DebtOverview";
+import { DebtPaymentsCard } from "../components/liabilities/DebtPaymentsCard";
+import { UntrackedLoans } from "../components/liabilities/UntrackedLoans";
+import { defaultPayOffDate, untrackedPayments } from "../components/liabilities/debtSummary";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 
-interface DebtPoint {
-  date: string;
-  balance: number;
-}
+const EMPTY_LIABILITY: NewLiabilityForm = {
+  name: "",
+  lender: "",
+  tag: "",
+  principal_amount: "",
+  interest_rate: "",
+  loan_type: "fixed_unlinked",
+  amortization_method: "shpitzer",
+  rate_spread: "",
+  rate_reset_months: "",
+  term_months: "",
+  start_date: "",
+  notes: "",
+};
 
-interface DebtOverTimeData {
-  series: Array<{ name: string; points: DebtPoint[] }>;
-  total: DebtPoint[];
-}
-
-function LiabilityCard({
-  liability,
-  onAnalysis,
-  onEdit,
-  onPayOff,
-  onReopen,
-  onDelete,
-  writing = null,
-}: {
-  liability: Liability;
-  onAnalysis: (id: number) => void;
-  onEdit: (l: Liability) => void;
-  onPayOff: (id: number) => void;
-  onReopen: (id: number) => void;
-  onDelete: (id: number) => void;
-  /** This card's reopen or delete is waiting for the server. */
-  writing?: "reopen" | "delete" | null;
-}) {
-  const { t } = useTranslation();
-  const confirm = useConfirm();
-  const isPaidOff = !!liability.is_paid_off;
-  const [showNotes, setShowNotes] = useState(false);
-
-  return (
-    <div
-      className={`group bg-[var(--surface)] rounded-2xl border ${isPaidOff ? "border-emerald-500/10 opacity-60" : "border-[var(--surface-light)]"} p-4 md:p-6 shadow-sm hover:shadow-xl transition-all flex flex-col`}
-    >
-      {/* Header */}
-      <div className="flex items-start justify-between mb-4">
-        <div className="flex items-center gap-4">
-          <div
-            className={`p-3 rounded-xl ${isPaidOff ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400"}`}
-          >
-            <Landmark size={24} />
-          </div>
-          <div>
-            <h3 className="font-bold text-lg text-white">{liability.name}</h3>
-            {liability.lender && (
-              <p className="text-xs text-[var(--text-muted)] font-medium mt-0.5">
-                {liability.lender}
-              </p>
-            )}
-            {liability.insurance_loan_key && (
-              <p
-                data-testid="liability-clearing-house-badge"
-                className="text-[10px] font-bold text-blue-400 mt-0.5"
-              >
-                {t("liabilities.fromClearingHouse")}
-              </p>
-            )}
-          </div>
-        </div>
-        <div
-          className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-tighter ${isPaidOff ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"}`}
-        >
-          {isPaidOff ? t("liabilities.paidOff") : t("liabilities.active")}
-        </div>
-      </div>
-
-      {/* Metadata */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)] font-medium mb-4 px-1">
-        <span>{t(`liabilities.loanTypes.${liability.loan_type}`)}</span>
-        {liability.amortization_method !== "shpitzer" && (
-          <>
-            <span>·</span>
-            <span>
-              {t(`liabilities.amortizationMethods.${liability.amortization_method}`)}
-            </span>
-          </>
-        )}
-        <span>·</span>
-        <span dir="ltr">
-          {liability.current_rate ?? liability.interest_rate}%{" "}
-          {t("liabilities.interest")}
-        </span>
-        {liability.loan_type !== "fixed_unlinked" &&
-          liability.rate_spread != null && (
-            <>
-              <span>·</span>
-              <span dir="ltr">
-                {t("liabilities.primeLabel")}
-                {liability.rate_spread >= 0 ? "+" : ""}
-                {liability.rate_spread}%
-              </span>
-            </>
-          )}
-        <span>·</span>
-        <span>
-          {t("liabilities.termMonthsCount", { count: liability.term_months })}
-        </span>
-        <span>·</span>
-        <span>
-          {t("liabilities.startDate")} <span dir="ltr">{formatDate(liability.start_date)}</span>
-        </span>
-      </div>
-
-      {/* Progress bar */}
-      <div className="mb-5">
-        <div className="flex justify-between text-xs font-bold text-[var(--text-muted)] mb-1.5">
-          <span>{t("liabilities.percentPaid")}</span>
-          {isPaidOff ? (
-            <span className="text-emerald-400">{t("liabilities.closed")}</span>
-          ) : (
-            <span dir="ltr">{liability.percent_paid.toFixed(1)}%</span>
-          )}
-        </div>
-        <div className="w-full h-2.5 bg-[var(--surface-base)] rounded-full overflow-hidden border border-[var(--surface-light)]">
-          <div
-            className={`h-full rounded-full transition-all ${isPaidOff ? "bg-emerald-500" : "bg-rose-500"}`}
-            style={{ width: `${isPaidOff ? 100 : Math.min(liability.percent_paid, 100)}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-        <div className="text-center p-3 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">
-            {t("liabilities.loanAmount")}
-          </p>
-          <p className="text-base font-bold text-white mt-1" dir="ltr">
-            {formatCurrency(liability.principal_amount)}
-          </p>
-        </div>
-        <div className="text-center p-3 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">
-            {t("liabilities.remainingBalance")}
-          </p>
-          <p className="text-base font-bold text-white mt-1" dir="ltr">
-            {formatCurrency(isPaidOff ? 0 : liability.remaining_balance)}
-          </p>
-        </div>
-        <div className="text-center p-3 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">
-            {t("liabilities.monthlyPayment")}
-          </p>
-          <p className="text-base font-bold text-white mt-1" dir="ltr">
-            {formatCurrency(liability.monthly_payment)}
-          </p>
-        </div>
-        <div className="text-center p-3 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">
-            {t("liabilities.totalInterestCost")}
-          </p>
-          <p className="text-base font-bold text-white mt-1" dir="ltr">
-            {formatCurrency(liability.total_interest)}
-          </p>
-        </div>
-      </div>
-
-      {/* Actions */}
-      <div className="mt-auto flex items-center justify-between pt-4 border-t border-[var(--surface-light)]">
-        <div className="flex gap-2">
-          {!isPaidOff ? (
-            <button
-              onClick={() => onPayOff(liability.id)}
-              className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-all"
-              title={t("liabilities.payOff")}
-            >
-              <PowerOff size={16} />
-            </button>
-          ) : (
-            <PendingButton
-              pending={writing === "reopen"}
-              disabled={writing !== null}
-              onClick={() => onReopen(liability.id)}
-              className="p-2 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 transition-all disabled:opacity-60"
-              title={t("liabilities.reopen")}
-              icon={<Power size={16} />}
-              spinnerSize={16}
-            />
-          )}
-          <PendingButton
-            pending={writing === "delete"}
-            disabled={writing !== null}
-            onClick={async () => {
-              const ok = await confirm({
-                title: t("common.deleteTitle"),
-                message: t("liabilities.confirmDelete"),
-                confirmLabel: t("common.delete"),
-                isDestructive: true,
-              });
-              if (ok) onDelete(liability.id);
-            }}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-red-400 transition-all disabled:opacity-60"
-            title={t("common.delete")}
-            icon={<Trash2 size={16} />}
-            spinnerSize={16}
-          />
-          {liability.notes && (
-            <div className="relative">
-              <button
-                className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] cursor-help hover:text-white transition-colors"
-                onClick={() => setShowNotes(!showNotes)}
-              >
-                <Info size={16} />
-              </button>
-              {showNotes && (
-                <>
-                  <div className="fixed inset-0 z-[9]" onClick={() => setShowNotes(false)} />
-                  <div className="absolute bottom-full start-0 mb-2 w-48 max-w-[calc(100vw-3rem)] p-2 rounded-lg bg-[var(--surface-light)] text-[10px] text-white z-10 shadow-xl border border-white/5">
-                    {liability.notes}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => onEdit(liability)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("common.edit")}
-          >
-            <Pencil size={16} />
-          </button>
-          <button
-            onClick={() => onAnalysis(liability.id)}
-            className="p-2 rounded-lg bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-white transition-all"
-            title={t("liabilities.analysis")}
-          >
-            <BarChart2 size={16} />
-          </button>
-        </div>
-      </div>
-
-    </div>
-  );
-}
+const NOT_EDITING: EditLiabilityForm = {
+  id: null,
+  name: "",
+  lender: "",
+  loan_type: "fixed_unlinked",
+  interest_rate: "",
+  rate_spread: "",
+  rate_reset_months: "",
+  notes: "",
+};
 
 export function Liabilities() {
   const { t } = useTranslation();
   const qk = useQueryKeys();
 
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [analysisModalId, setAnalysisModalId] = useState<number | null>(null);
   const [payOffForm, setPayOffForm] = useState<{
     id: number | null;
@@ -301,67 +86,51 @@ export function Liabilities() {
   }>({ id: null, date: todayISO() });
 
   // Create form
-  const [newLiability, setNewLiability] = useState({
-    name: "",
-    lender: "",
-    tag: "",
-    principal_amount: "",
-    interest_rate: "",
-    loan_type: "fixed_unlinked",
-    amortization_method: "shpitzer",
-    rate_spread: "",
-    rate_reset_months: "",
-    term_months: "",
-    start_date: "",
-    notes: "",
-  });
+  const [newLiability, setNewLiability] = useState(EMPTY_LIABILITY);
 
   // Detection result for tag transactions
   const [tagDetection, setTagDetection] = useState<TagDetection | null>(null);
+  /** The tag the form is on now; an answer about any other came too late. */
+  const detectingTag = useRef("");
 
   const handleTagChange = useCallback(async (tag: string) => {
-    setNewLiability((prev) => ({ ...prev, tag }));
+    detectingTag.current = tag;
+    // The amount and date belong to the tag they were found (or typed) for.
+    setNewLiability((prev) => ({ ...prev, tag, principal_amount: "", start_date: "" }));
     setTagDetection(null);
     if (!tag) return;
 
+    let detection: TagDetection;
     try {
-      const res = await liabilitiesApi.detectTransactions(tag);
-      const data = res.data;
-      setTagDetection(data);
-      if (data.has_receipt && data.receipt) {
-        setNewLiability((prev) => ({
-          ...prev,
-          tag,
-          principal_amount: String(data.receipt.amount),
-          start_date: data.receipt.date,
-        }));
-      }
+      detection = (await liabilitiesApi.detectTransactions(tag)).data;
     } catch {
-      // Detection is best-effort
+      // The form opens its own amount and date fields instead: without a
+      // detection it would show neither and never let the loan be saved.
+      detection = { has_receipt: false, receipt: null, payments: [], failed: true };
+    }
+    if (detectingTag.current !== tag) return;
+
+    setTagDetection(detection);
+    const { receipt } = detection;
+    if (detection.has_receipt && receipt) {
+      setNewLiability((prev) => ({
+        ...prev,
+        principal_amount: String(receipt.amount),
+        start_date: receipt.date,
+      }));
     }
   }, []);
 
   // Edit form
-  const [editForm, setEditForm] = useState<{
-    id: number | null;
-    name: string;
-    lender: string;
-    loan_type: string;
-    interest_rate: string;
-    rate_spread: string;
-    notes: string;
-  }>({
-    id: null,
-    name: "",
-    lender: "",
-    loan_type: "fixed_unlinked",
-    interest_rate: "",
-    rate_spread: "",
-    notes: "",
-  });
+  const [editForm, setEditForm] = useState(NOT_EDITING);
 
   // Queries
-  const { data: liabilities, isLoading } = useQuery({
+  const {
+    data: liabilities,
+    isLoading,
+    isLoadingError: listFailed,
+    refetch: refetchLiabilities,
+  } = useQuery({
     queryKey: qk.liabilities.list(true),
     queryFn: () => liabilitiesApi.getAll(true).then((r) => r.data),
   });
@@ -372,10 +141,14 @@ export function Liabilities() {
   const { data: currentRates } = useQuery({
     queryKey: qk.rates.current(),
     queryFn: () => ratesApi.getCurrent().then((r) => r.data),
-    enabled: isAddOpen,
+    enabled: isAddOpen || editForm.id != null,
   });
 
-  const { data: analysisData } = useQuery<AnalysisData>({
+  const {
+    data: analysisData,
+    isLoadingError: analysisFailed,
+    refetch: refetchAnalysis,
+  } = useQuery<AnalysisData>({
     queryKey: qk.liabilities.analysis(analysisModalId ?? 0),
     queryFn: () =>
       liabilitiesApi.getAnalysis(analysisModalId!).then((r) => r.data),
@@ -406,20 +179,9 @@ export function Liabilities() {
     onMutate: liabilityPlan,
     onSuccess: () => {
       setIsAddOpen(false);
-      setNewLiability({
-        name: "",
-        lender: "",
-        tag: "",
-        principal_amount: "",
-        interest_rate: "",
-        loan_type: "fixed_unlinked",
-        amortization_method: "shpitzer",
-        rate_spread: "",
-        rate_reset_months: "",
-        term_months: "",
-        start_date: "",
-        notes: "",
-      });
+      detectingTag.current = "";
+      setTagDetection(null);
+      setNewLiability(EMPTY_LIABILITY);
     },
   });
 
@@ -428,15 +190,7 @@ export function Liabilities() {
       liabilitiesApi.update(id, data),
     onMutate: liabilityPlan,
     onSuccess: () => {
-      setEditForm({
-        id: null,
-        name: "",
-        lender: "",
-        loan_type: "fixed_unlinked",
-        interest_rate: "",
-        rate_spread: "",
-        notes: "",
-      });
+      setEditForm(NOT_EDITING);
     },
   });
 
@@ -470,18 +224,6 @@ export function Liabilities() {
         ? "delete"
         : null;
 
-  // Generating writes transactions, so it reaches everything they feed; only
-  // the static reads are left alone. The open analysis goes first.
-  const generateMutation = useMutation({
-    mutationFn: (id: number) => liabilitiesApi.generateTransactions(id),
-    onMutate: (id: number) => ({
-      refresh: {
-        first: [["liabilities", "analysis", id], ["liabilities", "list"]],
-        skip: UNCHANGED_BY_RETAG,
-      },
-    }),
-  });
-
   // Summary calculations
   const activeLiabilities =
     liabilities?.filter((l: Liability) => !l.is_paid_off) || [];
@@ -491,15 +233,6 @@ export function Liabilities() {
     (sum: number, l: Liability) => sum + l.remaining_balance,
     0,
   );
-  const totalMonthly = activeLiabilities.reduce(
-    (sum: number, l: Liability) => sum + l.monthly_payment,
-    0,
-  );
-  const totalInterest = (liabilities || []).reduce(
-    (sum: number, l: Liability) => sum + l.total_interest,
-    0,
-  );
-
   // Available tags: Liabilities tags not already used by existing liabilities
   const usedTags = new Set(
     liabilities?.map((l: Liability) => l.tag) || [],
@@ -507,40 +240,39 @@ export function Liabilities() {
   const availableTags: string[] = categories?.["Liabilities"]
     ? categories["Liabilities"].filter((tag: string) => !usedTags.has(tag))
     : [];
-  const canAdd = availableTags.length > 0;
 
   // Debt over time chart data from actual transactions
-  const { data: debtOverTimeRaw } = useQuery<DebtOverTimeData>({
+  const {
+    data: debtOverTimeRaw,
+    isPending: debtOverTimePending,
+    isLoadingError: debtOverTimeFailed,
+    refetch: refetchDebtOverTime,
+  } = useQuery<DebtOverTimeData>({
     queryKey: qk.liabilities.debtOverTime(),
     queryFn: () => liabilitiesApi.getDebtOverTime().then((r) => r.data),
   });
-  const debtOverTimeData = debtOverTimeRaw?.series || [];
+  const { lines: debtLines, rows: debtRows } = useMemo(
+    () => debtChart(debtOverTimeRaw),
+    [debtOverTimeRaw],
+  );
 
-  // Unified rows keyed by date: one key per liability series + "__total",
-  // so every line renders on a single shared x-axis.
-  const debtRows = useMemo(() => {
-    const byDate = new Map<string, Record<string, number | string>>();
-    const ensure = (date: string) => {
-      let row = byDate.get(date);
-      if (!row) {
-        row = { date };
-        byDate.set(date, row);
-      }
-      return row;
-    };
-    for (const s of debtOverTimeRaw?.series ?? []) {
-      for (const p of s.points) ensure(p.date)[s.name] = p.balance;
-    }
-    for (const p of debtOverTimeRaw?.total ?? []) {
-      ensure(p.date).__total = p.balance;
-    }
-    return [...byDate.values()].sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)),
-    );
-  }, [debtOverTimeRaw]);
+  const {
+    data: debtPayments = [],
+    isLoadingError: paymentsFailed,
+    refetch: refetchPayments,
+  } = useQuery({
+    queryKey: qk.analytics.debtPayments(),
+    queryFn: () => analyticsApi.getDebtPaymentsOverTime().then((r) => r.data),
+  });
 
-  // Shared card callbacks
-  const handleEdit = useCallback((l: Liability) => {
+  /** Opens the new-loan form on a tag whose payments are already on file. */
+  const trackTag = (tag: string) => {
+    setNewLiability({ ...EMPTY_LIABILITY, name: tag });
+    void handleTagChange(tag);
+    setIsAddOpen(true);
+  };
+
+  const handleEdit = (l: Liability) => {
     setEditForm({
       id: l.id,
       name: l.name,
@@ -548,16 +280,23 @@ export function Liabilities() {
       loan_type: l.loan_type || "fixed_unlinked",
       interest_rate: String(l.interest_rate),
       rate_spread: l.rate_spread != null ? String(l.rate_spread) : "",
+      rate_reset_months: l.rate_reset_months ? String(l.rate_reset_months) : "",
       notes: l.notes || "",
     });
-  }, []);
+  };
 
-  const handlePayOff = useCallback((id: number) => {
-    setPayOffForm({
-      id,
-      date: todayISO(),
-    });
-  }, []);
+  const renderCard = (l: Liability) => (
+    <LiabilityCard
+      key={l.id}
+      liability={l}
+      onAnalysis={setAnalysisModalId}
+      onEdit={handleEdit}
+      onPayOff={() => setPayOffForm({ id: l.id, date: defaultPayOffDate(l) })}
+      onReopen={reopenMutation.mutate}
+      onDelete={deleteMutation.mutate}
+      writing={cardWrite(l.id)}
+    />
+  );
 
   if (isLoading)
     return (
@@ -575,189 +314,165 @@ export function Liabilities() {
       </div>
     );
 
+  if (listFailed) return <LoadError onRetry={refetchLiabilities} />;
+
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500 pb-20">
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
-        <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-4 md:p-6">
-          <p className="text-[10px] uppercase font-black tracking-widest text-rose-400 mb-1">
-            {t("liabilities.totalDebt")}
-          </p>
-          <p className="text-xl md:text-2xl font-black text-white" dir="ltr">
-            {formatCurrency(totalDebt)}
-          </p>
-        </div>
-        <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-4 md:p-6">
-          <p className="text-[10px] uppercase font-black tracking-widest text-[var(--text-muted)] mb-1">
-            {t("liabilities.monthlyPayments")}
-          </p>
-          <p className="text-xl md:text-2xl font-black text-white" dir="ltr">
-            {formatCurrency(totalMonthly)}
-          </p>
-        </div>
-        <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-2xl p-4 md:p-6">
-          <p className="text-[10px] uppercase font-black tracking-widest text-amber-400 mb-1">
-            {t("liabilities.totalInterest")}
-          </p>
-          <p className="text-xl md:text-2xl font-black text-white" dir="ltr">
-            {formatCurrency(totalInterest)}
-          </p>
-        </div>
-      </div>
+    <div className="space-y-1.5 pb-20">
+      {activeLiabilities.length > 0 ? (
+        <OpenDebtOverview loans={activeLiabilities} />
+      ) : paidOffLiabilities.length > 0 ? (
+        <NoOpenDebtOverview loans={paidOffLiabilities} onAdd={() => setIsAddOpen(true)} />
+      ) : (
+        <EmptyState
+          icon={Landmark}
+          title={t("emptyStates.liabilities.title")}
+          description={t("emptyStates.liabilities.description")}
+          cta={{
+            label: t("liabilities.addFirstLiability"),
+            onClick: () => setIsAddOpen(true),
+          }}
+          demoOffer
+        />
+      )}
 
       {/* Charts: Debt Over Time + Debt Allocation */}
       {activeLiabilities.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-1.5">
           {/* Debt Over Time */}
-          <div className="lg:col-span-2 bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
-            <h3 className="text-sm font-bold uppercase tracking-widest text-[var(--text-muted)] mb-4">
+          <div
+            className={`${activeLiabilities.length > 1 ? "lg:col-span-2" : "lg:col-span-3"} bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]`}
+          >
+            <h3 className="type-card-title mb-4">
               {t("liabilities.debtOverTime")}
             </h3>
             <div className="h-[300px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={debtRows} margin={{ top: 8, bottom: 4, left: 0, right: 8 }}>
-                  <XAxis
-                    dataKey="date"
-                    {...AXIS_DEFAULTS}
-                    tickFormatter={(d) => formatShortDate(String(d))}
-                  />
-                  <YAxis {...AXIS_DEFAULTS} tickFormatter={formatAxisNumber} width={56} />
-                  <Tooltip
-                    content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
-                  />
-                  <Legend content={<ChartLegend fontSize={10} />} />
-                  {debtOverTimeData.map((s, i) => (
-                    <Line
-                      key={s.name}
-                      dataKey={s.name}
-                      name={s.name}
-                      type="monotone"
-                      stroke={CHART_COLORS[i % CHART_COLORS.length]}
-                      strokeWidth={2}
-                      dot={false}
-                      connectNulls
-                      isAnimationActive={false}
+              {debtOverTimePending ? (
+                <LoadingSpinner />
+              ) : debtOverTimeFailed ? (
+                <LoadError onRetry={refetchDebtOverTime} />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={debtRows} margin={{ top: 8, bottom: 4, left: 0, right: 8 }}>
+                    <XAxis
+                      dataKey="date"
+                      {...AXIS_DEFAULTS}
+                      tickFormatter={(d) => formatShortDate(String(d))}
                     />
-                  ))}
-                  {debtOverTimeData.length > 1 && (
-                    <Line
-                      dataKey="__total"
-                      name={t("liabilities.totalDebt")}
-                      type="monotone"
-                      stroke="var(--text)"
-                      strokeWidth={3}
-                      dot={false}
-                      connectNulls
-                      isAnimationActive={false}
+                    <YAxis {...AXIS_DEFAULTS} tickFormatter={formatAxisNumber} width={56} />
+                    <Tooltip
+                      content={<ChartTooltip labelFormatter={(d) => formatDate(String(d))} />}
                     />
-                  )}
-                </LineChart>
-              </ResponsiveContainer>
+                    <Legend content={<ChartLegend />} />
+                    {debtLines.map((line, i) => (
+                      <Line
+                        key={line.key}
+                        dataKey={line.key}
+                        name={line.name}
+                        type="monotone"
+                        stroke={CHART_COLORS[i % CHART_COLORS.length]}
+                        strokeWidth={2}
+                        dot={false}
+                        connectNulls
+                        isAnimationActive={false}
+                      />
+                    ))}
+                    {debtLines.length > 1 && (
+                      <Line
+                        dataKey={TOTAL_DEBT_KEY}
+                        name={t("liabilities.totalDebt")}
+                        type="monotone"
+                        stroke="var(--text)"
+                        strokeWidth={3}
+                        dot={false}
+                        connectNulls
+                        isAnimationActive={false}
+                      />
+                    )}
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
-          {/* Debt Allocation Pie Chart */}
-          <div className="bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
-            <h3 className="text-sm font-bold uppercase tracking-widest text-[var(--text-muted)] mb-4">
-              {t("liabilities.debtAllocation")}
-            </h3>
-            <div className="h-[300px]">
-              <DonutChart
-                data={activeLiabilities.map((l: Liability) => ({
-                  name: l.name,
-                  value: l.remaining_balance,
-                }))}
-                sorted
-                showLegend
-                labelMode="percent"
-                centerLabel={
-                  <span className="text-base font-semibold text-[var(--text)]">
-                    {formatCurrency(totalDebt)}
-                  </span>
-                }
-              />
+          {/* Debt allocation: a single loan would only draw a full ring */}
+          {activeLiabilities.length > 1 && (
+            <div className="bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)]">
+              <h3 className="type-card-title mb-4">
+                {t("liabilities.debtAllocation")}
+              </h3>
+              <div className="h-[300px]">
+                <DonutChart
+                  data={activeLiabilities.map((l: Liability) => ({
+                    name: String(l.id),
+                    label: l.name,
+                    value: l.remaining_balance,
+                  }))}
+                  sorted
+                  showLegend
+                  showPercent
+                  centerLabel={
+                    <span className="text-base font-semibold text-[var(--text)]">
+                      {formatCurrency(totalDebt)}
+                    </span>
+                  }
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
       {/* Active Liabilities */}
-      <div>
-        {activeLiabilities.length > 0 ? (
-          <>
-            {/* The add button sits on its section's heading, as on the
-                Investments page, rather than alone in an empty row above
-                the summary cards. */}
-            <div className="flex items-center justify-between gap-3 mb-4 md:mb-6">
-              <h2 className="text-lg md:text-xl font-bold flex items-center gap-2">
-                {t("liabilities.activeLiabilities")}
-                <span className="text-[10px] font-black bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
-                  {activeLiabilities.length}
-                </span>
-              </h2>
-              <button
-                onClick={() => setIsAddOpen(true)}
-                disabled={!canAdd}
-                className={`flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm md:text-base ${canAdd ? "bg-[var(--primary)] text-white hover:bg-[var(--primary-dark)] shadow-lg shadow-[var(--primary)]/20" : "bg-[var(--surface-light)] text-[var(--text-muted)] cursor-not-allowed"}`}
-              >
-                <Plus size={18} /> {t("liabilities.addLiability")}
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
-              {activeLiabilities.map((l: Liability) => (
-                <LiabilityCard
-                  key={l.id}
-                  liability={l}
-                  onAnalysis={setAnalysisModalId}
-                  onEdit={handleEdit}
-                  onPayOff={handlePayOff}
-                  onReopen={reopenMutation.mutate}
-                  onDelete={deleteMutation.mutate}
-                  writing={cardWrite(l.id)}
-                />
-              ))}
-            </div>
-          </>
-        ) : (
-          <EmptyState
-            title={t("emptyStates.liabilities.title")}
-            description={t("emptyStates.liabilities.description")}
-            cta={{
-              label: t("liabilities.addFirstLiability"),
-              onClick: () => setIsAddOpen(true),
-            }}
-            demoOffer={() => setShowDemoConfirm(true)}
-            footer={
-              showDemoConfirm ? (
-                <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-              ) : undefined
-            }
-          />
-        )}
-      </div>
+      {activeLiabilities.length > 0 && (
+        <div className="pt-4">
+          {/* The add button sits on its section's heading, as on the
+              Investments page, rather than alone in an empty row above. */}
+          <div className="flex items-center justify-between gap-3 mb-3 md:mb-4">
+            <h2 className="type-section-title flex items-center gap-2">
+              {t("liabilities.activeLiabilities")}
+              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
+                {activeLiabilities.length}
+              </span>
+            </h2>
+            <button
+              onClick={() => setIsAddOpen(true)}
+              className="flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm bg-[var(--primary-solid)] text-white hover:bg-[var(--primary-solid-hover)] shadow-lg shadow-[var(--primary)]/20"
+            >
+              <Plus size={18} /> {t("liabilities.addLiability")}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+            {activeLiabilities.map(renderCard)}
+          </div>
+        </div>
+      )}
+
+      <UntrackedLoans
+        payments={untrackedPayments(debtPayments, availableTags)}
+        onTrack={trackTag}
+      />
+
+      {paymentsFailed ? (
+        <LoadError
+          onRetry={refetchPayments}
+          size="inline"
+          className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] px-4"
+        />
+      ) : (
+        <DebtPaymentsCard months={debtPayments} loans={liabilities ?? []} />
+      )}
 
       {/* Paid Off Liabilities */}
       {paidOffLiabilities.length > 0 && (
-        <div className="pt-8 border-t border-[var(--surface-light)]">
-          <h2 className="text-xl font-bold mb-6 flex items-center gap-2 text-[var(--text-muted)]">
+        <div className="pt-4">
+          <h2 className="type-section-title mb-3 md:mb-4 flex items-center gap-2 text-[var(--text-muted)]">
             {t("liabilities.paidOffLiabilities")}
-            <span className="text-[10px] font-black bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
+            <span className="text-2xs font-bold bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
               {paidOffLiabilities.length}
             </span>
           </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 opacity-75 grayscale-[0.5]">
-            {paidOffLiabilities.map((l: Liability) => (
-              <LiabilityCard
-                key={l.id}
-                liability={l}
-                onAnalysis={setAnalysisModalId}
-                onEdit={handleEdit}
-                onPayOff={handlePayOff}
-                onReopen={reopenMutation.mutate}
-                onDelete={deleteMutation.mutate}
-                writing={cardWrite(l.id)}
-              />
-            ))}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+            {paidOffLiabilities.map(renderCard)}
           </div>
         </div>
       )}
@@ -777,7 +492,7 @@ export function Liabilities() {
         currentRates={currentRates ?? null}
         isPending={createMutation.isPending}
         onSubmit={() => {
-          const primeBased = newLiability.loan_type !== "fixed_unlinked";
+          const primeBased = isPrimeBased(newLiability.loan_type);
           createMutation.mutate({
             name: newLiability.name,
             lender: newLiability.lender || undefined,
@@ -808,33 +523,28 @@ export function Liabilities() {
       <LiabilityEditModal
         form={editForm}
         setForm={setEditForm}
-        onClose={() =>
-          setEditForm({
-            id: null,
-            name: "",
-            lender: "",
-            loan_type: "fixed_unlinked",
-            interest_rate: "",
-            rate_spread: "",
-            notes: "",
-          })
-        }
+        onClose={() => setEditForm(NOT_EDITING)}
+        currentRates={currentRates}
         isPending={updateMutation.isPending}
         onSubmit={() =>
           updateMutation.mutate({
             id: editForm.id!,
             data: {
               name: editForm.name,
-              lender: editForm.lender || undefined,
-              interest_rate:
-                editForm.loan_type === "fixed_unlinked" && editForm.interest_rate
-                  ? Number(editForm.interest_rate)
-                  : undefined,
-              rate_spread:
-                editForm.loan_type !== "fixed_unlinked" && editForm.rate_spread !== ""
-                  ? Number(editForm.rate_spread)
-                  : undefined,
-              notes: editForm.notes || undefined,
+              // An emptied box is sent as null: a field left out of the
+              // request keeps its old value.
+              lender: editForm.lender || null,
+              loan_type: editForm.loan_type,
+              ...(isPrimeBased(editForm.loan_type)
+                ? {
+                    rate_spread: Number(editForm.rate_spread),
+                    rate_reset_months:
+                      editForm.loan_type === "variable_unlinked"
+                        ? Number(editForm.rate_reset_months)
+                        : undefined,
+                  }
+                : { interest_rate: Number(editForm.interest_rate) }),
+              notes: editForm.notes || null,
             },
           })
         }
@@ -851,11 +561,11 @@ export function Liabilities() {
       />
 
       <LiabilityAnalysisModal
-        isOpen={analysisModalId != null}
+        liability={liabilities?.find((l) => l.id === analysisModalId)}
         onClose={() => setAnalysisModalId(null)}
         analysisData={analysisData}
-        onGenerate={() => generateMutation.mutate(analysisModalId!)}
-        isGenerating={generateMutation.isPending}
+        loadFailed={analysisFailed}
+        onRetry={refetchAnalysis}
       />
     </div>
   );

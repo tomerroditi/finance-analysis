@@ -1,8 +1,11 @@
-import { useState, useEffect } from "react";
+import { Fragment, useState, useId, useRef } from "react";
+import { isToday } from "date-fns/isToday";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../hooks/useScrollLock";
 import { useBackToClose } from "../hooks/useBackToClose";
+import { useEscapeToClose } from "../hooks/useEscapeToClose";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 import {
   Plus,
   Globe,
@@ -28,13 +31,18 @@ import type { BankBalance, CredentialAccount, SyncSchedule } from "../services/a
 import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
 
 import { useScraping } from "../hooks/useScraping";
+import { useStaleSources } from "../hooks/useStaleSources";
 import { ProviderLogo } from "../components/common/ProviderLogo";
 import { Skeleton } from "../components/common/Skeleton";
+import { LoadError } from "../components/common/LoadError";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
 import { AccountCard } from "../components/dataSources/AccountCard";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
+import { isScrapedToday, isStaleScrape } from "../utils/lastScrapes";
+import { useLatestRequest } from "../hooks/useLatestRequest";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import {
@@ -83,6 +91,7 @@ const KEEP_DATA_DISCONNECT_SKIP = [
 
 export function DataSources() {
   const { t, i18n: i18nInstance } = useTranslation();
+  const fieldId = useId();
   const isRtl = i18nInstance.language === "he";
   const qk = useQueryKeys();
   const queryClient = useQueryClient();
@@ -103,7 +112,7 @@ export function DataSources() {
   const [deleteTarget, setDeleteTarget] = useState<CredentialAccount | null>(null);
   const [isViewOnly, setIsViewOnly] = useState(false);
   const [phoneBlurred, setPhoneBlurred] = useState(false);
-  useScrollLock(isAddOpen || !!editingAccount);
+  useScrollLock(isAddOpen);
 
   const {
     startScraper, scrapeAll, submitTfa, resendTfa, abortScraper,
@@ -119,22 +128,52 @@ export function DataSources() {
   // simply stops matching instead of having to be swept.
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
-  const { data: accounts, isLoading } = useQuery({
+  const {
+    data: accounts,
+    isPending: accountsPending,
+    isLoadingError: accountsFailed,
+    refetch: refetchAccounts,
+  } = useQuery({
     queryKey: qk.credentials.accounts(),
     queryFn: () => credentialsApi.getAccounts().then((res) => res.data),
   });
 
   // Only the add-account wizard lists providers.
-  const { data: providers } = useQuery({
+  const {
+    data: providers,
+    isPending: providersPending,
+    isLoadingError: providersFailed,
+    refetch: refetchProviders,
+  } = useQuery({
     queryKey: qk.credentials.providers(),
     queryFn: () => credentialsApi.getProviders().then((res) => res.data),
     enabled: isAddOpen,
   });
 
+  // What fills the dialog arrives from the server, and only the latest thing
+  // asked for may fill it: a slow answer must not land on another account's
+  // form, or reopen a dialog the user has left.
+  const beginDialogRequest = useLatestRequest();
+  const [openingAccount, setOpeningAccount] = useState<{
+    key: string;
+    viewOnly: boolean;
+  } | null>(null);
+  const startDialogRequest = () => {
+    setOpeningAccount(null);
+    return beginDialogRequest();
+  };
+
   // A provider's login fields — a read, so a cached query rather than a
   // mutation (which swept the whole app on step 2 of adding an account).
   // The "credentials" head keeps it out of the persisted cache.
-  const fetchFields = (provider: string) => {
+  const selectProvider = (provider: string) => {
+    if (provider !== selectedProvider) {
+      setFields({});
+      setShowPasswords({});
+      setPhoneBlurred(false);
+    }
+    setSelectedProvider(provider);
+    const isLatest = startDialogRequest();
     queryClient
       .fetchQuery({
         queryKey: ["credentials-fields", provider],
@@ -142,14 +181,25 @@ export function DataSources() {
       })
       .then(
         (fieldNames) => {
+          if (!isLatest()) return;
           setFormFields(fieldNames);
           setStep(3);
         },
-        (err) => console.error("Failed to fetch provider fields", err),
+        (err) => {
+          if (!isLatest()) return;
+          console.error("Failed to fetch provider fields", err);
+          notify.error(t("dataSources.fieldsLoadFailed"));
+        },
       );
   };
 
+  const openWizard = () => {
+    startDialogRequest();
+    setIsAddOpen(true);
+  };
+
   const resetForm = () => {
+    startDialogRequest();
     setIsAddOpen(false);
     setStep(1);
     setSelectedService("");
@@ -162,7 +212,12 @@ export function DataSources() {
     setShowPasswords({});
     setPhoneBlurred(false);
   };
-  useBackToClose(isAddOpen || !!editingAccount, resetForm);
+  useBackToClose(isAddOpen, resetForm);
+  // Only while the wizard is the dialog on top: an Escape for the command
+  // palette opened over it must not throw away the credentials typed so far.
+  const wizardRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(wizardRef, resetForm);
+  useDialogFocus(wizardRef, isAddOpen);
 
   const requiresIntlPhone =
     INTERNATIONAL_PHONE_PROVIDERS.has(selectedProvider) && formFields.includes("phoneNumber");
@@ -244,6 +299,7 @@ export function DataSources() {
     queryKey: qk.scraping.syncSchedules(),
     queryFn: () => syncSchedulesApi.list().then((res) => res.data),
   });
+  const { waiting: waitingScrapes, dismissAll: dismissStaleNotice } = useStaleSources();
   const [scheduleTarget, setScheduleTarget] = useState<SyncSchedule | null>(null);
 
   const [balanceModalAccount, setBalanceModalAccount] = useState<
@@ -272,76 +328,40 @@ export function DataSources() {
     });
   };
 
-  const isScrapedToday = (
-    provider: string,
-    accountName: string,
-  ): boolean => {
-    const scrape = lastScrapes?.find(
-      (s) => s.provider === provider && s.account_name === accountName,
-    );
-    if (!scrape?.last_scrape_date) return false;
-    const scrapeDate = new Date(scrape.last_scrape_date);
-    const today = new Date();
-    return (
-      scrapeDate.getFullYear() === today.getFullYear() &&
-      scrapeDate.getMonth() === today.getMonth() &&
-      scrapeDate.getDate() === today.getDate()
-    );
+  // Finished scrapes stay in the store for as long as the app is open. One
+  // that succeeded on an earlier day says nothing about today's sync.
+  const currentScraper = (acc: CredentialAccount) => {
+    const scraper = getScraperForAccount(acc);
+    return scraper?.status === "success" && !isToday(scraper.last_updated)
+      ? undefined
+      : scraper;
   };
 
-
-  useEffect(() => {
-    if (!isAddOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") resetForm();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isAddOpen]);
-
-  const handleView = async (acc: CredentialAccount) => {
-    setIsViewOnly(true);
-    setEditingAccount(acc);
-    setSelectedService(acc.service as "banks" | "credit_cards" | "insurances");
-    setSelectedProvider(acc.provider);
-    setAccountName(acc.account_name);
-
+  /** Open an account's details once they have all arrived. */
+  const openAccount = async (acc: CredentialAccount, viewOnly: boolean) => {
+    const isLatest = startDialogRequest();
+    setOpeningAccount({ key: accountKey(acc), viewOnly });
     try {
-      const details = await credentialsApi.getAccountDetails(
-        acc.service,
-        acc.provider,
-        acc.account_name,
-      );
-      const rawFields = details.data;
-      const fieldNames = Object.keys(rawFields);
-      setFormFields(fieldNames);
-      setFields(rawFields);
-      setStep(3);
-      setIsAddOpen(true);
-    } catch (err) {
-      console.error("Failed to fetch details", err);
-    }
-  };
-
-  const handleEdit = async (acc: CredentialAccount) => {
-    setEditingAccount(acc);
-    setSelectedService(acc.service as "banks" | "credit_cards" | "insurances");
-    setSelectedProvider(acc.provider);
-    setAccountName(acc.account_name);
-
-    try {
-      const details = await credentialsApi.getAccountDetails(
-        acc.service,
-        acc.provider,
-        acc.account_name,
-      );
+      const [details, fieldsMeta] = await Promise.all([
+        credentialsApi.getAccountDetails(acc.service, acc.provider, acc.account_name),
+        viewOnly ? null : credentialsApi.getFields(acc.provider),
+      ]);
+      if (!isLatest()) return;
+      setIsViewOnly(viewOnly);
+      setEditingAccount(acc);
+      setSelectedService(acc.service as "banks" | "credit_cards" | "insurances");
+      setSelectedProvider(acc.provider);
+      setAccountName(acc.account_name);
       setFields(details.data);
-      const fieldsMeta = await credentialsApi.getFields(acc.provider);
-      setFormFields(fieldsMeta.data.fields);
+      setFormFields(fieldsMeta ? fieldsMeta.data.fields : Object.keys(details.data));
       setStep(3);
+      setOpeningAccount(null);
       setIsAddOpen(true);
     } catch (err) {
+      if (!isLatest()) return;
       console.error("Failed to fetch details", err);
+      setOpeningAccount(null);
+      notify.error(t("dataSources.openAccountFailed"));
     }
   };
 
@@ -354,6 +374,33 @@ export function DataSources() {
   const selectedAccounts = (accounts ?? []).filter((acc) =>
     selectedKeys.has(accountKey(acc)),
   );
+
+  const lastScrapeOf = (acc: CredentialAccount) =>
+    lastScrapes?.find(
+      (s) =>
+        s.service === acc.service &&
+        s.provider === acc.provider &&
+        s.account_name === acc.account_name,
+    );
+
+  // Marks the account's card, whether or not its reminder was dismissed.
+  const needsSync = (acc: CredentialAccount) => {
+    const last = lastScrapeOf(acc);
+    return !!last && isStaleScrape(last.last_scrape_date);
+  };
+  // The accounts behind the count on the navigation's Data Sources entry.
+  const staleAccounts = (accounts ?? []).filter((acc) =>
+    waitingScrapes.some(
+      (s) =>
+        s.service === acc.service &&
+        s.provider === acc.provider &&
+        s.account_name === acc.account_name,
+    ),
+  );
+  const isSyncing = (acc: CredentialAccount) => {
+    const status = currentScraper(acc)?.status;
+    return status === "in_progress" || status === "waiting_for_2fa";
+  };
 
   const handleScrape = () => {
     if (!accounts?.length) return;
@@ -369,14 +416,14 @@ export function DataSources() {
       // re-download the same data (and re-send an SMS for 2FA banks).
       accounts.filter(
         (acc) =>
-          !isScrapedToday(acc.provider, acc.account_name) &&
-          getScraperForAccount(acc)?.status !== "success",
+          !isScrapedToday(lastScrapes, acc.provider, acc.account_name) &&
+          currentScraper(acc)?.status !== "success",
       ),
       scrapingPeriodDays,
     );
   };
 
-  if (isLoading)
+  if (accountsPending)
     return (
       <div className="space-y-1.5">
         <Skeleton variant="text" lines={2} className="w-64" />
@@ -388,7 +435,7 @@ export function DataSources() {
     );
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500">
+    <div className="space-y-1.5">
       {/* One row at every width: the controls shrink instead of wrapping, so
           the period, the scrape trigger and Connect Account stay side by side
           on a phone. */}
@@ -436,17 +483,60 @@ export function DataSources() {
               : t("dataSources.scrapeAll")}
           </button>
           <button
-            onClick={() => setIsAddOpen(true)}
+            onClick={openWizard}
             // The short label keeps the row intact on a phone; the aria-label
             // holds the full name, which every locator and screen reader uses.
             aria-label={t("dataSources.connectAccount")}
-            className="flex items-center gap-2 shrink-0 px-3 md:px-6 py-2.5 bg-[var(--primary)] text-white rounded-xl text-xs md:text-sm font-bold hover:bg-[var(--primary-dark)] transition-all shadow-lg shadow-[var(--primary)]/20 whitespace-nowrap"
+            className="flex items-center gap-2 shrink-0 px-3 md:px-6 py-2.5 bg-[var(--primary-solid)] text-white rounded-xl text-xs md:text-sm font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 whitespace-nowrap"
           >
             <Plus size={18} />
             <span className="sm:hidden">{t("dataSources.connectAccountShort")}</span>
             <span className="hidden sm:inline">{t("dataSources.connectAccount")}</span>
           </button>
       </div>
+
+      {staleAccounts.length > 0 && (
+        <div
+          data-testid="stale-sources-notice"
+          className="flex w-full items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5"
+        >
+          <AlertCircle size={18} className="shrink-0 text-amber-400" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">
+              {t("dataSources.staleNotice", { count: staleAccounts.length })}
+            </p>
+            <p className="text-xs font-semibold">
+              {staleAccounts.map((acc, i) => (
+                <Fragment key={accountKey(acc)}>
+                  {i > 0 && ", "}
+                  <bdi>{`${acc.account_name} (${humanizeProvider(acc.provider)})`}</bdi>
+                </Fragment>
+              ))}
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {t("dataSources.staleNoticeDetail")}
+            </p>
+          </div>
+          <PendingButton
+            pending={staleAccounts.every(isSyncing)}
+            icon={<RefreshCw size={14} />}
+            spinnerSize={14}
+            onClick={() => scrapeAll(staleAccounts, scrapingPeriodDays)}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400 disabled:opacity-50"
+          >
+            {t("dataSources.syncStale")}
+          </PendingButton>
+          <button
+            type="button"
+            onClick={dismissStaleNotice}
+            aria-label={t("dataSources.dismissStale")}
+            title={t("dataSources.dismissStale")}
+            className="-ms-1 shrink-0 rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
 
       {selectedAccounts.length > 0 && (
         <div
@@ -474,18 +564,22 @@ export function DataSources() {
       )}
 
       <div className="grid grid-cols-1 gap-1.5">
-        {accounts?.length === 0 ? (
+        {accountsFailed ? (
+          <div className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)]">
+            <LoadError onRetry={refetchAccounts} />
+          </div>
+        ) : accounts?.length === 0 ? (
           <div className="bg-[var(--surface)] rounded-2xl border border-dashed border-[var(--surface-light)] p-6 md:p-12 text-center">
             <div className="mx-auto w-16 h-16 bg-[var(--surface-light)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
               <Globe size={32} />
             </div>
-            <h3 className="text-xl font-bold mb-2">{t("dataSources.noAccountsConnected")}</h3>
+            <h3 className="type-section-title mb-2">{t("dataSources.noAccountsConnected")}</h3>
             <p className="text-[var(--text-muted)] mb-8 max-w-sm mx-auto">
               {t("dataSources.noAccountsDesc")}
             </p>
             <button
-              onClick={() => setIsAddOpen(true)}
-              className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--surface-light)] text-white rounded-xl font-bold hover:bg-[var(--surface-base)] transition-all border border-white/5"
+              onClick={openWizard}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-colors"
             >
               <Plus size={18} /> {t("dataSources.connectFirstAccount")}
             </button>
@@ -497,10 +591,7 @@ export function DataSources() {
             const insuranceAccounts = accounts?.filter((a: CredentialAccount) => a.service === "insurances") ?? [];
 
             const renderAccountCard = (acc: CredentialAccount, idx: number) => {
-              const scraper = getScraperForAccount(acc);
-              const lastScrape = lastScrapes?.find(
-                (s) => s.service === acc.service && s.provider === acc.provider && s.account_name === acc.account_name,
-              );
+              const scraper = currentScraper(acc);
               const tfaKey = `${acc.service}_${acc.provider}_${acc.account_name}`;
               const bal = getAccountBalance(acc.provider, acc.account_name);
 
@@ -509,9 +600,10 @@ export function DataSources() {
                   key={`${acc.service}-${acc.provider}-${acc.account_name}-${idx}`}
                   acc={acc}
                   scraper={scraper}
-                  lastScrapeDate={lastScrape?.last_scrape_date}
+                  lastScrapeDate={lastScrapeOf(acc)?.last_scrape_date}
                   balance={bal}
-                  scrapedToday={isScrapedToday(acc.provider, acc.account_name)}
+                  scrapedToday={isScrapedToday(lastScrapes, acc.provider, acc.account_name)}
+                  needsSync={needsSync(acc)}
                   selected={selectedKeys.has(accountKey(acc))}
                   onToggleSelected={(isSelected) => toggleSelected(acc, isSelected)}
                   tfaIsPending={tfaIsPending}
@@ -520,8 +612,10 @@ export function DataSources() {
                     setTfaCodes((prev) => ({ ...prev, [tfaKey]: code }))
                   }
                   onSubmitTfa={(code) => {
-                    submitTfa(scraper!, code);
-                    setTfaCodes((prev) => ({ ...prev, [tfaKey]: "" }));
+                    void submitTfa(scraper!, code).then((sent) => {
+                      if (sent) setTfaCodes((prev) => ({ ...prev, [tfaKey]: "" }));
+                      else notify.error(t("dataSources.tfaSubmitFailed"));
+                    });
                   }}
                   onResendTfa={() => resendTfa(scraper!)}
                   resendCooldownRemaining={
@@ -541,8 +635,15 @@ export function DataSources() {
                       balance: bal ? bal.balance : null,
                     })
                   }
-                  onView={() => handleView(acc)}
-                  onEdit={() => handleEdit(acc)}
+                  opening={
+                    openingAccount?.key === accountKey(acc)
+                      ? openingAccount.viewOnly
+                        ? "view"
+                        : "edit"
+                      : null
+                  }
+                  onView={() => void openAccount(acc, true)}
+                  onEdit={() => void openAccount(acc, false)}
                   onDelete={() => setDeleteTarget(acc)}
                   schedule={syncSchedules?.find(
                     (sch) =>
@@ -567,7 +668,7 @@ export function DataSources() {
               <div className="space-y-1.5">
                 {bankAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 pt-3 mb-2">
                       {t("dataSources.bankAccounts")}
                     </h3>
                     {bankAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -575,7 +676,7 @@ export function DataSources() {
                 )}
                 {creditCardAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mt-6 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.creditCards")}
                     </h3>
                     {creditCardAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -583,7 +684,7 @@ export function DataSources() {
                 )}
                 {insuranceAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mt-6 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.insurance")}
                     </h3>
                     {insuranceAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -598,7 +699,14 @@ export function DataSources() {
       {/* Connection Modal */}
       {isAddOpen && (
         <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
+          <div
+            ref={wizardRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`${fieldId}-wizard-title`}
+            tabIndex={-1}
+            className="outline-none bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden"
+          >
           {/* The panel clips; the body scrolls. A scroll container paints
               its scrollbar over its own rounded border. */}
           <div className="relative flex-1 min-h-0 p-4 md:p-8 overflow-x-hidden overflow-y-auto overscroll-contain">
@@ -610,7 +718,7 @@ export function DataSources() {
             </button>
 
             <div className="mb-4 md:mb-8">
-              <h2 className="text-xl md:text-2xl font-black mb-2">
+              <h2 id={`${fieldId}-wizard-title`} className="type-section-title mb-2">
                 {isViewOnly
                   ? t("dataSources.accountDetails")
                   : editingAccount
@@ -647,7 +755,7 @@ export function DataSources() {
                       <Landmark size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.bankAccount")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -669,7 +777,7 @@ export function DataSources() {
                       <CreditCard size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.creditCard")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -691,7 +799,7 @@ export function DataSources() {
                       <Shield size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.insurance")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -709,15 +817,14 @@ export function DataSources() {
                 <p className="text-[var(--text-muted)] font-medium mb-6">
                   {t("dataSources.selectProvider")}
                 </p>
+                {providersPending && <LoadingSpinner />}
+                {providersFailed && <LoadError onRetry={refetchProviders} />}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pe-2">
                   {providers &&
                     providers[selectedService]?.map((p: string) => (
                       <button
                         key={p}
-                        onClick={() => {
-                          setSelectedProvider(p);
-                          fetchFields(p);
-                        }}
+                        onClick={() => selectProvider(p)}
                         className="p-3 rounded-xl bg-[var(--surface-base)] border border-[var(--surface-light)] hover:border-[var(--primary)]/50 hover:bg-[var(--primary)]/5 transition-all flex flex-col items-center gap-2"
                       >
                         <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center p-1.5 text-gray-700">
@@ -735,7 +842,10 @@ export function DataSources() {
                     ))}
                 </div>
                 <button
-                  onClick={() => setStep(1)}
+                  onClick={() => {
+                    startDialogRequest();
+                    setStep(1);
+                  }}
                   className="w-full py-4 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
                 >
                   {t("common.back")}
@@ -747,7 +857,7 @@ export function DataSources() {
               <div className={`space-y-4 md:space-y-6 animate-in duration-300 ${isRtl ? "slide-in-from-left-4" : "slide-in-from-right-4"}`}>
                 <p className="text-[var(--text-muted)] font-medium">
                   {isViewOnly ? t("dataSources.currentDetailsFor") : t("dataSources.enterDetailsFor")}{" "}
-                  <span className="text-white font-black">
+                  <span className="text-white font-bold">
                     {humanizeProvider(selectedProvider)}
                   </span>
                   :
@@ -756,7 +866,7 @@ export function DataSources() {
                 {!isViewOnly && !!editingAccount?.needs_reentry && (
                   <div
                     role="status"
-                    className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100/80"
+                    className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300"
                   >
                     {t("dataSources.needsReentryNotice")}
                   </div>
@@ -764,10 +874,11 @@ export function DataSources() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label htmlFor={`${fieldId}-display-name`} className="type-label block text-[var(--text-muted)] mb-2">
                       {t("dataSources.displayName")}
                     </label>
                     <input
+                      id={`${fieldId}-display-name`}
                       type="text"
                       disabled={isViewOnly || !!editingAccount}
                       placeholder={t("dataSources.displayNamePlaceholder")}
@@ -783,7 +894,7 @@ export function DataSources() {
                         <div key={field}>
                           <label
                             htmlFor="credential-phone"
-                            className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2"
+                            className="type-label block text-[var(--text-muted)] mb-2"
                           >
                             {t("dataSources.fields.phoneNumber")}
                           </label>
@@ -829,7 +940,7 @@ export function DataSources() {
                     const isMasked = fields[field] === MASKED_VALUE;
                     return (
                       <div key={field} className="relative group/field">
-                        <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                        <label htmlFor={`${fieldId}-credential-${field}`} className="type-label block text-[var(--text-muted)] mb-2">
                           {/* Known credential fields get a translated label;
                               unknown fields fall back to humanized camelCase. */}
                           {t(`dataSources.fields.${field}`, {
@@ -838,6 +949,7 @@ export function DataSources() {
                         </label>
                         <div className="relative">
                           <input
+                            id={`${fieldId}-credential-${field}`}
                             type={
                               isSensitive && (isMasked || !showPasswords[field])
                                 ? "password"
@@ -899,7 +1011,7 @@ export function DataSources() {
                     disabled={
                       (!isViewOnly && (!accountName || !phoneIsValid))
                     }
-                    className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-black hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-[2] py-4 bg-[var(--primary-solid)] rounded-2xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isViewOnly
                       ? t("common.close")
@@ -952,7 +1064,11 @@ export function DataSources() {
         currentBalance={balanceModalAccount?.balance ?? null}
         isScrapedToday={
           balanceModalAccount
-            ? isScrapedToday(balanceModalAccount.provider, balanceModalAccount.account_name)
+            ? isScrapedToday(
+                lastScrapes,
+                balanceModalAccount.provider,
+                balanceModalAccount.account_name,
+              )
             : false
         }
       />

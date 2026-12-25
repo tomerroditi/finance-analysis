@@ -25,7 +25,11 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from backend.constants.providers import CLEARING_HOUSE_REPORTS_EXTRA, Services
+from backend.constants.providers import (
+    CLEARING_HOUSE_REPORTS_EXTRA,
+    PENDING_INCOMPLETE_EXTRA,
+    Services,
+)
 from backend.constants.tables import SERVICE_TO_TABLE, TransactionsTableFields
 from backend.database import get_db_context
 from backend.repositories.transactions import TransactionsRepository
@@ -44,35 +48,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def format_key_amount(amount: float | str | None) -> str:
-    """Render an amount for a dedup key at fixed 2-decimal precision.
-
-    A raw float repr is not a stable key: ``0.1 + 0.2`` renders as
-    ``0.30000000000000004`` while ``0.3`` renders as ``0.3``, so two runs
-    that reach the same amount by different arithmetic produce different
-    keys for the same transaction.
-
-    Parameters
-    ----------
-    amount : float or str
-        The transaction's charged amount.
-
-    Returns
-    -------
-    str
-        The amount at 2 decimal places, or its ``str`` form if it is not
-        numeric at all.
-    """
-    try:
-        return f"{float(amount):.2f}"
-    except (TypeError, ValueError):
-        return str(amount)
-
-
 def scraped_rows(
-    result: "ScrapingResult", provider_name: str
-) -> Iterator[tuple["AccountResult", "Transaction", str, str, str]]:
-    """Yield ``(account, txn, txn_date, row_id, unique_id)`` per scraped row.
+    result: "ScrapingResult",
+) -> Iterator[tuple["AccountResult", "Transaction", str, str]]:
+    """Yield ``(account, txn, txn_date, row_id)`` per scraped row.
 
     Centralises dedup-key construction so the base frame and the
     insurance memo map can never disagree about a row's ``id``.
@@ -103,27 +82,21 @@ def scraped_rows(
     The float repr is left alone in ``id`` on purpose. Reformatting it
     (e.g. to 2dp) would change the key of *every* identifier-less row
     ever stored, re-inserting each as a duplicate on the next
-    overlapping scrape. ``unique_id`` is not persisted (``unique_id`` is
-    an autoincrement PK on the DB side and is excluded from the insert
-    via ``TransactionBase.BASE_COLUMN_NAMES``), so it is free to use the
-    deterministic 2-decimal form.
+    overlapping scrape.
 
     Parameters
     ----------
     result : ScrapingResult
         The scraping result from the scraper framework.
-    provider_name : str
-        Provider identifier, the prefix of every ``unique_id``.
 
     Yields
     ------
     tuple
-        ``(account, txn, txn_date, row_id, unique_id)``.
+        ``(account, txn, txn_date, row_id)``.
     """
-    # Occurrence counters, per scrape. Keyed on the exact tuple whose
+    # Occurrence counter, per scrape. Keyed on the exact tuple whose
     # collisions we are disambiguating.
     fallback_counts: dict[tuple[str, str, str], int] = {}
-    unique_counts: dict[tuple[str, str, str, str], int] = {}
 
     for account in result.accounts:
         for txn in account.transactions:
@@ -131,24 +104,6 @@ def scraped_rows(
             txn_date = txn.date
             if "T" in txn_date:
                 txn_date = txn_date.split("T")[0]
-
-            identifier = txn.identifier or ""
-            key_amount = format_key_amount(txn.charged_amount)
-
-            unique_key = (
-                str(account.account_number),
-                txn_date,
-                key_amount,
-                identifier,
-            )
-            unique_n = unique_counts.get(unique_key, 0) + 1
-            unique_counts[unique_key] = unique_n
-            unique_id = (
-                f"{provider_name}_{account.account_number}"
-                f"_{txn_date}_{key_amount}_{identifier}"
-            )
-            if unique_n > 1:
-                unique_id = f"{unique_id}#{unique_n}"
 
             if txn.identifier:
                 row_id = txn.identifier
@@ -166,7 +121,7 @@ def scraped_rows(
                 if fallback_n > 1:
                     row_id = f"{row_id}#{fallback_n}"
 
-            yield account, txn, txn_date, row_id, unique_id
+            yield account, txn, txn_date, row_id
 
 
 def reported_bank_balance(result: "ScrapingResult") -> float | None:
@@ -288,7 +243,7 @@ class ScrapeIngestion:
             return frame
         if not frame.empty:
             frame = frame.sort_values(by=["date"])
-        self._save(frame)
+        self._save(frame, result)
         self._auto_tag()
         self._rebalance(reported_bank_balance(result))
         self.after_save(result)
@@ -314,9 +269,7 @@ class ScrapeIngestion:
             DataFrame with columns matching ``TransactionsTableFields``.
         """
         rows: list[dict[str, Any]] = []
-        for account, txn, txn_date, row_id, unique_id in scraped_rows(
-            result, self.provider_name
-        ):
+        for account, txn, txn_date, row_id in scraped_rows(result):
             rows.append(
                 {
                     TransactionsTableFields.ID.value: row_id,
@@ -331,7 +284,6 @@ class ScrapeIngestion:
                     TransactionsTableFields.CATEGORY.value: None,
                     TransactionsTableFields.TAG.value: None,
                     TransactionsTableFields.SOURCE.value: self._table_name,
-                    TransactionsTableFields.UNIQUE_ID.value: unique_id,
                     TransactionsTableFields.SPLIT_ID.value: None,
                 }
             )
@@ -343,13 +295,21 @@ class ScrapeIngestion:
 
         return pd.DataFrame(rows)
 
-    def _save(self, frame: pd.DataFrame) -> None:
-        """Persist the scraped frame, reconciling the window's pending rows."""
+    def _save(self, frame: pd.DataFrame, result: "ScrapingResult") -> None:
+        """Persist the scraped frame, reconciling the window's pending rows.
+
+        A scrape that could not read the pending charges leaves the stored
+        ones as they are, for the next complete scrape to settle.
+        """
+        extras = getattr(result, "extras", None) or {}
         with get_db_context() as db:
             TransactionsRepository(db).add_scraped_transactions(
                 frame,
                 self._table_name,
                 scrape_start_date=self.start_date.strftime("%Y-%m-%d"),
+                provider=self.provider_name,
+                account_name=self.account_name,
+                reconcile_pending=not extras.get(PENDING_INCOMPLETE_EXTRA),
             )
 
     def _auto_tag(self) -> None:
@@ -425,9 +385,7 @@ class InsuranceIngestion(ScrapeIngestion):
         # same (discriminated) ids the frame's `id` column holds — building
         # the key a second time here is how the two drifted apart.
         memo_map: dict[str, str] = {}
-        for _account, txn, _txn_date, row_id, _unique_id in scraped_rows(
-            result, self.provider_name
-        ):
+        for _account, txn, _txn_date, row_id in scraped_rows(result):
             if txn.memo:
                 memo_map[row_id] = txn.memo
 
@@ -442,7 +400,9 @@ class InsuranceIngestion(ScrapeIngestion):
         See ``InsuranceAccountService.claim_policies``. Runs before the rows
         are built so every deposit carries the policy ID the other tables
         join on, and before the save so re-reported deposits dedup against
-        the adopted ones.
+        the adopted ones. A policy the scraper marked ``is_emptied`` is only
+        there to bring a tracked one down to zero, so one that is not stored
+        is dropped rather than added.
         """
         from backend.services.insurance_account_service import (
             InsuranceAccountService,
@@ -450,6 +410,12 @@ class InsuranceIngestion(ScrapeIngestion):
 
         if not result.accounts:
             return
+        emptied = {
+            id(account)
+            for account in result.accounts
+            if account.metadata and account.metadata.get("is_emptied")
+        }
+        stored: dict[str, str] = {}
         try:
             with get_db_context() as db:
                 stored = InsuranceAccountService(db).claim_policies(
@@ -463,7 +429,11 @@ class InsuranceIngestion(ScrapeIngestion):
                 scrub(self._log_id),
                 scrub(exc),
             )
-            return
+        result.accounts = [
+            account
+            for account in result.accounts
+            if id(account) not in emptied or account.account_number in stored
+        ]
         for account in result.accounts:
             policy_id = stored.get(account.account_number)
             if policy_id is None:
@@ -492,20 +462,23 @@ class InsuranceIngestion(ScrapeIngestion):
                 saved = []
                 for meta in accounts_to_upsert:
                     history = meta.pop("balance_history", None)
-                    saved.append((service.upsert(**meta), history))
+                    is_emptied = meta.pop("is_emptied", False)
+                    saved.append((service.upsert(**meta), history, is_emptied))
                 logger.info(
                     "%s: Saved metadata for %d insurance accounts",
                     scrub(self._log_id),
                     len(accounts_to_upsert),
                 )
 
-                self._sync_policy_loans(db, [account for account, _ in saved])
+                self._sync_policy_loans(db, [account for account, _, _ in saved])
                 inv_service = InvestmentsService(db)
-                for account, history in saved:
+                for account, history, is_emptied in saved:
                     if account.policy_type != "hishtalmut":
                         continue
                     try:
-                        inv_service.sync_from_insurance_account(account, history)
+                        inv_service.sync_from_insurance_account(
+                            account, history, is_emptied
+                        )
                         logger.info(
                             "%s: Synced hishtalmut investment for policy %s",
                             scrub(self._log_id),
@@ -572,6 +545,7 @@ class InsuranceIngestion(ScrapeIngestion):
                     account.custom_name or account.account_name,
                     details.get("manufacturer"),
                     details["loans"],
+                    details.get("source_date"),
                 )
             except Exception:
                 logger.exception(

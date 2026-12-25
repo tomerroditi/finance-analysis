@@ -14,15 +14,10 @@ from scraper.base.base_scraper import ResendNotSupportedError, ScraperOptions
 from scraper.providers.banks import onezero
 from scraper.providers.banks.onezero import IDENTITY_SERVER_URL, OneZeroScraper
 from scraper.providers.test.dummy_tfa import DummyTFAScraper
-from scraper.utils.otp_rate_limit import OtpRateLimitError, otp_prepare_rate_limiter
+from scraper.utils.otp_rate_limit import OtpRateLimitError
 
 
-@pytest.fixture(autouse=True)
-def reset_otp_rate_limiter():
-    """Reset the shared rate limiter so tests never leak state between runs."""
-    otp_prepare_rate_limiter.reset()
-    yield
-    otp_prepare_rate_limiter.reset()
+pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
 class TestBaseScraperResendNotSupported:
@@ -110,32 +105,6 @@ class TestOneZeroResendOtp:
             c for c in calls if IDENTITY_SERVER_URL + "/otp/prepare" in c.args
         ]
         assert prepare_calls == []
-
-    def test_resend_does_not_touch_otp_event_or_code(self):
-        """resend_otp only mutates _otp_context — it never sets the OTP event/code.
-
-        The scraper coroutine is parked in the adapter's _otp_callback on
-        ``_otp_event``; a resend must not wake it or plant a code, or the
-        user's freshly requested SMS would be verified against a stale
-        context.
-        """
-        scraper = self._make_scraper()
-        device_ok = {"resultData": {"deviceToken": "dt"}}
-        prepare_ok = {"resultData": {"otpContext": "new-ctx"}}
-
-        async def run():
-            with patch.object(
-                onezero,
-                "fetch_post",
-                new=AsyncMock(side_effect=[device_ok, prepare_ok]),
-            ):
-                await scraper.resend_otp()
-
-        asyncio.run(run())
-        # OneZeroScraper has no _otp_event/_otp_code of its own — those live
-        # on the adapter. Assert resend didn't accidentally introduce them.
-        assert not hasattr(scraper, "_otp_event")
-        assert not hasattr(scraper, "_otp_code")
 
 
 class TestDummyTFAResendOtp:

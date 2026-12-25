@@ -120,6 +120,25 @@ class TestFireCalculate:
         high = _calculate(test_client, pinned, decumulation_return_pct=4.0)
         assert high["months"][-1]["net_worth"] > low["months"][-1]["net_worth"]
 
+    @pytest.mark.parametrize(("born", "age", "retires"), [
+        ("1990-01-01", "45", (2035, 1)),
+        ("1990-01-01", "85", (2075, 1)),
+        ("1963-01-01", "60", (2023, 1)),
+    ])
+    def test_a_pinned_age_is_dated_wherever_it_falls(
+        self, test_client, born, age, retires
+    ):
+        """The retirement date is the birthday month, on the chart or off it.
+
+        An age past the age-81 horizon used to be a server error, and one
+        already behind today was dated by counting back from the chart's end.
+        """
+        body = _calculate(test_client, {
+            **BASELINE, "dateOfBirth": born,
+            "base_problem": "retire_at_age", "wanted_retire_age": age})
+        assert body["retire_age"] == pytest.approx(float(age))
+        assert (body["retire_year"], body["retire_month"]) == retires
+
     def test_a_person_past_the_horizon_gets_no_result(self, test_client):
         """The reference answers "no results" rather than an empty chart."""
         body = _calculate(test_client, {**BASELINE, "dateOfBirth": "1930-01-01"})

@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { toTitleCase } from "./textFormatting";
+import { afterEach, describe, it, expect } from "vitest";
+import i18n from "../i18n";
+import { humanizeProvider, toTitleCase } from "./textFormatting";
 
 describe("toTitleCase", () => {
   it("capitalizes first letter of each word", () => {
@@ -35,5 +36,31 @@ describe("toTitleCase", () => {
 
   it("handles single word", () => {
     expect(toTitleCase("food")).toBe("Food");
+  });
+});
+
+describe("humanizeProvider", () => {
+  /** Every id in the backend's `Banks`, `CreditCards` and `Insurances`. */
+  const PROVIDERS = [
+    "hapoalim", "leumi", "discount", "mercantile", "mizrahi", "otsar hahayal",
+    "union", "beinleumi", "massad", "yahav", "onezero", "pagi", "max",
+    "visa cal", "isracard", "amex", "beyahad bishvilha", "behatsdaa",
+    "hafenix", "mislaka",
+  ];
+
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it("names every provider in Hebrew under the Hebrew interface", async () => {
+    await i18n.changeLanguage("he");
+    // One Zero is written in Latin letters in Hebrew too.
+    const latin = PROVIDERS.filter((id) => /[a-z]/i.test(humanizeProvider(id)));
+    expect(latin).toEqual(["onezero"]);
+  });
+
+  it("keeps the English names", () => {
+    expect(humanizeProvider("visa cal")).toBe("Visa Cal");
+    expect(humanizeProvider("beyahad bishvilha")).toBe("Beyahad Bishvilha");
   });
 });

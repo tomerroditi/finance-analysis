@@ -1,9 +1,16 @@
-"""Tests for the Max credit card provider's pure parsing helpers."""
+"""Tests for the Max credit card provider's parsing and month fetching."""
 
+import asyncio
+import json
 import logging
+from datetime import date
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from dateutil.relativedelta import relativedelta
 
+from scraper.base import ScraperOptions
+from scraper.exceptions import AutomationBlockedError
 from scraper.models.transaction import TransactionStatus, TransactionType
 from scraper.providers.credit_cards import max as max_module
 from scraper.providers.credit_cards.max import (
@@ -222,13 +229,6 @@ class TestFutureBillingMonth:
 
     def test_default_options_request_next_billing_month(self, monkeypatch):
         """With default options the month after the current one is fetched."""
-        import asyncio
-        from datetime import date
-
-        from dateutil.relativedelta import relativedelta
-
-        from scraper.base import ScraperOptions
-
         requested: list[date] = []
 
         async def fake_fetch(page, month_date):
@@ -255,3 +255,84 @@ class TestFutureBillingMonth:
 
         next_month = date.today().replace(day=1) + relativedelta(months=1)
         assert next_month in requested
+
+
+class _ApiPage:
+    """Page stand-in answering the Max API for one login.
+
+    Parameters
+    ----------
+    cards : list[str]
+        Last four digits of the cards on the home page.
+    charges : dict[str, list[dict]]
+        Raw charges, keyed by the ``YYYY-M-01`` month asked for.
+    blocked : bool
+        Whether the site refuses every transactions request.
+    """
+
+    def __init__(self, cards, charges=None, blocked=False):
+        self._cards = cards
+        self._charges = charges or {}
+        self._blocked = blocked
+
+    async def evaluate(self, _script, url: str) -> dict:
+        """Answer one in-page request."""
+        if url == max_module.HOME_PAGE_DATA_URL:
+            cards = [{"Last4Digits": number} for number in self._cards]
+            body = {"Result": {"UserCards": {"Cards": cards}}}
+        elif "getTransactionsAndGraphs" in url:
+            if self._blocked:
+                return {"__data": "block automation", "__status": 429}
+            query = parse_qs(urlsplit(url).query)
+            month = json.loads(query["filterData"][0])["date"]
+            body = {"result": {"transactions": self._charges.get(month, [])}}
+        else:
+            body = {"result": []}
+        return {"__data": json.dumps(body), "__status": 200}
+
+
+class TestMonthsFetched:
+    """What a scrape over several billing months hands back."""
+
+    @pytest.fixture(autouse=True)
+    def no_pauses(self, monkeypatch):
+        """Skip the pauses before a repeated request."""
+
+        async def skip(*_args) -> None:
+            """Return at once."""
+
+        monkeypatch.setattr("scraper.utils.fetch.random_delay", skip)
+
+    @staticmethod
+    def _fetch(page: _ApiPage, start_date: date):
+        """Fetch every month from ``start_date`` on."""
+        scraper = max_module.MaxScraper(
+            "max",
+            {"username": "u", "password": "p"},
+            ScraperOptions(start_date=start_date),
+        )
+        scraper.page = page
+        return asyncio.run(scraper.fetch_data())
+
+    def test_a_blocked_month_fails_the_scrape(self):
+        """A month that never answered is not a month without charges."""
+        with pytest.raises(AutomationBlockedError):
+            self._fetch(_ApiPage(["1234"], blocked=True), date.today())
+
+    def test_a_charge_that_posted_late_is_kept(self):
+        """One dated before the window, in a month fetched whole, is returned."""
+        month = date.today().replace(day=1) - relativedelta(months=1)
+        bought = month.replace(day=5).isoformat()
+        late = _raw_txn(shortCardNumber="1234", purchaseDate=f"{bought}T10:00:00Z")
+        page = _ApiPage(["1234"], {f"{month.year}-{month.month}-01": [late]})
+
+        accounts = self._fetch(page, month.replace(day=20))
+
+        assert [t.date for t in accounts[0].transactions] == [bought]
+
+    def test_an_idle_card_is_returned_without_transactions(self):
+        """A login whose cards had no charges is not one that returned nothing."""
+        accounts = self._fetch(_ApiPage(["1234"]), date.today())
+
+        assert [a.account_number for a in accounts] == ["1234"]
+        assert accounts[0].transactions == []

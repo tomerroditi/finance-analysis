@@ -192,13 +192,13 @@ export function InsightsStrip() {
     <div>
       <div className="flex items-center gap-2 mb-2 text-[var(--text-muted)]">
         <Lightbulb size={14} />
-        <p className="text-xs font-bold uppercase tracking-wider">{t("dashboard.insights.title")}</p>
+        <p className="type-card-title text-[var(--text)]">{t("dashboard.insights.title")}</p>
         {!!lastDismissed && (
           <button
             type="button"
             data-testid="insight-undo"
             onClick={() => restore.mutate(lastDismissed)}
-            className="ms-auto flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+            className="type-label ms-auto flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
           >
             <Undo2 size={12} />
             {t("dashboard.insights.undo")}
@@ -217,7 +217,7 @@ export function InsightsStrip() {
               className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 ${style.box}`}
             >
               <Icon size={16} className="shrink-0 mt-0.5" />
-              <p className="text-xs md:text-sm leading-snug text-[var(--text-primary)]" dir="auto">
+              <p className="text-sm leading-snug text-[var(--text)]" dir="auto">
                 {text}
               </p>
               <button
@@ -227,7 +227,7 @@ export function InsightsStrip() {
                 data-testid="insight-dismiss"
                 onClick={() => dismiss.mutate(insight.key)}
                 disabled={dismissing.isPending(insight.key)}
-                className="ms-auto shrink-0 -me-1 -mt-0.5 p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-light)] transition-colors"
+                className="ms-auto shrink-0 -me-1 -mt-0.5 p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-light)] transition-colors"
               >
                 <X size={14} />
               </button>

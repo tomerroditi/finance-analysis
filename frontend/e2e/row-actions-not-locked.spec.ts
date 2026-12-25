@@ -41,7 +41,7 @@ test.describe("Transactions row actions during a slow write", () => {
 
     await navigateTo(page, "/transactions");
 
-    const mark = page.getByRole("button", { name: "Mark as Pending Refund" });
+    const mark = page.getByRole("button", { name: "Mark as pending refund" });
     await expect(mark.first()).toBeVisible({ timeout: 45_000 });
     const count = await mark.count();
     expect(count).toBeGreaterThan(1);

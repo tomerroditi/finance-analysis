@@ -5,7 +5,6 @@ import logging
 import sys
 import threading
 from datetime import date, datetime, timedelta
-from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -14,7 +13,8 @@ from backend.database import get_db_context
 from backend.errors import BadRequestException, EntityNotFoundException
 from backend.repositories.credentials_repository import CredentialsRepository
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
-from backend.scraper import ScraperAdapter, create_adapter, is_2fa_required
+from backend.repositories.transactions import TransactionsRepository
+from backend.scraper import ScraperAdapter, is_2fa_required
 from backend.scraper.adapter import (
     OtpRateLimitError,
     ResendNotSupportedError,
@@ -23,9 +23,11 @@ from backend.scraper.adapter import (
     _tfa_scrapers_waiting,
     scraper_registry_key,
 )
-from backend.services.scraping_history_service import ScrapingHistoryService
 
 logger = logging.getLogger(__name__)
+
+# How far back an automatic scrape follows a charge that never posted.
+MAX_PENDING_REACH_BACK = timedelta(days=90)
 
 # Scrapers run on their own event loop, on a dedicated daemon thread, never on
 # the server's. Browser scrapers launch Playwright's driver with
@@ -51,6 +53,10 @@ _running_scrapes: set[asyncio.Task[None]] = set()
 # How long shutdown waits for cancelled scrapes to close their browsers and
 # record their outcome before the loop is stopped regardless.
 _SHUTDOWN_GRACE_SECONDS = 10
+
+# How long disconnecting an account waits for its aborted scrape to finish
+# saving, if it was already saving.
+_ABORT_SETTLE_SECONDS = 15
 
 # Serialises the single-flight critical section of ``start_scraping_single``:
 # the ``_active_scrapers`` re-check, the history-row insert, and the
@@ -136,6 +142,25 @@ async def shutdown_scraper_loop() -> None:
         )
     finally:
         loop.call_soon_threadsafe(loop.stop)
+
+
+def _wait_for_queued_aborts() -> None:
+    """Wait until the scraper loop has acted on every abort sent to it so far.
+
+    A scrape saves its rows without yielding the loop, so once a callback
+    queued now has run, an aborted scrape has either finished saving or never
+    will start. Must not be called from the scraper loop's own thread.
+    """
+    loop = _scraper_loop
+    if loop is None:
+        return
+    reached = threading.Event()
+    loop.call_soon_threadsafe(reached.set)
+    if not reached.wait(_ABORT_SETTLE_SECONDS):
+        logger.warning(
+            "The scraper loop was still busy %s seconds after an abort",
+            _ABORT_SETTLE_SECONDS,
+        )
 
 
 async def _run_tracked(adapter: ScraperAdapter) -> None:
@@ -268,22 +293,6 @@ class ScrapingService:
             "error_type": error_type,
         }
 
-    def get_last_scrape_dates(self) -> list[dict[str, Any]]:
-        """Get last successful scrape dates for all configured accounts.
-
-        Delegates to :class:`ScrapingHistoryService`, which carries the
-        implementation so the same answer is available without the scraper
-        stack. Kept here as a thin pass-through because callers already hold
-        a ``ScrapingService``.
-
-        Returns
-        -------
-        list[dict[str, Any]]
-            Records with ``service``, ``provider``, ``account_name`` and
-            ``last_scrape_date``.
-        """
-        return ScrapingHistoryService(self.db).get_last_scrape_dates()
-
     def get_active_scrapes(self) -> list[dict[str, str | int]]:
         """List the scrapes currently running for the caller's demo mode.
 
@@ -364,8 +373,9 @@ class ScrapingService:
         account : str
             Account name used to look up credentials.
         scraping_period_days : int, optional
-            Number of days to scrape back from today. If ``None``, falls back
-            to the automatic start date based on last scrape history.
+            Number of days to scrape back from today, never less than the
+            automatic start date reaches (see ``_get_scraper_start_date``).
+            ``None`` uses the automatic start date.
         force_2fa : bool, optional
             Ignore any stored long-term OTP token so the provider runs its
             interactive 2FA flow.
@@ -388,10 +398,9 @@ class ScrapingService:
         if existing is not None:
             return existing.process_id
 
-        if scraping_period_days is not None:
-            start_date = date.today() - timedelta(days=scraping_period_days)
-        else:
-            start_date = self._get_scraper_start_date(service, provider, account)
+        start_date = self._get_scraper_start_date(
+            service, provider, account, scraping_period_days
+        )
         creds = self.credentials_repo.get_credentials(service, provider, account)
         # A forced re-auth must ignore any stored OneZero long-term token so the
         # scraper falls into the interactive SMS flow; the adapter persists the
@@ -421,7 +430,7 @@ class ScrapingService:
                     service, provider, account, start_date, history_repo.IN_PROGRESS
                 )
 
-            adapter = create_adapter(
+            adapter = ScraperAdapter(
                 service,
                 provider,
                 account,
@@ -533,7 +542,8 @@ class ScrapingService:
         - **Not resend-capable** (browser-based providers that raise
           ``ResendNotSupportedError``): falls back to the old behaviour —
           abort the current process and relaunch a fresh scrape with an
-          automatic start date, returning
+          automatic start date (still pushing the code request if the aborted
+          one did), returning
           ``{"status": "restarted", "process_id": <new id>}``.
 
         Parameters
@@ -577,7 +587,12 @@ class ScrapingService:
             # synchronously, so start_scraping_single's single-flight check
             # sees a clean slate here — no double-registration for this account.
             self.abort_scraping_process(adapter.process_id)
-            new_id = self.start_scraping_single(service, provider, account)
+            new_id = self.start_scraping_single(
+                service,
+                provider,
+                account,
+                notify_otp=adapter.on_otp_requested is not None,
+            )
             return {"status": "restarted", "process_id": new_id}
 
         return {"status": "resent", "process_id": adapter.process_id}
@@ -593,8 +608,9 @@ class ScrapingService:
         (now-moot) cleanup, and its ``run()`` future is cancelled so a
         scraper that is *not* parked on an OTP (a plain browser scrape mid
         fetch) actually stops instead of running to completion behind the
-        user's back. The history record is marked ``CANCELED`` regardless —
-        the adapter's own bookkeeping never overwrites that status.
+        user's back. The history record is marked ``CANCELED`` — the adapter's
+        own bookkeeping never overwrites that status — unless the scrape had
+        already finished, in which case its real outcome stands.
 
         Scoped to the caller's demo mode. ``process_id`` is a per-database
         autoincrement, so demo ``5`` and real ``5`` are different scrapes;
@@ -630,16 +646,17 @@ class ScrapingService:
 
         with get_db_context() as db:
             history_repo = ScrapingHistoryRepository(db)
-            history_repo.record_scrape_end(process_id, history_repo.CANCELED)
+            if history_repo.get_scraping_status(process_id) not in (
+                history_repo.SUCCESS,
+                history_repo.FAILED,
+            ):
+                history_repo.record_scrape_end(process_id, history_repo.CANCELED)
 
-    def _get_scraper_start_date(
-        self, service: str, provider: str, account: str
-    ) -> date:
-        """Calculate the start date for a scraping run.
+    def abort_account_scrape(self, service: str, provider: str, account: str) -> None:
+        """Abort an account's running scrape, if any, before the account goes away.
 
-        Uses the last successful scrape date minus 7 days as a buffer to
-        catch any late-posted transactions. Falls back to 365 days ago if
-        no prior successful scrape exists or the stored date cannot be parsed.
+        Returns once the scrape can no longer save rows, so whatever the
+        caller deletes next stays deleted.
 
         Parameters
         ----------
@@ -649,18 +666,72 @@ class ScrapingService:
             Provider identifier of the account.
         account : str
             Account name.
+        """
+        key = scraper_registry_key(AppConfig().is_demo_mode, service, provider, account)
+        adapter = _active_scrapers.get(key)
+        if adapter is None:
+            return
+        self.abort_scraping_process(adapter.process_id)
+        _wait_for_queued_aborts()
+
+    def _get_scraper_start_date(
+        self,
+        service: str,
+        provider: str,
+        account: str,
+        period_days: int | None = None,
+    ) -> date:
+        """Calculate the start date for a scraping run.
+
+        Uses the last successful scrape date minus 7 days as a buffer to
+        catch any late-posted transactions, reaching further back to the
+        account's oldest pending charge (``MAX_PENDING_REACH_BACK`` at most):
+        only a scrape that covers it can learn that it posted or was dropped.
+        Falls back to 365 days ago if no prior successful scrape exists or the
+        stored date cannot be parsed.
+
+        A chosen period can only reach further back than that. A shorter one
+        would leave the days before it unfetched for good, because its success
+        moves the date every later automatic scrape starts from. An account
+        never scraped before has no such gap, so its period is used as chosen.
+
+        Parameters
+        ----------
+        service : str
+            Service type of the account.
+        provider : str
+            Provider identifier of the account.
+        account : str
+            Account name.
+        period_days : int, optional
+            Number of days back the user asked for.
 
         Returns
         -------
         date
             Earliest date from which to fetch transactions.
         """
+        chosen = (
+            date.today() - timedelta(days=period_days)
+            if period_days is not None
+            else None
+        )
         last_scrape = self.scraping_history_repo.get_last_successful_scrape_date(
             service, provider, account
         )
         if last_scrape:
             try:
-                return datetime.fromisoformat(last_scrape).date() - timedelta(days=7)
+                start = datetime.fromisoformat(last_scrape).date() - timedelta(days=7)
             except (ValueError, TypeError):
                 pass
-        return date.today() - timedelta(days=365)
+            else:
+                pending = (
+                    TransactionsRepository(self.db)
+                    .repo_for(service)
+                    .oldest_pending_date(provider, account)
+                )
+                if pending:
+                    reach = date.today() - MAX_PENDING_REACH_BACK
+                    start = min(start, max(date.fromisoformat(pending[:10]), reach))
+                return min(start, chosen) if chosen else start
+        return chosen or date.today() - timedelta(days=365)

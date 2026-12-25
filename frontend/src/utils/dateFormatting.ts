@@ -1,4 +1,6 @@
-import { format } from "date-fns";
+import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
+import { format } from "date-fns/format";
+import { subMonths } from "date-fns/subMonths";
 import { he } from "date-fns/locale/he";
 import i18n from "../i18n";
 
@@ -57,41 +59,45 @@ export function formatMonthYear(date: string | Date): string {
 }
 
 /**
+ * Format a date with short month name and year (e.g., "Nov 2027")
+ * @param date - Date string (ISO format) or Date object
+ * @returns Formatted date string with abbreviated month name and year
+ */
+export function formatMonthYearShort(date: string | Date): string {
+  const dateObj = typeof date === "string" ? new Date(date) : date;
+  return format(dateObj, "MMM yyyy", getLocale());
+}
+
+/**
+ * Parse a "YYYY-MM" month key in local time, avoiding the UTC-midnight
+ * off-by-one that `new Date("2026-06")` produces in negative offsets.
+ * @param month - Month key ("YYYY-MM"; a trailing day is ignored)
+ * @returns The first of that month
+ */
+export function parseMonthKey(month: string): Date {
+  const [year, monthNum] = month.split("-").map(Number);
+  return new Date(year, monthNum - 1, 1);
+}
+
+/**
  * Format a "YYYY-MM" month key (or Date) compactly as numeric month + 2-digit
- * year (e.g., "06.26"). Parses the month key in local time to avoid the
- * UTC-midnight off-by-one that `new Date("2026-06")` produces in negative
- * offsets.
+ * year (e.g., "06.26").
  * @param month - Month key string ("YYYY-MM") or Date object
  * @returns Compact "MM.yy" label
  */
 export function formatMonthCompact(month: string | Date): string {
-  let dateObj: Date;
-  if (typeof month === "string") {
-    const [year, monthNum] = month.split("-").map(Number);
-    dateObj = new Date(year, monthNum - 1, 1);
-  } else {
-    dateObj = month;
-  }
-  return format(dateObj, "MM.yy", getLocale());
+  return format(typeof month === "string" ? parseMonthKey(month) : month, "MM.yy", getLocale());
 }
 
 /**
  * Format a "YYYY-MM" month key (or Date) as a short month + apostrophe-year
  * label (e.g., "Jun '26"). Localizes the month abbreviation (Hebrew under
- * `he`). Parses the month key in local time to avoid the UTC-midnight
- * off-by-one that `new Date("2026-06")` produces in negative offsets.
+ * `he`).
  * @param month - Month key string ("YYYY-MM") or Date object
  * @returns Short "MMM 'yy" label
  */
 export function formatMonthShort(month: string | Date): string {
-  let dateObj: Date;
-  if (typeof month === "string") {
-    const [year, monthNum] = month.split("-").map(Number);
-    dateObj = new Date(year, monthNum - 1, 1);
-  } else {
-    dateObj = month;
-  }
-  return format(dateObj, "MMM ''yy", getLocale());
+  return format(typeof month === "string" ? parseMonthKey(month) : month, "MMM ''yy", getLocale());
 }
 
 /**
@@ -111,14 +117,25 @@ export function todayISO(): string {
 }
 
 /**
- * Whole calendar-agnostic days elapsed between `date` and now.
+ * The "YYYY-MM" key of the month `count` months before this one, in the
+ * user's LOCAL calendar — the same reason as {@link todayISO}: read as UTC,
+ * the first hours of a month still belong to the one before. Counted with
+ * `subMonths`, which stays in the target month where `setMonth` on the 31st
+ * spills into the next.
+ */
+export function monthsAgoKey(count: number): string {
+  return format(subMonths(new Date(), count), "yyyy-MM");
+}
+
+/**
+ * Calendar days between `date` and today, in local time: something from
+ * 23:00 last night is one day ago at 01:00, not zero.
  * @param date - Date string (ISO format) or Date object
- * @returns Number of full days since the given date (0 = today)
+ * @returns Number of days since the given date (0 = today)
  */
 export function daysSince(date: string | Date): number {
   const dateObj = typeof date === "string" ? new Date(date) : date;
-  const diffMs = Date.now() - dateObj.getTime();
-  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  return differenceInCalendarDays(new Date(), dateObj);
 }
 
 /**
@@ -132,8 +149,8 @@ export function formatRelativeDate(date: string | Date): string {
   const diffDays = daysSince(date);
   if (diffDays <= 0) return i18n.t("common.today");
   if (diffDays === 1) return i18n.t("common.yesterday");
-  if (diffDays < 7) return `${diffDays} ${i18n.t("common.daysAgo")}`;
-  if (diffDays < 30) return `${Math.floor(diffDays / 7)} ${i18n.t("common.weeksAgo")}`;
+  if (diffDays < 7) return i18n.t("common.daysAgo", { count: diffDays });
+  if (diffDays < 30) return i18n.t("common.weeksAgo", { count: Math.floor(diffDays / 7) });
   return formatShortDate(date);
 }
 

@@ -192,7 +192,7 @@ async function main() {
     await enableDemoMode(page);
     await page.addInitScript((lang) => {
       sessionStorage.setItem("onboardingDismissedAt", String(Date.now()));
-      localStorage.setItem("i18nextLng", lang);
+      localStorage.setItem("language", lang);
     }, cell.lang);
 
     for (const path of PAGES) {

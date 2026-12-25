@@ -93,7 +93,7 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
             <RefreshCw className="w-5 h-5 text-amber-400" />
           </div>
           <div className="min-w-0">
-            <h3 className="font-semibold text-white">{t("budget.pendingRefunds")}</h3>
+            <h3 className="type-card-title text-white">{t("budget.pendingRefunds")}</h3>
             <p className="text-xs text-[var(--text-muted)]">
               {t("budget.pendingCount", { count: items.length })}
             </p>
@@ -101,10 +101,10 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
         </div>
         <div className="flex items-center gap-2 md:gap-3 shrink-0">
           <div className="text-end">
-            <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+            <p className="type-label text-[var(--text-muted)]">
               {t("budget.expectedBack")}
             </p>
-            <p className="text-base md:text-lg font-bold text-amber-400" dir="ltr">
+            <p className="type-stat text-amber-400" dir="ltr">
               {formatCurrency(total_expected)}
             </p>
           </div>
@@ -131,10 +131,10 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
               <div className="flex flex-col gap-1 min-w-0">
                 {/* Top row: Date & Description */}
                 <div className="flex items-center gap-2 md:gap-3">
-                  <span className="text-xs font-mono text-[var(--text-muted)] bg-[var(--surface-light)] px-1.5 py-0.5 rounded shrink-0" dir="ltr">
+                  <span className="text-xs tabular-nums text-[var(--text-muted)] bg-[var(--surface-light)] px-1.5 py-0.5 rounded shrink-0" dir="ltr">
                     {item.date ? formatDate(item.date) : t("transactions.refunds.noDate")}
                   </span>
-                  <span className="font-medium text-[var(--text-primary)] truncate" dir="auto">
+                  <span className="font-medium text-[var(--text)] truncate" dir="auto">
                     {item.description || t("budget.unknownTransaction")}
                   </span>
                 </div>
@@ -167,8 +167,11 @@ export const PendingRefundsSection: React.FC<PendingRefundsSectionProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <span className="text-amber-400 font-semibold">
-                  {formatCurrency(item.expected_amount)}
+                <span
+                  data-testid="budget-pending-refund-owed"
+                  className="text-amber-400 font-semibold"
+                >
+                  {formatCurrency(item.remaining ?? item.expected_amount)}
                 </span>
                 {item.status === "partial" && item.total_refunded !== undefined && (
                   <span className="text-xs text-emerald-400 hidden sm:inline">

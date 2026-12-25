@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 // Mutating spec (kept out of READ_ONLY_SPECS): creates a prime-linked
 // investment through the API and verifies the edit modal shows the
@@ -49,14 +49,29 @@ test.describe("Investments prime-linked rate type", () => {
         .first();
       await expect(card).toBeVisible({ timeout: 15_000 });
 
-      await card.getByTitle("Edit").click();
+      await chooseCardAction(page, card, "Edit");
 
       // Prime-linked selected → spread input (with the stored -1.5) and
       // no flat interest-rate input.
       const modal = page.getByRole("dialog");
-      await expect(modal.getByText("Spread vs Prime (%)")).toBeVisible();
+      await expect(modal.getByText("Spread vs prime (%)")).toBeVisible();
       await expect(modal.locator('input[type="number"]')).toHaveValue("-1.5");
-      await expect(modal.getByText("Interest Rate (%)")).toHaveCount(0);
+      await expect(modal.getByText("Interest rate (%)")).toHaveCount(0);
+
+      // --- a new bank deposit (Pakam) starts out following prime ---
+      await page.keyboard.press("Escape");
+      await expect(modal).toBeHidden();
+      await expect(card.getByText("Prime-1.5%")).toBeVisible();
+      await page.getByRole("button", { name: "New investment" }).click();
+      await modal.getByRole("button", { name: "Stocks" }).click();
+      await page.getByRole("option", { name: "Bank deposit (Pakam)" }).click();
+      await expect(modal.getByText("Spread vs prime (%)")).toBeVisible();
+      const rateType = modal.getByRole("button", { name: "Prime-linked" });
+      await expect(rateType).toBeVisible();
+      const typeBox = await modal
+        .getByRole("button", { name: "Bank deposit (Pakam)" })
+        .boundingBox();
+      expect((await rateType.boundingBox())?.height).toBe(typeBox?.height);
     } finally {
       const list = await request.get(`${API_BASE}/investments/`, {
         headers: DEMO_HEADERS,

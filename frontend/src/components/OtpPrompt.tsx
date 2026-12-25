@@ -98,9 +98,12 @@ export function OtpPrompt() {
     setAccount(null);
   };
 
-  const submit = () => {
-    if (!scraper || !code.trim()) return;
-    submitTfa(scraper, code.trim());
+  const submit = async () => {
+    if (!scraper || !code.trim() || tfaIsPending) return;
+    if (!(await submitTfa(scraper, code.trim()))) {
+      notify.error(t("dataSources.tfaSubmitFailed"));
+      return;
+    }
     void closeOtpNotifications();
     notify.success(t("otpPrompt.sent", { account: scraper.account.account_name }));
     close();
@@ -148,7 +151,7 @@ export function OtpPrompt() {
               value={code}
               onChange={(e) => setCode(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") submit();
+                if (e.key === "Enter") void submit();
               }}
             />
             {status === "in_progress" && (
@@ -167,7 +170,7 @@ export function OtpPrompt() {
               </button>
               <PendingButton
                 pending={tfaIsPending}
-                onClick={submit}
+                onClick={() => void submit()}
                 disabled={!code.trim()}
                 className="flex-1 px-3 py-2 rounded-lg bg-amber-500 text-black text-sm font-bold hover:bg-amber-400 transition-colors disabled:opacity-50"
               >

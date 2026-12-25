@@ -1,9 +1,11 @@
-"""Small helpers shared by the repositories: IN-list chunking, ORM -> pandas."""
+"""Small helpers shared by the repositories: IN lists, ORM -> pandas, tag lookups."""
 
 from collections.abc import Iterator, Sequence
-from typing import Any
+from typing import Any, ClassVar
 
 import pandas as pd
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 # SQLite caps bound parameters per statement (999 on older builds); long
 # ``IN (...)`` lists are split into slices of this size.
@@ -66,3 +68,49 @@ def orm_rows_to_frame(
     if not records:
         return pd.DataFrame(columns=columns)
     return pd.DataFrame([orm_to_dict(r) for r in records])
+
+
+class TagTrackedMixin:
+    """Lookups for a table whose rows each track one (category, tag) pair."""
+
+    model: ClassVar[Any]
+    db: Session
+
+    def get_names_by_category_tag(self, category: str, tag: str) -> list[str]:
+        """Names of the rows tracked under a category and tag.
+
+        Parameters
+        ----------
+        category : str
+            Category name to filter by.
+        tag : str
+            Tag name to filter by.
+
+        Returns
+        -------
+        list[str]
+            Names of the matching rows, open or not.
+        """
+        stmt = select(self.model.name).where(
+            self.model.category == category, self.model.tag == tag
+        )
+        return list(self.db.execute(stmt).scalars())
+
+    def rename_tag(self, category: str, old_tag: str, new_tag: str) -> None:
+        """Point every row tracked under ``old_tag`` at ``new_tag``.
+
+        Parameters
+        ----------
+        category : str
+            Category the tag belongs to.
+        old_tag : str
+            Current tag name.
+        new_tag : str
+            New tag name.
+        """
+        self.db.execute(
+            update(self.model)
+            .where(self.model.category == category, self.model.tag == old_tag)
+            .values(tag=new_tag)
+        )
+        self.db.commit()

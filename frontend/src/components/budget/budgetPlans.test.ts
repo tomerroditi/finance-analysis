@@ -90,6 +90,10 @@ describe("projectPlan", () => {
     expect(refreshes(plan, qk.transactions.list(undefined, false))).toBe(false);
   });
 
+  it("does not ask for a deleted project's details again", () => {
+    expect(projectPlan(undefined, "structure").first).toEqual([["budget", "projects-status"]]);
+  });
+
   it("keeps an edit off the analytics a project's total cannot move", () => {
     const plan = projectPlan("Wedding", "edit");
     expect(refreshes(plan, qk.analytics.expensesByCategoryOverTime("pending", true, false))).toBe(false);

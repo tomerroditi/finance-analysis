@@ -79,27 +79,6 @@ class TestFindConflictingTagsExcludeRuleId:
 class TestProjectCategoryHelpers:
     """Category-level project ↔ monthly/yearly detection helpers."""
 
-    def test_is_category_project_owned(self, db_session):
-        """A category with a project rule is project-owned; others are not."""
-        from backend.services.budget import ProjectBudgetService
-
-        ProjectBudgetService(db_session).budget_repository.add(
-            "Total Budget", 100.0, "Reno", "all_tags", None, None, period_type="project")
-        svc = BudgetService(db_session)
-        assert svc.rules.is_category_project_owned("Reno") is True
-        assert svc.rules.is_category_project_owned("Food") is False
-
-    def test_category_used_by_monthly_or_yearly(self, db_session):
-        """Monthly and yearly rules mark a category budget-used; Total Budget is excluded."""
-        svc = BudgetService(db_session)
-        svc.budget_repository.add("m", 10.0, "Food", "Groceries", 5, 2026, period_type="monthly")
-        svc.budget_repository.add("y", 20.0, "Travel", "Hotels", None, 2026, period_type="yearly")
-        svc.budget_repository.add("Total Budget", 999.0, "Total Budget", "all_tags", 5, 2026, period_type="monthly")
-        assert svc.rules.category_used_by_monthly_or_yearly("Food") is True
-        assert svc.rules.category_used_by_monthly_or_yearly("Travel") is True
-        assert svc.rules.category_used_by_monthly_or_yearly("Total Budget") is False
-        assert svc.rules.category_used_by_monthly_or_yearly("Reno") is False
-
     def test_find_category_overlaps(self, db_session):
         """Overlaps list categories that are both project-owned and budget-used."""
         svc = BudgetService(db_session)

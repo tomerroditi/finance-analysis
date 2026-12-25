@@ -1,5 +1,5 @@
 import { test, expect, request } from "@playwright/test";
-import { enableDemoMode, navigateTo, expectPageTitle, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, expectPageTitle, navigateTo, resetDemoData } from "./helpers";
 
 // Every `request.newContext()` below declares the demo header itself: the
 // `request` fixture/module is Playwright's own HTTP client, which does not
@@ -31,7 +31,7 @@ test.describe("DataSources", () => {
     page,
   }) => {
     await navigateTo(page, "/data-sources");
-    await expectPageTitle(page, /Data Sources/);
+    await expectPageTitle(page, /Data sources/);
     await expect(page.locator("main")).toBeVisible();
 
     // The four demo accounts (Hapoalim, Max, Visa Cal, Pension Clearing House) each render
@@ -52,7 +52,7 @@ test.describe("DataSources", () => {
     // Step 1: open the connect-account modal — the chooser surfaces all
     // three top-level service types.
     await page
-      .getByRole("button", { name: "Connect Account", exact: true })
+      .getByRole("button", { name: "Connect account", exact: true })
       .click();
     await expect(
       page.getByRole("heading", { name: /connect new account/i }),
@@ -70,7 +70,7 @@ test.describe("DataSources", () => {
     // Step 2: a representative subset of banks should appear with their logos.
     // We don't enumerate all 11 — the goal is to lock in that the grid actually
     // renders ProviderLogo and the images aren't broken.
-    await page.getByRole("button", { name: /Bank Account/ }).click();
+    await page.getByRole("button", { name: /Bank account/ }).click();
     for (const provider of ["Hapoalim", "Leumi", "Discount", "Mizrahi"]) {
       const img = page.getByRole("img", { name: provider }).last();
       await expect(img).toBeVisible();
@@ -84,8 +84,8 @@ test.describe("DataSources", () => {
     const phoneInput = page.locator("#credential-phone");
     await expect(phoneInput).toBeVisible();
     await expect(page.getByText("+972", { exact: true })).toBeVisible();
-    await page.getByPlaceholder(/My Investment Account/).fill("E2E OneZero");
-    const finishButton = page.getByRole("button", { name: "Finish Setup" });
+    await page.getByPlaceholder(/My investment account/).fill("E2E OneZero");
+    const finishButton = page.getByRole("button", { name: "Finish setup" });
     await phoneInput.fill("050123");
     await phoneInput.blur();
     await expect(phoneInput).toHaveValue("50123");
@@ -95,13 +95,37 @@ test.describe("DataSources", () => {
     await expect(phoneInput).toHaveValue("501234567");
     await expect(page.getByText(/Enter an Israeli mobile number/)).toHaveCount(0);
     await expect(finishButton).toBeEnabled();
+
+    // The palette opened over the wizard takes its own Escape: what was typed
+    // into the wizard is still there.
+    await page.keyboard.press("Control+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    await expect(phoneInput).toHaveValue("501234567");
+
+    await page.getByRole("button", { name: "Back" }).click();
+
+    // --- another provider starts from an empty form ---
+    // Leumi and Mizrahi both ask for a username, so a login typed for one
+    // used to show up, and be saved, under the other. The display name is
+    // the first box and the username the second.
+    const usernameInput = page.locator(".modal-overlay").getByRole("textbox").nth(1);
+    await page.getByRole("img", { name: "Leumi" }).last().click();
+    await expect(page.getByText(/Enter details for/)).toContainText("Leumi");
+    await usernameInput.fill("leumi-user");
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("img", { name: "Mizrahi" }).last().click();
+    await expect(page.getByText(/Enter details for/)).toContainText("Mizrahi");
+    await expect(usernameInput).toHaveValue("");
     await page.getByRole("button", { name: "Back" }).click();
 
     // Bounce back to step 1 and try credit cards to make sure that grid wires
     // up too (different service key, different filename mappings — e.g. visa
     // cal has a space and Beyahad Bishvilha is a PNG instead of SVG).
     await page.getByRole("button", { name: "Back" }).click();
-    await page.getByRole("button", { name: /Credit Card/ }).click();
+    await page.getByRole("button", { name: /Credit card/ }).click();
     for (const provider of ["Max", "Visa Cal", "Isracard", "Amex"]) {
       const img = page.getByRole("img", { name: provider }).last();
       await expect(img).toBeVisible();
@@ -165,9 +189,87 @@ test.describe("DataSources", () => {
     const box = await card.boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height).toBeLessThanOrEqual(480);
-    const save = page.getByRole("button", { name: "Save Changes" });
+    const save = page.getByRole("button", { name: "Save changes" });
     await save.scrollIntoViewIfNeeded();
     await expect(save).toBeInViewport();
+  });
+
+  test("the count in the navigation leads to the accounts that need a sync", async ({
+    page,
+  }) => {
+    let lastFailed: string | null = null;
+    await page.route("**/api/scraping/last-scrapes", async (route) => {
+      const response = await route.fetch();
+      const scrapes: { provider: string }[] = await response.json();
+      const now = new Date().toISOString();
+      await route.fulfill({
+        response,
+        json: scrapes.map((s) => ({
+          ...s,
+          last_scrape_date: s.provider === "hapoalim" ? "2020-01-01T00:00:00" : now,
+          last_failed_date: s.provider === "hapoalim" ? lastFailed : null,
+        })),
+      });
+    });
+    const started: { provider: string }[] = [];
+    await page.route("**/api/scraping/start", async (route) => {
+      started.push(route.request().postDataJSON());
+      await route.fulfill({ status: 500, json: { detail: "Internal server error" } });
+    });
+    await navigateTo(page, "/data-sources");
+
+    await expect(
+      page.locator("aside").getByRole("link", { name: /Data sources/ }),
+    ).toContainText("1");
+    const notice = page.getByTestId("stale-sources-notice");
+    await expect(notice).toContainText("1 account needs a sync");
+    await expect(notice).toContainText("Main Account (Hapoalim)");
+    await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
+
+    // The button syncs the account that needs it, and only that one.
+    await notice.getByRole("button", { name: "Sync now" }).click();
+    await expect.poll(() => started.map((s) => s.provider)).toEqual(["hapoalim"]);
+    // The server refused, and the page says which account did not start.
+    await expect(page.getByRole("alert")).toContainText(
+      "Couldn't start the sync: Main Account",
+    );
+
+    // Dismissing it clears the navigation's count too, and a reload does not
+    // bring it back. The account itself stays marked.
+    await notice.getByRole("button", { name: "Dismiss this reminder" }).click();
+    const navLink = page.locator("aside").getByRole("link", { name: /Data sources/ });
+    await expect(notice).toHaveCount(0);
+    await expect(navLink).not.toContainText(/\d/);
+    await page.reload();
+    await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
+    await expect(notice).toHaveCount(0);
+    await expect(navLink).not.toContainText(/\d/);
+
+    // A sync that fails after the dismissal brings the reminder back.
+    lastFailed = new Date().toISOString();
+    await page.reload();
+    await expect(notice).toContainText("1 account needs a sync");
+    await expect(navLink).toContainText("1");
+  });
+
+  test("account details that fail to load say so and leave the page usable", async ({
+    page,
+  }) => {
+    await page.route("**/api/credentials/banks/hapoalim/*", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 500, json: { detail: "Internal server error" } })
+        : route.continue(),
+    );
+    await navigateTo(page, "/data-sources");
+
+    await chooseCardAction(page, page.locator("div.group").first(), "View details");
+    await expect(page.getByText(/Couldn't load this account's details/)).toBeVisible();
+    await expect(page.locator("body")).not.toHaveClass(/modal-open/);
+
+    // The wizard opens as a new account, not as the one that failed.
+    await page.getByRole("button", { name: "Connect account", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /connect new account/i })).toBeVisible();
+    await expect(page.getByText("Choose service type")).toBeVisible();
   });
 
   test("opens the shared balance modal from the $ button and saves", async ({
@@ -260,7 +362,7 @@ test.describe("DataSources", () => {
       // Manual entry stays available over a scraped balance.
       // The seeded bank row's amber "$" button (enabled because scraped today).
       const setBtn = page
-        .getByRole("button", { name: /^Set Balance$/ })
+        .getByRole("button", { name: /^Set balance$/ })
         .first();
       await expect(setBtn).toBeEnabled();
       await setBtn.click();
@@ -337,9 +439,7 @@ test.describe("DataSources", () => {
       await navigateTo(page, "/data-sources");
 
       // ---- Branch 1: the default must be non-destructive ----
-      await cardFor(keepAccount)
-        .getByRole("button", { name: "Disconnect Account" })
-        .click();
+      await chooseCardAction(page, cardFor(keepAccount), "Disconnect account");
 
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
@@ -370,9 +470,7 @@ test.describe("DataSources", () => {
       // scroll container's fold there, and used to stay clipped in half with
       // nothing prompting the user to scroll.
       await page.setViewportSize({ width: 375, height: 700 });
-      await cardFor(wipeAccount)
-        .getByRole("button", { name: "Disconnect Account" })
-        .click();
+      await chooseCardAction(page, cardFor(wipeAccount), "Disconnect account");
       await expect(dialog).toBeVisible();
       // A fresh open must not remember the previous session's choice.
       await expect(
@@ -443,7 +541,7 @@ test.describe("DataSources", () => {
     // hold the sentinel (rendered as a password field), never the real value,
     // and the reveal-password eye button must not be offered for it.
     await navigateTo(page, "/data-sources");
-    await page.getByRole("button", { name: "Edit Account" }).first().click();
+    await chooseCardAction(page, page.locator("div.group").first(), "Edit account");
     const passwordInput = page.locator('input[type="password"]').first();
     await expect(passwordInput).toBeVisible();
     const value = await passwordInput.inputValue();
@@ -476,11 +574,13 @@ test.describe("DataSources", () => {
     for (const name of ["Main Account", "Family Card", "The Cohens"]) {
       const card = cardFor(name);
       await expect(card).toBeVisible();
+      // The heading over the group names the kind of account; a card doesn't.
+      await expect(card.getByText(/(bank|credit card|insurance) account$/i)).toHaveCount(0);
 
       const status = card
         .getByText(/Yesterday|Never synced|אתמול|לא סונכרן/)
         .first();
-      const actions = card.getByTitle(/Sync This Source|שלוף מקור זה/);
+      const actions = card.getByTitle(/Sync this source|שלוף מקור זה/);
       await expect(status).toBeVisible();
       await expect(actions).toBeVisible();
 

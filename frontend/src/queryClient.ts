@@ -177,4 +177,6 @@ export function shouldDehydrateQuery(query: Query): boolean {
 // v10: savings goals became manual — every goal, free-cash, timeline and
 // budget-month payload changed shape (entries, balances, a cover plan in
 // place of the waterfall's allocations), so a v9 snapshot cannot render.
-export const PERSIST_BUSTER = "v10";
+// v11: the yearly read measures net worth growth instead of savings — every
+// year's fields changed, so a v10 snapshot would print NaN at the card's top.
+export const PERSIST_BUSTER = "v11";

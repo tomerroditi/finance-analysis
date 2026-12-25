@@ -53,9 +53,9 @@ export const TidyUp: React.FC<TidyUpProps> = ({
       </span>
       <span className="flex-1 min-w-0 flex flex-col">
         <span className="text-sm font-semibold text-pretty">{title}</span>
-        <span className="text-[11px] text-[var(--text-muted)] text-pretty">{hint}</span>
+        <span className="text-2xs text-[var(--text-muted)] text-pretty">{hint}</span>
       </span>
-      <span className={`text-[13px] font-mono font-bold shrink-0 ${warn ? "text-amber-400" : ""}`}>
+      <span className={`text-sm tabular-nums font-bold shrink-0 ${warn ? "text-amber-400" : ""}`}>
         {figure}
       </span>
       <Chevron
@@ -130,7 +130,7 @@ export const TidyUp: React.FC<TidyUpProps> = ({
       data-testid="overview-tidy-up"
       className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] shadow-sm p-4 md:p-5 flex flex-col gap-3 h-full"
     >
-      <p className="font-bold text-sm md:text-base">{t("budget.overview.tidyUp")}</p>
+      <p className="type-card-title">{t("budget.overview.tidyUp")}</p>
       <div className="flex flex-col gap-1.5">{rows}</div>
     </div>
   );

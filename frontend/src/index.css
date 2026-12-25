@@ -1,9 +1,191 @@
 @import "tailwindcss";
 
+/* The app's own fonts, shipped with the build (the CSP allows no other host),
+   so every device draws the same text. Inter for Latin, Heebo for Hebrew and
+   the shekel sign; the browser fetches Heebo only when a page needs it. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Heebo";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/heebo/files/heebo-hebrew-wght-normal.woff2") format("woff2");
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
+}
+
+/* The type scale. Every page picks text by its role, so the same kind of text
+   is the same size everywhere (`.claude/rules/frontend_components.md` → "Type
+   Scale"; `typeScale.test.ts` rejects one-off sizes).
+
+   Roles:                      Running text (Tailwind's own):
+   type-page-title    20 → 24  text-sm   14  body, buttons, list rows
+   type-section-title 18 → 20  text-xs   12  captions, hints, toggles
+   type-card-title    16       text-2xs  11  the smallest text there is:
+   type-item-title    14                     badges, chart text, dense metadata
+   type-label         11, uppercase
+   type-hero          26 → 32
+   type-figure        20 → 24
+   type-stat          16 → 18
+
+   Colour is never part of a role. */
+@theme {
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(1 / 0.6875);
+}
+
+/* The page's own name. */
+@utility type-page-title {
+  font-size: 1.25rem;
+  line-height: var(--tw-leading, 1.3);
+  font-weight: 700;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+}
+
+/* A group of cards, or a dialog's heading. */
+@utility type-section-title {
+  font-size: 1.125rem;
+  line-height: var(--tw-leading, 1.4);
+  font-weight: 700;
+  @media (width >= 48rem) {
+    font-size: 1.25rem;
+  }
+}
+
+/* A card's name, whether it is a widget, a chart, an account or a loan. */
+@utility type-card-title {
+  font-size: 1rem;
+  line-height: var(--tw-leading, 1.5);
+  font-weight: 700;
+}
+
+/* One named thing among several inside a card. */
+@utility type-item-title {
+  font-size: 0.875rem;
+  line-height: var(--tw-leading, 1.45);
+  font-weight: 600;
+}
+
+/* The one figure a page or card opens on. */
+@utility type-hero {
+  font-size: 1.625rem;
+  line-height: var(--tw-leading, 1.2);
+  font-weight: 700;
+  @media (width >= 48rem) {
+    font-size: 2rem;
+  }
+}
+
+/* The main figure of a card. */
+@utility type-figure {
+  font-size: 1.25rem;
+  line-height: var(--tw-leading, 1.3);
+  font-weight: 700;
+  @media (width >= 48rem) {
+    font-size: 1.5rem;
+  }
+}
+
+/* A supporting figure, one of a row of them. */
+@utility type-stat {
+  font-size: 1rem;
+  line-height: var(--tw-leading, 1.4);
+  font-weight: 700;
+  @media (width >= 48rem) {
+    font-size: 1.125rem;
+  }
+}
+
+/* The small caps line naming a figure, a column, a field or a badge. */
+@utility type-label {
+  font-size: var(--text-2xs);
+  line-height: var(--tw-leading, 1.45);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Entrance animations: `animate-in` plus what it enters from
+   (`animate-in fade-in zoom-in-95 duration-200`). For what opens over a page
+   or inside it, never for a page itself. The keyframe moves with `transform`
+   because Tailwind's own `translate-*` / `scale-*` are separate properties,
+   so an element positioned by those keeps its place while it enters. */
+@property --enter-opacity {
+  syntax: "*";
+  inherits: false;
+}
+@property --enter-scale {
+  syntax: "*";
+  inherits: false;
+}
+@property --enter-x {
+  syntax: "*";
+  inherits: false;
+}
+@property --enter-y {
+  syntax: "*";
+  inherits: false;
+}
+@keyframes enter {
+  from {
+    opacity: var(--enter-opacity, 1);
+    transform: translate(var(--enter-x, 0), var(--enter-y, 0)) scale(var(--enter-scale, 1));
+  }
+}
+@utility animate-in {
+  animation: enter var(--tw-duration, 200ms) cubic-bezier(0.2, 0, 0, 1);
+}
+@utility fade-in {
+  --enter-opacity: 0;
+}
+@utility zoom-in-* {
+  --enter-scale: calc(--value(integer) * 1%);
+}
+@utility slide-in-from-top-* {
+  --enter-y: calc(--spacing(--value(integer)) * -1);
+}
+@utility slide-in-from-bottom-* {
+  --enter-y: --spacing(--value(integer));
+}
+@utility slide-in-from-left-* {
+  --enter-x: calc(--spacing(--value(integer)) * -1);
+}
+@utility slide-in-from-right-* {
+  --enter-x: --spacing(--value(integer));
+}
+
+/* Someone who asked their device for less motion gets the end state at once.
+   Spinners and skeletons keep moving: they say the app is still working. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin, .animate-pulse),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 :root {
   color-scheme: dark;
+  /* Blue has three jobs and no one shade is readable at all of them:
+     --primary draws marks (bars, dots, borders, tints), --primary-solid sits
+     under white text, --primary-text is blue text on a surface. */
   --primary: #3b82f6;
-  --primary-dark: #2563eb;
+  --primary-solid: #2563eb;
+  --primary-solid-hover: #1d4ed8;
+  --primary-text: #60a5fa;
+  --primary-text-hover: #93c5fd;
+  --on-solid: #ffffff;
   --secondary: #10b981;
   --background: #0f172a;
   --surface: #1e293b;
@@ -11,7 +193,7 @@
   --surface-light: #334155;
   --text: #f8fafc;
   --text-default: var(--text);
-  --text-muted: #94a3b8;
+  --text-muted: #a3b1c6;
   --danger: #ef4444;
   --warning: #f59e0b;
   --success: #22c55e;
@@ -21,7 +203,7 @@
    does most of the work. Three things need more:
    - Tailwind's own colour utilities are variables too (`text-emerald-400` is
      `var(--color-emerald-400)`), and the 300/400 tints were picked to read on
-     a dark surface — on white they are remapped to their 600/700 shades.
+     a dark surface — on white they are remapped to darker shades.
    - `text-white` is used both for text on a solid colour (a primary button,
      a badge) and for emphasis on a dark surface. Only the second kind flips:
      an element keeps white text when its own class list carries one of the
@@ -36,16 +218,18 @@
   --surface-light: #dbe3ee;
   --text: #0f172a;
   --text-muted: #55657c;
+  --primary-text: #1d4ed8;
+  --primary-text-hover: #1e40af;
 
-  --color-emerald-300: #047857;
-  --color-emerald-400: #059669;
-  --color-green-400: #16a34a;
-  --color-rose-300: #be123c;
-  --color-rose-400: #e11d48;
-  --color-red-300: #b91c1c;
-  --color-red-400: #dc2626;
+  --color-emerald-300: #065f46;
+  --color-emerald-400: #047857;
+  --color-green-400: #147839;
+  --color-rose-300: #9f1239;
+  --color-rose-400: #be123c;
+  --color-red-300: #991b1b;
+  --color-red-400: #b91c1c;
   --color-amber-300: #b45309;
-  --color-amber-400: #b45309;
+  --color-amber-400: #a84a08;
   --color-yellow-400: #a16207;
   --color-orange-400: #c2410c;
   --color-blue-300: #1d4ed8;
@@ -62,8 +246,8 @@
   color-scheme: light;
 }
 
-:root[data-theme="light"] .text-white:not([class~="bg-[var(--primary)]"]):not([class~="bg-rose-500"]):not([class~="bg-red-500"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
-:root[data-theme="light"] .hover\:text-white:hover:not([class~="bg-[var(--primary)]"]):not([class~="bg-rose-500"]):not([class~="bg-red-500"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
+:root[data-theme="light"] .text-white:not([class~="bg-[var(--primary-solid)]"]):not([class~="bg-rose-500"]):not([class~="bg-rose-600"]):not([class~="bg-red-500"]):not([class~="bg-red-600"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
+:root[data-theme="light"] .hover\:text-white:hover:not([class~="bg-[var(--primary-solid)]"]):not([class~="bg-rose-500"]):not([class~="bg-rose-600"]):not([class~="bg-red-500"]):not([class~="bg-red-600"]):not([class~="bg-green-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-blue-600"]):not([class~="bg-blue-500"]):not([class~="bg-amber-600"]):not([class~="bg-amber-500"]):not([class~="bg-purple-500"]):not([class~="bg-black"]),
 :root[data-theme="light"] .group:hover .group-hover\:text-white {
   color: var(--text);
 }
@@ -113,6 +297,12 @@ button, a, [role="button"], input, select, textarea, label {
    surfaces, so suppress the ring unconditionally (Android's :focus-visible
    heuristics for role="application" SVGs are inconsistent across versions;
    keyboard tooltip navigation itself keeps working). */
+/* A right-to-left page flips what an axis label's "end" anchor means, so the
+   scale's numbers grew into the plot, over the bars. */
+.recharts-yAxis-tick-labels text {
+  direction: ltr;
+}
+
 .recharts-wrapper:focus,
 .recharts-wrapper :focus {
   outline: none;

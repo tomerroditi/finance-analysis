@@ -3,6 +3,24 @@
   "buildCommand": "cd frontend && npm ci && npm run build",
   "outputDirectory": "frontend/dist",
   "installCommand": "pip install -r requirements.txt",
+  "ignoreCommand": "bash scripts/vercel_ignore_build.sh",
+  "git": {
+    "deploymentEnabled": {
+      "dependabot/**": false,
+      "tmp/**": false
+    }
+  },
+  "functions": {
+    "index.py": {
+      "excludeFiles": "{frontend/node_modules/**,frontend/src/**,frontend/e2e/**,research/**,tests/**,docs/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/((?!api/|assets/|health$).*)",
+      "destination": "/index.html"
+    }
+  ],
   "crons": [
     {
       "path": "/api/testing/demo/prune",

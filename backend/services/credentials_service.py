@@ -172,7 +172,7 @@ class CredentialsService:
 
         self._invalidate_cache()
 
-    def delete_account(
+    def delete_credential(
         self,
         service: str,
         provider: str,
@@ -184,7 +184,8 @@ class CredentialsService:
         Deleting the connection alone is non-destructive: the account's
         transactions, balances and scrape history all survive. Passing
         ``delete_data`` additionally removes the transactions and every record
-        that references them.
+        that references them. A scrape of the account still running is aborted
+        first, or it would save its rows again after the delete.
 
         Parameters
         ----------
@@ -215,6 +216,7 @@ class CredentialsService:
             If no credential exists for the account.
         """
         result = {"transactions_deleted": 0}
+        self._abort_running_scrape(service, provider, account)
 
         if delete_data:
             # Order matters: purge the data while the account's identity is
@@ -246,51 +248,14 @@ class CredentialsService:
         self._invalidate_cache()
         return result
 
-    def get_scraper_credentials(
-        self,
-        service: str | list[str],
-        provider: str | list[str],
-        account: str | list[str],
-    ) -> CredentialsTree:
-        """Fetch credentials for a specific scraper (or multiple scrapers).
-
-        Accepts string or list for each parameter and returns only the
-        matching subset of the credentials dict.
-
-        Parameters
-        ----------
-        service : str or list[str]
-            Service type(s) to include.
-        provider : str or list[str]
-            Provider identifier(s) to include.
-        account : str or list[str]
-            Account name(s) to include.
-
-        Returns
-        -------
-        CredentialsTree
-            Filtered credentials dict containing only the requested accounts.
-        """
-        credentials = deepcopy(self.credentials)
-
-        services = [service] if isinstance(service, str) else service
-        providers = [provider] if isinstance(provider, str) else provider
-        accounts = [account] if isinstance(account, str) else account
-
-        filtered: CredentialsTree = {}
-        for svc in services:
-            if svc not in credentials:
-                continue
-            filtered[svc] = {}
-            for prov in providers:
-                if prov not in credentials[svc]:
-                    continue
-                filtered[svc][prov] = {}
-                for acc in accounts:
-                    if acc in credentials[svc][prov]:
-                        filtered[svc][prov][acc] = credentials[svc][prov][acc]
-
-        return filtered
+    def _abort_running_scrape(self, service: str, provider: str, account: str) -> None:
+        """Abort the account's scrape, where scraping is possible at all."""
+        try:
+            from backend.services.scraping_service import ScrapingService
+        except ImportError:
+            # The serverless demo ships without Playwright and never scrapes.
+            return
+        ScrapingService(self.db).abort_account_scrape(service, provider, account)
 
     def get_masked_credentials(
         self, service: str, provider: str, account: str
@@ -318,10 +283,7 @@ class CredentialsService:
             The account's credential fields with every non-empty sensitive
             field replaced by :data:`MASK_SENTINEL`. Empty if not found.
         """
-        filtered = self.get_scraper_credentials(service, provider, account)
-        fields = filtered.get(service, {}).get(provider, {}).get(account)
-        if fields is None:
-            return {}
+        fields = self.credentials.get(service, {}).get(provider, {}).get(account, {})
         return {
             k: (MASK_SENTINEL if k in _SENSITIVE_FIELDS and v else v)
             for k, v in fields.items()
@@ -410,41 +372,6 @@ class CredentialsService:
             Services.CREDIT_CARD.value: ccs,
             Services.INSURANCE.value: insurances,
         }
-
-    def delete_credential(
-        self,
-        service: str,
-        provider: str,
-        account_name: str,
-        delete_data: bool = False,
-    ) -> dict[str, int]:
-        """Delete a credential and clean up associated Keyring entries.
-
-        Parameters
-        ----------
-        service : str
-            Service type (e.g. ``"banks"``).
-        provider : str
-            Provider identifier.
-        account_name : str
-            Account name whose credentials should be deleted.
-        delete_data : bool, optional
-            Also delete the account's transactions and scrape history.
-
-        Returns
-        -------
-        dict[str, int]
-            ``{"transactions_deleted": int}``.
-
-        Notes
-        -----
-        Alias of :meth:`delete_account`. Both names are in use (the API route
-        calls this one); they must not drift, so this delegates rather than
-        repeating the cleanup.
-        """
-        return self.delete_account(
-            service, provider, account_name, delete_data=delete_data
-        )
 
     def seed_demo_credentials(self) -> None:
         """Seed dummy credentials for demo mode using real provider names.

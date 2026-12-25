@@ -1,11 +1,7 @@
 from __future__ import annotations
 
-import logging
-
 from scraper.base import LoginOptions
 from scraper.providers.banks.discount import DiscountScraper
-
-logger = logging.getLogger(__name__)
 
 MERCANTILE_LOGIN_URL = "https://start.telebank.co.il/login/?bank=m"
 

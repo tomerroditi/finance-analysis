@@ -130,6 +130,19 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
         onChange({ ...value, field, operator: defaultOp as Operator, value: "" });
     };
 
+    // A range holds two numbers and every other operator one, so switching
+    // carries the number over as the range's minimum, and back.
+    const handleOperatorChange = (operator: Operator) => {
+        const current = value.value;
+        let next = current;
+        if (operator !== "between") {
+            if (Array.isArray(current)) next = current[0] ?? "";
+        } else if (!Array.isArray(current)) {
+            next = [typeof current === "string" || typeof current === "number" ? current : "", ""];
+        }
+        onChange({ ...value, operator, value: next });
+    };
+
     const addSubCondition = (type: ConditionType) => {
         const newNode: ConditionNode = type === "CONDITION"
             ? { type: "CONDITION", field: "description", operator: "contains", value: "" }
@@ -163,7 +176,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                 {/* Group Header */}
                 <div className="flex flex-wrap items-center gap-2 p-2 bg-[var(--surface-light)]/20 border-b border-[var(--surface-light)]">
                     <div className="flex items-center gap-1 flex-1 min-w-0">
-                        <Layers size={14} className="text-[var(--primary)] shrink-0" />
+                        <Layers size={14} className="text-[var(--primary-text)] shrink-0" />
                         <div className="flex-1 min-w-0 max-w-[180px]">
                         <SelectDropdown
                             options={[
@@ -180,13 +193,13 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                     <div className="flex gap-1 shrink-0">
                         <button
                             onClick={() => addSubCondition("CONDITION")}
-                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-[10px] font-bold border border-[var(--surface-light)]"
+                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-2xs font-bold border border-[var(--surface-light)]"
                         >
                             <Plus size={10} /> {t("ruleBuilder.condition")}
                         </button>
                         <button
                             onClick={() => addSubCondition("OR")}
-                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-[10px] font-bold border border-[var(--surface-light)]"
+                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-2xs font-bold border border-[var(--surface-light)]"
                         >
                             <Plus size={10} /> {t("ruleBuilder.group")}
                         </button>
@@ -255,14 +268,14 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
             >
                 {isHighlighted && (
                     <span
-                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary)] text-white text-[10px] font-bold leading-4"
+                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary-solid)] text-white text-2xs font-bold leading-4"
                         title={t("ruleBuilder.newConditionHint")}
                     >
                         {t("ruleBuilder.newCondition")}
                     </span>
                 )}
                 <div className={`p-1.5 rounded self-start @min-[28rem]:self-auto ${
-                    isHighlighted ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "bg-[var(--surface)] text-[var(--text-muted)]"
+                    isHighlighted ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "bg-[var(--surface)] text-[var(--text-muted)]"
                 }`}>
                     <FileText size={14} />
                 </div>
@@ -280,7 +293,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                 <SelectDropdown
                     options={operators.map(op => ({ label: t(`ruleBuilder.${op.labelKey}`), value: op.value }))}
                     value={value.operator || "contains"}
-                    onChange={(val) => onChange({ ...value, operator: val as Operator })}
+                    onChange={(val) => handleOperatorChange(val as Operator)}
                     size="sm"
                 />
                 </div>
@@ -292,7 +305,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                             value={Array.isArray(value.value) ? value.value[0] : ""}
                             onChange={(next) => onChange({
                                 ...value,
-                                value: [next, Array.isArray(value.value) ? value.value[1] : 0]
+                                value: [next, Array.isArray(value.value) ? value.value[1] : ""]
                             })}
                             className="flex-1 min-w-0 @min-[28rem]:w-24 @min-[28rem]:flex-initial"
                         />
@@ -302,7 +315,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                             value={Array.isArray(value.value) ? value.value[1] : ""}
                             onChange={(next) => onChange({
                                 ...value,
-                                value: [Array.isArray(value.value) ? value.value[0] : 0, next]
+                                value: [Array.isArray(value.value) ? value.value[0] : "", next]
                             })}
                             className="flex-1 min-w-0 @min-[28rem]:w-24 @min-[28rem]:flex-initial"
                         />

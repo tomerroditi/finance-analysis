@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X, Plus, Trash2, MoveRight, Wallet } from "lucide-react";
@@ -7,12 +7,17 @@ import { Modal } from "../common/Modal";
 import { IconPickerModal } from "./IconPickerModal";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { PROTECTED_CATEGORIES, PROTECTED_TAGS } from "./constants";
 import { qkPrefix } from "../../services/queryKeys";
 import { useCategoryTagCreate } from "../../hooks/useCategoryTagCreate";
+import { serverMessage } from "../../utils/serverMessage";
+import { toTitleCase } from "../../utils/textFormatting";
 import type { RefreshPlan } from "../../queryInvalidation";
 import { PendingButton, SavingSpinner } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 /**
  * What a category/tag delete, move or rename cannot reach: the app's
@@ -68,9 +73,12 @@ export function CategoryDetailPanel({
   const notify = useNotify();
   const isProtected = PROTECTED_CATEGORIES.includes(category);
   const deleteReasonId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useScrollLock(true);
   useBackToClose(true, onClose);
+  useEscapeToClose(panelRef, onClose);
+  useDialogFocus(panelRef, true);
 
   const [isAddTagOpen, setIsAddTagOpen] = useState(false);
   const [isRelocateOpen, setIsRelocateOpen] = useState<string | null>(null);
@@ -86,6 +94,11 @@ export function CategoryDetailPanel({
     mutationFn: (name: string) => taggingApi.deleteCategory(name),
     onMutate: () => editPlan(),
     onSuccess: () => onClose(),
+    onError: (error) =>
+      notify.error(
+        serverMessage(error) ?? t("common.writeFailed"),
+        t("categories.deleteCategoryFailed"),
+      ),
   });
 
   // A new tag lands in the map at once; only the map and its usage refetch.
@@ -99,7 +112,11 @@ export function CategoryDetailPanel({
   const deleteTagMutation = useMutation({
     mutationFn: ({ tag }: { tag: string }) => taggingApi.deleteTag(category, tag),
     onMutate: () => editPlan(),
-    onError: () => notify.error(t("categories.tagChangeError")),
+    onError: (error) =>
+      notify.error(
+        serverMessage(error) ?? t("common.writeFailed"),
+        t("categories.deleteTagFailed"),
+      ),
   });
 
   const relocateTagMutation = useMutation({
@@ -136,7 +153,10 @@ export function CategoryDetailPanel({
     onMutate: () => editPlan(true),
     onSuccess: (_, { newName }) => {
       setEditingCategory(false);
-      onRenameCategory(newName);
+      // The server stores the name title-cased and does not send it back;
+      // the panel must follow the stored name or it shows a category that
+      // does not exist.
+      onRenameCategory(toTitleCase(newName));
     },
     onError: () => notify.error(t("categories.renameError")),
   });
@@ -160,8 +180,13 @@ export function CategoryDetailPanel({
         onClick={onClose}
       >
         <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={category}
           data-testid="category-panel"
-          className="relative bg-[var(--surface)] border border-[var(--surface-light)] shadow-2xl flex flex-col max-h-[90vh] w-full max-w-[calc(100vw-2rem)] sm:max-w-md rounded-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+          tabIndex={-1}
+          className="outline-none relative bg-[var(--surface)] border border-[var(--surface-light)] shadow-2xl flex flex-col max-h-[90vh] w-full max-w-[calc(100vw-2rem)] sm:max-w-md rounded-2xl overflow-hidden animate-in zoom-in-95 duration-200"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Panel header */}
@@ -187,18 +212,21 @@ export function CategoryDetailPanel({
                       if (e.key === "Enter" && editName.trim() && !renameCategoryMutation.isPending) {
                         renameCategoryMutation.mutate({ newName: editName.trim() });
                       }
-                      if (e.key === "Escape") setEditingCategory(false);
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setEditingCategory(false);
+                      }
                     }}
                     onBlur={() => {
                       if (!renameCategoryMutation.isPending) setEditingCategory(false);
                     }}
-                    className="font-bold text-xl bg-transparent border-b border-[var(--primary)] outline-none w-full"
+                    className="type-section-title bg-transparent border-b border-[var(--primary)] outline-none w-full"
                   />
                   {renameCategoryMutation.isPending && <SavingSpinner size={18} />}
                 </div>
               ) : (
                 <h2
-                  className={`font-bold text-xl truncate ${!isProtected ? "cursor-pointer hover:text-[var(--primary)] transition-colors" : ""}`}
+                  className={`type-section-title truncate ${!isProtected ? "cursor-pointer hover:text-[var(--primary-text)] transition-colors" : ""}`}
                   dir="auto"
                   onClick={() => {
                     if (isProtected) return;
@@ -226,14 +254,14 @@ export function CategoryDetailPanel({
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span
-                  className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                  className="type-label text-[var(--text-muted)]"
                   dir="ltr"
                 >
                   {t("categories.tagsCount", { count: tags.length })}
                 </span>
                 <button
                   onClick={() => setIsAddTagOpen(true)}
-                  className="flex items-center gap-1 text-xs font-bold text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+                  className="flex items-center gap-1 text-xs font-bold text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
                   title={t("categories.addTag")}
                 >
                   <Plus size={12} /> {t("categories.addTag")}
@@ -265,7 +293,10 @@ export function CategoryDetailPanel({
                                     newTag: editName.trim(),
                                   });
                                 }
-                                if (e.key === "Escape") setEditingTag(null);
+                                if (e.key === "Escape") {
+                                  e.stopPropagation();
+                                  setEditingTag(null);
+                                }
                               }}
                               onBlur={() => {
                                 if (!renameTagMutation.isPending) setEditingTag(null);
@@ -279,7 +310,7 @@ export function CategoryDetailPanel({
                             className={`text-sm font-medium ${
                               isTagProtected
                                 ? "text-[var(--text-muted)]"
-                                : "text-[var(--text-muted)] cursor-pointer hover:text-[var(--primary)] transition-colors"
+                                : "text-[var(--text-muted)] cursor-pointer hover:text-[var(--primary-text)] transition-colors"
                             }`}
                             onClick={() => {
                               if (!isTagProtected) {
@@ -297,7 +328,7 @@ export function CategoryDetailPanel({
                             {tagName}
                           </span>
                         )}
-                        <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 group-hover/tag:opacity-100 transition-all ms-1">
+                        <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 group-hover/tag:opacity-100 focus-within:opacity-100 transition-all ms-1">
                           <button
                             onClick={() => setIsRelocateOpen(tagName)}
                             className="p-1 hover:bg-blue-500/10 text-blue-400 rounded transition-colors"
@@ -305,6 +336,7 @@ export function CategoryDetailPanel({
                           >
                             <MoveRight size={12} className="rtl:-scale-x-100" />
                           </button>
+                          <ActionDivider />
                           <PendingButton
                             pending={deleteTagMutation.isPending && deleteTagMutation.variables?.tag === tagName}
                             onClick={async () => {
@@ -418,7 +450,7 @@ export function CategoryDetailPanel({
                 ).value.trim();
                 if (val) addTag(val);
               }}
-              className="flex-1 py-2 bg-[var(--primary)] rounded-xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all"
+              className="flex-1 py-2 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all"
             >
               {t("categories.addTag")}
             </button>
