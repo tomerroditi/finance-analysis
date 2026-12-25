@@ -19,21 +19,8 @@ import type { Transaction } from "../../types/transaction";
 import { PossibleOverlapNote } from "./PossibleOverlapNote";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { rowKey } from "../../utils/rowAddress";
-import { qkPrefix } from "../../services/queryKeys";
-import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
-import type { RefreshPlan } from "../../queryInvalidation";
-
-/**
- * Saving a rule applies it at once, retagging rows in months nothing here
- * knows — so every tag-fed read refreshes, the rule list first; only the
- * reads a retag never changes (`UNCHANGED_BY_RETAG`) are left alone.
- */
-const RULE_SAVE_PLAN: { refresh: RefreshPlan } = {
-  refresh: {
-    first: [qkPrefix.taggingRules],
-    skip: UNCHANGED_BY_RETAG.filter((key) => key[0] !== qkPrefix.taggingRules[0]),
-  },
-};
+import { serverMessage } from "../../utils/serverMessage";
+import { RULE_SAVE_PLAN } from "../../writePlans";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { PendingButton } from "../common/PendingButton";
 
@@ -150,32 +137,22 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
         staleTime: 5000,
     });
 
-    // Mutations
-    const createMutation = useMutation({
-        mutationFn: (payload: Omit<TaggingRule, "id">) => taggingApi.createRule(payload),
-        onMutate: () => RULE_SAVE_PLAN,
+    const saveMutation = useMutation({
+        mutationFn: async (rule: Omit<TaggingRule, "id">) =>
+            editingRule
+                ? taggingApi.updateRule(editingRule.id, rule)
+                : taggingApi.createRule(rule),
+        onMutate: () => ({ refresh: RULE_SAVE_PLAN }),
         onSuccess: () => {
             onSaved?.();
             onClose();
         },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.createRuleFailed"));
-        }
-    });
-
-    const updateMutation = useMutation({
-        mutationFn: (payload: { id: number; data: Partial<TaggingRule> }) =>
-            taggingApi.updateRule(payload.id, payload.data),
-        onMutate: () => RULE_SAVE_PLAN,
-        onSuccess: () => {
-            onSaved?.();
-            onClose();
-        },
-        onError: (err: unknown) => {
-            const axiosErr = err as { response?: { data?: { detail?: string } } };
-            setError(axiosErr.response?.data?.detail || t("transactions.autoTagging.updateRuleFailed"));
-        }
+        onError: (err) => setError(
+            serverMessage(err) ??
+                t(editingRule
+                    ? "transactions.autoTagging.updateRuleFailed"
+                    : "transactions.autoTagging.createRuleFailed"),
+        ),
     });
 
     const handleSave = () => {
@@ -185,16 +162,10 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
             return;
         }
 
-        const payload = { name, category, tag, conditions };
-
-        if (editingRule) {
-            updateMutation.mutate({ id: editingRule.id, data: payload });
-        } else {
-            createMutation.mutate(payload);
-        }
+        saveMutation.mutate({ name, category, tag, conditions });
     };
 
-    const isSaving = createMutation.isPending || updateMutation.isPending;
+    const isSaving = saveMutation.isPending;
 
     // Other rules this one runs into, once it has a pair to disagree with:
     // those already matching one of its transactions (the save will be
@@ -274,7 +245,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("rule")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 ${
                             mobileTab === "rule"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -284,7 +255,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("matches")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
                             mobileTab === "matches"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -292,7 +263,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         {showPreviewBadge && (
                             <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                 mobileTab === "matches"
-                                    ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+                                    ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
                                     : "bg-[var(--surface-light)] text-[var(--text-muted)]"
                             }`} dir="ltr">{previewCount}</span>
                         )}

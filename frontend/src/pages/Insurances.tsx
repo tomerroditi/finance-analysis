@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -6,7 +5,6 @@ import { insuranceAccountsApi, transactionsApi } from "../services/api";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadError } from "../components/common/LoadError";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 import { FundCard } from "../components/insurance/FundCard";
 import { PensionExplainers } from "../components/insurance/PensionExplainers";
 import { PensionHeadline } from "../components/insurance/PensionHeadline";
@@ -31,7 +29,6 @@ type PhoneTab = (typeof PHONE_TABS)[number]["id"];
 export function Insurances() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [openFunds, setOpenFunds] = useEntryState<string[]>("pension-funds", []);
   const [tab, setTab] = useEntryState<PhoneTab>("pension-tab", "funds");
   const qk = useQueryKeys();
@@ -72,12 +69,7 @@ export function Insurances() {
           label: t("emptyStates.connectAccounts"),
           onClick: () => navigate("/data-sources"),
         }}
-        demoOffer={() => setShowDemoConfirm(true)}
-        footer={
-          showDemoConfirm ? (
-            <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-          ) : undefined
-        }
+        demoOffer
       />
     );
   }

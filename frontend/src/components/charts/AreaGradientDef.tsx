@@ -15,19 +15,11 @@ import { hexToRgba } from "../../utils/chartStyle";
  * Use only on single-series charts — stacking gradient fills from multiple
  * overlapping lines looks muddy. For multi-line charts keep plain lines.
  */
-export function AreaGradientDef({
-  id,
-  color,
-  topOpacity = 0.35,
-}: {
-  id: string;
-  color: string;
-  topOpacity?: number;
-}) {
+export function AreaGradientDef({ id, color }: { id: string; color: string }) {
   return (
     <defs>
       <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor={hexToRgba(color, topOpacity)} />
+        <stop offset="0%" stopColor={hexToRgba(color, 0.35)} />
         <stop offset="100%" stopColor={hexToRgba(color, 0)} />
       </linearGradient>
     </defs>

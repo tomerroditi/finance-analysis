@@ -6,6 +6,11 @@ export const LOAN_TYPES: LoanType[] = [
   "variable_unlinked",
 ];
 
+/** The look of the liability dialogs' boxes and their labels. */
+export const FIELD_LABEL = "type-label block text-[var(--text-muted)] mb-2";
+export const FIELD_INPUT =
+  "w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium";
+
 export const AMORTIZATION_METHODS = [
   "shpitzer",
   "equal_principal",

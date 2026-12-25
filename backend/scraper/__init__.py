@@ -1,9 +1,6 @@
 """Backend bridge to the root ``scraper`` package: adapters and 2FA lookup."""
 
-from backend.scraper.adapter import (
-    ScraperAdapter,
-    create_adapter,
-)
+from backend.scraper.adapter import ScraperAdapter
 
 # Providers that can request 2FA. Kept in sync with the ``requires_2fa`` flag
 # on ``scraper.models.credentials.PROVIDER_CONFIGS``. The duplication is a
@@ -44,6 +41,5 @@ def is_2fa_required(service_name: str, provider_name: str) -> bool:
 
 __all__ = [
     "ScraperAdapter",
-    "create_adapter",
     "is_2fa_required",
 ]

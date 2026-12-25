@@ -106,19 +106,19 @@ describe("EmptyState", () => {
   });
 
   describe("demo offer", () => {
-    it("offers demo mode outside it, and runs the handler on click", async () => {
+    it("offers demo mode outside it, and asks before switching", async () => {
       const user = userEvent.setup();
-      const onTry = vi.fn();
-      renderWithProviders(<EmptyState title="No budgets" demoOffer={onTry} />);
+      renderWithProviders(<EmptyState title="No budgets" demoOffer />);
       await user.click(screen.getByRole("button", { name: "Try demo mode" }));
-      expect(onTry).toHaveBeenCalledOnce();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     });
 
     it("hides the offer while this browser is already in demo mode", () => {
       render(
         <QueryClientProvider client={new QueryClient()}>
           <DemoModeProvider initialDemoMode>
-            <EmptyState title="No budgets" demoOffer={() => {}} />
+            <EmptyState title="No budgets" demoOffer />
           </DemoModeProvider>
         </QueryClientProvider>,
       );
@@ -130,7 +130,7 @@ describe("EmptyState", () => {
         <EmptyState
           title="No budgets"
           secondary={{ label: "Import", onClick: () => {} }}
-          demoOffer={() => {}}
+          demoOffer
         />,
       );
       expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();

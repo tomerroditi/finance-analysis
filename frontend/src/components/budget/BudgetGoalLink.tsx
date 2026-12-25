@@ -101,7 +101,7 @@ export function BudgetGoalLink({
           data-testid="budget-goal-link"
           title={title}
           className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--surface-light)] border border-[var(--surface-light)] rounded-lg hover:bg-[var(--surface)] transition-colors shadow-sm font-medium whitespace-nowrap min-w-0 max-w-full ${BAR_CONTROL} ${
-            fundingGoal ? "text-[var(--primary)]" : ""
+            fundingGoal ? "text-[var(--primary-text)]" : ""
           }`}
         >
           <Target size={18} className="shrink-0" />
@@ -121,7 +121,7 @@ export function BudgetGoalLink({
           aria-label={title}
           className={`p-1.5 rounded-lg transition-all hover:bg-blue-500/10 ${
             fundingGoal
-              ? "text-[var(--primary)]"
+              ? "text-[var(--primary-text)]"
               : "text-[var(--text-muted)] hover:text-blue-500"
           }`}
         >
@@ -164,7 +164,7 @@ export function BudgetGoalLink({
                   {linkingGoalId === goal.id ? (
                     <SavingSpinner />
                   ) : isFunding ? (
-                    <span className="text-xs font-medium text-[var(--primary)] shrink-0">
+                    <span className="text-xs font-medium text-[var(--primary-text)] shrink-0">
                       {t("budget.goalLink.linked")}
                     </span>
                   ) : (

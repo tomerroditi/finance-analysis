@@ -633,12 +633,7 @@ class TransactionsService:
             elif updates.get("provider") is not None:
                 filtered_updates["provider"] = updates["provider"]
 
-        if updates.get("category") is not None:
-            filtered_updates["category"] = self._normalize_empty_string(
-                updates["category"]
-            )
-        if updates.get("tag") is not None:
-            filtered_updates["tag"] = self._normalize_empty_string(updates["tag"])
+        filtered_updates.update(self._tagging_values(updates))
         if updates.get("note") is not None:
             filtered_updates["note"] = self._clean_note(updates["note"])
         return filtered_updates
@@ -860,9 +855,8 @@ class TransactionsService:
         if not tx_record:
             raise EntityNotFoundException("Transaction not found")
 
-        tag = getattr(tx_record, "tag", None)
-        account_name = getattr(tx_record, "account_name", None)
-        if tag in PROTECTED_TAGS and account_name in PROTECTED_TAGS:
+        tag = tx_record.tag
+        if tag in PROTECTED_TAGS and tx_record.account_name in PROTECTED_TAGS:
             raise ForbiddenException(
                 f"Cannot manually delete system-generated {tag} transaction"
             )
@@ -1165,15 +1159,11 @@ class TransactionsService:
         updates: dict[str, Any] = {
             "category": category,
             "tag": tag,
+            "description": description,
+            "account_name": account_name,
+            "date": date,
+            "amount": amount,
         }
-        if description is not None:
-            updates["description"] = description
-        if account_name is not None:
-            updates["account_name"] = account_name
-        if date is not None:
-            updates["date"] = date
-        if amount is not None:
-            updates["amount"] = amount
 
         table = transaction_table(source)
 
@@ -1237,9 +1227,7 @@ class TransactionsService:
 
     def get_table_for_analysis(
         self,
-        service: Literal[
-            "credit_cards", "banks", "cash", "manual_investments"
-        ] = Services.CREDIT_CARD.value,
+        service: Literal["credit_cards", "banks", "cash", "manual_investments"],
         include_split_parents: bool = False,
     ) -> pd.DataFrame:
         """
@@ -1298,8 +1286,4 @@ class TransactionsService:
             if column not in df.columns:
                 df[column] = pd.Series(index=df.index, dtype=dtype)
 
-        return (
-            df[analysis_cols].reset_index(drop=True)
-            if all(c in df.columns for c in analysis_cols)
-            else df
-        )
+        return df[analysis_cols].reset_index(drop=True)

@@ -4,6 +4,7 @@ import type { PendingRefund, ProjectStatus } from "../../services/api";
 import { qkPrefix } from "../../services/queryKeys";
 import type { RefreshPlan } from "../../queryInvalidation";
 import { isOfSplit, isPart, rowKey, wholeRowKey, type RowIdentity } from "../../utils/rowAddress";
+import { isAllTagsRule } from "../../utils/budgetRules";
 import { isTotalBudget } from "./monthTransactions";
 
 /**
@@ -66,7 +67,6 @@ export interface ClaimContext {
 }
 
 const OTHER_EXPENSES = "Other Expenses";
-const ALL_TAGS = "all_tags";
 
 /**
  * Categories the budget never counts (`NON_EXPENSE_CATEGORIES` in
@@ -85,18 +85,13 @@ const NON_EXPENSE = new Set([
 const parseTags = (tags: string | string[] | undefined): string[] =>
   typeof tags === "string" ? tags.split(";") : (tags ?? []);
 
-const isAllTags = (tags: string | string[] | undefined) => {
-  const list = parseTags(tags);
-  return list.length === 1 && list[0].trim().toLowerCase() === ALL_TAGS;
-};
-
 const matches = (
   rule: { category: string; tags?: string | string[] },
   category: string,
   tag: string | null,
 ) =>
   rule.category === category &&
-  (isAllTags(rule.tags) || (tag !== null && parseTags(rule.tags).includes(tag)));
+  (isAllTagsRule(rule) || (tag !== null && parseTags(rule.tags).includes(tag)));
 
 const isTotal = (item: AnalysisItem) => isTotalBudget(item.rule);
 const isOther = (item: AnalysisItem) =>
@@ -137,7 +132,7 @@ function claim(
     .filter(({ item }) => !isTotal(item) && !isOther(item))
     .sort(
       (a, b) =>
-        Number(isAllTags(a.item.rule.tags)) - Number(isAllTags(b.item.rule.tags)) ||
+        Number(isAllTagsRule(a.item.rule)) - Number(isAllTagsRule(b.item.rule)) ||
         parseTags(a.item.rule.tags).length - parseTags(b.item.rule.tags).length ||
         a.index - b.index,
     );
@@ -328,33 +323,13 @@ export function applyRowChanges(
 }
 
 /**
- * Re-derive a month's analysis as if a batch of category/tag writes had
- * landed.
- *
- * A retag invalidates the whole budget, and the analysis behind the Monthly
- * tab is the slowest read on the page, so waiting for it left the row in its
- * old rule for seconds after the click. This moves each written row — and its
- * cost — to the rule the backend's claim order would give it.
+ * The row change a batch of category/tag writes makes.
  *
  * A split part moves on its own, apart from its parent and siblings. Rows no
  * list of this month shows (a yearly envelope's rows live in the Yearly tab's
  * analysis) are left for the server.
- *
- * @param analysis - The cached month to re-derive.
- * @param edits - The writes being sent.
- * @param ctx - The project categories and yearly rules known to the client.
- * @returns A new analysis; the input is left untouched.
  */
-export function applyRetag(
-  analysis: MonthlyAnalysis,
-  edits: RetagEdit[],
-  ctx: ClaimContext,
-): MonthlyAnalysis {
-  if (!analysis?.rules?.length || edits.length === 0) return analysis;
-  return applyRowChanges(analysis, retagChange(edits), ctx);
-}
-
-function retagChange(edits: RetagEdit[]): RowChange {
+export function retagChange(edits: RetagEdit[]): RowChange {
   const pending = new Map(edits.map((edit) => [rowKey(edit), edit]));
   return (row) => {
     const edit = pending.get(rowKey(row));

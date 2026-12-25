@@ -14,7 +14,8 @@ import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import type { Transaction } from "../../types/transaction";
 import { rowKey } from "../../utils/rowAddress";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
-import { linkErrorDetail, useLinkRefund } from "../../hooks/useLinkRefund";
+import { useLinkRefund } from "../../hooks/useLinkRefund";
+import { serverMessage } from "../../utils/serverMessage";
 import { PendingButton } from "../common/PendingButton";
 import { LoadError } from "../common/LoadError";
 import { NumberInput } from "../common/NumberInput";
@@ -198,7 +199,6 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
     void link({ pendingId: purchase.id, refund, amount: linkAmount }, purchase);
   };
 
-  const linkError = linkMutation.error ? linkErrorDetail(linkMutation.error) : null;
   const searchLabel = isReverseMode
     ? t("modals.linkRefund.searchTransactions")
     : t("modals.linkRefund.searchPending");
@@ -484,7 +484,7 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
           )}
           {linkMutation.isError && (
             <p role="alert" className="text-xs text-red-400" dir="auto">
-              {typeof linkError === "string" ? linkError : t("modals.linkRefund.linkFailed")}
+              {serverMessage(linkMutation.error) ?? t("modals.linkRefund.linkFailed")}
             </p>
           )}
           <div className="flex justify-end gap-3">

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { createListeners } from "../utils/listeners";
 
 /**
  * Dashboard layout preferences (card order + which cards are hidden),
@@ -89,7 +90,7 @@ interface StoredLayout {
   hidden?: string[];
 }
 
-const listeners = new Set<() => void>();
+const { subscribe, notify } = createListeners();
 // Cached, referentially-stable snapshot for useSyncExternalStore. Recomputed
 // only on write (or first read), never per-render.
 let cache: DashboardLayout | null = null;
@@ -99,7 +100,7 @@ let cache: DashboardLayout | null = null;
 window.addEventListener("storage", ({ key }) => {
   if (key !== null && key !== STORAGE_KEY) return;
   cache = null;
-  listeners.forEach((l) => l());
+  notify();
 });
 
 export function normalize(raw: StoredLayout): DashboardLayout {
@@ -175,7 +176,8 @@ export function normalize(raw: StoredLayout): DashboardLayout {
   return { order, hidden };
 }
 
-function read(): DashboardLayout {
+/** The stored layout; exported for the route prefetch, which runs outside React. */
+export function readDashboardLayout(): DashboardLayout {
   if (cache) return cache;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -196,19 +198,7 @@ function write(next: DashboardLayout) {
   } catch {
     // ignore (private mode / quota)
   }
-  listeners.forEach((l) => l());
-}
-
-function subscribe(cb: () => void): () => void {
-  listeners.add(cb);
-  return () => {
-    listeners.delete(cb);
-  };
-}
-
-/** The stored layout, outside React — for the route prefetch. */
-export function readDashboardLayout(): DashboardLayout {
-  return read();
+  notify();
 }
 
 /**
@@ -227,14 +217,14 @@ export function needsTransactionList(layout: DashboardLayout): boolean {
  * cards — beta or opt-in — hidden).
  */
 export function useDashboardLayout() {
-  const layout = useSyncExternalStore(subscribe, read, () => DEFAULT_LAYOUT);
+  const layout = useSyncExternalStore(subscribe, readDashboardLayout, () => DEFAULT_LAYOUT);
 
   const setOrder = useCallback((order: DashboardCardId[]) => {
-    write({ ...read(), order });
+    write({ ...readDashboardLayout(), order });
   }, []);
 
   const toggleHidden = useCallback((id: DashboardCardId) => {
-    const cur = read();
+    const cur = readDashboardLayout();
     if (cur.hidden.includes(id)) {
       write({
         order: [...cur.order.filter((x) => x !== id), id],

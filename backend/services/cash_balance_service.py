@@ -71,7 +71,7 @@ class CashBalanceService:
         if balance < 0:
             raise ValidationException("Balance must be >= 0")
 
-        txn_sum = self._get_account_transaction_sum(account_name)
+        txn_sum = self.cash_repo.sum_amount(account_name)
         prior_wealth = balance - txn_sum
 
         record = self.cash_balance_repo.upsert(
@@ -99,25 +99,12 @@ class CashBalanceService:
             Updated balance record as a dict.
         """
         existing = self.cash_balance_repo.get_by_account_name(account_name)
-        if not existing:
-            txn_sum = self._get_account_transaction_sum(account_name)
-            record = self.cash_balance_repo.upsert(
-                account_name=account_name,
-                balance=txn_sum,
-                prior_wealth_amount=0.0,
-            )
-            return self._record_to_dict(record)
-
-        prior_wealth = existing.prior_wealth_amount
-        txn_sum = self._get_account_transaction_sum(account_name)
-        new_balance = prior_wealth + txn_sum
-
+        prior_wealth = existing.prior_wealth_amount if existing else 0.0
         record = self.cash_balance_repo.upsert(
             account_name=account_name,
-            balance=new_balance,
+            balance=prior_wealth + self.cash_repo.sum_amount(account_name),
             prior_wealth_amount=prior_wealth,
         )
-
         return self._record_to_dict(record)
 
     def get_by_account_name(self, account_name: str) -> dict[str, Any] | None:
@@ -189,8 +176,8 @@ class CashBalanceService:
         )
         balance = (
             prior_wealth
-            + self._get_account_transaction_sum("Wallet")
-            + self._get_account_transaction_sum(account_name)
+            + self.cash_repo.sum_amount("Wallet")
+            + self.cash_repo.sum_amount(account_name)
         )
 
         self.cash_balance_repo.delete_by_account_name(account_name, commit=False)
@@ -202,21 +189,6 @@ class CashBalanceService:
         )
         # Its commit takes the two staged balance rows with it.
         self.cash_repo.rename_account(account_name, "Wallet")
-
-    def _get_account_transaction_sum(self, account_name: str) -> float:
-        """Calculate the sum of all cash transactions for an account.
-
-        Parameters
-        ----------
-        account_name : str
-            Cash account name.
-
-        Returns
-        -------
-        float
-            Sum of all cash transaction amounts for the account.
-        """
-        return self.cash_repo.sum_amount(account_name)
 
     def migrate_from_transactions(self) -> list[dict[str, Any]]:
         """Seed cash_balances from existing cash transaction history.

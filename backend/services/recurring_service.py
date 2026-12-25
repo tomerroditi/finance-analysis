@@ -67,27 +67,6 @@ class RecurringService:
         self.views = TransactionViews(db)
         self.decisions = RecurringDecisionsRepository(db)
 
-    @staticmethod
-    def normalize_description(desc: object) -> str:
-        """Normalize a description exactly as detection groups it.
-
-        Callers outside this service — the budget overview, which has to decide
-        whether a transaction is one of these recurring charges — must group
-        descriptions exactly the way detection did, so they normalise through
-        here rather than reimplementing the rules.
-
-        Parameters
-        ----------
-        desc : object
-            Raw transaction description (any pandas cell value).
-
-        Returns
-        -------
-        str
-            Normalized lowercase label, or empty string for non-strings.
-        """
-        return normalize(desc)
-
     def get_recurring(
         self,
         today: date | pd.Timestamp | None = None,

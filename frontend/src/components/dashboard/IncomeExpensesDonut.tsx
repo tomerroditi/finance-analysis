@@ -133,7 +133,7 @@ export function IncomeExpensesDonut({
                           data-testid="breakdown-legend-row"
                           onClick={() => onSelect(slice.name)}
                           title={t("dashboard.clickToFilter")}
-                          className="flex items-center gap-2 w-full text-start hover:text-[var(--primary)] transition-colors"
+                          className="flex items-center gap-2 w-full text-start hover:text-[var(--primary-text)] transition-colors"
                         >
                           <span
                             className="inline-block w-2.5 h-2.5 rounded-full shrink-0"

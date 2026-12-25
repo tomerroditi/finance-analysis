@@ -467,7 +467,7 @@ export function DataFlowDiagram() {
               borderColor: "rgba(251,191,36,0.15)",
             }}
           >
-            <span className="text-base shrink-0 mt-px">{c.icon}</span>
+            <span className="text-base shrink-0 mt-px">⚡</span>
             <p className="text-xs leading-relaxed text-[var(--text)] font-light">
               <strong className="text-amber-400 font-medium">{c.title}</strong> {c.text}
             </p>

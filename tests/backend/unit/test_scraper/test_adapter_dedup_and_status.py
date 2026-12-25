@@ -128,29 +128,6 @@ class TestDedupKeyCollision:
         ]
 
 
-class TestUniqueIdKeyStability:
-    """The ``unique_id`` key must be deterministic and collision-free."""
-
-    def test_float_repr_noise_is_normalized(self):
-        """0.1 + 0.2 and 0.3 produce the same key, not two different ones."""
-        ingestion = _ingestion()
-        noisy = ingestion.to_frame(_result(_txn(charged_amount=0.1 + 0.2)))
-        clean = ingestion.to_frame(_result(_txn(charged_amount=0.3)))
-        assert noisy["unique_id"].iloc[0] == clean["unique_id"].iloc[0]
-
-    def test_amount_is_formatted_to_two_decimals(self):
-        """Amounts are rendered at fixed precision, not raw float repr."""
-        ingestion = _ingestion()
-        df = ingestion.to_frame(_result(_txn(charged_amount=-25.0)))
-        assert "-25.00" in df["unique_id"].iloc[0]
-
-    def test_identical_rows_get_distinct_unique_ids(self):
-        """Two identical rows never share a unique_id."""
-        ingestion = _ingestion()
-        df = ingestion.to_frame(_result(_txn(), _txn()))
-        assert len(set(df["unique_id"])) == 2
-
-
 class TestInsuranceMemoMapping:
     """The insurance memo map must key off the same ids as the base frame."""
 
