@@ -67,7 +67,7 @@ test.describe("Auto-tagging quick action", () => {
     const dialogBox = await modal.getByRole("dialog").boundingBox();
     expect(dialogBox?.height ?? 0).toBeGreaterThan(500);
 
-    if (/Add Rule/.test(label)) {
+    if (/Add rule/.test(label)) {
       // "Add Rule" pre-fills a description-contains condition from the
       // selected transaction. The seeded keyword is a VERBATIM substring of the
       // description (merchant prefix up to the first generic word / number), so

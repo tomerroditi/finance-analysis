@@ -371,7 +371,7 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect(unruledRow).toBeVisible();
     await card.getByRole("button", { name: "More actions" }).first().click();
     await expect(
-      card.getByTestId("recent-tx-actions").getByRole("button", { name: /Add (to )?Rule/ }),
+      card.getByTestId("recent-tx-actions").getByRole("button", { name: /Add (to )?rule/ }),
     ).toBeVisible();
     await expect(
       card.getByTestId("recent-tx-actions").getByRole("button", { name: /View rule/ }),
