@@ -1,5 +1,5 @@
-import { test, expect, request } from "@playwright/test";
-import { API_BASE, enableDemoMode, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers";
 
 /**
  * E2E coverage for the Israeli-finance-app feature additions:
@@ -65,10 +65,8 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
     // The demo household is paid two monthly salaries, so the forecast must
     // reach them by detection; an averaged baseline would carry the annual
     // bonus into every month it sat in the window.
-    const forecast = await (
-      await request.newContext()
-    ).get(`${API_BASE}/analytics/cash-flow-forecast`, {
-      headers: { "X-FAD-Demo": "1" },
+    const forecast = await page.request.get(`${API_BASE}/analytics/cash-flow-forecast`, {
+      headers: DEMO_HEADERS,
     });
     expect(forecast.ok()).toBeTruthy();
     const data = await forecast.json();

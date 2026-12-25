@@ -1,11 +1,10 @@
 import {
   test,
   expect,
-  request,
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, demoApi, enableDemoMode, resetDemoData } from "./helpers";
 import { formatShortCurrency } from "../src/utils/numberFormatting";
 
 /**
@@ -111,12 +110,7 @@ test.describe("Savings goals", () => {
 
   test.beforeAll(async () => {
     await resetDemoData();
-    // This bypasses the browser (Node-side `request` fixture), so it must
-    // declare the demo header itself — Demo Mode is per-client, and a
-    // header-less request would write to the real database instead.
-    ctx = await request.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    ctx = await demoApi();
 
     // Demo data ships the Cohens' own goals. This spec asserts absolute
     // positions, so clear them first — otherwise the goals created below

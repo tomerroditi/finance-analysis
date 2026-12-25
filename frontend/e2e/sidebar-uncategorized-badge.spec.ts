@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { enableDemoMode, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers";
 
 /**
  * Sidebar.tsx no longer fetches the full transaction list to compute the
@@ -22,14 +22,10 @@ test.describe("sidebar uncategorized badge", () => {
     page,
     request,
   }) => {
-    // The `request` fixture is Playwright's own HTTP client — it does not
-    // run the app's JS, so the axios interceptor that attaches `X-FAD-Demo`
-    // from localStorage never runs for it. Declare the header explicitly so
-    // this reads the same (demo) count the page itself is about to render.
     const res = await request.get(
       `${API_BASE}/transactions/uncategorized-count`,
       {
-        headers: { "X-FAD-Demo": "1" },
+        headers: DEMO_HEADERS,
       },
     );
     expect(res.ok()).toBeTruthy();

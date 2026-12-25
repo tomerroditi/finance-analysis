@@ -1,16 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, DEMO_HEADERS, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 // Mutating spec (kept out of READ_ONLY_SPECS): creates a prime-linked
 // investment through the API and verifies the edit modal shows the
 // spread field instead of the flat-rate input, then cleans up.
-//
-// The `request` fixture is Playwright's own HTTP client — it does not run
-// the app's JS, so the axios interceptor that attaches `X-FAD-Demo` from
-// localStorage never runs for it. Every call below must declare the header
-// itself to read/write the same database the UI (seeded via
-// `enableDemoMode(page)`) is showing, instead of the real one.
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
 
 test.describe("Investments prime-linked rate type", () => {
   test.beforeAll(async () => {

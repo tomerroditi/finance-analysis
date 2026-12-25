@@ -1,5 +1,5 @@
-import { test, expect, request as playwrightRequest } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Regression coverage for SplitTransactionModal.tsx.
@@ -124,9 +124,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("splits an expense into two parts typed without a minus sign and saves", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     const txns: { source: string; amount: number; category?: string | null; description?: string; desc?: string }[] =
       await (await request.get(`${API_BASE}/transactions/`)).json();
     await request.dispose();
@@ -255,9 +253,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("a split part keeps its parent's tag in view, in the table and on the dashboard", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     type ApiTxn = {
       unique_id: number | string;
       source: string;
@@ -354,9 +350,7 @@ test.describe("Split transaction modal stable keys", () => {
   test("a part's row changes its split, clears its own tag and undoes the split", async ({
     page,
   }) => {
-    const request = await playwrightRequest.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
+    const request = await demoApi();
     type ApiTxn = {
       unique_id: number | string;
       source: string;
