@@ -201,10 +201,11 @@ class TaggingRulesService:
         Raises
         ------
         ValueError
-            If ``conditions`` is a string that is not valid JSON. Such a rule
-            is broken; callers that iterate stored rules skip it rather than
-            guess at what it meant (e.g. by rewriting it into a
-            ``description contains "<garbage>"`` match).
+            If ``conditions`` is a string that is not valid JSON, or any node
+            is not a condition (a number, ``{}``, a leaf with no value). Such
+            a rule is broken; callers that iterate stored rules skip it rather
+            than guess at what it meant: filled in with defaults, it would
+            read ``description contains ""`` and match every transaction.
         """
         if isinstance(conditions, str):
             try:
@@ -229,19 +230,15 @@ class TaggingRulesService:
                         for c in conditions.get("subconditions", [])
                     ]
                 return conditions
-            return {
-                "type": "CONDITION",
-                "field": conditions.get("field", "description"),
-                "operator": conditions.get("operator", "contains"),
-                "value": conditions.get("value", ""),
-            }
+            if "value" in conditions:
+                return {
+                    "type": "CONDITION",
+                    "field": conditions.get("field", "description"),
+                    "operator": conditions.get("operator", "contains"),
+                    "value": conditions["value"],
+                }
 
-        return {
-            "type": "CONDITION",
-            "field": "description",
-            "operator": "contains",
-            "value": "",
-        }
+        raise ValueError(f"Rule conditions hold no condition: {conditions!r}")
 
     def update_rule(self, rule_id: int, **kwargs: Any) -> int:
         """
@@ -715,7 +712,7 @@ class TaggingRulesService:
             # explicit rather than rendering a bare ``None``.
             rule_id = rule.get("id")
             logger.warning(
-                "Skipping tagging rule %s: stored conditions are not valid JSON",
+                "Skipping tagging rule %s: stored conditions are malformed",
                 int(rule_id) if rule_id is not None else "of unknown id",
             )
             return None
