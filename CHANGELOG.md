@@ -1,3 +1,10 @@
+## v2.33.2 (2026-12-25)
+
+### Fix
+
+- **budget**: make the overview, project and goal-link figures add up (#553)
+- **dashboard**: say when a card's read failed instead of showing nothing (#548)
+
 ## v2.33.1 (2026-12-25)
 
 ### Fix
