@@ -11,7 +11,6 @@ import {
   Receipt,
   Repeat,
   Search,
-  Undo2,
   type LucideIcon,
 } from "lucide-react";
 import { transactionsApi } from "../../services/api";
@@ -56,8 +55,7 @@ function matchMerchants(transactions: Transaction[], needle: string) {
 /**
  * One search box for the whole app, opened with Ctrl/Cmd+K or the search
  * button in the navigation: every page, the things there are to do (review
- * untagged transactions, confirm recurring charges, open refunds)
- * and, once something is typed, the merchants matching it — each opening the
+ * untagged transactions, confirm recurring charges) and, once something is typed, the merchants matching it — each opening the
  * Transactions page already searched for that merchant.
  */
 export function CommandPalette() {
@@ -150,16 +148,6 @@ export function CommandPalette() {
         label: t("commandPalette.reviewRecurring"),
         icon: Repeat,
         run: go(dashboardCardLink("recurring")),
-      },
-      {
-        id: "action:refunds",
-        group: "actions",
-        label: t("commandPalette.openRefunds"),
-        icon: Undo2,
-        run: () =>
-          navigate("/transactions", {
-            state: { service: "refunds" } satisfies TransactionsLinkState,
-          }),
       },
     ];
     const all = [...pages, ...budgetTabs, ...actions];

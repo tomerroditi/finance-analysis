@@ -26,7 +26,7 @@ export function Layout() {
       <Sidebar />
       <CommandPalette />
       <main
-        className={`transition-all duration-300 ${
+        className={`md:transition-[margin] md:duration-300 ${
           sidebarOpen ? "md:ms-64" : "md:ms-20"
         } ms-0 pt-10 pb-14 md:pt-0 md:pb-0`}
       >

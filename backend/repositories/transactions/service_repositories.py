@@ -595,7 +595,7 @@ class InsuranceRepository(ServiceRepository):
             .where(self.model.account_number.in_(policy_ids))
             .group_by(self.model.account_number)
         )
-        return dict(self.db.execute(stmt).tuples().all())
+        return {row[0]: row[1] for row in self.db.execute(stmt)}
 
     def get_for_policy(self, policy_id: str) -> pd.DataFrame:
         """Return every transaction of one policy.

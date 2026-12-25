@@ -137,9 +137,8 @@ test.describe("Loading states", () => {
     page,
   }) => {
     const release = await holdRequests(page, "**/api/pending-refunds/");
-    await navigateTo(page, "/transactions");
+    await navigateTo(page, "/refunds");
 
-    await page.getByRole("button", { name: /Refunds/ }).click();
     await expect(page.getByTestId("loading-spinner")).toBeVisible();
     await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
 

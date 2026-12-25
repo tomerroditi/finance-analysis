@@ -1,3 +1,16 @@
+## v2.35.0 (2026-12-25)
+
+### Feat
+
+- **refunds**: give refunds a page of their own (#507)
+
+## v2.34.6 (2026-12-25)
+
+### Fix
+
+- **deps**: bump the backend-minor-patch group across 1 directory with 21 updates (#489)
+- **fire**: read a blank portfolio fee as no fee, as the reference does (#477)
+
 ## v2.34.5 (2026-12-25)
 
 ### Fix

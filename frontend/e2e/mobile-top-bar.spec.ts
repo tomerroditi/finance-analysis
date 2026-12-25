@@ -52,7 +52,12 @@ test.describe("mobile navigation", () => {
     await tabBar.getByRole("link", { name: /Spending/ }).click();
     await expect(page).toHaveURL(/\/transactions$/);
     const sectionTabs = page.getByTestId("mobile-section-tabs");
-    await expect(sectionTabs.getByRole("link")).toHaveText([/^Transactions\d*\+?$/, "Budget", "Categories"]);
+    await expect(sectionTabs.getByRole("link")).toHaveText([
+      /^Transactions\d*\+?$/,
+      "Refunds",
+      "Budget",
+      "Categories",
+    ]);
 
     // On a phone the transactions are a two-line list, not a table that has
     // to be scrolled sideways to reach the amount; search narrows it.

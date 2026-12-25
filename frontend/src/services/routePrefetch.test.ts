@@ -110,6 +110,18 @@ describe("prefetchRoute — what each route warms", () => {
     expect(keys).not.toContain(JSON.stringify(k.savingsGoals.all()));
   });
 
+  it("warms the refunds page's three reads", async () => {
+    const k = makeQueryKeys(false);
+    const keys = await keysAfter("/refunds");
+    for (const key of [
+      k.pendingRefunds.all(),
+      k.pendingRefunds.sources(),
+      k.transactions.list(undefined, false),
+    ]) {
+      expect(keys).toContain(JSON.stringify(key));
+    }
+  });
+
   it("warms the budget Overview for the current month", async () => {
     const k = makeQueryKeys(false);
     const now = new Date();

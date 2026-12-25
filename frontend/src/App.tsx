@@ -27,6 +27,9 @@ const Dashboard = lazy(() =>
 const Transactions = lazy(() =>
   ROUTE_CHUNKS["/transactions"]().then((m) => ({ default: m.Transactions })),
 );
+const Refunds = lazy(() =>
+  ROUTE_CHUNKS["/refunds"]().then((m) => ({ default: m.Refunds })),
+);
 const Budget = lazy(() =>
   ROUTE_CHUNKS["/budget"]().then((m) => ({ default: m.Budget })),
 );
@@ -121,6 +124,7 @@ function App() {
                     <Route path="/" element={<Layout />}>
                       <Route index element={<Dashboard />} />
                       <Route path="transactions" element={<Transactions />} />
+                      <Route path="refunds" element={<Refunds />} />
                       <Route path="budget" element={<Budget />} />
                       <Route path="categories" element={<Categories />} />
                       <Route path="wealth" element={<Wealth />} />
