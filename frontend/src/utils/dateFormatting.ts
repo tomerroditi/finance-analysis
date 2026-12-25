@@ -1,4 +1,6 @@
-import { differenceInCalendarDays, format, subMonths } from "date-fns";
+import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
+import { format } from "date-fns/format";
+import { subMonths } from "date-fns/subMonths";
 import { he } from "date-fns/locale/he";
 import i18n from "../i18n";
 

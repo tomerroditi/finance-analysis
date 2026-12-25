@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from "react";
-import { isToday } from "date-fns";
+import { isToday } from "date-fns/isToday";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../hooks/useScrollLock";
