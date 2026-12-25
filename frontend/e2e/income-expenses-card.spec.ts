@@ -358,7 +358,7 @@ test.describe("Income & Expenses dashboard card", () => {
       await expect(chip).toHaveAttribute("aria-pressed", "false");
     }
     await expect(
-      card.getByRole("button", { name: /^Refunds (Ex|In)cluded$/ }),
+      card.getByRole("button", { name: /^Refunds (ex|in)cluded$/ }),
     ).toHaveCount(0);
 
     // --- Income Breakdown: composition rows with textless slices ---
@@ -827,7 +827,7 @@ test.describe("Income & Expenses dashboard card", () => {
     // flips a bar inside that window: project spend lands in recent months
     // and takes four expense bars over the cap, while the loans chip's
     // capped months are all older than the window.
-    const projectsChip = card.getByRole("button", { name: /^Projects (Ex|In)cluded$/ });
+    const projectsChip = card.getByRole("button", { name: /^Projects (ex|in)cluded$/ });
     await projectsChip.click();
     await expect.poll(kpis, { timeout: 20_000 }).not.toBe(kpiBefore);
     // Some bar has to take a cap here, or the round trip proves nothing.
