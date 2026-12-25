@@ -46,8 +46,8 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
         <thead>
           <tr className="border-b border-[var(--surface-light)]">
             <th className={`${headClass} text-start`}>{t("fire.annuity.colSource")}</th>
-            <th className={`${headClass} text-center`}>{t("fire.annuity.colFrom")}</th>
-            <th className={`${headClass} text-end`}>{t("fire.annuity.colMonthly")}</th>
+            <th className={`${headClass} text-right`}>{t("fire.annuity.colFrom")}</th>
+            <th className={`${headClass} text-right`}>{t("fire.annuity.colMonthly")}</th>
           </tr>
         </thead>
         {owners.map((owner) => (
@@ -75,10 +75,10 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
                       <KindBadge recognised={annuity.recognised} />
                     </div>
                   </td>
-                  <td className={`${cellClass} text-center whitespace-nowrap text-[var(--text-muted)]`}>
+                  <td className={`${cellClass} text-right whitespace-nowrap tabular-nums text-[var(--text-muted)]`}>
                     {annuity.claim_age.toFixed(0)}
                   </td>
-                  <td className={`${cellClass} text-end whitespace-nowrap`}>
+                  <td className={`${cellClass} text-right whitespace-nowrap`}>
                     <div className="font-medium text-[var(--text)]">
                       {formatCurrency(annuity.monthly)}
                     </div>
@@ -97,7 +97,7 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
             <td colSpan={2} className={`${cellClass} text-xs text-[var(--text-muted)]`}>
               {t("fire.annuity.total")}
             </td>
-            <td className={`${cellClass} text-end whitespace-nowrap font-semibold text-[var(--text)]`}>
+            <td className={`${cellClass} text-right whitespace-nowrap font-semibold text-[var(--text)]`}>
               {formatCurrency(total)}
             </td>
           </tr>
@@ -127,7 +127,7 @@ export function DrawdownTable({ segments }: { segments: FireWithdrawal[] }) {
           <tr className="border-b border-[var(--surface-light)]">
             <th className={`${headClass} text-start`}>{t("fire.withdrawal.colSource")}</th>
             <th className={`${headClass} text-start`}>{t("fire.withdrawal.colAges")}</th>
-            <th className={`${headClass} text-end`}>{t("fire.withdrawal.colMonthly")}</th>
+            <th className={`${headClass} text-right`}>{t("fire.withdrawal.colMonthly")}</th>
           </tr>
         </thead>
         <tbody>
@@ -155,7 +155,7 @@ export function DrawdownTable({ segments }: { segments: FireWithdrawal[] }) {
                     />
                   </div>
                 </td>
-                <td className={`${cellClass} text-end whitespace-nowrap font-medium text-[var(--text)]`}>
+                <td className={`${cellClass} text-right whitespace-nowrap font-medium text-[var(--text)]`}>
                   {formatCurrency(segment.monthly_average)}
                 </td>
               </tr>

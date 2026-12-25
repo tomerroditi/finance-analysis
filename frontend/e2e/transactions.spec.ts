@@ -159,6 +159,24 @@ test.describe("Transactions", () => {
     await page.keyboard.press("Enter");
     await expect(amount).toHaveAttribute("aria-sort", "descending");
 
+    // --- Amounts end where their header's label ends, two decimals each ---
+    const edge = await page.evaluate(() => {
+      const right = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().right;
+      };
+      const header = document.querySelector('th[aria-sort="descending"] span')!;
+      const cells = [...document.querySelectorAll("td.tabular-nums")].slice(0, 5);
+      return {
+        header: right(header),
+        cells: cells.map((cell) => right(cell)),
+        texts: cells.map((cell) => cell.firstChild!.textContent ?? ""),
+      };
+    });
+    for (const x of edge.cells) expect(Math.abs(x - edge.header)).toBeLessThan(2);
+    for (const text of edge.texts) expect(text).toMatch(/\.\d{2}\D*$/);
+
     // --- The page buttons have names ---
     await page.getByRole("button", { name: "Next page" }).click();
     await expect(page.getByText(/Page\s+2\s+of/)).toBeVisible();
@@ -174,7 +192,8 @@ test.describe("Transactions", () => {
     await search.fill("zzz-nothing");
     await expect(page.getByText("No matching transactions.")).toBeVisible();
     await expect(bulkBar).toHaveCount(0);
-    await search.fill("");
+    await page.getByRole("cell").getByRole("button", { name: "Clear All Filters" }).click();
+    await expect(search).toHaveValue("");
     await expect(bulkBar).toBeVisible();
 
     // --- Another account type is another list: nothing stays selected ---

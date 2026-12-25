@@ -16,6 +16,7 @@ import { serverMessage } from "../../utils/serverMessage";
 import { toTitleCase } from "../../utils/textFormatting";
 import type { RefreshPlan } from "../../queryInvalidation";
 import { PendingButton, SavingSpinner } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 /**
  * What a category/tag delete, move or rename cannot reach: the app's
@@ -324,7 +325,7 @@ export function CategoryDetailPanel({
                             {tagName}
                           </span>
                         )}
-                        <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 group-hover/tag:opacity-100 transition-all ms-1">
+                        <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 group-hover/tag:opacity-100 focus-within:opacity-100 transition-all ms-1">
                           <button
                             onClick={() => setIsRelocateOpen(tagName)}
                             className="p-1 hover:bg-blue-500/10 text-blue-400 rounded transition-colors"
@@ -332,6 +333,7 @@ export function CategoryDetailPanel({
                           >
                             <MoveRight size={12} className="rtl:-scale-x-100" />
                           </button>
+                          <ActionDivider />
                           <PendingButton
                             pending={deleteTagMutation.isPending && deleteTagMutation.variables?.tag === tagName}
                             onClick={async () => {

@@ -5,7 +5,7 @@ import { formatDate, todayISO } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { scheduleByYear, type ScheduleEntry } from "./analysisView";
 
-const CELL = "px-3 py-2 text-center whitespace-nowrap tabular-nums";
+const CELL = "px-3 py-2 text-right whitespace-nowrap tabular-nums";
 
 interface Props {
   schedule: ScheduleEntry[];
@@ -34,16 +34,16 @@ export function AmortizationTable({ schedule, paymentsMade }: Props) {
         <thead>
           <tr className="border-b border-[var(--surface-light)] text-xs text-[var(--text-muted)]">
             <th className="px-3 py-2 text-start font-bold whitespace-nowrap">{t("common.date")}</th>
-            <th className="px-3 py-2 text-center font-bold whitespace-nowrap">
+            <th className="px-3 py-2 text-right font-bold whitespace-nowrap">
               {t("liabilities.payment")}
             </th>
-            <th className="px-3 py-2 text-center font-bold whitespace-nowrap">
+            <th className="px-3 py-2 text-right font-bold whitespace-nowrap">
               {t("liabilities.principalPortion")}
             </th>
-            <th className="px-3 py-2 text-center font-bold whitespace-nowrap">
+            <th className="px-3 py-2 text-right font-bold whitespace-nowrap">
               {t("liabilities.interestPortion")}
             </th>
-            <th className="px-3 py-2 text-center font-bold whitespace-nowrap">
+            <th className="px-3 py-2 text-right font-bold whitespace-nowrap">
               {t("liabilities.remainingBalance")}
             </th>
           </tr>

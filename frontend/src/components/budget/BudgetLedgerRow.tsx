@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Archive, ArchiveRestore, PenSquare, Trash2 } from "lucide-react";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 const ACTION_ICON = {
   edit: PenSquare,
@@ -40,28 +41,31 @@ export const LedgerRowAction: React.FC<{
       ? "hover:text-red-500 hover:bg-red-500/10"
       : "hover:text-blue-500 hover:bg-blue-500/10";
   return (
-    <PendingButton
-      pending={pending}
-      data-testid={testId}
-      disabled={!onClick}
-      onClick={
-        onClick
-          ? (e) => {
-              e.stopPropagation();
-              onClick();
-            }
-          : undefined
-      }
-      className={`p-1.5 rounded-lg transition-all ${
-        onClick
-          ? `text-[var(--text-muted)] ${enabled}`
-          : "text-[var(--text-muted)]/25 cursor-not-allowed"
-      }`}
-      title={label}
-      aria-label={label}
-      icon={<Icon size={16} />}
-      spinnerSize={16}
-    />
+    <>
+      {kind === "delete" && <ActionDivider />}
+      <PendingButton
+        pending={pending}
+        data-testid={testId}
+        disabled={!onClick}
+        onClick={
+          onClick
+            ? (e) => {
+                e.stopPropagation();
+                onClick();
+              }
+            : undefined
+        }
+        className={`p-1.5 rounded-lg transition-all ${
+          onClick
+            ? `text-[var(--text-muted)] ${enabled}`
+            : "text-[var(--text-muted)]/25 cursor-not-allowed"
+        }`}
+        title={label}
+        aria-label={label}
+        icon={<Icon size={16} />}
+        spinnerSize={16}
+      />
+    </>
   );
 };
 

@@ -24,6 +24,7 @@ import { ScrapeErrorTooltip } from "../common/ScrapeErrorTooltip";
 import { humanizeAccountType, humanizeProvider } from "../../utils/textFormatting";
 import { formatRelativeDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
+import { ActionDivider } from "../common/ActionDivider";
 
 interface AccountCardProps {
   acc: CredentialAccount;
@@ -341,6 +342,7 @@ export function AccountCard({
             className="p-2.5 rounded-xl bg-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--primary)] transition-all"
             title={t("dataSources.editAccount")}
           />
+          <ActionDivider />
           <button
             // Confirmation lives in the page's DisconnectAccountModal — the
             // user must pick keep-data vs delete-data there, which a boolean

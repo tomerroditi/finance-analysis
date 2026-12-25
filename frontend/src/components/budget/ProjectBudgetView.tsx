@@ -27,6 +27,8 @@ import {
 } from "../../utils/budgetTrends";
 import type { Transaction } from "../../types/transaction";
 import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
+import { EmptyState } from "../common/EmptyState";
 
 interface ProjectBudgetRule {
   id: number;
@@ -289,6 +291,11 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     },
   ];
 
+  const openNewProject = () => {
+    setIsEditMode(false);
+    setIsProjectModalOpen(true);
+  };
+
   return (
     <div className="space-y-1.5">
       <BudgetCommandBar
@@ -296,10 +303,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
         actions={
           <>
             <button
-              onClick={() => {
-                setIsEditMode(false);
-                setIsProjectModalOpen(true);
-              }}
+              onClick={openNewProject}
               className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
             >
               <Plus size={18} className="shrink-0" />
@@ -326,6 +330,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                     ? t("budget.reopenProject")
                     : t("budget.closeProject")}
                 </PendingButton>
+                <ActionDivider />
                 <PendingButton
                   pending={deleteMutation.isPending}
                   onClick={handleDeleteProject}
@@ -440,10 +445,11 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       )}
 
       {!isProjectsLoading && !selectedProject && projects.length === 0 && (
-        <div className="text-center text-[var(--text-muted)] py-8 md:py-12 bg-[var(--surface)] rounded-xl border border-dashed border-[var(--surface-light)]">
-          <h3 className="type-card-title mb-2">{t("budget.noProjectsFound")}</h3>
-          <p className="mb-4">{t("budget.createProjectToStart")}</p>
-        </div>
+        <EmptyState
+          title={t("budget.noProjectsFound")}
+          description={t("budget.createProjectToStart")}
+          cta={{ label: t("budget.newProject"), onClick: openNewProject }}
+        />
       )}
 
       <ProjectModal

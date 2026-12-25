@@ -29,9 +29,12 @@ screen is not proof that a pattern is allowed.
   heading has more space above it than below. Equal gaps read as one block.
 - **Reuse the alignment lines a card already has** before adding another, and
   align text of different sizes on its baseline (`items-baseline`).
-- **Numbers in a table align to the end** (`text-end`, header and cells), with
-  `tabular-nums` and the same number of decimals down the column, so digits
-  line up. Don't switch to `font-mono` for it.
+- **Numbers in a table align to the right, in Hebrew too** (`text-right`, header
+  and cells): digits read left to right in both languages, so only a shared
+  right edge puts units under units. This is the one place a physical class is
+  right and `text-end` is wrong. Add `tabular-nums` and the same number of
+  decimals down the column (`formatCurrency(x, 2, 2)`). Don't switch to
+  `font-mono` for it.
 
 ## Labels, buttons and forms
 
@@ -46,10 +49,12 @@ screen is not proof that a pattern is allowed.
 - **A button names its action** ("Save rule", not "Submit"), and its text never
   wraps.
 - **Delete sits apart from Edit and Save:** at the other end of the row, or
-  last in the row's labelled menu behind a divider.
+  last in it behind an `<ActionDivider />`. In a `RowActionsMenu` it is the last
+  entry, with `ROW_MENU_ITEM_DELETE`.
 - **Prefill what the app already knows.**
 - **Keep the focus ring.** `outline-none` needs a visible replacement on the
   same element or its wrapper (`focus-visible:ring-2`, `focus-within:border-…`).
+  Actions shown on hover also appear on keyboard focus (`focus-within:opacity-100`).
 
 ## Empty states
 

@@ -26,7 +26,7 @@ import { TransactionEditorModal } from "./modals/TransactionEditorModal";
 import { tagRow, taggingApi, transactionsApi } from "../services/api";
 import { formatDate } from "../utils/dateFormatting";
 import { humanizeProvider, humanizeService } from "../utils/textFormatting";
-import { RowActionsMenu, ROW_MENU_ITEM } from "./transactions/RowActionsMenu";
+import { RowActionsMenu, ROW_MENU_ITEM, ROW_MENU_ITEM_DELETE } from "./transactions/RowActionsMenu";
 import {
   DEFAULT_FILTERS,
   useTransactionFilters,
@@ -176,7 +176,7 @@ function SortableHeader({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className={`group flex w-full items-center px-4 ${compact ? "py-2" : "py-3"} transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] ${align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start"}`}
+        className={`group flex w-full items-center px-4 ${compact ? "py-2" : "py-3"} transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] ${align === "right" ? "ltr:flex-row-reverse justify-start gap-1" : align === "center" ? "justify-center" : "justify-start"}`}
       >
         <span className="truncate">{label}</span>
         <SortIcon columnKey={sortKey} sortConfig={sortConfig} />
@@ -279,9 +279,10 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
     applyFilters(updates);
     setCurrentPage(1);
   };
-  const resetFilters = () => {
+  const clearAllFilters = () => {
     clearFilters();
     setCurrentPage(1);
+    onOnlyUntaggedChange?.(false);
   };
 
   // The host's filter and search are applied when they change, not on every
@@ -811,10 +812,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               filters={filters}
               options={filterOptions}
               onFilterChange={updateFilters}
-              onReset={() => {
-                resetFilters();
-                onOnlyUntaggedChange?.(false);
-              }}
+              onReset={clearAllFilters}
               activeFilterCount={activeFilterCount}
               compact={compact}
             />
@@ -867,7 +865,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   onSort={handleSort}
                   label={t("transactions.table.amount")}
                   sortKey="amount"
-                  align="center"
+                  align="right"
                   width="120px"
                 />
               )}
@@ -969,10 +967,9 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   )}
                   {visibleColumns.has("amount") && (
                     <td
-                      className={`px-4 ${compact ? "py-2" : "py-3"} text-center font-bold whitespace-nowrap ${tx.amount > 0 ? "text-emerald-500" : "text-red-500"}`}
-                      dir="ltr"
+                      className={`px-4 ${compact ? "py-2" : "py-3"} text-right font-bold whitespace-nowrap tabular-nums ${tx.amount > 0 ? "text-emerald-500" : "text-red-500"}`}
                     >
-                      {formatCurrency(tx.amount, 2)}
+                      {formatCurrency(tx.amount, 2, 2)}
                       {tx.net_amount != null && (
                         <div
                           className="text-2xs font-normal text-[var(--text-muted)]"
@@ -982,7 +979,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                           {tx.amount > 0
                             ? t("transactions.table.refundNetted")
                             : t("transactions.table.afterRefunds", {
-                                amount: formatCurrency(tx.net_amount, 2),
+                                amount: formatCurrency(tx.net_amount, 2, 2),
                               })}
                         </div>
                       )}
@@ -1132,7 +1129,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                                 <button
                                   type="button"
                                   role="menuitem"
-                                  className={`${ROW_MENU_ITEM} text-red-400`}
+                                  className={`${ROW_MENU_ITEM} ${ROW_MENU_ITEM_DELETE}`}
                                   onClick={() => {
                                     close();
                                     void requestDelete(tx);
@@ -1191,6 +1188,15 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                   {filters.filterText || activeFilterCount > 0
                     ? t("transactions.noMatchingTransactions")
                     : t("transactions.noTransactionsFound")}
+                  {(!!filters.filterText || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="mx-auto mt-2 block rounded-lg px-3 py-1.5 font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+                    >
+                      {t("transactions.filters.clearAll")}
+                    </button>
+                  )}
                 </td>
               </tr>
             )}

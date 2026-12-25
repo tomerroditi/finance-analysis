@@ -25,12 +25,21 @@ function wrapCurrency(sign: string, body: string): string {
  * side (Israeli convention: ₪ after digits).
  * @param value - The numeric value to format
  * @param maximumFractionDigits - Decimal places (default: 0)
+ * @param minimumFractionDigits - Decimals always shown (default: 0). Give it
+ *   in a table column, so 77.5 and 77.56 line up as 77.50 and 77.56.
  * @returns Formatted currency string (e.g., "1,234 ₪")
  */
-export function formatCurrency(value: number, maximumFractionDigits = 0): string {
+export function formatCurrency(
+  value: number,
+  maximumFractionDigits = 0,
+  minimumFractionDigits = 0,
+): string {
   const v = value || 0;
   const sign = v < 0 ? "-" : "";
-  const magnitude = Math.abs(v).toLocaleString("en-US", { maximumFractionDigits });
+  const magnitude = Math.abs(v).toLocaleString("en-US", {
+    minimumFractionDigits,
+    maximumFractionDigits,
+  });
   return wrapCurrency(sign, magnitude);
 }
 

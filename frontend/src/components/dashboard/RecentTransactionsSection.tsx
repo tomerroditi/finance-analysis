@@ -90,6 +90,7 @@ import { useScrollCap } from "../../hooks/useScrollCap";
 import { PageScrollEdges } from "../common/PageScrollEdges";
 import { ScrollToTopButton } from "../common/ScrollToTopButton";
 import { ForwardArrow } from "../common/ForwardArrow";
+import { ActionDivider } from "../common/ActionDivider";
 
 function formatTransactionDate(dateStr: string): string {
   const d = new Date(dateStr);
@@ -483,6 +484,17 @@ export function RecentTransactionsFeed({
     resetFeedPosition();
   };
 
+  const clearFeedFilters = () => {
+    setSourceFilter("");
+    setSearchText("");
+    setOnlyWithoutRule(false);
+    if (onlyUntagged) {
+      setOnlyUntagged(false);
+      onOnlyUntaggedChange?.(false);
+    }
+    resetFeedPosition();
+  };
+
   const emptyFilterMessage =
     activeSource || searchText.trim() || (onlyUntagged && onlyWithoutRule)
       ? t("dashboard.noFilteredTransactions")
@@ -623,9 +635,16 @@ export function RecentTransactionsFeed({
         }`}
       >
         {filtered.length === 0 && (
-          <p className="py-6 text-center text-sm text-[var(--text-muted)]">
-            {emptyFilterMessage}
-          </p>
+          <div className="py-6 text-center">
+            <p className="text-sm text-[var(--text-muted)]">{emptyFilterMessage}</p>
+            <button
+              type="button"
+              onClick={clearFeedFilters}
+              className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+            >
+              {t("transactions.filters.clearAll")}
+            </button>
+          </div>
         )}
         {/* Date headers are direct children of the scroll root, not of a
             per-group wrapper. A sticky element only stays pinned while its
@@ -1019,6 +1038,7 @@ export function RecentTransactionsFeed({
                               <Pencil size={13} className="shrink-0" />
                               {t("common.edit")}
                             </button>
+                            <ActionDivider />
                             <button
                               className={`${ACTION_BUTTON_CLASS} text-rose-400/70 hover:text-rose-400 hover:bg-rose-500/20`}
                               title={t("tooltips.delete")}

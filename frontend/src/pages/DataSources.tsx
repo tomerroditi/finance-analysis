@@ -565,7 +565,7 @@ export function DataSources() {
             </p>
             <button
               onClick={openWizard}
-              className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--surface-light)] text-white rounded-xl font-bold hover:bg-[var(--surface-base)] transition-all border border-white/5"
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-colors"
             >
               <Plus size={18} /> {t("dataSources.connectFirstAccount")}
             </button>

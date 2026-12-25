@@ -22,7 +22,7 @@ import {
   formatShortCurrency,
 } from "../../../utils/numberFormatting";
 import { PendingButton, SavingSpinner } from "../../common/PendingButton";
-import { ROW_MENU_ITEM, RowActionsMenu } from "../../transactions/RowActionsMenu";
+import { ROW_MENU_ITEM, ROW_MENU_ITEM_DELETE, RowActionsMenu } from "../../transactions/RowActionsMenu";
 import { EntryForm, EntryList } from "./GoalEntries";
 import { showsShekels, type GoalWrite } from "./goalState";
 
@@ -382,7 +382,7 @@ function GoalMenu({
                 key={label}
                 type="button"
                 role="menuitem"
-                className={`${ROW_MENU_ITEM} ${destructive ? "text-red-400" : ""}`}
+                className={`${ROW_MENU_ITEM} ${destructive ? ROW_MENU_ITEM_DELETE : ""}`}
                 onClick={() => {
                   closeMenu();
                   run();
