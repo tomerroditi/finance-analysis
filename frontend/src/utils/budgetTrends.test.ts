@@ -3,22 +3,11 @@ import {
   bucketByMonth,
   cumulative,
   lastActivePeriod,
-  monthKeysEndingAt,
   monthKeysOfYear,
   projectMonthKeys,
 } from "./budgetTrends";
 
 describe("budgetTrends", () => {
-  describe("monthKeysEndingAt", () => {
-    it("returns the trailing months oldest-first, inclusive of the anchor", () => {
-      expect(monthKeysEndingAt(2026, 7, 3)).toEqual(["2026-05", "2026-06", "2026-07"]);
-    });
-
-    it("walks back across a year boundary", () => {
-      expect(monthKeysEndingAt(2026, 2, 3)).toEqual(["2025-12", "2026-01", "2026-02"]);
-    });
-  });
-
   describe("monthKeysOfYear", () => {
     it("returns twelve zero-padded keys", () => {
       const keys = monthKeysOfYear(2026);

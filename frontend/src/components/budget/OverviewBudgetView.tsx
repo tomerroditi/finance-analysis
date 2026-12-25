@@ -131,7 +131,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
   const freshness = useBudgetFreshness();
   const isAnyScraping = useIsAnyScraping();
 
-  const trend = useBudgetTrend(year, month, TREND_MONTHS, false);
+  const trend = useBudgetTrend(year, month, TREND_MONTHS);
 
   const locale = i18n.language === "he" ? "he-IL" : "en-US";
   const monthLabel = new Date(year, month - 1).toLocaleString(locale, { month: "long" });
