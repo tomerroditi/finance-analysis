@@ -1,3 +1,9 @@
+## v2.32.1 (2026-12-25)
+
+### Perf
+
+- **demo**: stop deploying versions of the demo nobody opens (#524)
+
 ## v2.32.0 (2026-12-25)
 
 ### Feat

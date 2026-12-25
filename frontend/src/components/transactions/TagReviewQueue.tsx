@@ -435,7 +435,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
             <button
               type="button"
               onClick={onClose}
-              className="mt-2 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
+              className="mt-2 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-solid-hover)]"
             >
               {t("common.done")}
             </button>
@@ -748,7 +748,7 @@ export function TagReviewQueue({ isOpen, onClose, transactions, categoryIcons }:
                   type="button"
                   onClick={() => apply(category, tag)}
                   disabled={!category || !tag || ruleBlocked}
-                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:opacity-40"
                 >
                   <Check size={16} /> {t("transactions.review.apply")}
                   <kbd className="ms-1 hidden rounded border border-white/40 px-1 text-2xs md:inline">↵</kbd>

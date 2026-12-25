@@ -172,7 +172,7 @@ export function ProjectionResults({ projection }: Props) {
   if (projection.status === "no_result") {
     return (
       <div className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]">
-        <p className="text-sm text-[var(--text-secondary)]">{t("fire.result.noResult")}</p>
+        <p className="text-sm text-[var(--text-muted)]">{t("fire.result.noResult")}</p>
       </div>
     );
   }
@@ -214,7 +214,7 @@ export function ProjectionResults({ projection }: Props) {
               ) : (
                 <X className="shrink-0 w-4 h-4 mt-0.5 text-red-400" />
               )}
-              <span className="min-w-0 break-words text-[var(--text-primary)]">
+              <span className="min-w-0 break-words text-[var(--text)]">
                 {t(`fire.goal.${goal.key}`, { defaultValue: goal.label })}
                 {!goal.met && goal.shortfall > 0 && (
                   <span className="ms-2 text-xs text-[var(--text-muted)]" dir="ltr">
@@ -233,7 +233,7 @@ export function ProjectionResults({ projection }: Props) {
             <Lightbulb className="w-3.5 h-3.5" />
             {t("fire.result.advice")}
           </h4>
-          <p className="text-sm text-[var(--text-primary)]" data-testid="fire-advice">
+          <p className="text-sm text-[var(--text)]" data-testid="fire-advice">
             {t(`fire.advice.${projection.recommendation.reason}`, {
               defaultValue: projection.recommendation.action,
             })}
@@ -252,7 +252,7 @@ export function ProjectionResults({ projection }: Props) {
           className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]"
         >
           {projection.pension_income.map((row) => (
-            <p key={row.owner} className="text-sm text-[var(--text-secondary)]">
+            <p key={row.owner} className="text-sm text-[var(--text-muted)]">
               {t(row.owner ? "fire.result.pensionIncome" : "fire.result.pensionIncomeUnnamed", {
                 owner: row.owner,
                 age: row.age.toFixed(1),
@@ -277,10 +277,10 @@ export function ProjectionResults({ projection }: Props) {
                   year: snapshot.year,
                 })}
               </h4>
-              <p className="type-stat mt-1 text-[var(--text-primary)]" dir="ltr">
+              <p className="type-stat mt-1 text-[var(--text)]" dir="ltr">
                 {money.format(snapshot.net_worth)}
               </p>
-              <ul className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
+              <ul className="mt-2 space-y-1 text-xs text-[var(--text-muted)]">
                 {Object.keys(snapshot.breakdown).length === 0 && (
                   <li>{t("fire.snapshot.nothingYet")}</li>
                 )}

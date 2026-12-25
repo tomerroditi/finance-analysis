@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useId } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
@@ -350,7 +350,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                             onClick={handleSave}
                             disabled={!category || !tag}
                             className={`flex-1 sm:flex-initial px-6 py-2.5 text-white rounded-xl font-bold transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none ${
-                                error ? "bg-red-500 hover:bg-red-600 animate-[shake_0.3s_ease-in-out]" : "bg-[var(--primary)] hover:bg-[var(--primary-dark)]"
+                                error ? "bg-red-500 hover:bg-red-600 animate-[shake_0.3s_ease-in-out]" : "bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)]"
                             }`}
                             icon={<Save size={18} />}
                             spinnerSize={18}
@@ -508,6 +508,7 @@ function RuleForm({
     onCreateTag: (name: string) => Promise<void>;
 }) {
     const { t } = useTranslation();
+    const fieldId = useId();
     return (
         <div className="space-y-6">
             {/* Basic Info */}
@@ -521,9 +522,10 @@ function RuleForm({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label className="type-label text-[var(--text-muted)]">{t("common.category")}</label>
+                        <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)]">{t("common.category")}</label>
                         <div className="mt-1">
                         <SelectDropdown
+                            id={`${fieldId}-category`}
                             options={availableCategories.map((c) => ({ label: c, value: c }))}
                             value={category}
                             onChange={(val) => setCategory(val)}
@@ -534,9 +536,10 @@ function RuleForm({
                         </div>
                     </div>
                     <div>
-                        <label className="type-label text-[var(--text-muted)]">{t("common.tag")}</label>
+                        <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)]">{t("common.tag")}</label>
                         <div className="mt-1">
                         <SelectDropdown
+                            id={`${fieldId}-tag`}
                             options={availableTags.map((tagName: string) => ({ label: tagName, value: tagName }))}
                             value={tag}
                             onChange={(val) => setTag(val)}

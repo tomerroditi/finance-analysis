@@ -97,9 +97,9 @@ test.describe("Auto-tagging rules manager + editor", () => {
     // --- Other rules this one runs into are named before saving ---
     // Nothing is said until the rule has a pair to disagree with.
     await expect(modal.getByTestId("rule-possible-overlap")).toHaveCount(0);
-    await modal.getByRole("button", { name: /^Select/ }).first().click();
+    await modal.getByRole("button", { name: /^Category/ }).click();
     await page.getByRole("option", { name: /Shopping/ }).click();
-    await modal.getByRole("button", { name: /^Select/ }).first().click();
+    await modal.getByRole("button", { name: /^Tag/ }).click();
     await page.getByRole("option").filter({ visible: true }).first().click();
     // A text no charge carries yet, but that shares a word with the gas
     // rule's "PAZ": likely to collide later, so a note — not a block.

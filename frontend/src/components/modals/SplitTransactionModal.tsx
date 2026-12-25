@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Plus, Trash2, AlertCircle } from "lucide-react";
@@ -103,6 +103,7 @@ interface SplitFormProps extends SplitTransactionModalProps {
 
 function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const notify = useNotify();
   const isEdit = isOfSplit(transaction);
   const whole = wholeOf(transaction);
@@ -221,7 +222,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
               >
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <label className="type-label block text-[var(--text-muted)] ms-1">
+                    <label htmlFor={`${fieldId}-amount-${split.id}`} className="type-label block text-[var(--text-muted)] ms-1">
                       {t("common.amount")}
                     </label>
                     <button
@@ -239,6 +240,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                       ₪
                     </span>
                     <NumberInput
+                      id={`${fieldId}-amount-${split.id}`}
                       allowNegative={false}
                       min="0"
                       step="0.01"
@@ -250,10 +252,11 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                 </div>
 
                 <div className="flex-[1.5] space-y-2">
-                  <label className="type-label block text-[var(--text-muted)] ms-1">
+                  <label id={`${fieldId}-category-${split.id}-label`} htmlFor={`${fieldId}-category-${split.id}`} className="type-label block text-[var(--text-muted)] ms-1">
                     {t("common.category")}
                   </label>
                   <SelectDropdown
+                    id={`${fieldId}-category-${split.id}`}
                     options={categories ? Object.keys(categories).map((cat) => ({ label: cat, value: cat })) : []}
                     value={split.category}
                     onChange={(val) => updateSplit(index, "category", val)}
@@ -267,10 +270,11 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                 </div>
 
                 <div className="flex-[1.5] space-y-2">
-                  <label className="type-label block text-[var(--text-muted)] ms-1">
+                  <label id={`${fieldId}-tag-${split.id}-label`} htmlFor={`${fieldId}-tag-${split.id}`} className="type-label block text-[var(--text-muted)] ms-1">
                     {t("common.tag")}
                   </label>
                   <SelectDropdown
+                    id={`${fieldId}-tag-${split.id}`}
                     options={split.category && categories?.[split.category] ? categories[split.category].map((tag: string) => ({ label: tag, value: tag })) : []}
                     value={split.tag}
                     onChange={(val) => updateSplit(index, "tag", val)}
@@ -337,7 +341,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
             <button
               onClick={handleSubmit}
               disabled={!isValid}
-              className="px-6 py-2 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-dark)] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all"
+              className="px-6 py-2 rounded-xl bg-[var(--primary-solid)] hover:bg-[var(--primary-solid-hover)] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-[var(--primary)]/20 transition-all"
             >
               {t(isEdit ? "common.save" : "modals.split.title")}
             </button>

@@ -87,7 +87,7 @@ describe("Liabilities", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Add loan: Mortgage" }));
 
       const dialog = await screen.findByRole("dialog", { name: "Add Liability" });
-      expect(within(dialog).getByRole("button", { name: "Mortgage" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Tag * Mortgage" })).toBeInTheDocument();
       expect(within(dialog).getByDisplayValue("Mortgage")).toBeInTheDocument();
     });
   });
@@ -99,7 +99,7 @@ describe("Liabilities", () => {
       fireEvent.click(await screen.findByTitle("Edit"));
       const dialog = await screen.findByRole("dialog", { name: "Edit Liability" });
 
-      fireEvent.click(within(dialog).getByRole("button", { name: "Fixed Rate" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Loan Type Fixed Rate" }));
       fireEvent.click(await screen.findByRole("option", { name: "Prime-Linked" }));
       const save = within(dialog).getByRole("button", { name: "Save" });
       expect(save).toBeDisabled();
@@ -241,21 +241,21 @@ describe("Liabilities", () => {
       );
       renderWithProviders(<Liabilities />);
       const dialog = await openForm();
-      await pickTag(dialog, "Select tag", "Car Loan");
-      await pickTag(dialog, "Car Loan", "Boat Loan");
+      await pickTag(dialog, "Tag * Select tag", "Car Loan");
+      await pickTag(dialog, "Tag * Car Loan", "Boat Loan");
       expect(await within(dialog).findByText(/Detected loan receipt/)).toHaveTextContent("8,000");
 
       await act(async () => answerCar(receipt(50000)));
 
       expect(within(dialog).getByText(/Detected loan receipt/)).toHaveTextContent("8,000");
-      expect(within(dialog).getByRole("button", { name: "Boat Loan" })).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Tag * Boat Loan" })).toBeInTheDocument();
     });
 
     it("asks for the amount and date itself when the lookup fails", async () => {
       vi.spyOn(liabilitiesApi, "detectTransactions").mockRejectedValue(new Error("offline"));
       renderWithProviders(<Liabilities />);
       const dialog = await openForm();
-      await pickTag(dialog, "Select tag", "Car Loan");
+      await pickTag(dialog, "Tag * Select tag", "Car Loan");
 
       expect(await within(dialog).findByText(/Couldn't look up/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Principal Amount/)).toBeInTheDocument();
@@ -266,7 +266,7 @@ describe("Liabilities", () => {
       vi.spyOn(liabilitiesApi, "detectTransactions").mockResolvedValue(receipt(50000));
       renderWithProviders(<Liabilities />);
       const dialog = await openForm();
-      await pickTag(dialog, "Select tag", "Car Loan");
+      await pickTag(dialog, "Tag * Select tag", "Car Loan");
       await within(dialog).findByText(/Detected loan receipt/);
       const [name] = within(dialog).getAllByRole("textbox");
       const [rate, term] = within(dialog).getAllByRole("spinbutton");
@@ -278,7 +278,7 @@ describe("Liabilities", () => {
 
       const reopened = await openForm();
 
-      expect(within(reopened).getByRole("button", { name: "Select tag" })).toBeInTheDocument();
+      expect(within(reopened).getByRole("button", { name: "Tag * Select tag" })).toBeInTheDocument();
       expect(within(reopened).queryByText(/Detected loan receipt/)).not.toBeInTheDocument();
     });
   });

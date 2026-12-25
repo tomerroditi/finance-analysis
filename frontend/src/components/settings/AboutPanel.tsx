@@ -59,9 +59,9 @@ export function AboutPanel() {
 
   return (
     <div>
-      <label className="type-label text-[var(--text-muted)] mb-2 block">
+      <p className="type-label text-[var(--text-muted)] mb-2 block">
         {t("updates.aboutTitle")}
-      </label>
+      </p>
       <div className="space-y-2 rounded-lg bg-[var(--surface-light)]/40 p-3">
         <div className="flex items-center justify-between text-xs">
           <span className="text-[var(--text-muted)]">{t("updates.currentVersion")}</span>
@@ -105,7 +105,7 @@ export function AboutPanel() {
               href={downloadHref}
               target="_blank"
               rel="noreferrer noopener"
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
             >
               {t("updates.download")}
             </a>

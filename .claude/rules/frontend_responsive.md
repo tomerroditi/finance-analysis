@@ -98,21 +98,21 @@ const [mobileActionsTxKey, setMobileActionsTxKey] = useState<string | null>(null
 <div className="overflow-x-auto">
   <table className="w-full min-w-[640px] text-sm">
     <thead>
-      <tr className="text-[10px] uppercase tracking-widest text-[var(--text-muted)] border-b border-[var(--surface-light)]">
-        <th className="text-start  px-3 py-2 font-bold whitespace-nowrap">{t("common.date")}</th>
-        <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.balance")}</th>
-        <th className="text-center px-3 py-2 font-bold whitespace-nowrap">{t("investments.profit")}</th>
-        <th className="text-center px-3 py-2 font-bold w-px"></th>{/* actions: collapse to content */}
+      <tr className="type-label text-[var(--text-muted)] border-b border-[var(--surface-light)]">
+        <th className="text-start px-3 py-2 whitespace-nowrap">{t("common.date")}</th>
+        <th className="text-end   px-3 py-2 whitespace-nowrap">{t("investments.balance")}</th>
+        <th className="text-end   px-3 py-2 whitespace-nowrap">{t("investments.profit")}</th>
+        <th className="text-center px-3 py-2 w-px"></th>{/* actions: collapse to content */}
       </tr>
     </thead>
     <tbody>
       {rows.map((row) => (
         <tr key={row.key} className="border-b border-[var(--surface-light)]/50 hover:bg-[var(--surface-light)]/30">
           <td className="text-start  px-3 py-2 whitespace-nowrap">{row.date}</td>
-          <td className="text-center px-3 py-2 whitespace-nowrap">
+          <td className="text-end px-3 py-2 whitespace-nowrap tabular-nums">
             <span dir="ltr">{formatCurrency(row.balance)}</span>
           </td>
-          <td className="text-center px-3 py-2 whitespace-nowrap">…</td>
+          <td className="text-end px-3 py-2 whitespace-nowrap tabular-nums">…</td>
           <td className="text-center px-3 py-2 whitespace-nowrap">{actionButtons}</td>
         </tr>
       ))}
@@ -128,7 +128,7 @@ const [mobileActionsTxKey, setMobileActionsTxKey] = useState<string | null>(null
 - **Every `<th>` and `<td>` must have `px-3 py-2`** — no padding = headers/cells run into each other.
 - **Every cell needs `whitespace-nowrap`** — dates, currency, badges, and action buttons must not wrap or get truncated mid-content. If a cell genuinely needs to wrap (long descriptions), opt out explicitly.
 - **Match alignment between `<th>` and `<td>`** — mixing `text-end` cells with `text-center` headers makes columns look misaligned. Pick one per column and apply it to both.
-  - Numeric columns (currency, percentages): `text-center` in both header and cell.
+  - Numeric columns (currency, percentages): `text-end` in both header and cell, `tabular-nums`, one number of decimals per column, so digits line up. Tables from before this rule are still centred.
   - Date / identifier columns: `text-start`.
   - Action / button columns: `text-center` and `w-px` to collapse to content width.
 - **Wrap currency/numbers in `dir="ltr"`** so the shekel sign and minus stay in the right place under RTL.

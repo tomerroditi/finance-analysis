@@ -18,7 +18,7 @@ import { ConfirmationModal } from "../components/modals/ConfirmationModal";
 import { PendingButton } from "../components/common/PendingButton";
 
 const secondaryButton =
-  "flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] " +
+  "flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--text-muted)] hover:text-[var(--text)] " +
   "border border-[var(--surface-light)] rounded-lg transition-colors disabled:opacity-50";
 
 /**
@@ -227,7 +227,7 @@ export function EarlyRetirement() {
     <div className="space-y-4 md:space-y-6">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <h1 className="type-page-title text-[var(--text-primary)]">{t("fire.title")}</h1>
+          <h1 className="type-page-title text-[var(--text)]">{t("fire.title")}</h1>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">{t("fire.plan.subtitle")}</p>
           {(draft || (plan && !plan.saved)) && (
             <p className="text-xs text-amber-400 mt-1" data-testid="fire-plan-unsaved">
@@ -269,7 +269,7 @@ export function EarlyRetirement() {
           </PendingButton>
           <PendingButton
             pending={save.isPending}
-            className="flex items-center gap-2 px-6 py-2.5 bg-[var(--primary)] hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-6 py-2.5 bg-[var(--primary-solid)] hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50"
             disabled={!plan || busy}
             onClick={() => save.mutate()}
             data-testid="fire-plan-save"
@@ -297,7 +297,7 @@ export function EarlyRetirement() {
           className="p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]"
           data-testid="fire-needs-setup"
         >
-          <p className="text-sm text-[var(--text-secondary)]">{t("fire.plan.needsSetup")}</p>
+          <p className="text-sm text-[var(--text-muted)]">{t("fire.plan.needsSetup")}</p>
         </div>
       ) : (
         shown && <ProjectionResults projection={shown} />

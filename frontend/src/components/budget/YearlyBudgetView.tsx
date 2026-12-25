@@ -207,7 +207,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
               setEditRule(null);
               setModalOpen(true);
             }}
-            className={`inline-flex items-center justify-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+            className={`inline-flex items-center justify-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
           >
             <Plus size={18} className="shrink-0" />
             {t("budget.yearly.addRule")}

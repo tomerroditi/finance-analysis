@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "../common/Modal";
 import { PendingButton } from "../common/PendingButton";
@@ -24,6 +25,7 @@ export function LiabilityPayOffModal({
   onSubmit,
 }: Props) {
   const { t } = useTranslation();
+  const fieldId = useId();
 
   return (
     <Modal
@@ -34,10 +36,11 @@ export function LiabilityPayOffModal({
     >
       <div className="p-4 md:p-6 overflow-y-auto">
         <div>
-          <label className="type-label block text-[var(--text-muted)] mb-2">
+          <label htmlFor={`${fieldId}-paid-off-date`} className="type-label block text-[var(--text-muted)] mb-2">
             {t("liabilities.paidOffDate")}
           </label>
           <input
+            id={`${fieldId}-paid-off-date`}
             type="date"
             className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3 outline-none focus:border-[var(--primary)] transition-all font-medium"
             value={form.date}

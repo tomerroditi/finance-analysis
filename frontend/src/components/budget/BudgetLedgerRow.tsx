@@ -135,7 +135,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
   const bar = (
     <span className="relative block h-1.5 w-full rounded-full bg-[var(--surface-light)] overflow-hidden">
       <span
-        className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-500 ease-out`}
+        className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-300 ease-out`}
         style={{ width: `${percent}%` }}
       />
     </span>

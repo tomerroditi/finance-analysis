@@ -74,7 +74,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest}"],
+          globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest,woff2}"],
           navigateFallback: "/index.html",
           // A `/?apiToken=` share link must reach the server, which swaps
           // the token for a cookie; the cached shell would swallow it.

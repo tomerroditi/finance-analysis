@@ -93,7 +93,7 @@ export function LoanPaymentModal({
             pending={isSaving}
             disabled={!isValid}
             onClick={() => onSave(form)}
-            className="flex-1 rounded-xl bg-[var(--primary)] py-2.5 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex-1 rounded-xl bg-[var(--primary-solid)] py-2.5 text-sm font-bold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("common.save")}
           </PendingButton>

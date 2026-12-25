@@ -133,7 +133,7 @@ export function CashFlowForecastSection() {
             </div>
             <p
               dir="ltr"
-              className={`type-figure mt-1 text-start ${endPositive ? "text-[var(--text-primary)]" : "text-rose-400"}`}
+              className={`type-figure mt-1 text-start ${endPositive ? "text-[var(--text)]" : "text-rose-400"}`}
             >
               {formatCurrency(data.projected_end_balance)}
             </p>

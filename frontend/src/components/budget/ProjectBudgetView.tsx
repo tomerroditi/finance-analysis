@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, Trash2, PenSquare } from "lucide-react";
@@ -55,6 +55,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   initialProject,
 }) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   const confirm = useConfirm();
   const notify = useNotify();
   const [selectedProject, setSelectedProject] = useEntryState<string>(
@@ -299,7 +300,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                 setIsEditMode(false);
                 setIsProjectModalOpen(true);
               }}
-              className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-dark)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
+              className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors shadow-sm font-medium whitespace-nowrap ${BAR_CONTROL}`}
             >
               <Plus size={18} className="shrink-0" />
               {t("budget.newProject")}
@@ -346,7 +347,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
             phone it is a full line, so the actions wrap below it rather than
             squeezing the select down. */}
         <div className="flex w-full md:w-auto items-center gap-2 min-w-0">
-          <label className="text-xs md:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
+          <label id={`${fieldId}-select-project-label`} htmlFor={`${fieldId}-select-project`} className="text-xs md:text-sm font-medium text-[var(--text-muted)] whitespace-nowrap">
             {t("budget.selectProject")}
           </label>
           <div
@@ -354,6 +355,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
             data-testid="project-picker"
           >
             <SelectDropdown
+              id={`${fieldId}-select-project`}
               options={projectsStatus.map((p: ProjectStatus) => ({
                 label: p.closed
                   ? t("budget.projectClosedOption", { name: p.name })

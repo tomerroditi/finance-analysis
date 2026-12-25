@@ -1,4 +1,4 @@
-import { Fragment, useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { Fragment, useState, useMemo, useRef, useCallback, useEffect, useId } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -156,6 +156,7 @@ export function RecentTransactionsFeed({
   onOnlyUntaggedChange,
 }: RecentTransactionsFeedProps) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   const confirm = useConfirm();
@@ -1049,8 +1050,9 @@ export function RecentTransactionsFeed({
                       >
                         <div className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-end sm:gap-3">
                           <div className="min-w-0 sm:flex-1">
-                            <label className="type-label text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
+                            <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)] mb-1 block">{t("common.category")}</label>
                             <SelectDropdown
+                              id={`${fieldId}-category`}
                               options={Object.keys(categories).map((c) => ({ label: c, value: c }))}
                               value={stagedCategory}
                               onChange={(cat) => {
@@ -1069,8 +1071,9 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <div className="min-w-0 sm:flex-1">
-                            <label className="type-label text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
+                            <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)] mb-1 block">{t("common.tag")}</label>
                             <SelectDropdown
+                              id={`${fieldId}-tag`}
                               options={
                                 stagedCategory && categories[stagedCategory]
                                   ? categories[stagedCategory].map((tagName: string) => ({ label: tagName, value: tagName }))
@@ -1091,7 +1094,7 @@ export function RecentTransactionsFeed({
                             />
                           </div>
                           <button
-                            className="self-end shrink-0 px-2.5 py-1 text-2xs font-medium rounded-md bg-[var(--primary)] text-white hover:bg-[var(--primary)]/90 transition-colors sm:mb-0.5"
+                            className="self-end shrink-0 px-2.5 py-1 text-2xs font-medium rounded-md bg-[var(--primary-solid)] text-white hover:bg-[var(--primary-solid-hover)] transition-colors sm:mb-0.5"
                             onClick={() => commitEdit(tx)}
                           >
                             {t("dashboard.done")}

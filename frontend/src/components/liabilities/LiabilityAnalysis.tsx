@@ -211,7 +211,7 @@ export function LiabilityAnalysis({ liability, data, paymentActions }: Props) {
               onClick={() => setTab(key)}
               className={`flex-1 rounded-lg px-3 py-2 text-sm font-bold transition-colors ${
                 tab === key
-                  ? "bg-[var(--primary)] text-white"
+                  ? "bg-[var(--primary-solid)] text-white"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
             >
