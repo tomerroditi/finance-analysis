@@ -39,7 +39,7 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
   // means the picker has to say which ones are already closed.
   const {
     data: projectsStatus,
-    isLoading: isProjectsLoading,
+    isPending: isProjectsLoading,
     isLoadingError: projectsFailed,
     refetch: refetchProjects,
   } = useQuery({

@@ -69,7 +69,7 @@ export function useBudgetTrend(
         .then((res) => res.data),
   });
 
-  const isLoading = trendQuery.isLoading || viewedMonthQuery.isLoading;
+  const isLoading = trendQuery.isPending || viewedMonthQuery.isPending;
   const points = trendQuery.data ?? [];
 
   const viewedRules: TrendRuleItem[] = viewedMonthQuery.data?.rules ?? [];

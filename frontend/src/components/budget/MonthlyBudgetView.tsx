@@ -94,7 +94,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
 
   const {
     data: analysis,
-    isLoading,
+    isPending: isLoading,
     isLoadingError,
     isPlaceholderData,
     refetch,

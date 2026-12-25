@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
+import { onlineManager } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -130,6 +131,17 @@ const VIEWS: { name: string; path: string; view: ReactElement; insteadOf?: RegEx
 ];
 
 describe("budget reads that failed", () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it("offline with nothing saved is not the same as no budget", async () => {
+    onlineManager.setOnline(false);
+    renderWithProviders(<YearlyBudgetView tabs={null} />);
+
+    // The read waits for the connection; it has not answered "none".
+    expect(await screen.findByText(/^Loading/)).toBeInTheDocument();
+    expect(screen.queryByText(/No yearly/i)).not.toBeInTheDocument();
+  });
+
   it.each(VIEWS)("$name says so, and recovers on Try Again", async ({ path, view, insteadOf }) => {
     let failing = true;
     server.use(

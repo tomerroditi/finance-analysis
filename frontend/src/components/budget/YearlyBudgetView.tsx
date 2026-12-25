@@ -61,7 +61,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
     setAlertDismissed(false);
   }, [year]);
 
-  const { data, isLoading, isLoadingError, refetch } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });

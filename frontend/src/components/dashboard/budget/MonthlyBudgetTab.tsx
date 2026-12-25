@@ -60,7 +60,7 @@ export const MonthlyBudgetTab: React.FC<MonthlyBudgetTabProps> = ({
     }
   };
 
-  const { data, isLoading, isLoadingError, isPlaceholderData, refetch } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, isPlaceholderData, refetch } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: async () => {
       const res = await budgetApi.getAnalysis(year, month, false);
