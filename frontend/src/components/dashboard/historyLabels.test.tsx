@@ -27,8 +27,8 @@ describe("the net worth card's change chips", () => {
 
     const chips = await screen.findByTestId("net-worth-change-chips");
     expect(Array.from(chips.children, (chip) => chip.firstElementChild?.textContent)).toEqual([
-      "6M Change",
-      "1M Change",
+      "6M change",
+      "1M change",
     ]);
   });
 });

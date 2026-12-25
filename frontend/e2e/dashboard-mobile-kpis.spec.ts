@@ -90,7 +90,7 @@ test.describe("dashboard mobile KPI cards", () => {
       await expect(chipRow).toBeVisible({ timeout: 45_000 });
       const chips = chipRow.locator(":scope > div");
       await expect(chips.nth(4)).toBeAttached();
-      await expect(chipRow.getByText(/10Y Change|שינוי 10/)).toHaveCount(0);
+      await expect(chipRow.getByText(/10Y change|שינוי 10/)).toHaveCount(0);
       const chipTops = await chips.evaluateAll((els) =>
         els.map((el) => Math.round(el.getBoundingClientRect().top)),
       );
