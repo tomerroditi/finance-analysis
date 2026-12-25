@@ -42,6 +42,16 @@ test.describe("Liabilities", () => {
       page.getByRole("heading", { name: "Keren Hishtalmut - Tech Company — loan" }),
     ).toBeVisible();
 
+    // --- it shows what the fund says is still owed, not what was borrowed ---
+    const pensionLoan = page.locator("div.group", { has: badge });
+    await expect(pensionLoan).toContainText("40,000");
+    await expect(pensionLoan).toContainText("31,867");
+    await pensionLoan.getByRole("button", { name: "Analysis" }).click();
+    const loanAnalysis = page.getByRole("dialog", { name: /Tech Company/ });
+    await expect(loanAnalysis.getByTestId("loan-headline")).toContainText("31,867");
+    await page.keyboard.press("Escape");
+    await expect(loanAnalysis).toBeHidden();
+
     // --- headline and monthly payments ---
     await expect(page.getByTestId("debt-overview")).toContainText("Debt-Free By");
     await expect(page.getByTestId("debt-payments").locator(".recharts-wrapper")).toBeVisible();

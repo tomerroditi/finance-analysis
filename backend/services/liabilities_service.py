@@ -9,6 +9,7 @@ comparison against actual transactions.
 """
 
 import calendar
+import json
 from datetime import date
 from typing import Any
 
@@ -24,6 +25,10 @@ from backend.constants.loans import (
 from backend.constants.tables import LiabilityTransactionsTableFields as LTF
 from backend.constants.tables import Tables
 from backend.errors import ValidationException
+from backend.models.liability import Liability
+from backend.repositories.insurance_account_repository import (
+    InsuranceAccountRepository,
+)
 from backend.repositories.liabilities_repository import LiabilitiesRepository
 from backend.repositories.transactions import TransactionsRepository
 from backend.services.rates_service import RatesService
@@ -339,6 +344,7 @@ class LiabilitiesService:
         account_name: str,
         lender: str | None,
         loans: list[dict[str, Any]],
+        as_of: str | None = None,
     ) -> int:
         """Mirror loans taken against a pension/KH policy as liabilities.
 
@@ -347,8 +353,9 @@ class LiabilitiesService:
         start date so a re-scrape updates it rather than adding another. A tag
         names one liability, paid off or not, so the start date joins it when
         the policy has, or has had, more than one loan. A loan the provider
-        reports as fully repaid is marked paid off. Only the rate is refreshed
-        on an existing row, so a user's own name or notes survive.
+        reports as fully repaid is marked paid off. Only the rate and the
+        reported balance are refreshed on an existing row, so a user's own name
+        or notes survive.
 
         Parameters
         ----------
@@ -361,6 +368,9 @@ class LiabilitiesService:
         loans : list[dict]
             Scraped loans: ``amount``, ``balance``, ``interest_pct``,
             ``payments_months``, ``received``, ``ends``.
+        as_of : str, optional
+            The date (``YYYY-MM-DD``) the balances are as of. Today when the
+            provider gave none.
 
         Returns
         -------
@@ -374,7 +384,7 @@ class LiabilitiesService:
             received = loan.get("received")
             if not loan.get("amount") or not received:
                 continue
-            key = f"{policy_id_key(policy_id)}:{received}"
+            key = self._insurance_loan_key(policy_id, received)
             existing = self.liabilities_repo.get_by_insurance_loan_key(key)
             if existing is None:
                 tag = to_title_case(f"Pension Loan {policy_id}")
@@ -406,11 +416,59 @@ class LiabilitiesService:
                 created += 1
             elif loan.get("interest_pct") is not None:
                 self.update_liability(existing.id, interest_rate=loan["interest_pct"])
+            self._record_reported_balance(
+                existing, loan.get("balance"), as_of or date.today().isoformat()
+            )
             if loan.get("balance") == 0 and not existing.is_paid_off:
                 self.mark_paid_off(
                     existing.id, loan.get("ends") or date.today().isoformat()
                 )
         return created
+
+    def apply_stored_loan_balances(self) -> None:
+        """Copy the loan balances stored with each policy onto their liabilities.
+
+        For liabilities synced before the balance was kept on them; creates
+        and closes nothing.
+        """
+        for account in InsuranceAccountRepository(self.db).get_all():
+            details = json.loads(account.details or "{}")
+            as_of = details.get("source_date")
+            if not as_of:
+                continue
+            for loan in details.get("loans") or []:
+                liability = self.liabilities_repo.get_by_insurance_loan_key(
+                    self._insurance_loan_key(account.policy_id, loan.get("received"))
+                )
+                if liability is not None:
+                    self._record_reported_balance(liability, loan.get("balance"), as_of)
+
+    @staticmethod
+    def _insurance_loan_key(policy_id: str, received: str | None) -> str:
+        """Key a loan by its policy and start date, however the ID is printed."""
+        return f"{policy_id_key(policy_id)}:{received}"
+
+    def _record_reported_balance(
+        self, liability: Liability, balance: float | None, as_of: str
+    ) -> None:
+        """Keep the newest balance the provider gave for a loan.
+
+        Parameters
+        ----------
+        liability : Liability
+            The loan's row.
+        balance : float, optional
+            What is still owed; nothing is stored without one.
+        as_of : str
+            The date (``YYYY-MM-DD``) of the figure. One older than the stored
+            figure is ignored.
+        """
+        stored_date = liability.reported_balance_date
+        if balance is None or (stored_date and as_of < stored_date):
+            return
+        self.liabilities_repo.update_liability(
+            liability.id, reported_balance=balance, reported_balance_date=as_of
+        )
 
     def mark_paid_off(self, liability_id: int, paid_off_date: str) -> None:
         """
@@ -480,13 +538,7 @@ class LiabilitiesService:
         total_receipts = sum(t["amount"] for t in receipts)
         total_payments = sum(abs(t["amount"]) for t in payments)
 
-        num_payments = min(len(payments), len(schedule))
-        remaining_balance = (
-            schedule[num_payments - 1]["remaining_balance"]
-            if num_payments > 0
-            else record["principal_amount"]
-        )
-
+        num_payments = record["schedule_position"]
         interest_paid = sum(e["interest_portion"] for e in schedule[:num_payments])
         interest_remaining = sum(e["interest_portion"] for e in schedule[num_payments:])
         total_interest_cost = interest_paid + interest_remaining
@@ -498,9 +550,6 @@ class LiabilitiesService:
             else 0.0
         )
 
-        total_cost = sum(e["payment"] for e in schedule)
-        percent_paid = (total_payments / total_cost * 100) if total_cost > 0 else 0.0
-
         summary = {
             "total_receipts": total_receipts,
             "total_payments": total_payments,
@@ -508,9 +557,10 @@ class LiabilitiesService:
             "interest_paid": interest_paid,
             "interest_remaining": interest_remaining,
             "monthly_payment": monthly_payment,
-            "remaining_balance": remaining_balance,
-            "percent_paid": round(percent_paid, 2),
+            "remaining_balance": record["remaining_balance"],
+            "percent_paid": record["percent_paid"],
             "payments_made": len(payments),
+            "schedule_position": num_payments,
         }
 
         return {
@@ -915,8 +965,8 @@ class LiabilitiesService:
 
         Modifies ``record`` in-place to add ``monthly_payment``,
         ``total_interest``, ``remaining_balance``, ``total_paid``,
-        ``percent_paid``, ``payments_made``, ``last_payment_date``,
-        ``fully_repaid`` and ``current_rate``.
+        ``percent_paid``, ``payments_made``, ``schedule_position``,
+        ``last_payment_date``, ``fully_repaid`` and ``current_rate``.
 
         A loan whose payments cleared its balance reads as paid off on its
         last payment's date, unless the user already closed it. That is worked
@@ -928,6 +978,11 @@ class LiabilitiesService:
         not counted as principal reduction. Payments are counted from the
         same merged real + auto-generated transactions the analysis
         summary uses, so both views report the same progress.
+
+        A loan whose provider reports its balance reads that instead (see
+        :meth:`_reported_points`), and its progress is the share of the plan
+        that balance stands for: payments the provider collected need not be
+        among the user's transactions at all.
 
         Parameters
         ----------
@@ -958,16 +1013,26 @@ class LiabilitiesService:
             payment_count = len(payments)
             last_payment = str(payments["date"].max())[:10] if payment_count else None
         else:
+            payments = merged
             total_paid = 0.0
             payment_count = 0
             last_payment = None
 
-        schedule_pos = min(payment_count, len(schedule))
-        remaining_balance = (
-            schedule[schedule_pos - 1]["remaining_balance"]
-            if schedule_pos > 0
-            else principal
-        )
+        reported = self._reported_points(record, payments)
+        if reported:
+            remaining_balance = reported[-1]["balance"]
+            schedule_pos = self._position_of_balance(
+                remaining_balance, principal, schedule
+            )
+            repaid = sum(e["payment"] for e in schedule[:schedule_pos])
+        else:
+            schedule_pos = min(payment_count, len(schedule))
+            remaining_balance = (
+                schedule[schedule_pos - 1]["remaining_balance"]
+                if schedule_pos > 0
+                else principal
+            )
+            repaid = total_paid
 
         # Next due payment (varies over the schedule for non-fixed loans)
         monthly_payment = (
@@ -984,7 +1049,7 @@ class LiabilitiesService:
                 break
             current_rate = step["value"]
 
-        percent_paid = (total_paid / total_cost * 100) if total_cost > 0 else 0.0
+        percent_paid = (repaid / total_cost * 100) if total_cost > 0 else 0.0
 
         record["monthly_payment"] = round(monthly_payment, 2)
         record["total_interest"] = total_interest
@@ -992,12 +1057,76 @@ class LiabilitiesService:
         record["total_paid"] = round(total_paid, 2)
         record["percent_paid"] = round(percent_paid, 2)
         record["payments_made"] = payment_count
+        record["schedule_position"] = schedule_pos
         record["last_payment_date"] = last_payment
         record["fully_repaid"] = self._is_fully_repaid(record, payment_count, schedule)
         if record["fully_repaid"] and not record["is_paid_off"]:
             record["is_paid_off"] = 1
             record["paid_off_date"] = last_payment
         record["current_rate"] = round(current_rate, 4)
+
+    @staticmethod
+    def _reported_points(
+        record: dict[str, Any], payments: pd.DataFrame
+    ) -> list[dict[str, Any]]:
+        """Trace a loan's balance from the provider's figure to its last payment.
+
+        The figure already includes every payment up to its date; each one
+        after it takes off its amount less a month's interest, so the balance
+        keeps moving between reports.
+
+        Parameters
+        ----------
+        record : dict
+            Liability record.
+        payments : pd.DataFrame
+            The loan's payments, sorted by date.
+
+        Returns
+        -------
+        list[dict]
+            ``{"date", "balance"}`` from the reported figure on; empty when no
+            provider reports this loan.
+        """
+        balance = _optional_number(record.get("reported_balance"))
+        if balance is None:
+            return []
+        as_of = str(record["reported_balance_date"])
+        monthly_rate = (_optional_number(record.get("interest_rate")) or 0.0) / 1200
+        points = [{"date": as_of, "balance": balance}]
+        if payments.empty:
+            return points
+        for paid_on, amount in zip(payments["date"], payments["amount"], strict=True):
+            day = str(paid_on)[:10]
+            if day > as_of:
+                balance = max(balance * (1 + monthly_rate) - abs(float(amount)), 0.0)
+                points.append({"date": day, "balance": round(balance, 2)})
+        return points
+
+    @staticmethod
+    def _position_of_balance(
+        balance: float, principal: float, schedule: list[dict[str, Any]]
+    ) -> int:
+        """Return how many scheduled payments a balance stands for.
+
+        Parameters
+        ----------
+        balance : float
+            What is still owed.
+        principal : float
+            The original loan amount.
+        schedule : list[dict]
+            The loan's amortization schedule.
+
+        Returns
+        -------
+        int
+            Payments whose planned balance is no lower than ``balance``.
+        """
+        rounding = 0.5
+        if balance >= principal - rounding:
+            return 0
+        return sum(e["remaining_balance"] >= balance - rounding for e in schedule)
 
     @staticmethod
     def _is_fully_repaid(
@@ -1037,6 +1166,8 @@ class LiabilitiesService:
         date moves the start point back to it, so each series stays in date
         order and the total never reads the loan as absent once it is paid on.
         A loan its payments have cleared is paid off, and left out like one.
+        From the date its provider reported a balance, a loan follows that
+        figure (:meth:`_reported_points`).
 
         Returns
         -------
@@ -1058,6 +1189,7 @@ class LiabilitiesService:
             points = [{"date": record["start_date"], "balance": principal}]
 
             merged = self._merged_transactions(int(record["id"]), tag, liab_txns)
+            payments = merged
             if not merged.empty:
                 payments = merged[merged["amount"] < 0]
                 if self._is_fully_repaid(record, len(payments), schedule):
@@ -1077,6 +1209,12 @@ class LiabilitiesService:
                             "balance": balance,
                         }
                     )
+
+            reported = self._reported_points(record, payments)
+            if reported:
+                points = [
+                    p for p in points if p["date"] <= reported[0]["date"]
+                ] + reported
 
             series.append({"name": record["name"], "points": points})
 

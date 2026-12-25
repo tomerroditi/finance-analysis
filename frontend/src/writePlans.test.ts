@@ -372,6 +372,24 @@ describe("refund patches", () => {
     expect(client.getQueryData<MonthlyAnalysis>(MONTH)!.pending_refunds!.total_expected).toBe(0);
   });
 
+  it("keeps a partly returned refund in the awaiting section, at what is still owed", () => {
+    const client = new QueryClient();
+    const waiting = { ...open, status: "pending" as const, links: [], total_refunded: 0, remaining: 200 };
+    client.setQueryData(LIST, [waiting]);
+    client.setQueryData(MONTH, analysis(0, [waiting], 200));
+
+    patchRefundLink(client, LIST, {
+      pendingId: 3,
+      link: { refund_transaction_id: 42, refund_source: "bank_transactions", amount: 50 },
+    });
+
+    const section = client.getQueryData<MonthlyAnalysis>(MONTH)!.pending_refunds!;
+    expect(section.items).toEqual([
+      expect.objectContaining({ id: 3, status: "partial", total_refunded: 50, remaining: 150 }),
+    ]);
+    expect(section.total_expected).toBe(150);
+  });
+
   it("unlinks and links at once, recomputing totals and status as the backend does", () => {
     const client = new QueryClient();
     client.setQueryData(LIST, [open]);

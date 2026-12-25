@@ -199,8 +199,8 @@ def is_emptied(product: dict) -> bool:
     """Return whether a product is an inactive policy with nothing left in it.
 
     Such a policy's money moved to another fund (that transfer shows up as a
-    deposit on the receiving policy), so it would only add a zero-balance
-    account.
+    deposit on the receiving policy). A policy the app already tracks has to
+    drop to zero then; one it never saw is not worth an account.
 
     Parameters
     ----------
@@ -210,12 +210,33 @@ def is_emptied(product: dict) -> bool:
     Returns
     -------
     bool
-        ``True`` for an inactive policy with a zero balance.
+        ``True`` for an inactive policy with a zero (or unreported) balance.
     """
     return (
         product.get("policyStatus") != _POLICY_ACTIVE
         and _money(product.get("accumulatedBalance")) == 0
     )
+
+
+def reports_balance(product: dict) -> bool:
+    """Return whether the portal gave a balance for a product at all.
+
+    Parameters
+    ----------
+    product : dict
+        One ``getSavingProductsDetails`` row.
+
+    Returns
+    -------
+    bool
+        ``False`` for a null, blank or unreadable balance, which says nothing
+        about what the policy holds.
+    """
+    try:
+        float(product.get("accumulatedBalance"))
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _component_bucket(component_name: str) -> str:
@@ -865,7 +886,10 @@ class MislakaScraper(BrowserScraper):
         -------
         list[AccountResult]
             One result per supported policy, from the newest snapshot, with
-            deposits and month-end balances gathered from every snapshot.
+            deposits and month-end balances gathered from every snapshot. A
+            policy whose last sighting says it was emptied comes back with a
+            zero balance and ``is_emptied`` in its metadata, for the backend
+            to apply only to a policy it already tracks.
 
         Raises
         ------
@@ -899,6 +923,11 @@ class MislakaScraper(BrowserScraper):
                     {"SwiftnessKey": snapshot["swiftnessKey"]},
                 )
             ).get("savingProductsDetails") or []
+            live_policies = {
+                policy_id_key(p.get("policyNumber"))
+                for p in products
+                if policy_type_of(p)[0] is not None and not is_emptied(p)
+            }
             for product in products:
                 policy_type, pension_type = policy_type_of(product)
                 policy_id = normalize_policy_id(product.get("policyNumber"))
@@ -909,8 +938,12 @@ class MislakaScraper(BrowserScraper):
                         product.get("productTypeName"),
                     )
                     continue
-                if is_emptied(product):
-                    logger.info("Mislaka: skipping emptied inactive policy")
+                emptied = is_emptied(product)
+                if emptied and (
+                    not reports_balance(product)
+                    or policy_id_key(policy_id) in live_policies
+                ):
+                    logger.info("Mislaka: skipping inactive policy without a balance")
                     continue
                 entry = policies.setdefault(
                     policy_id,
@@ -919,11 +952,20 @@ class MislakaScraper(BrowserScraper):
                 entry["balance_history"][calc_date] = _money(
                     product.get("accumulatedBalance")
                 )
-                await self._collect_policy(
-                    entry, snapshot["swiftnessKey"], calc_date, product, is_latest
+                entry["is_emptied"] = emptied
+                if emptied:
+                    entry["details"] = build_details(product, calc_date)
+                else:
+                    await self._collect_policy(
+                        entry, snapshot["swiftnessKey"], calc_date, product, is_latest
+                    )
+                # An emptied policy may vanish from later reports, so its zero
+                # counts whichever report it comes from.
+                entry["latest"] = (
+                    (product, calc_date, policy_type, pension_type)
+                    if is_latest or emptied
+                    else None
                 )
-                if is_latest:
-                    entry["latest"] = (product, calc_date, policy_type, pension_type)
 
         self.extras[CLEARING_HOUSE_REPORTS] = reports
         return [
@@ -1208,5 +1250,6 @@ class MislakaScraper(BrowserScraper):
                     {"date": date, "balance": amount}
                     for date, amount in sorted(entry["balance_history"].items())
                 ],
+                **({"is_emptied": True} if entry.get("is_emptied") else {}),
             },
         )

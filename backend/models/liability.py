@@ -64,6 +64,12 @@ class Liability(Base, TimestampMixin):
         Free-text notes.
     created_date : str
         Date the record was created (YYYY-MM-DD).
+    reported_balance : float, optional
+        What the provider last said is still owed. Only a loan against a
+        pension policy has one; it replaces the balance worked out from the
+        payments.
+    reported_balance_date : str, optional
+        The date that figure is as of (YYYY-MM-DD).
     """
 
     __tablename__ = Tables.LIABILITIES.value
@@ -91,6 +97,8 @@ class Liability(Base, TimestampMixin):
     notes = Column(Text, nullable=True)
     created_date = Column(String, nullable=False)
     insurance_loan_key = Column(String, nullable=True, unique=True)
+    reported_balance = Column(Float, nullable=True)
+    reported_balance_date = Column(String, nullable=True)
 
 
 class LiabilityTransaction(Base, TimestampMixin):

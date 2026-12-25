@@ -454,7 +454,9 @@ class InsuranceIngestion(ScrapeIngestion):
         See ``InsuranceAccountService.claim_policies``. Runs before the rows
         are built so every deposit carries the policy ID the other tables
         join on, and before the save so re-reported deposits dedup against
-        the adopted ones.
+        the adopted ones. A policy the scraper marked ``is_emptied`` is only
+        there to bring a tracked one down to zero, so one that is not stored
+        is dropped rather than added.
         """
         from backend.services.insurance_account_service import (
             InsuranceAccountService,
@@ -462,6 +464,12 @@ class InsuranceIngestion(ScrapeIngestion):
 
         if not result.accounts:
             return
+        emptied = {
+            id(account)
+            for account in result.accounts
+            if account.metadata and account.metadata.pop("is_emptied", False)
+        }
+        stored: dict[str, str] = {}
         try:
             with get_db_context() as db:
                 stored = InsuranceAccountService(db).claim_policies(
@@ -475,7 +483,11 @@ class InsuranceIngestion(ScrapeIngestion):
                 scrub(self._log_id),
                 scrub(exc),
             )
-            return
+        result.accounts = [
+            account
+            for account in result.accounts
+            if id(account) not in emptied or account.account_number in stored
+        ]
         for account in result.accounts:
             policy_id = stored.get(account.account_number)
             if policy_id is None:
@@ -584,6 +596,7 @@ class InsuranceIngestion(ScrapeIngestion):
                     account.custom_name or account.account_name,
                     details.get("manufacturer"),
                     details["loans"],
+                    details.get("source_date"),
                 )
             except Exception:
                 logger.exception(
