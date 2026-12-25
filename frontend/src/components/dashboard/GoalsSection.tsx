@@ -331,7 +331,7 @@ export function GoalsSection() {
             type="button"
             onClick={() => setEditing("new")}
             aria-label={t("dashboard.goals.add")}
-            className="flex items-center gap-1 p-2 text-sm font-semibold text-[var(--primary)] hover:opacity-80 transition-opacity"
+            className="flex items-center gap-1 p-2 text-sm font-semibold text-[var(--primary-text)] hover:opacity-80 transition-opacity"
           >
             <Plus size={16} />
             {t("dashboard.goals.addShort")}

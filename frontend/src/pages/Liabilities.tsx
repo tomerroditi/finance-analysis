@@ -19,7 +19,6 @@ import { analyticsApi, liabilitiesApi, ratesApi, type Liability } from "../servi
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadError } from "../components/common/LoadError";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 import { formatCurrency } from "../utils/numberFormatting";
 import { formatDate, formatShortDate, todayISO } from "../utils/dateFormatting";
 import { useCategories } from "../hooks/useCategories";
@@ -80,7 +79,6 @@ export function Liabilities() {
   const qk = useQueryKeys();
 
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [analysisModalId, setAnalysisModalId] = useState<number | null>(null);
   const [payOffForm, setPayOffForm] = useState<{
     id: number | null;
@@ -274,8 +272,7 @@ export function Liabilities() {
     setIsAddOpen(true);
   };
 
-  // Shared card callbacks
-  const handleEdit = useCallback((l: Liability) => {
+  const handleEdit = (l: Liability) => {
     setEditForm({
       id: l.id,
       name: l.name,
@@ -286,11 +283,20 @@ export function Liabilities() {
       rate_reset_months: l.rate_reset_months ? String(l.rate_reset_months) : "",
       notes: l.notes || "",
     });
-  }, []);
+  };
 
-  const handlePayOff = useCallback((l: Liability) => {
-    setPayOffForm({ id: l.id, date: defaultPayOffDate(l) });
-  }, []);
+  const renderCard = (l: Liability) => (
+    <LiabilityCard
+      key={l.id}
+      liability={l}
+      onAnalysis={setAnalysisModalId}
+      onEdit={handleEdit}
+      onPayOff={() => setPayOffForm({ id: l.id, date: defaultPayOffDate(l) })}
+      onReopen={reopenMutation.mutate}
+      onDelete={deleteMutation.mutate}
+      writing={cardWrite(l.id)}
+    />
+  );
 
   if (isLoading)
     return (
@@ -325,12 +331,7 @@ export function Liabilities() {
             label: t("liabilities.addFirstLiability"),
             onClick: () => setIsAddOpen(true),
           }}
-          demoOffer={() => setShowDemoConfirm(true)}
-          footer={
-            showDemoConfirm ? (
-              <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-            ) : undefined
-          }
+          demoOffer
         />
       )}
 
@@ -408,7 +409,7 @@ export function Liabilities() {
                   }))}
                   sorted
                   showLegend
-                  labelMode="percent"
+                  showPercent
                   centerLabel={
                     <span className="text-base font-semibold text-[var(--text)]">
                       {formatCurrency(totalDebt)}
@@ -429,7 +430,7 @@ export function Liabilities() {
           <div className="flex items-center justify-between gap-3 mb-3 md:mb-4">
             <h2 className="type-section-title flex items-center gap-2">
               {t("liabilities.activeLiabilities")}
-              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
                 {activeLiabilities.length}
               </span>
             </h2>
@@ -441,18 +442,7 @@ export function Liabilities() {
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
-            {activeLiabilities.map((l: Liability) => (
-              <LiabilityCard
-                key={l.id}
-                liability={l}
-                onAnalysis={setAnalysisModalId}
-                onEdit={handleEdit}
-                onPayOff={handlePayOff}
-                onReopen={reopenMutation.mutate}
-                onDelete={deleteMutation.mutate}
-                writing={cardWrite(l.id)}
-              />
-            ))}
+            {activeLiabilities.map(renderCard)}
           </div>
         </div>
       )}
@@ -482,18 +472,7 @@ export function Liabilities() {
             </span>
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
-            {paidOffLiabilities.map((l: Liability) => (
-              <LiabilityCard
-                key={l.id}
-                liability={l}
-                onAnalysis={setAnalysisModalId}
-                onEdit={handleEdit}
-                onPayOff={handlePayOff}
-                onReopen={reopenMutation.mutate}
-                onDelete={deleteMutation.mutate}
-                writing={cardWrite(l.id)}
-              />
-            ))}
+            {paidOffLiabilities.map(renderCard)}
           </div>
         </div>
       )}
@@ -513,7 +492,7 @@ export function Liabilities() {
         currentRates={currentRates ?? null}
         isPending={createMutation.isPending}
         onSubmit={() => {
-          const primeBased = newLiability.loan_type !== "fixed_unlinked";
+          const primeBased = isPrimeBased(newLiability.loan_type);
           createMutation.mutate({
             name: newLiability.name,
             lender: newLiability.lender || undefined,

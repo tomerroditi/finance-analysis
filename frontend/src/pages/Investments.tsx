@@ -9,7 +9,6 @@ import { SelectDropdown } from "../components/common/SelectDropdown";
 import { LoadError } from "../components/common/LoadError";
 import { Skeleton } from "../components/common/Skeleton";
 import { EmptyState } from "../components/common/EmptyState";
-import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 import { PortfolioOverview } from "../components/investments/PortfolioOverview";
 import { InvestmentAnalysisModal } from "../components/investments/InvestmentAnalysisModal";
 import { InvestmentCard, type AllocationItem } from "../components/investments/InvestmentCard";
@@ -128,6 +127,20 @@ export function buildInvestmentUpdatePayload(
   };
 }
 
+const EMPTY_INVESTMENT: InvestmentFormState = {
+  name: "",
+  category: "",
+  tag: "",
+  type: "stocks",
+  interest_rate: 0,
+  interest_rate_type: "fixed",
+  rate_spread: 0,
+  notes: "",
+  liquidity_date: "",
+  commission_deposit: "",
+  commission_management: "",
+};
+
 const EDIT_FORM_RESET: InvestmentEditFormState & { investmentId: number | null } = {
   investmentId: null,
   name: "",
@@ -177,26 +190,13 @@ export function Investments() {
   const fieldId = useId();
   const qk = useQueryKeys();
   const navigate = useNavigate();
-  const [showDemoConfirm, setShowDemoConfirm] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<number | null>(
     null,
   );
 
   // Form state
-  const [newInvestment, setNewInvestment] = useState({
-    name: "",
-    category: "",
-    tag: "",
-    type: "stocks",
-    interest_rate: 0,
-    interest_rate_type: "fixed",
-    rate_spread: 0,
-    notes: "",
-    liquidity_date: "",
-    commission_deposit: "",
-    commission_management: "",
-  });
+  const [newInvestment, setNewInvestment] = useState(EMPTY_INVESTMENT);
 
   const [editForm, setEditForm] = useState<
     InvestmentEditFormState & { investmentId: number | null }
@@ -213,6 +213,11 @@ export function Investments() {
     date: string;
     mode: "close" | "edit";
   }>({ investmentId: null, date: todayISO(), mode: "close" });
+
+  const dismissBalanceForm = () =>
+    setBalanceForm({ investmentId: null, date: todayISO(), balance: "" });
+  const dismissCloseForm = () =>
+    setCloseForm({ investmentId: null, date: todayISO(), mode: "close" });
 
   // Queries
   const {
@@ -264,19 +269,7 @@ export function Investments() {
     onMutate: () => investmentPlan(PAGE_FIRST, { onboarding: true }),
     onSuccess: () => {
       setIsAddOpen(false);
-      setNewInvestment({
-        name: "",
-        category: "",
-        tag: "",
-        type: "stocks",
-        interest_rate: 0,
-        interest_rate_type: "fixed",
-        rate_spread: 0,
-        notes: "",
-        liquidity_date: "",
-        commission_deposit: "",
-        commission_management: "",
-      });
+      setNewInvestment(EMPTY_INVESTMENT);
     },
   });
 
@@ -290,18 +283,14 @@ export function Investments() {
     mutationFn: ({ id, closedDate }: { id: number; closedDate: string }) =>
       investmentsApi.close(id, closedDate),
     onMutate: () => investmentPlan(PAGE_FIRST),
-    onSuccess: () => {
-      setCloseForm({ investmentId: null, date: todayISO(), mode: "close" });
-    },
+    onSuccess: dismissCloseForm,
   });
 
   const updateCloseDateMutation = useMutation({
     mutationFn: ({ id, closedDate }: { id: number; closedDate: string }) =>
       investmentsApi.update(id, { closed_date: closedDate }),
     onMutate: () => investmentPlan(PAGE_FIRST, { insurance: true }),
-    onSuccess: () => {
-      setCloseForm({ investmentId: null, date: todayISO(), mode: "close" });
-    },
+    onSuccess: dismissCloseForm,
   });
 
   const reopenMutation = useMutation({
@@ -330,9 +319,7 @@ export function Investments() {
       }),
     onMutate: ({ investmentId }) =>
       investmentPlan([...PAGE_FIRST, ["investments", "snapshots", investmentId]]),
-    onSuccess: () => {
-      setBalanceForm({ investmentId: null, date: todayISO(), balance: "" });
-    },
+    onSuccess: dismissBalanceForm,
   });
 
 
@@ -366,7 +353,25 @@ export function Investments() {
     return map;
   }, [portfolioAnalysis]);
 
-  const getAllocationData = (invId: number) => allocationById.get(invId);
+  const renderCard = (inv: Investment) => (
+    <InvestmentCard
+      key={inv.id}
+      inv={inv}
+      onViewAnalysis={setSelectedAnalysisId}
+      onClose={(id) => setCloseForm({ investmentId: id, date: todayISO(), mode: "close" })}
+      onReopen={reopenMutation.mutate}
+      onDelete={deleteMutation.mutate}
+      writing={cardWrite(inv.id)}
+      onUpdateBalance={(id) =>
+        setBalanceForm({ investmentId: id, date: todayISO(), balance: "" })
+      }
+      onEditCloseDate={(id, closedDate) =>
+        setCloseForm({ investmentId: id, date: closedDate || "", mode: "edit" })
+      }
+      onEdit={(edited) => setEditForm(seedEditForm(edited))}
+      analysisData={allocationById.get(inv.id)}
+    />
+  );
 
   if (isLoading || isCategoriesLoading)
     return (
@@ -407,7 +412,7 @@ export function Investments() {
             <div className="flex items-center justify-between gap-2 mb-3 md:mb-4">
               <h2 className="type-section-title flex items-center gap-2">
                 {t("investments.activeInvestments")}
-                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+                <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
                   {activeInvestments.length}
                 </span>
               </h2>
@@ -425,29 +430,7 @@ export function Investments() {
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1.5">
-              {activeInvestments.map((inv: Investment) => (
-                <InvestmentCard
-                  key={inv.id}
-                  inv={inv}
-                  onViewAnalysis={setSelectedAnalysisId}
-                  onClose={(id: number) =>
-                    setCloseForm({ investmentId: id, date: todayISO(), mode: "close" })
-                  }
-                  onReopen={reopenMutation.mutate}
-                  onDelete={deleteMutation.mutate}
-                  writing={cardWrite(inv.id)}
-                  onUpdateBalance={(id: number) =>
-                    setBalanceForm({
-                      investmentId: id,
-                      date: todayISO(),
-                      balance: "",
-                    })
-                  }
-                  onEditCloseDate={() => {}}
-                  onEdit={(inv: Investment) => setEditForm(seedEditForm(inv))}
-                  analysisData={getAllocationData(inv.id)}
-                />
-              ))}
+              {activeInvestments.map(renderCard)}
             </div>
           </>
         ) : (
@@ -473,16 +456,7 @@ export function Investments() {
                     onClick: () => setIsAddOpen(true),
                   }
             }
-            demoOffer={
-              Object.keys(filteredCategories).length > 0
-                ? () => setShowDemoConfirm(true)
-                : undefined
-            }
-            footer={
-              showDemoConfirm ? (
-                <DemoModeConfirmPopover onClose={() => setShowDemoConfirm(false)} />
-              ) : undefined
-            }
+            demoOffer={Object.keys(filteredCategories).length > 0}
           />
         )}
       </div>
@@ -497,31 +471,7 @@ export function Investments() {
             </span>
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-1.5 opacity-75 grayscale-[0.5]">
-            {closedInvestments.map((inv: Investment) => (
-              <InvestmentCard
-                key={inv.id}
-                inv={inv}
-                onViewAnalysis={setSelectedAnalysisId}
-                onClose={(id: number) =>
-                  setCloseForm({ investmentId: id, date: todayISO(), mode: "close" })
-                }
-                onReopen={reopenMutation.mutate}
-                onDelete={deleteMutation.mutate}
-                writing={cardWrite(inv.id)}
-                onUpdateBalance={(id: number) =>
-                  setBalanceForm({
-                    investmentId: id,
-                    date: todayISO(),
-                    balance: "",
-                  })
-                }
-                onEditCloseDate={(id: number, closedDate?: string) =>
-                  setCloseForm({ investmentId: id, date: closedDate || "", mode: "edit" })
-                }
-                onEdit={(inv: Investment) => setEditForm(seedEditForm(inv))}
-                analysisData={getAllocationData(inv.id)}
-              />
-            ))}
+            {closedInvestments.map(renderCard)}
           </div>
         </div>
       )}
@@ -538,9 +488,7 @@ export function Investments() {
       {/* Update Balance Modal */}
       <Modal
         isOpen={balanceForm.investmentId != null}
-        onClose={() =>
-          setBalanceForm({ investmentId: null, date: todayISO(), balance: "" })
-        }
+        onClose={dismissBalanceForm}
         title={t("investments.updateBalance")}
         maxWidth="sm"
       >
@@ -579,13 +527,7 @@ export function Investments() {
             </div>
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() =>
-                  setBalanceForm({
-                    investmentId: null,
-                    date: todayISO(),
-                    balance: "",
-                  })
-                }
+                onClick={dismissBalanceForm}
                 className="flex-1 py-3 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
               >
                 {t("common.cancel")}
@@ -611,9 +553,7 @@ export function Investments() {
       {/* Close / Edit Close Date Modal */}
       <Modal
         isOpen={closeForm.investmentId != null}
-        onClose={() =>
-          setCloseForm({ investmentId: null, date: todayISO(), mode: "close" })
-        }
+        onClose={dismissCloseForm}
         title={
           closeForm.mode === "close"
             ? t("investments.closeInvestment")
@@ -638,9 +578,7 @@ export function Investments() {
             </div>
             <div className="flex gap-3 mt-6">
               <button
-                onClick={() =>
-                  setCloseForm({ investmentId: null, date: todayISO(), mode: "close" })
-                }
+                onClick={dismissCloseForm}
                 className="flex-1 py-3 text-sm font-bold text-[var(--text-muted)] hover:text-white transition-colors"
               >
                 {t("common.cancel")}
@@ -655,7 +593,7 @@ export function Investments() {
                     updateCloseDateMutation.mutate({ id: closeForm.investmentId!, closedDate: closeForm.date });
                   }
                 }}
-                className="flex-[2] py-3 bg-red-500 rounded-xl text-white font-bold hover:bg-red-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-[2] py-3 bg-red-600 rounded-xl text-white font-bold hover:bg-red-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {closeMutation.isPending || updateCloseDateMutation.isPending
                   ? t("investments.saving")

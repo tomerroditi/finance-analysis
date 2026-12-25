@@ -26,7 +26,7 @@ const STATUS_STYLE: Record<PaymentStatus, string> = {
 };
 
 const MORE_BUTTON =
-  "mt-2 w-full rounded-lg py-2 text-sm font-bold text-[var(--primary)] transition-colors hover:bg-[var(--surface-light)]";
+  "mt-2 w-full rounded-lg py-2 text-sm font-bold text-[var(--primary-text)] transition-colors hover:bg-[var(--surface-light)]";
 
 /** What can be done with the payments recorded on a loan. */
 export interface PaymentActions {

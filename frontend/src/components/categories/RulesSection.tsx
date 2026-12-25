@@ -48,7 +48,7 @@ export function RulesSection() {
                 className="w-full flex items-center gap-3 p-4 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] hover:border-[var(--primary)]/50 hover:bg-[var(--surface-light)]/30 transition-all text-start"
             >
                 <div className="w-11 h-11 flex items-center justify-center rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 shrink-0">
-                    <ShieldCheck className="text-[var(--primary)]" size={22} />
+                    <ShieldCheck className="text-[var(--primary-text)]" size={22} />
                 </div>
                 <div className="min-w-0 flex-1">
                     <h2 className="type-card-title truncate">{t("categories.rules.title")}</h2>
@@ -204,7 +204,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                 {/* Header */}
                 <div className="flex items-center justify-between gap-3 px-4 md:px-6 py-3 md:py-4 border-b border-[var(--surface-light)] bg-[var(--surface)]">
                     <div className="flex items-center gap-2 min-w-0">
-                        <ShieldCheck className="text-[var(--primary)] shrink-0" size={20} />
+                        <ShieldCheck className="text-[var(--primary-text)] shrink-0" size={20} />
                         <h2 id="rules-manager-title" className="type-section-title truncate">
                             {t("categories.rules.title")}
                         </h2>
@@ -212,7 +212,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                     <div className="flex items-center gap-2 shrink-0">
                         <button
                             onClick={openCreate}
-                            className="px-3 py-2 flex items-center justify-center gap-2 bg-[var(--primary)]/10 text-[var(--primary)] rounded-xl border border-[var(--primary)]/20 hover:bg-[var(--primary)]/20 font-bold transition-all text-sm"
+                            className="px-3 py-2 flex items-center justify-center gap-2 bg-[var(--primary)]/10 text-[var(--primary-text)] rounded-xl border border-[var(--primary)]/20 hover:bg-[var(--primary)]/20 font-bold transition-all text-sm"
                         >
                             <Plus size={16} /> <span className="hidden sm:inline">{t("transactions.autoTagging.newRule")}</span>
                         </button>
@@ -276,7 +276,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                                 <button
                                     type="button"
                                     onClick={() => setSearchQuery("")}
-                                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+                                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
                                 >
                                     {t("common.clearSearch")}
                                 </button>

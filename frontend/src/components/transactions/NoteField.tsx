@@ -6,10 +6,6 @@ interface NoteFieldProps {
   value: string;
   onChange: (value: string) => void;
   autoFocus?: boolean;
-  /** Classes for the label, so the field matches the form it sits in. */
-  labelClassName?: string;
-  /** Classes for the input, so the field matches the form it sits in. */
-  inputClassName?: string;
 }
 
 const LABEL =
@@ -25,8 +21,6 @@ export function NoteField({
   value,
   onChange,
   autoFocus = false,
-  labelClassName = LABEL,
-  inputClassName = INPUT,
 }: NoteFieldProps) {
   const { t } = useTranslation();
   const id = useId();
@@ -37,7 +31,7 @@ export function NoteField({
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className={labelClassName}>
+        <label htmlFor={id} className={LABEL}>
           {t("transactions.note.label")}
         </label>
         <span
@@ -63,7 +57,7 @@ export function NoteField({
         aria-describedby={`${id}-hint`}
         enterKeyHint="done"
         dir="auto"
-        className={inputClassName}
+        className={INPUT}
       />
       <p id={`${id}-hint`} className={`ms-1 mt-1.5 text-xs ${tooLong ? "text-rose-400" : "text-[var(--text-muted)]"}`}>
         {tooLong

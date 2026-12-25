@@ -18,6 +18,7 @@ import { ChartLegend } from "../charts/ChartLegend";
 import { DonutChart } from "../charts/DonutChart";
 import { formatDate, formatShortDate } from "../../utils/dateFormatting";
 import { formatCurrency, formatPercentChange } from "../../utils/numberFormatting";
+import { rowsByDate, type BalancePoint } from "../../utils/seriesRows";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { LoadError } from "../common/LoadError";
 import { LoadingSpinner } from "../common/LoadingSpinner";
@@ -30,11 +31,6 @@ interface AllocationItem {
   percentage: number;
   profit_loss?: number;
   roi?: number;
-}
-
-interface BalancePoint {
-  date: string;
-  balance: number;
 }
 
 interface BalanceSeries {
@@ -90,28 +86,14 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
     );
   }, [series]);
 
-  // Unified rows keyed by date: one key per investment series + "__total",
-  // so every line renders on a single shared x-axis.
-  const balanceRows = useMemo(() => {
-    const byDate = new Map<string, Record<string, number | string>>();
-    const ensure = (date: string) => {
-      let row = byDate.get(date);
-      if (!row) {
-        row = { date };
-        byDate.set(date, row);
-      }
-      return row;
-    };
-    for (const s of series) {
-      for (const p of s.data) ensure(p.date)[String(s.id)] = p.balance;
-    }
-    for (const p of (balanceHistory?.total ?? []) as BalancePoint[]) {
-      ensure(p.date).__total = p.balance;
-    }
-    return [...byDate.values()].sort((a, b) =>
-      String(a.date).localeCompare(String(b.date)),
-    );
-  }, [series, balanceHistory]);
+  const balanceRows = useMemo(
+    () =>
+      rowsByDate([
+        ...series.map((s) => ({ key: String(s.id), points: s.data })),
+        { key: "__total", points: (balanceHistory?.total ?? []) as BalancePoint[] },
+      ]),
+    [series, balanceHistory],
+  );
 
   return (
     <div className="space-y-1.5">
@@ -226,7 +208,7 @@ export function PortfolioOverview({ portfolioAnalysis }: PortfolioOverviewProps)
                   }))}
                 sorted
                 showLegend
-                labelMode="percent"
+                showPercent
                 centerLabel={
                   <span className="text-base font-semibold text-[var(--text)]">
                     {formatCurrency(portfolioAnalysis.total_value)}

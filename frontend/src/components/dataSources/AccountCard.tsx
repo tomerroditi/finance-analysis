@@ -19,7 +19,7 @@ import { TfaCodeEntry } from "./TfaCodeEntry";
 import type { ResendError, ScraperState } from "../../hooks/useScraping";
 import { ProviderLogo } from "../common/ProviderLogo";
 import { ScrapeErrorTooltip } from "../common/ScrapeErrorTooltip";
-import { humanizeAccountType, humanizeProvider } from "../../utils/textFormatting";
+import { humanizeProvider } from "../../utils/textFormatting";
 import { formatRelativeDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { CARD_ACTION, RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
@@ -130,9 +130,6 @@ export function AccountCard({
               {humanizeProvider(acc.provider)}
             </span>
           </div>
-          <p className="text-sm text-[var(--text-muted)] font-medium">
-            {humanizeAccountType(acc.service)}
-          </p>
           <div className="flex flex-wrap gap-x-1.5">
             <AutoSyncChip schedule={schedule} onEdit={onEditSchedule} />
             {needsSync && (

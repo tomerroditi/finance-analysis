@@ -11,6 +11,12 @@ export const INVESTMENT_TYPES = [
   ["other", "other"],
 ] as const;
 
+const TYPE_LABELS = new Map<string, string>([...INVESTMENT_TYPES, ["p2p_lending", "p2pLending"]]);
+
+/** The translation key of a type's label, stored types nobody can pick any more included. */
+export const typeLabelKey = (type: string) =>
+  `investments.types.${TYPE_LABELS.get(type) ?? "other"}`;
+
 /** Types whose return is an agreed rate, so their form asks for it. */
 export const RATE_TYPES = new Set(["bonds", "deposit", "pension", "p2p_lending"]);
 

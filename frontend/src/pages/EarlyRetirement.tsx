@@ -72,27 +72,17 @@ export function EarlyRetirement() {
     queryFn: () => fireApi.getPlanProjection().then((r) => r.data),
   });
 
-  const current: Draft = useMemo(
-    () =>
-      draft ?? {
-        fields: normalizeScenario(plan?.fields ?? {}),
-        linked: plan?.linked ?? [],
-      },
-    [draft, plan],
+  const savedDraft: Draft = useMemo(
+    () => ({ fields: normalizeScenario(plan?.fields ?? {}), linked: plan?.linked ?? [] }),
+    [plan],
   );
+  const current = draft ?? savedDraft;
 
   const update = useCallback(
     (change: (previous: Draft) => Draft) => {
-      setDraft((previous) =>
-        change(
-          previous ?? {
-            fields: normalizeScenario(plan?.fields ?? {}),
-            linked: plan?.linked ?? [],
-          },
-        ),
-      );
+      setDraft((previous) => change(previous ?? savedDraft));
     },
-    [plan],
+    [savedDraft],
   );
 
   const adopt = useCallback(

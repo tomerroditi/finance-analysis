@@ -1,28 +1,15 @@
 /**
  * Helpers for the per-rule trend sparklines on the Budget page.
  *
- * Monthly rules get their series from the trailing per-month analyses (see
- * `useBudgetTrend`), which already fetches them. Yearly and project rules have
- * no per-period endpoint, so their series is bucketed client-side from the
- * transactions the analysis already returns with each rule.
+ * Yearly and project rules have no per-period endpoint, so their series is
+ * bucketed client-side from the transactions the analysis already returns with
+ * each rule.
  */
 
 export interface TrendTransaction {
   date?: string | null;
   amount?: number | null;
   type?: string | null;
-}
-
-/** `YYYY-MM` keys for `count` calendar months ending at (and including) year/month. */
-export function monthKeysEndingAt(
-  year: number,
-  month: number,
-  count: number,
-): string[] {
-  return Array.from({ length: count }, (_, i) => {
-    const date = new Date(year, month - 1 - (count - 1 - i));
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  });
 }
 
 /** `YYYY-MM` keys for every month of a calendar year. */

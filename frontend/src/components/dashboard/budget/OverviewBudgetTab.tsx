@@ -145,7 +145,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
           </p>
           <Link
             to={budgetLink("overview", { year, month })}
-            className="text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+            className="text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
           >
             {t("budget.overview.openOverview")} <ForwardArrow />
           </Link>
@@ -246,7 +246,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
         </span>
         <Link
           to={budgetLink("overview", { year, month })}
-          className="ms-auto text-sm font-medium text-[var(--primary)] hover:underline"
+          className="ms-auto text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("budget.overview.openOverview")} <ForwardArrow />
         </Link>

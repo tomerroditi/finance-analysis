@@ -37,7 +37,7 @@ function Badge({
   return (
     <span
       data-testid={variant === "sidebar" ? undefined : variant === "tab" ? "tab-badge" : "page-tab-badge"}
-      className={`${shape} flex items-center justify-center rounded-full bg-rose-500 text-white font-bold tabular-nums pointer-events-none`}
+      className={`${shape} flex items-center justify-center rounded-full bg-rose-600 text-white font-bold tabular-nums pointer-events-none`}
     >
       {count > 99 ? "99+" : count}
     </span>
@@ -136,7 +136,11 @@ export function Sidebar() {
             </span>
           )}
           <button
+            type="button"
             onClick={toggleSidebar}
+            aria-label={sidebarOpen ? t("sidebar.collapse") : t("sidebar.expand")}
+            aria-expanded={sidebarOpen}
+            title={sidebarOpen ? t("sidebar.collapse") : t("sidebar.expand")}
             className="p-2 rounded-lg hover:bg-[var(--surface-light)] transition-colors"
           >
             {sidebarOpen
@@ -175,7 +179,7 @@ export function Sidebar() {
               }
             >
               {sidebarOpen && (
-                <p className="type-label px-4 pb-1 text-[var(--text-muted)]/70">
+                <p className="type-label px-4 pb-1 text-[var(--text-muted)]">
                   {t(SECTION_LABEL_KEY[section.id])}
                 </p>
               )}
@@ -226,7 +230,7 @@ export function Sidebar() {
                 className={({ isActive }) =>
                   `flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                     isActive
-                      ? "bg-[var(--primary)]/15 text-[var(--primary)]"
+                      ? "bg-[var(--primary)]/15 text-[var(--primary-text)]"
                       : "text-[var(--text-muted)]"
                   }`
                 }
@@ -268,7 +272,7 @@ export function Sidebar() {
               onPointerDown={() => handlePrefetch(target)}
               aria-current={isActive ? "page" : undefined}
               className={`flex h-14 flex-col items-center justify-center gap-0.5 text-2xs font-semibold transition-colors ${
-                isActive ? "text-[var(--primary)]" : "text-[var(--text-muted)]"
+                isActive ? "text-[var(--primary-text)]" : "text-[var(--text-muted)]"
               }`}
             >
               <span className="relative">
