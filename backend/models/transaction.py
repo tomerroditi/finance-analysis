@@ -124,12 +124,20 @@ class CreditCardTransaction(Base, TransactionBase):
     scrape rewrites it on the rows it sees again, so a recent purchase the
     site moved to another bill follows; rows scraped before it was stored
     have none until a scrape sees them again.
+
+    ``paid_by_bank_id`` is the ``unique_id`` of the ``bank_transactions`` row
+    that settled the purchase: its monthly bill, an immediate charge, or a
+    refund paid into the account. The rows linked to one bank row add up to it
+    exactly; ``NULL`` when no such match is known. Not a foreign key: a bank
+    row can be deleted, and ``CardBillLinkingService`` drops the links that no
+    longer add up at the next sync.
     """
 
     __tablename__ = Tables.CREDIT_CARD.value
     __table_args__ = _transaction_indexes(Tables.CREDIT_CARD.value)
 
     billing_date = Column(String, nullable=True)
+    paid_by_bank_id = Column(Integer, nullable=True)
 
 
 class CashTransaction(Base, TransactionBase):

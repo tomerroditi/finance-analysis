@@ -25,6 +25,7 @@ from backend.repositories.imported_accounts_repository import (
 )
 from backend.repositories.transactions import TransactionsRepository
 from backend.services.bank_balance_service import BankBalanceService
+from backend.services.card_bill_linking_service import CardBillLinkingService
 from backend.services.cash_balance_service import CashBalanceService
 from backend.services.file_import_parser import (
     ColumnMapping,
@@ -264,6 +265,11 @@ class ImportedAccountsService:
             # The rows are stored; the rules can be applied again by hand.
             self.db.rollback()
             logger.exception("Tagging after a file import failed")
+        try:
+            CardBillLinkingService(self.db).link_new()
+        except Exception:
+            self.db.rollback()
+            logger.exception("Linking card bills after a file import failed")
         if record.service == Services.BANK.value:
             BankBalanceService(self.db).recalculate_for_account(
                 record.provider, record.account_name

@@ -507,6 +507,26 @@ class CreditCardRepository(ServiceRepository):
             for (provider, account_name, account_number) in accounts
         ]
 
+    def set_paying_bank_rows(self, links: dict[int, int | None]) -> None:
+        """Store which bank row paid each of the given card rows.
+
+        Parameters
+        ----------
+        links : dict of int to (int or None)
+            Card row ``unique_id`` to bank row ``unique_id``; ``None`` clears
+            the link. Nothing is written when it is empty.
+        """
+        if not links:
+            return
+        self.db.execute(
+            update(CreditCardTransaction),
+            [
+                {"unique_id": card_uid, "paid_by_bank_id": bank_uid}
+                for card_uid, bank_uid in links.items()
+            ],
+        )
+        self.db.commit()
+
 
 class BankRepository(ServiceRepository):
     """Transactions in the ``bank_transactions`` table."""
