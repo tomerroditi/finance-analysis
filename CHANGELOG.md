@@ -1,3 +1,9 @@
+## v2.32.6 (2026-12-25)
+
+### Fix
+
+- **deps**: update axios and es-toolkit to clear security warnings (#527)
+
 ## v2.32.5 (2026-12-25)
 
 ### Fix
