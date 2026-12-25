@@ -76,6 +76,7 @@ test.describe("Empty database smoke", () => {
   // page handles the "no data" case without throwing.
   for (const route of [
     "/transactions",
+    "/refunds",
     "/budget",
     "/categories",
     "/investments",

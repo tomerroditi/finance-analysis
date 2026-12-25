@@ -3,6 +3,7 @@ import {
   Receipt,
   Wallet,
   Tags,
+  Undo2,
   TrendingUp,
   Database,
   PiggyBank,
@@ -49,6 +50,7 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: Receipt,
     items: [
       { path: "/transactions", icon: Receipt, key: "transactions" },
+      { path: "/refunds", icon: Undo2, key: "refunds" },
       { path: "/budget", icon: Wallet, key: "budget" },
       { path: "/categories", icon: Tags, key: "categories" },
     ],

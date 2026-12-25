@@ -79,7 +79,9 @@ def mount_frontend(app: FastAPI) -> None:
             return JSONResponse(status_code=404, content={"detail": detail})
 
         index_html = dist / "index.html"
-        requested = request.url.path.lstrip("/")
+        # Not ``request.url.path``: Starlette re-escapes a backslash there, which
+        # would hide it from the check below.
+        requested = request.scope["path"].lstrip("/")
         # Checked on the text, before any file-system call: on Windows, merely
         # resolving "\\server\share" goes looking for that server on the
         # network, and a NUL makes the lookup itself fail.
