@@ -22,13 +22,6 @@ test.describe("Dashboard early-retirement card", () => {
     await enableDemoMode(page);
   });
 
-  test.beforeEach(async ({ page }) => {
-    // Start from a clean (default) layout.
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
-  });
-
   test("hidden by default, opt-in via Settings shows KPIs and projection chart", async ({
     page,
   }) => {

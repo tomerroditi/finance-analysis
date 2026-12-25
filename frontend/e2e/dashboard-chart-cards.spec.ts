@@ -19,13 +19,6 @@ test.describe("Dashboard per-chart cards", () => {
     await enableDemoMode(page);
   });
 
-  test.beforeEach(async ({ page }) => {
-    // Start from a clean (default) layout.
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
-  });
-
   test("default cards and the Hidden-cards badges on one load", async ({
     page,
   }) => {

@@ -109,15 +109,10 @@ test.describe("Transactions", () => {
 
     // Type a query that matches a known demo merchant.
     await page.getByPlaceholder(/search descriptions/i).fill("PAZ");
-    await page.waitForTimeout(500); // debounced filter
 
-    // Every visible row must now mention PAZ (0 rows is acceptable on a
-    // stale dataset; the assertion that matters is no unrelated rows).
-    const visibleRowCount = await rows.count();
-    for (let i = 0; i < visibleRowCount; i++) {
-      const text = (await rows.nth(i).textContent())?.toUpperCase() ?? "";
-      expect(text).toContain("PAZ");
-    }
+    // Rows are left, and every one of them mentions PAZ.
+    await expect(rows.filter({ hasNotText: /PAZ/i })).toHaveCount(0);
+    await expect(rows.first()).toBeVisible();
 
     // --- "Without Rule" filter ---
     // The demo's fuel rule matches every "PAZ" description, so narrowing the
@@ -327,11 +322,7 @@ test.describe("Transactions", () => {
     // BulkActionsBar appears as a fixed div at the bottom. The bulk eraser
     // button lives inside that bar — outside the <table> — and shares the
     // aria-label "Clear category and tag".
-    // We target it by scoping to the bar's container div (identified by its
-    // unique fixed-position styling class).
-    const bulkBar = page
-      .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
-      .last();
+    const bulkBar = page.getByTestId("bulk-actions-bar");
     const bulkEraser = bulkBar.getByRole("button", {
       name: /clear category and tag/i,
     });

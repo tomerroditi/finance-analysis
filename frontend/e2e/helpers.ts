@@ -266,3 +266,28 @@ export async function chooseCardAction(page: Page, card: Locator, name: string |
   await card.getByRole("button", { name: /More actions|פעולות נוספות/ }).click();
   await page.getByRole("menuitem", { name }).click();
 }
+
+/** The box of one dashboard card, once the card is on the page. */
+export async function cardBox(page: Page, id: string) {
+  const el = page.locator(`[data-card-id="${id}"]`);
+  await expect(el).toBeVisible({ timeout: 45_000 });
+  const box = await el.boundingBox();
+  if (!box) throw new Error(`no box for ${id}`);
+  return box;
+}
+
+/**
+ * Open the dashboard and bring its Income & Expenses card into view. Cards
+ * below the fold mount only when scrolled near, so the placeholder is scrolled
+ * in first and the title then waited for.
+ */
+export async function openIncomeExpensesCard(page: Page): Promise<Locator> {
+  await navigateTo(page, "/");
+  const card = page.locator('[data-card-id="income_expenses"]');
+  await expect(card).toBeVisible({ timeout: 45_000 });
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByRole("heading", { name: "Income & expenses" })).toBeVisible({
+    timeout: 45_000,
+  });
+  return card;
+}

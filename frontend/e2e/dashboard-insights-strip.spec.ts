@@ -1,5 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
-import { enableDemoMode } from "./helpers";
+import { test, expect } from "@playwright/test";
+import { cardBox, enableDemoMode } from "./helpers";
 
 /**
  * The dashboard grid sizes cards to their content on >=lg, capped at
@@ -41,14 +41,6 @@ test.describe("Dashboard strip cards", () => {
     }, LAYOUT);
   });
 
-  async function boxOf(page: Page, id: string) {
-    const el = page.locator(`[data-card-id="${id}"]`);
-    await expect(el).toBeVisible({ timeout: 45_000 });
-    const box = await el.boundingBox();
-    if (!box) throw new Error(`no box for ${id}`);
-    return box;
-  }
-
   // All three scenarios are pure geometry assertions against one rendered
   // dashboard — the responsive layout is CSS-driven, so the below-lg case is
   // covered by resizing the viewport mid-test instead of paying a second
@@ -62,7 +54,7 @@ test.describe("Dashboard strip cards", () => {
     // --- >=lg: strip cards collapse to content well under the cap ---
     // The content-heavy `budget` card stays within the cap (taller content
     // scrolls inside instead of growing the row).
-    const budget = await boxOf(page, "budget");
+    const budget = await cardBox(page, "budget");
     expect(
       budget.height,
       "budget should not exceed the cap",
@@ -71,7 +63,7 @@ test.describe("Dashboard strip cards", () => {
     // Each strip is much shorter than the cap — it sized to its content instead
     // of being stretched to a fixed row height.
     for (const id of STRIP_CARDS) {
-      const strip = await boxOf(page, id);
+      const strip = await cardBox(page, id);
       expect(strip.height, `${id} should collapse to content`).toBeLessThan(
         CAP * 0.8,
       );
@@ -84,8 +76,8 @@ test.describe("Dashboard strip cards", () => {
       ["insights", "budget"],
     ];
     for (const [stripId, nextId] of pairs) {
-      const strip = await boxOf(page, stripId);
-      const next = await boxOf(page, nextId);
+      const strip = await cardBox(page, stripId);
+      const next = await cardBox(page, nextId);
       const gap = next.y - (strip.y + strip.height);
       // Only the grid gap (gap-1.5 = 6px) — never the ~350px the fixed
       // height used to leave below a short strip. Allow generous slack.
@@ -96,9 +88,9 @@ test.describe("Dashboard strip cards", () => {
     // --- below lg: the strips stack full-width above the next card ---
     await page.setViewportSize({ width: 800, height: 1000 });
 
-    const forecast = await boxOf(page, "forecast");
-    const insights = await boxOf(page, "insights");
-    const budgetNarrow = await boxOf(page, "budget");
+    const forecast = await cardBox(page, "forecast");
+    const insights = await cardBox(page, "insights");
+    const budgetNarrow = await cardBox(page, "budget");
 
     expect(insights.y).toBeGreaterThan(forecast.y + forecast.height - 4);
     expect(budgetNarrow.y).toBeGreaterThan(insights.y + insights.height - 4);

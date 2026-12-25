@@ -24,12 +24,19 @@ test.describe("Budget month override", () => {
    */
   async function ensureTotalOpen(page: Page) {
     const hide = page.getByRole("button", { name: /Hide Transactions/i });
-    if (await hide.isVisible().catch(() => false)) return;
     const view = page.getByRole("button", { name: /View month transactions/i });
-    if (await view.isVisible().catch(() => false)) {
-      await view.click();
-      await page.waitForTimeout(400);
-    }
+    await expect(hide.or(view)).toBeVisible();
+    if (await view.isVisible()) await view.click();
+    await expect(hide).toBeVisible();
+  }
+
+  /** Click a month arrow and wait until the page shows that month's data. */
+  async function changeMonth(page: Page, name: "Previous" | "Next") {
+    const label = page.getByText(/^\w+ \d{4}$/).first();
+    const shown = await label.textContent();
+    await page.getByRole("button", { name, exact: true }).first().click();
+    await expect(label).not.toHaveText(shown ?? "");
+    await page.waitForLoadState("networkidle");
   }
 
   const feed = (page: Page) =>
@@ -52,7 +59,7 @@ test.describe("Budget month override", () => {
    * whose Total Budget list has transactions to move. Leaves the list open
    * and returns the first row's key.
    */
-  async function openMonthWithTransactions(page: Page): Promise<string | null> {
+  async function openMonthWithTransactions(page: Page): Promise<string> {
     await navigateTo(page, "/budget");
     // Overview is the landing tab; this flow needs the monthly ledger.
     await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
@@ -64,20 +71,17 @@ test.describe("Budget month override", () => {
     for (let attempt = 0; attempt < 6; attempt++) {
       await ensureTotalOpen(page);
       const first = page.locator("[data-tx-key]").filter({ visible: true }).first();
-      if ((await first.count()) > 0) return first.getAttribute("data-tx-key");
-      await page.locator("button .lucide-chevron-left").first().click();
-      await page.waitForLoadState("networkidle");
-      await page.waitForTimeout(300);
+      const listed = await first.waitFor({ timeout: 3_000 }).then(() => true, () => false);
+      if (listed) return (await first.getAttribute("data-tx-key"))!;
+      await changeMonth(page, "Previous");
     }
-    return null;
+    throw new Error("demo data has no month with transactions to move");
   }
 
   test("moves a transaction to the next month and shows the moved badge", async ({
     page,
   }) => {
-    const rowId = await openMonthWithTransactions(page);
-    test.skip(!rowId, "No month with transactions found in demo data");
-    const key = rowId!;
+    const key = await openMonthWithTransactions(page);
 
     const row = await openActions(page, key);
     const [resp] = await Promise.all([
@@ -89,7 +93,6 @@ test.describe("Budget month override", () => {
       row.locator("button:has(.lucide-calendar-plus)").click(),
     ]);
     expect(resp.ok()).toBeTruthy();
-    await page.waitForTimeout(500);
 
     // The moved transaction leaves the current month's dataset entirely.
     await expect(page.locator(`[data-tx-key="${key}"]`)).toHaveCount(0);
@@ -97,8 +100,7 @@ test.describe("Budget month override", () => {
     // Navigate to the next month — the moved transaction shows the badge.
     // It keeps its real (earlier) date, so it sorts last and may sit past
     // the first rendered batch.
-    await page.locator("button .lucide-chevron-right").first().click();
-    await page.waitForTimeout(300);
+    await changeMonth(page, "Next");
     await ensureTotalOpen(page);
     expect(await scrollFeedUntil(feed(page), rowFor(page, key))).toBe(true);
 
@@ -136,7 +138,6 @@ test.describe("Budget month override", () => {
       ),
       movedRow.locator("button:has(.lucide-calendar-minus)").click(),
     ]);
-    await page.waitForTimeout(400);
     await expect(page.locator(`[data-tx-key="${key}"]`)).toHaveCount(0);
   });
 });

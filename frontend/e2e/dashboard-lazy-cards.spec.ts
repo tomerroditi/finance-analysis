@@ -10,10 +10,6 @@ import { enableDemoMode } from "./helpers";
 test.describe("Dashboard lazy card mounting", () => {
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
-    // Start from the default layout (income_expenses + net_worth visible last).
-    await page.addInitScript(() =>
-      window.localStorage.removeItem("fa.dashboard.layout"),
-    );
   });
 
   test("top cards render eagerly; a bottom chart card mounts on scroll", async ({

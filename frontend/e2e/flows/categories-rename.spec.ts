@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoAndWait } from "./_helpers";
-import { enableDemoMode, resetDemoData } from "../helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Renames the Food category via the panel's click-to-rename heading, verifies
@@ -28,7 +27,7 @@ test.describe("Categories rename + add-tag flow", () => {
     const timestamp = Date.now();
     const inputName = `e2e-cat-${timestamp}`;
     const storedName = `E2e-Cat-${timestamp}`;
-    await gotoAndWait(page, "/categories");
+    await navigateTo(page, "/categories");
 
     // Click the Food card to open the detail panel.
     const foodCard = page.locator('[data-testid="category-card-Food"]');

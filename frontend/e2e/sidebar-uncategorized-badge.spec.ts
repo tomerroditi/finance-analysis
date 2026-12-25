@@ -6,8 +6,7 @@ import { API_BASE, DEMO_HEADERS, enableDemoMode, resetDemoData } from "./helpers
  * uncategorized badge — it calls the dedicated
  * GET /api/transactions/uncategorized-count endpoint instead. This spec
  * verifies the badge rendered on the /transactions nav link agrees with
- * that endpoint's count, covering both branches: a numeric badge when
- * count > 0, and no numeric badge when everything is categorized.
+ * that endpoint's count.
  */
 test.describe("sidebar uncategorized badge", () => {
   test.beforeAll(async () => {
@@ -30,6 +29,7 @@ test.describe("sidebar uncategorized badge", () => {
     );
     expect(res.ok()).toBeTruthy();
     const { count } = await res.json();
+    expect(count, "the demo data has untagged transactions").toBeGreaterThan(0);
 
     // Listening before the page loads: it can ask, and be answered, while
     // `goto` is still waiting for the rest of the page.
@@ -45,13 +45,6 @@ test.describe("sidebar uncategorized badge", () => {
       .first();
     await expect(transactionsLink).toBeVisible();
 
-    if (count > 0) {
-      await expect(transactionsLink).toContainText(
-        String(count > 99 ? "99+" : count),
-      );
-    } else {
-      // No badge rendered when everything is categorized.
-      await expect(transactionsLink).not.toContainText(/\d/);
-    }
+    await expect(transactionsLink).toContainText(String(count > 99 ? "99+" : count));
   });
 });

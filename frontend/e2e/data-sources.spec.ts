@@ -324,11 +324,7 @@ test.describe("DataSources", () => {
         }
       });
 
-      await page.goto("/");
-      await page.evaluate(() =>
-        sessionStorage.setItem("onboardingDismissedAt", String(Date.now())),
-      );
-      await page.goto("/data-sources");
+      await navigateTo(page, "/data-sources");
 
       // The bank reported this balance, and it was off from the transactions:
       // the card says where it came from and by how much the bank differed.

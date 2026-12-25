@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoAndWait } from "./_helpers";
-import { enableDemoMode, resetDemoData } from "../helpers";
+import { enableDemoMode, navigateTo, resetDemoData } from "../helpers";
 
 /**
  * Adds a balance snapshot to one of the demo investments by opening its
@@ -18,7 +17,7 @@ test.describe("Investment balance snapshot flow", () => {
   test("opens the Update Balance modal for an active investment", async ({
     page,
   }) => {
-    await gotoAndWait(page, "/investments");
+    await navigateTo(page, "/investments");
 
     const updateBtn = page.getByRole("button", { name: "Update balance" }).first();
     await expect(updateBtn).toBeVisible({ timeout: 15_000 });

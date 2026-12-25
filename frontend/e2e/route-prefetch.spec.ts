@@ -13,7 +13,7 @@ test.describe("Route data prefetching", () => {
     await enableDemoMode(page);
   });
 
-  test("hovering a nav link prefetches that route's data", async ({ page }) => {
+  test("hovering a nav link prefetches that route's data, and the click uses it", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText(/Net Worth/i).first()).toBeVisible({
       timeout: 45_000,
@@ -39,28 +39,15 @@ test.describe("Route data prefetching", () => {
 
     // Hovering must not navigate.
     await expect(page).toHaveURL(/\/$/);
-  });
 
-  test("prefetched route paints without a fresh load on navigation", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    await expect(page.getByText(/Net Worth/i).first()).toBeVisible({
-      timeout: 45_000,
+    // --- The click paints from what the hover fetched, without asking again ---
+    const listReads: string[] = [];
+    page.on("request", (req) => {
+      if (/\/api\/liabilities\/(\?|$)/.test(req.url())) listReads.push(req.url());
     });
-
-    // Warm the route, then navigate; its data is already cached so the page
-    // content is there. Set the request listener up before hovering so the
-    // prefetch request isn't missed.
-    const link = page.locator('a[href="/liabilities"]').first();
-    const liabilitiesRequest = page.waitForRequest(
-      (req) => /\/api\/liabilities/.test(req.url()),
-      { timeout: 15_000 },
-    );
-    await link.hover();
-    await liabilitiesRequest;
-    await link.click();
+    await page.locator('a[href="/liabilities"]').first().click();
     await expect(page).toHaveURL(/\/liabilities$/);
-    await expect(page.getByRole("navigation").first()).toBeVisible();
+    await expect(page.getByText("Home Mortgage").first()).toBeVisible();
+    expect(listReads).toEqual([]);
   });
 });

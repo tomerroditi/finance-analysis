@@ -48,7 +48,6 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const READ_ONLY_SPECS = [
   "**/demo-sandbox-notice.spec.ts",
-  "**/budget-net-refund.spec.ts",
   "**/categories.spec.ts",
   "**/dashboard-block-sizes.spec.ts",
   "**/dashboard-insights-strip.spec.ts",
