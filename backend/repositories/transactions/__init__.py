@@ -15,8 +15,6 @@ from backend.repositories.transactions.core import TransactionsRepository
 from backend.repositories.transactions.ingestion import IngestionMixin
 from backend.repositories.transactions.ref import TxRef, transaction_table
 from backend.repositories.transactions.service_repositories import (
-    DEPOSIT_TYPE,
-    WITHDRAWAL_TYPE,
     BankRepository,
     CashRepository,
     CreditCardRepository,
@@ -29,8 +27,6 @@ from backend.repositories.transactions.service_repositories import (
 from backend.repositories.transactions.splits import SplitsMixin
 
 __all__ = [
-    "DEPOSIT_TYPE",
-    "WITHDRAWAL_TYPE",
     "BankRepository",
     "CashRepository",
     "CreditCardRepository",

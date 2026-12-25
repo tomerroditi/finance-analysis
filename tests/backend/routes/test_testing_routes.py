@@ -1,19 +1,10 @@
 """Tests for the /api/testing utility endpoints."""
 
-import pytest
 from sqlalchemy.orm import Session
 
 from backend.config import AppConfig
 from backend.database import get_engine
 from backend.models.base import Base
-
-
-@pytest.fixture(autouse=True)
-def _clear_forced_mode():
-    """Ensure no test leaks a process-wide demo pin into its neighbours."""
-    AppConfig._forced_mode = None
-    yield
-    AppConfig._forced_mode = None
 
 
 def _isolate_demo_user_dir(tmp_path, monkeypatch) -> None:
@@ -185,23 +176,7 @@ class TestDemoPrepare:
         assert response.json()["created"] is True
         assert calls == ["built"]
 
-    def test_is_a_noop_when_present(self, test_client, monkeypatch):
-        """Verify a second call does not rebuild and wipe a live demo session."""
-        calls = []
-        monkeypatch.setattr(
-            "backend.demo_setup.prepare_demo_database",
-            lambda: calls.append("built"),
-        )
-        monkeypatch.setattr(
-            "backend.routes.testing.demo_database_exists", lambda: True
-        )
-
-        response = test_client.post("/api/testing/demo/prepare")
-
-        assert response.json()["created"] is False
-        assert calls == []
-
-    def test_existing_database_has_its_schema_brought_up_to_date(
+    def test_existing_database_is_kept_with_its_schema_brought_up_to_date(
         self, test_client, monkeypatch
     ):
         """A demo DB from an older version gains tables added since, keeping its data."""

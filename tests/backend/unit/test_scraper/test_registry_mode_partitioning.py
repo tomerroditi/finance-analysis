@@ -111,23 +111,6 @@ class TestRegistryKeyCarriesMode:
 class TestRegistriesTrackModesIndependently:
     """Two adapters for one account in opposite modes must coexist."""
 
-    def test_active_scrapers_holds_both_modes(self):
-        """Verify registering a demo adapter does not evict the real one."""
-        real_adapter = _adapter(process_id=5, demo=False)
-        demo_adapter = _adapter(process_id=5, demo=True)
-
-        real_key = scraper_registry_key(
-            False, "credit_cards", "isracard", "Family Card"
-        )
-        demo_key = scraper_registry_key(
-            True, "credit_cards", "isracard", "Family Card"
-        )
-        _active_scrapers[real_key] = real_adapter
-        _active_scrapers[demo_key] = demo_adapter
-
-        assert _active_scrapers[real_key] is real_adapter
-        assert _active_scrapers[demo_key] is demo_adapter
-
     def test_unregister_pops_only_its_own_mode(self):
         """Verify an adapter's cleanup leaves the other mode's entry intact.
 

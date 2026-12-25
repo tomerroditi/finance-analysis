@@ -74,18 +74,6 @@ def _result(*transactions, account_number: str = "1234") -> SimpleNamespace:
 class TestDedupKeyCollision:
     """Distinct same-day, same-amount rows must not share a dedup key."""
 
-    def test_two_identical_rows_get_distinct_ids(self):
-        """Two 25.00 coffees on one day produce two different ``id`` values.
-
-        Sharing an id made the second one invisible to ingestion forever:
-        the repo dedups on (id, provider, date, amount), so once the first
-        was stored, any overlapping re-scrape dropped the second.
-        """
-        ingestion = _ingestion()
-        df = ingestion.to_frame(_result(_txn(), _txn()))
-        ids = list(df["id"])
-        assert len(set(ids)) == 2
-
     def test_first_occurrence_keeps_the_legacy_key_format(self):
         """The first row's id is byte-identical to the pre-fix format.
 
@@ -97,7 +85,12 @@ class TestDedupKeyCollision:
         assert df["id"].iloc[0] == "1234_2024-03-15_-25.0"
 
     def test_three_identical_rows_get_three_distinct_ids(self):
-        """The discriminator keeps counting past the second duplicate."""
+        """Identical coffees on one day each get their own ``id``.
+
+        Sharing an id made the later ones invisible to ingestion forever: the
+        repo dedups on (id, provider, date, amount), so once the first was
+        stored, any overlapping re-scrape dropped the rest.
+        """
         ingestion = _ingestion()
         df = ingestion.to_frame(_result(_txn(), _txn(), _txn()))
         assert len(set(df["id"])) == 3

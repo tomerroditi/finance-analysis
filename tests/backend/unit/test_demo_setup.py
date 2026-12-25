@@ -96,15 +96,17 @@ class TestShiftBudgetMonthOverrides:
             ).fetchone()
         return date.fromisoformat(txn[:10]), ov[0], ov[1]
 
-    def test_move_back_override_stays_one_month_before(self):
+    @pytest.mark.parametrize("offset", [70, 101])
+    def test_move_back_override_stays_one_month_before(self, offset):
         """A 'previous month' override stays one month before the shifted txn."""
         engine = _make_engine()
         # Txn in Feb, override in Jan (one month back).
         self._seed_txn_and_override(engine, "2026-02-05", 2026, 1)
 
-        _shift_dates(engine, 101)  # push ~3.3 months forward
+        _shift_dates(engine, offset)
 
         txn_date, oy, om = self._read(engine)
+        assert txn_date == date(2026, 2, 5) + timedelta(days=offset)
         rel = (oy * 12 + (om - 1)) - (txn_date.year * 12 + (txn_date.month - 1))
         assert rel == -1, f"expected override one month before txn, got rel={rel}"
 
@@ -129,22 +131,6 @@ class TestShiftBudgetMonthOverrides:
 
         _, oy, om = self._read(engine)
         assert (oy, om) == (2026, 1)
-
-    def test_override_shift_matches_manual_calculation(self):
-        """The shifted override equals txn-new-month plus original direction."""
-        engine = _make_engine()
-        self._seed_txn_and_override(engine, "2026-02-05", 2026, 1)
-        offset = 70
-
-        _shift_dates(engine, offset)
-
-        txn_date, oy, om = self._read(engine)
-        expected_txn = date(2026, 2, 5) + timedelta(days=offset)
-        assert txn_date == expected_txn
-        # Original direction was -1, so override = new txn month - 1.
-        expected_index = (expected_txn.year * 12 + (expected_txn.month - 1)) - 1
-        assert oy == expected_index // 12
-        assert om == expected_index % 12 + 1
 
 
 class TestShiftCategoriesCreatedAt:
@@ -177,26 +163,13 @@ class TestShiftCategoriesCreatedAt:
             ).scalar()
 
     def test_created_at_shifts_by_offset_days(self):
-        """A positive offset moves ``created_at`` forward by exactly that many days."""
+        """The date moves by the offset and the time of day is kept."""
         engine = _make_engine()
         self._seed_category(engine, "2026-02-25 10:23:45")
 
         _shift_dates(engine, 30)
 
-        shifted = self._read_created_at(engine)
-        assert date.fromisoformat(shifted[:10]) == date(2026, 2, 25) + timedelta(
-            days=30
-        )
-
-    def test_created_at_preserves_time_of_day(self):
-        """The time-of-day component survives the shift (datetime(), not date())."""
-        engine = _make_engine()
-        self._seed_category(engine, "2026-02-25 10:23:45")
-
-        _shift_dates(engine, 30)
-
-        shifted = self._read_created_at(engine)
-        assert shifted[11:19] == "10:23:45"
+        assert self._read_created_at(engine) == "2026-03-27 10:23:45"
 
     def test_zero_offset_leaves_created_at_untouched(self):
         """A zero-day offset is a no-op for categories, same as other tables."""
@@ -471,6 +444,7 @@ class TestFrozenDemoSnapshotContents:
                 for row in conn.execute(text("SELECT DISTINCT status FROM scraping_history"))
             }
 
+        assert ScrapingHistoryRepository.SUCCESS in statuses
         assert statuses <= {
             ScrapingHistoryRepository.SUCCESS,
             ScrapingHistoryRepository.FAILED,
@@ -478,16 +452,6 @@ class TestFrozenDemoSnapshotContents:
             ScrapingHistoryRepository.IN_PROGRESS,
             ScrapingHistoryRepository.WAITING_FOR_2FA,
         }, f"unrecognised scrape status casing in the demo snapshot: {statuses}"
-
-    def test_a_successful_scrape_is_findable_by_the_watermark_query(self):
-        """The end the casing serves — a card can show a last-synced date."""
-        with self._snapshot().connect() as conn:
-            found = conn.execute(
-                text("SELECT COUNT(*) FROM scraping_history WHERE status = :status"),
-                {"status": ScrapingHistoryRepository.SUCCESS},
-            ).scalar()
-
-        assert found > 0
 
     def test_the_demo_data_sources_are_present(self):
         """Credentials ship in the snapshot, not seeded by the demo toggle.

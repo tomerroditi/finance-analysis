@@ -7,6 +7,7 @@ import { budgetApi, type ProjectStatus } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { SelectDropdown } from "../../common/SelectDropdown";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { ProjectModal } from "../../modals/ProjectModal";
 import { useConfirm, useNotify } from "../../../context/DialogContext";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
@@ -36,7 +37,12 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
 
   // The status read, not the plain name list: finishing a project from here
   // means the picker has to say which ones are already closed.
-  const { data: projectsStatus, isLoading: isProjectsLoading } = useQuery({
+  const {
+    data: projectsStatus,
+    isPending: isProjectsLoading,
+    isLoadingError: projectsFailed,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: qk.budget.projectsStatus(),
     queryFn: async () => {
       const res = await budgetApi.getProjectsStatus();
@@ -80,7 +86,12 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
     }
   }, [projects, selectedProject, onSelectProject]);
 
-  const { data, isLoading: isDetailsLoading } = useQuery({
+  const {
+    data,
+    isLoading: isDetailsLoading,
+    isLoadingError: detailsFailed,
+    refetch: refetchDetails,
+  } = useQuery({
     queryKey: qk.budget.projectDetails(selectedProject ?? "", false),
     queryFn: async () => {
       const res = await budgetApi.getProjectDetails(selectedProject!, false);
@@ -127,6 +138,10 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
         <Skeleton variant="chart" className="h-16" />
       </div>
     );
+  }
+
+  if (projectsFailed) {
+    return <LoadError onRetry={refetchProjects} />;
   }
 
   if (projects.length === 0) {
@@ -199,7 +214,9 @@ export const ProjectBudgetTab: React.FC<ProjectBudgetTabProps> = ({
           {t("budget.projectClosedNotice")}
         </p>
       )}
-      {isDetailsLoading || !analysis ? (
+      {detailsFailed ? (
+        <LoadError onRetry={refetchDetails} />
+      ) : isDetailsLoading || !analysis ? (
         <Skeleton variant="chart" className="h-16" />
       ) : (
         <>

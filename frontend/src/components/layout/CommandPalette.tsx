@@ -18,6 +18,7 @@ import { transactionsApi } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
+import { useEscapeToClose } from "../../hooks/useEscapeToClose";
 import { useAppStore } from "../../stores/appStore";
 import type { TransactionsLinkState } from "../../hooks/useTransactionsService";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
@@ -71,6 +72,9 @@ export function CommandPalette() {
   const listRef = useRef<HTMLDivElement>(null);
   useScrollLock(isOpen);
   useBackToClose(isOpen, () => setOpen(false));
+  // Heard wherever the focus is: a touch screen's search box starts unfocused.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(dialogRef, () => setOpen(false));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -210,15 +214,14 @@ export function CommandPalette() {
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("commandPalette.title")}
         data-testid="command-palette"
         className="flex max-h-[70dvh] w-full max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)] shadow-2xl sm:max-w-xl"
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            close();
-          } else if (e.key === "ArrowDown") {
+          if (e.key === "ArrowDown") {
             e.preventDefault();
             setActive((activeIndex + 1) % Math.max(1, commands.length));
           } else if (e.key === "ArrowUp") {

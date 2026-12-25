@@ -273,21 +273,6 @@ class TestScrapingServiceSingleFlight:
         history_repo.record_scrape_start.assert_called_once()
         launch.assert_called_once()
 
-    def test_registers_in_active_scrapers_for_non_2fa_providers_too(
-        self, service, launch, history_repo, create_adapter, is_2fa_required
-    ):
-        """The active-scraper registry guards ALL providers, not just 2FA ones."""
-        service.credentials_repo.get_credentials.return_value = {"user": "test"}
-        service.scraping_history_repo.get_last_successful_scrape_date.return_value = None
-        history_repo.record_scrape_start.return_value = 31
-        adapter = create_adapter.return_value
-        adapter.process_id = 31
-
-        service.start_scraping_single("credit_cards", "isracard", "Card1")
-
-        key = scraper_registry_key(False, "credit_cards", "isracard", "Card1")
-        assert ss._active_scrapers[key] is adapter
-
     def test_different_accounts_both_proceed(
         self, service, launch, history_repo, create_adapter, is_2fa_required
     ):

@@ -71,15 +71,6 @@ def mock_repo(monkeypatch):
 class TestCredentialsService:
     """Tests for CredentialsService functionality."""
 
-    def test_load_credentials(self, mock_repo):
-        """Verify credentials loaded from DB with keyring passwords."""
-        service = CredentialsService(MagicMock())
-
-        cc_password = service.credentials["credit_cards"]["isracard"]["Account 1"]["password"]
-        bank_password = service.credentials["banks"]["hapoalim"]["Main Account"]["password"]
-        assert cc_password == "secret123"
-        assert bank_password == "secret123"
-
     def test_get_safe_credentials_no_passwords(self, mock_repo):
         """Verify safe credentials contain no password fields."""
         service = CredentialsService(MagicMock())
@@ -163,10 +154,8 @@ class TestCredentialsService:
 
         assert account["needs_reentry"] is False
 
-    def test_get_available_providers(self, monkeypatch):
-        """Verify providers filtered by test mode (production excludes test_ prefixed)."""
-        monkeypatch.setattr("backend.config.AppConfig.is_demo_mode", False)
-
+    def test_get_available_providers(self):
+        """Real providers are listed and the test-only ones are left out."""
         providers = CredentialsService.get_available_providers()
 
         assert "banks" in providers

@@ -76,8 +76,6 @@ class ScraperOptions:
     # month; the current calendar month's purchases live in next month's
     # list. Upstream defaults this to 1 — 0 silently drops up to a month.
     future_months_to_scrape: int = 1
-    combine_installments: bool = False
-    store_failure_screenshot_path: Optional[str] = None
 
 
 class BaseScraper(ABC):
@@ -127,11 +125,9 @@ class BaseScraper(ABC):
         try:
             await self.initialize()
         except ScraperError as e:
-            return self._phase_failure(
-                "initialize", e.error_type.value, e, terminate=False
-            )
+            return self._phase_failure("initialize", e.error_type.value, e)
         except Exception as e:
-            return self._phase_failure("initialize", "INIT_ERROR", e, terminate=False)
+            return self._phase_failure("initialize", "INIT_ERROR", e)
 
         self._emit_progress("logging in")
         try:
@@ -239,11 +235,7 @@ class BaseScraper(ABC):
             self.on_progress(message)
 
     def _phase_failure(
-        self,
-        phase: str,
-        error_type: str,
-        exc: BaseException,
-        terminate: bool = True,
+        self, phase: str, error_type: str, exc: BaseException
     ) -> ScrapingResult:
         """Log and build the ScrapingResult for a failed lifecycle phase.
 
@@ -257,16 +249,12 @@ class BaseScraper(ABC):
             Failure category for the record.
         exc : BaseException
             The exception that ended the phase.
-        terminate : bool, optional
-            Unused here; see :meth:`_phase_failure_async`, which awaits cleanup.
-            Present so both share one signature.
 
         Returns
         -------
         ScrapingResult
             A failed result carrying the category and a described exception.
         """
-        del terminate  # cleanup is the async variant's job
         detail = describe_exception(exc)
         logger.error(
             "%s failed for %s: [%s] %s", phase, self.provider, error_type, detail

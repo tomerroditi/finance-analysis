@@ -72,7 +72,9 @@ test.describe("Categories", () => {
         a.localeCompare(b, "en", { sensitivity: "base", numeric: true }),
       ),
     );
-    await rulesDialog.getByRole("button", { name: /^close$/i }).click();
+    // The dialog has the keyboard: focus moved into it, and Escape closes it.
+    await expect(rulesDialog).toBeFocused();
+    await page.keyboard.press("Escape");
     await expect(rulesDialog).toBeHidden({ timeout: 3_000 });
 
     // --- Non-protected category panel: delete button visible without hover ---
@@ -140,6 +142,31 @@ test.describe("Categories", () => {
 
     await panel.getByRole("button", { name: /^close$/i }).click();
     await expect(panel).toBeHidden({ timeout: 3_000 });
+
+    // --- New category: busy until the server answers, and a refusal keeps
+    // the dialog and the typed name (answered here, so nothing is written) ---
+    let refuse: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    await page.route("**/api/tagging/categories", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await held;
+      await route.fulfill({ status: 500, json: { detail: "Internal server error" } });
+    });
+    await addButton.click();
+    const newDialog = page.getByRole("dialog", { name: /Create New Category/i });
+    const nameBox = newDialog.getByPlaceholder(/Category name/i);
+    await nameBox.fill("Hobbies");
+    const create = newDialog.getByRole("button", { name: "Create", exact: true });
+    await create.click();
+    await expect(create).toHaveAttribute("aria-busy", "true");
+    refuse();
+    await expect(page.getByRole("alert")).toContainText("undone");
+    await expect(nameBox).toHaveValue("Hobbies");
+    await expect(create).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(newDialog).toBeHidden();
   });
 
   // Separate test (not folded into the journey above) because it needs a

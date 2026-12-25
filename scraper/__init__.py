@@ -37,8 +37,7 @@ def create_scraper(
     ValueError
         If the provider is not recognized.
     """
-    # Lazy imports to avoid circular dependencies and import errors
-    # before provider scrapers are implemented (Tasks 16+)
+    # Imported here so that using the package does not load every provider.
     from scraper.providers.banks.beinleumi import BeinleumiScraper
     from scraper.providers.banks.discount import DiscountScraper
     from scraper.providers.banks.hapoalim import HapoalimScraper

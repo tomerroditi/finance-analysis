@@ -562,8 +562,6 @@ class TransactionsService:
         ValidationException
             If service is not 'cash' or 'manual_investments', or the note is
             too long.
-        RuntimeError
-            If the transaction could not be created.
         """
         if service not in [Services.CASH.value, Services.MANUAL_INVESTMENTS.value]:
             raise ValidationException(
@@ -585,8 +583,7 @@ class TransactionsService:
         )
         with self.write_effects.track(service) as touched:
             touched.include(tx.account_name, tx.category, tx.tag)
-            if not self.transactions_repository.add_transaction(tx, service):
-                raise RuntimeError("Failed to create transaction")
+            self.transactions_repository.add_transaction(tx, service)
 
     def _filter_updates_for_source(
         self, source: str, updates: dict[str, Any]
@@ -1209,7 +1206,7 @@ class TransactionsService:
         """
         latest_dates = [
             latest
-            for table in self.transactions_repository.get_all_table_names()
+            for table in self.transactions_repository.tables
             if (
                 latest := self.transactions_repository.get_latest_date_from_table(table)
             )

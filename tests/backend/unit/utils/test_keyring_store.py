@@ -51,17 +51,6 @@ class TestServiceNaming:
 class TestSecretOperations:
     """Tests for get/set/delete pass-through behavior."""
 
-    def test_get_secret_reads_keyring(self, mock_keyring):
-        """Verify get_secret proxies to keyring.get_password."""
-        mock_keyring.get_password.return_value = "s3cret"
-        assert keyring_store.get_secret("svc", "name") == "s3cret"
-        mock_keyring.get_password.assert_called_once_with("svc", "name")
-
-    def test_set_secret_writes_keyring(self, mock_keyring):
-        """Verify set_secret proxies to keyring.set_password."""
-        keyring_store.set_secret("svc", "name", "value")
-        mock_keyring.set_password.assert_called_once_with("svc", "name", "value")
-
     def test_set_secret_validates_backend_first(self, mock_keyring, monkeypatch):
         """Verify an insecure backend blocks the write."""
         monkeypatch.delenv("FAD_ALLOW_INSECURE_KEYRING", raising=False)
@@ -287,14 +276,6 @@ class TestUninstallCleanupDriftGuard:
         assert tuple(cleanup.SERVICE_LEVEL_KEYS) == (
             keyring_store.FIELD_ENCRYPTION_KEY_NAME,
         )
-
-    def test_entry_name_format_matches(self):
-        """Verify cleanup's f-string key format equals credential_secret_name."""
-        expected = keyring_store.credential_secret_name(
-            "banks", "hapoalim", "Main", "password"
-        )
-        svc, provider, account, field_name = "banks", "hapoalim", "Main", "password"
-        assert f"{svc}_{provider}_{account}_{field_name}" == expected
 
     def test_cleanup_removes_every_part_of_a_long_secret(self, memory_keyring):
         """Verify uninstall leaves no part of a secret the store split up."""

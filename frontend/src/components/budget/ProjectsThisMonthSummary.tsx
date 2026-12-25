@@ -38,7 +38,8 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
 
   if (!projects || projects.length === 0) return null;
 
-  const total = projects.reduce((sum, p) => sum + Math.abs(p.spent), 0);
+  // Net, like every other budget figure: a month of refunds is a negative.
+  const total = projects.reduce((sum, p) => sum + p.spent, 0);
 
   return (
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
@@ -79,7 +80,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
                 </span>
                 <span className="flex items-center gap-2 shrink-0">
                   <span dir="ltr" className="text-xs tabular-nums">
-                    {formatCurrency(Math.abs(project.spent))}
+                    {formatCurrency(project.spent)}
                   </span>
                   <span className="text-[var(--text-muted)]">
                     {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}

@@ -1,4 +1,4 @@
-"""FireScenario data access: a single-row upsert, like the retirement goal."""
+"""FireScenario data access (single-row upsert)."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session

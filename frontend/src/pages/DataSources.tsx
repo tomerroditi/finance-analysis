@@ -1,9 +1,11 @@
-import { Fragment, useState, useEffect, useId } from "react";
+import { Fragment, useState, useId, useRef } from "react";
 import { isToday } from "date-fns/isToday";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../hooks/useScrollLock";
 import { useBackToClose } from "../hooks/useBackToClose";
+import { useEscapeToClose } from "../hooks/useEscapeToClose";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 import {
   Plus,
   Globe,
@@ -32,6 +34,8 @@ import { useScraping } from "../hooks/useScraping";
 import { useStaleSources } from "../hooks/useStaleSources";
 import { ProviderLogo } from "../components/common/ProviderLogo";
 import { Skeleton } from "../components/common/Skeleton";
+import { LoadError } from "../components/common/LoadError";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
 import { AccountCard } from "../components/dataSources/AccountCard";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
@@ -124,13 +128,23 @@ export function DataSources() {
   // simply stops matching instead of having to be swept.
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
-  const { data: accounts, isLoading } = useQuery({
+  const {
+    data: accounts,
+    isPending: accountsPending,
+    isLoadingError: accountsFailed,
+    refetch: refetchAccounts,
+  } = useQuery({
     queryKey: qk.credentials.accounts(),
     queryFn: () => credentialsApi.getAccounts().then((res) => res.data),
   });
 
   // Only the add-account wizard lists providers.
-  const { data: providers } = useQuery({
+  const {
+    data: providers,
+    isPending: providersPending,
+    isLoadingError: providersFailed,
+    refetch: refetchProviders,
+  } = useQuery({
     queryKey: qk.credentials.providers(),
     queryFn: () => credentialsApi.getProviders().then((res) => res.data),
     enabled: isAddOpen,
@@ -199,6 +213,11 @@ export function DataSources() {
     setPhoneBlurred(false);
   };
   useBackToClose(isAddOpen, resetForm);
+  // Only while the wizard is the dialog on top: an Escape for the command
+  // palette opened over it must not throw away the credentials typed so far.
+  const wizardRef = useRef<HTMLDivElement>(null);
+  useEscapeToClose(wizardRef, resetForm);
+  useDialogFocus(wizardRef, isAddOpen);
 
   const requiresIntlPhone =
     INTERNATIONAL_PHONE_PROVIDERS.has(selectedProvider) && formFields.includes("phoneNumber");
@@ -318,15 +337,6 @@ export function DataSources() {
       : scraper;
   };
 
-  useEffect(() => {
-    if (!isAddOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") resetForm();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isAddOpen]);
-
   /** Open an account's details once they have all arrived. */
   const openAccount = async (acc: CredentialAccount, viewOnly: boolean) => {
     const isLatest = startDialogRequest();
@@ -413,7 +423,7 @@ export function DataSources() {
     );
   };
 
-  if (isLoading)
+  if (accountsPending)
     return (
       <div className="space-y-1.5">
         <Skeleton variant="text" lines={2} className="w-64" />
@@ -554,7 +564,11 @@ export function DataSources() {
       )}
 
       <div className="grid grid-cols-1 gap-1.5">
-        {accounts?.length === 0 ? (
+        {accountsFailed ? (
+          <div className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)]">
+            <LoadError onRetry={refetchAccounts} />
+          </div>
+        ) : accounts?.length === 0 ? (
           <div className="bg-[var(--surface)] rounded-2xl border border-dashed border-[var(--surface-light)] p-6 md:p-12 text-center">
             <div className="mx-auto w-16 h-16 bg-[var(--surface-light)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
               <Globe size={32} />
@@ -685,7 +699,14 @@ export function DataSources() {
       {/* Connection Modal */}
       {isAddOpen && (
         <div className="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden">
+          <div
+            ref={wizardRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`${fieldId}-wizard-title`}
+            tabIndex={-1}
+            className="outline-none bg-[var(--surface)] border border-[var(--surface-light)] rounded-3xl shadow-2xl w-full max-w-xl max-h-[calc(100dvh-2rem)] animate-in zoom-in-95 duration-200 flex flex-col overflow-hidden"
+          >
           {/* The panel clips; the body scrolls. A scroll container paints
               its scrollbar over its own rounded border. */}
           <div className="relative flex-1 min-h-0 p-4 md:p-8 overflow-x-hidden overflow-y-auto overscroll-contain">
@@ -697,7 +718,7 @@ export function DataSources() {
             </button>
 
             <div className="mb-4 md:mb-8">
-              <h2 className="type-section-title mb-2">
+              <h2 id={`${fieldId}-wizard-title`} className="type-section-title mb-2">
                 {isViewOnly
                   ? t("dataSources.accountDetails")
                   : editingAccount
@@ -796,6 +817,8 @@ export function DataSources() {
                 <p className="text-[var(--text-muted)] font-medium mb-6">
                   {t("dataSources.selectProvider")}
                 </p>
+                {providersPending && <LoadingSpinner />}
+                {providersFailed && <LoadError onRetry={refetchProviders} />}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pe-2">
                   {providers &&
                     providers[selectedService]?.map((p: string) => (

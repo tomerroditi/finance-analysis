@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from backend.config import AppConfig
-from backend.constants.providers import Services
 from backend.database import get_db_context
 from backend.errors import EntityNotFoundException
 from backend.repositories.credentials_repository import CredentialsRepository
@@ -614,14 +613,9 @@ class ScraperAdapter:
 
         if AppConfig().is_demo_mode and "test_" not in self.provider_name:
             _dummy_mod = _import_scraper_module("scraper.providers.test.dummy_regular")
-            DummyCreditCardScraper = _dummy_mod.DummyCreditCardScraper
-            DummyRegularScraper = _dummy_mod.DummyRegularScraper
-
-            if self.service_name == Services.CREDIT_CARD.value:
-                return DummyCreditCardScraper(
-                    self.provider_name, self.credentials, options
-                )
-            return DummyRegularScraper(self.provider_name, self.credentials, options)
+            return _dummy_mod.DummyRegularScraper(
+                self.provider_name, self.credentials, options
+            )
 
         return create_scraper_fn(self.provider_name, self.credentials, options)
 

@@ -105,7 +105,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                 <KindTag kind={rule.kind} />
                 <span className="relative block h-1.5 w-full rounded-full bg-[var(--surface-light)] overflow-hidden">
                   <span
-                    className={`absolute inset-y-0 start-0 rounded-full ${ruleColor(percent)}`}
+                    className={`absolute inset-y-0 start-0 rounded-full ${ruleColor(rule)}`}
                     style={{ width: `${Math.min(percent, 100)}%` }}
                   />
                 </span>
@@ -137,7 +137,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                 </span>
                 <span
                   dir="ltr"
-                  className={`text-end text-xs tabular-nums font-bold ${ruleTextColor(percent)}`}
+                  className={`text-end text-xs tabular-nums font-bold ${ruleTextColor(rule)}`}
                 >
                   {rule.budget > 0 ? `${percent}%` : "—"}
                 </span>
@@ -158,7 +158,7 @@ export const LongRules: React.FC<LongRulesProps> = ({
                   </span>
                   <span
                     dir="ltr"
-                    className={`text-xs tabular-nums font-bold shrink-0 ${ruleTextColor(percent)}`}
+                    className={`text-xs tabular-nums font-bold shrink-0 ${ruleTextColor(rule)}`}
                   >
                     {rule.budget > 0 ? `${percent}%` : "—"}
                   </span>

@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import { CheckCircle2, Eraser, Trash2, X } from "lucide-react";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { useTranslation } from "react-i18next";
@@ -18,7 +19,7 @@ export interface BulkEditData {
 interface BulkActionsBarProps {
   selectedCount: number;
   bulkEditData: BulkEditData;
-  onBulkEditDataChange: (data: BulkEditData) => void;
+  onBulkEditDataChange: Dispatch<SetStateAction<BulkEditData>>;
   amountType: "expense" | "income";
   onAmountTypeChange: (type: "expense" | "income") => void;
   allSelectedAreManual: boolean;
@@ -141,7 +142,8 @@ export function BulkActionsBar({
             size="sm"
             onCreateNew={async (name) => {
               const formatted = await onCreateCategory(name);
-              onBulkEditDataChange({ ...bulkEditData, category: formatted, tag: "" });
+              // The other fields can change while the name is saved.
+              onBulkEditDataChange((data) => ({ ...data, category: formatted, tag: "" }));
             }}
           />
         </div>
@@ -157,8 +159,11 @@ export function BulkActionsBar({
             placeholder={t("common.tag")}
             size="sm"
             onCreateNew={async (name) => {
-              const formatted = await onCreateTag(bulkEditData.category, name);
-              onBulkEditDataChange({ ...bulkEditData, tag: formatted });
+              const { category } = bulkEditData;
+              const formatted = await onCreateTag(category, name);
+              onBulkEditDataChange((data) =>
+                data.category === category ? { ...data, tag: formatted } : data,
+              );
             }}
           />
         </div>

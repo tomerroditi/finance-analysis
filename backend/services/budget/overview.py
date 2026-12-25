@@ -400,7 +400,7 @@ class BudgetOverviewService(BudgetService):
         """
         if project_rules.empty:
             return 0.0
-        anchor = project_rules[project_rules[TAGS].apply(BudgetService._is_all_tags)]
+        anchor = project_rules[project_rules[TAGS].apply(ledger.is_all_tags)]
         if not anchor.empty:
             return float(anchor.iloc[0][AMOUNT] or 0.0)
         return float(project_rules[AMOUNT].max() or 0.0)

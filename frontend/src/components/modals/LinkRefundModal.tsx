@@ -16,6 +16,7 @@ import { rowKey } from "../../utils/rowAddress";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { linkErrorDetail, useLinkRefund } from "../../hooks/useLinkRefund";
 import { PendingButton } from "../common/PendingButton";
+import { LoadError } from "../common/LoadError";
 import { NumberInput } from "../common/NumberInput";
 import {
   EPS,
@@ -76,19 +77,21 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   // Every tracked refund, read off the list each host of this dialog already
   // holds: the pick list in mode 1, and in both modes how much of every
   // incoming transaction is linked already.
-  const { data: allRefunds, isLoading: isLoadingPending } = useQuery({
+  const refundsQuery = useQuery({
     queryKey: qk.pendingRefunds.all(),
     queryFn: () => pendingRefundsApi.getAll().then((res) => res.data),
     enabled: isOpen,
   });
+  const allRefunds = refundsQuery.data;
 
   // Mode 2: the incoming transactions a refund can be linked to.
-  const { data: allTransactions, isLoading: isLoadingTransactions } = useQuery({
+  const transactionsQuery = useQuery({
     queryKey: qk.transactions.list(undefined, false),
     queryFn: () => transactionsApi.getAll().then((res) => res.data),
     enabled: isOpen && isReverseMode,
     select: incomingNewestFirst,
   });
+  const allTransactions = transactionsQuery.data;
 
   const allocations = useMemo(() => allocationsOf(allRefunds), [allRefunds]);
 
@@ -97,7 +100,11 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
   const givenTxn = refundTransaction ? { ...refundTransaction, date: "" } : null;
   const givenTxnAvailable = givenTxn ? availableOf(givenTxn, allocations) : 0;
 
-  const isLoading = isReverseMode ? isLoadingTransactions : isLoadingPending;
+  // Mode 2 needs both: without the refunds, money already linked to another
+  // purchase would be offered as if none of it were.
+  const reads = isReverseMode ? [transactionsQuery, refundsQuery] : [refundsQuery];
+  const failedReads = reads.filter((read) => read.isLoadingError);
+  const isLoading = reads.some((read) => read.isPending);
 
   const { link, mutation: linkMutation } = useLinkRefund({
     reportsOwnError: true,
@@ -278,7 +285,9 @@ export const LinkRefundModal: React.FC<LinkRefundModalProps> = ({
             />
           </div>
 
-          {isLoading ? (
+          {failedReads.length > 0 ? (
+            <LoadError onRetry={() => failedReads.forEach((read) => void read.refetch())} />
+          ) : isLoading ? (
             <div className="py-8 text-center text-[var(--text-muted)]">
               {t("modals.linkRefund.loading")}
             </div>

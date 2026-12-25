@@ -1,19 +1,8 @@
-import importlib.util
-from pathlib import Path
-
 import sqlalchemy as sa
 
+from tests.backend.unit.migrations.migration_helpers import run_upgrade
 
-def _load_migration():
-    """Import the period_type migration module by file path."""
-    path = (
-        Path(__file__).resolve().parents[4]
-        / "backend/alembic/versions/a7c9e1b3d5f7_add_period_type_to_budget_rules.py"
-    )
-    spec = importlib.util.spec_from_file_location("period_type_mig", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+MIGRATION = "a7c9e1b3d5f7_add_period_type_to_budget_rules"
 
 
 class TestPeriodTypeMigration:
@@ -22,9 +11,6 @@ class TestPeriodTypeMigration:
     def test_backfill_classifies_existing_rows(self, db_session):
         """Monthly/project rows get the right period_type; running twice is safe."""
         from backend.models.budget import BudgetRule
-        from alembic import op
-        from alembic.migration import MigrationContext
-        from alembic.operations import Operations
 
         # Seed a monthly, a project, and a yearly row with period_type unset.
         db_session.add(BudgetRule(name="Food", amount=100.0, category="Food",
@@ -35,11 +21,8 @@ class TestPeriodTypeMigration:
                                   tags="all_tags", year=2026, month=None, period_type=None))
         db_session.commit()
 
-        mig = _load_migration()
-        ctx = MigrationContext.configure(db_session.connection())
-        with Operations.context(ctx):
-            mig.upgrade()
-            mig.upgrade()  # second run must be a no-op, not an error
+        # The second run must be a no-op, not an error.
+        run_upgrade(db_session.connection(), MIGRATION, times=2)
 
         rows = {r.name: r.period_type for r in db_session.query(BudgetRule).all()}
         assert rows["Food"] == "monthly"
@@ -49,9 +32,6 @@ class TestPeriodTypeMigration:
     def test_upgrade_adds_column_on_legacy_schema(self, tmp_path):
         """The ADD COLUMN branch runs (and backfills correctly) against a
         pre-migration schema that has no period_type column at all."""
-        from alembic.migration import MigrationContext
-        from alembic.operations import Operations
-
         db_path = tmp_path / "legacy.db"
         engine = sa.create_engine(f"sqlite:///{db_path}")
         with engine.begin() as conn:
@@ -76,12 +56,8 @@ class TestPeriodTypeMigration:
                 )
             )
 
-        mig = _load_migration()
         with engine.connect() as conn:
-            ctx = MigrationContext.configure(conn)
-            with Operations.context(ctx):
-                mig.upgrade()
-            conn.commit()
+            run_upgrade(conn, MIGRATION)
 
             inspector = sa.inspect(conn)
             columns = [c["name"] for c in inspector.get_columns("budget_rules")]
