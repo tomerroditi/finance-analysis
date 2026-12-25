@@ -281,7 +281,7 @@ test.describe("Budget", () => {
     await expect(breakdownToggle).toHaveAttribute("aria-pressed", "true");
     const categoryRows = page.getByTestId("other-expenses-category");
     await expect(categoryRows.first()).toBeVisible();
-    const firstCategory = categoryRows.first().locator("button[aria-expanded]");
+    const firstCategory = categoryRows.first().locator("button[aria-expanded]").first();
     await firstCategory.click();
     await expect(firstCategory).toHaveAttribute("aria-expanded", "true");
     await expect(categoryRows.first().getByTestId("budget-tx-list")).toBeVisible();
