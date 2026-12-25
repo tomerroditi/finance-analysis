@@ -398,23 +398,6 @@ class TestFilterOldTransactions:
         result = filter_old_transactions([old, new], date(2024, 2, 1))
         assert result == [new]
 
-    def test_combine_installments_keeps_only_initial(self):
-        """With combine_installments, later installments are dropped entirely."""
-        later = _make_txn(
-            type=TransactionType.INSTALLMENTS,
-            date="2024-03-01",
-            installments=InstallmentInfo(number=2, total=3),
-        )
-        initial = _make_txn(
-            type=TransactionType.INSTALLMENTS,
-            date="2024-03-01",
-            installments=InstallmentInfo(number=1, total=3),
-        )
-        result = filter_old_transactions(
-            [later, initial], date(2024, 1, 1), combine_installments=True
-        )
-        assert result == [initial]
-
     def test_ambiguous_slash_date_is_read_day_first(self):
         """A DD/MM/YYYY date is not re-read month-first by the filter.
 

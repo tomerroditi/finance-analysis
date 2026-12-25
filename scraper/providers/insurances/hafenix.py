@@ -102,7 +102,7 @@ _EXTRACT_PENSION_DETAIL_JS = """
 }
 """
 
-# JS: Extract hishtalmut detail from sessionStorage (used in Task 6)
+# JS: Extract hishtalmut detail from sessionStorage
 _EXTRACT_HISHTALMUT_DETAIL_JS = """
 () => {
     const appState = JSON.parse(sessionStorage.getItem('appState') || '{}');

@@ -29,18 +29,6 @@ class CredentialsError(ScraperError):
     error_type = ErrorType.INVALID_PASSWORD
 
 
-class PasswordChangeError(ScraperError):
-    error_type = ErrorType.CHANGE_PASSWORD
-
-
-class AccountBlockedError(ScraperError):
-    error_type = ErrorType.ACCOUNT_BLOCKED
-
-
-class TwoFactorError(ScraperError):
-    error_type = ErrorType.TWO_FACTOR_RETRIEVER_MISSING
-
-
 class InvalidOtpError(ScraperError):
     """The provider rejected the one-time code the user typed.
 
@@ -79,7 +67,3 @@ class BrowserNotFoundError(ScraperError):
     """
 
     error_type = ErrorType.BROWSER_NOT_FOUND
-
-
-class ConnectionError(ScraperError):
-    error_type = ErrorType.GENERIC
