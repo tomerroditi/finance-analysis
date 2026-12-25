@@ -24,7 +24,9 @@ prod environment first). One process owns the whole prod lifecycle:
    ``dist-next/`` while the old server keeps serving, then stop the server,
    re-sync Python deps if ``poetry.lock`` changed, swap ``dist-next/`` into
    ``dist/`` and start the new code. A failed build leaves the running
-   deployment untouched.
+   deployment untouched. A build step that hangs is ended after
+   ``STEP_TIMEOUT_SECONDS`` and the commit is tried again later; the server
+   keeps being health-checked while a build runs.
 
    The redeploy does only what the commit range actually requires, because
    everything it skips is time a browser spends on the old build. In
@@ -60,7 +62,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,6 +83,13 @@ HEALTH_PROBE_TIMEOUT_SECONDS = 5
 HEALTH_FAILURES_BEFORE_RESTART = 3
 TAILSCALE_WAIT_POLL_SECONDS = 2
 SHARE_RETRY_SECONDS = 60
+# A build takes about a minute; a loaded laptop can need several.
+STEP_TIMEOUT_SECONDS = 15 * 60
+TIMED_OUT_BUILD_RETRY_SECONDS = 10 * 60
+
+
+class StepTimedOutError(Exception):
+    """A build step ran past ``STEP_TIMEOUT_SECONDS`` and was ended."""
 
 
 def log(message: str) -> None:
@@ -575,12 +584,74 @@ def build_env(environ: Mapping[str, str]) -> dict[str, str]:
     return env
 
 
-def run_step(argv: list[str], cwd: Path) -> bool:
-    """Run a build step with inherited output, returning whether it succeeded."""
-    return (
-        subprocess.run(argv, cwd=cwd, env=build_env(os.environ), check=False).returncode
-        == 0
+def kill_process_tree(proc: subprocess.Popen) -> None:
+    """End ``proc`` and everything it started.
+
+    npm runs the build through a shell, so ending npm alone would leave the
+    process that is actually stuck behind.
+    """
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            capture_output=True,
+            check=False,
+        )
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        log(f"Process {proc.pid} could not be ended - leaving it behind.")
+
+
+def run_step(
+    argv: list[str],
+    cwd: Path,
+    while_waiting: Callable[[], None] | None = None,
+    timeout: float = STEP_TIMEOUT_SECONDS,
+) -> bool:
+    """Run a build step with inherited output, returning whether it succeeded.
+
+    Parameters
+    ----------
+    argv : list[str]
+        The command to run.
+    cwd : Path
+        Directory to run it in.
+    while_waiting : Callable[[], None] | None
+        Called about once a second until the step ends.
+    timeout : float
+        Seconds the step may take before it is ended.
+
+    Raises
+    ------
+    StepTimedOutError
+        When the step was ended for running past ``timeout``.
+    """
+    # Its own process group on POSIX, so the whole tree can be ended at once.
+    proc = subprocess.Popen(
+        argv, cwd=cwd, env=build_env(os.environ), start_new_session=os.name != "nt"
     )
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                return proc.wait(timeout=1) == 0
+            except subprocess.TimeoutExpired:
+                pass
+            if time.monotonic() >= deadline:
+                raise StepTimedOutError(
+                    f"'{Path(argv[0]).stem} {' '.join(argv[1:3])}' was still running "
+                    f"after {timeout / 60:.0f} minutes"
+                )
+            if while_waiting:
+                while_waiting()
+    finally:
+        if proc.poll() is None:
+            kill_process_tree(proc)
 
 
 def frontend_deps_hash() -> str | None:
@@ -618,9 +689,11 @@ def frontend_deps_current() -> bool:
     return wanted is not None and installed == wanted
 
 
-def install_frontend_deps(npm: str) -> bool:
+def install_frontend_deps(
+    npm: str, while_waiting: Callable[[], None] | None = None
+) -> bool:
     """Run ``npm ci`` and record what it installed."""
-    if not run_step([npm, "ci"], FRONTEND):
+    if not run_step([npm, "ci"], FRONTEND, while_waiting):
         return False
     installed = frontend_deps_hash()
     if installed is not None:
@@ -628,25 +701,30 @@ def install_frontend_deps(npm: str) -> bool:
     return True
 
 
-def build_frontend() -> bool:
+def build_frontend(while_waiting: Callable[[], None] | None = None) -> bool:
     """Build the frontend into ``dist-next/`` without touching the live ``dist/``.
 
     Installs the npm dependencies first whenever ``node_modules`` is not a
-    completed install of the current lockfile.
+    completed install of the current lockfile. ``while_waiting`` is called about
+    once a second meanwhile. Raises ``StepTimedOutError`` when a step hangs.
     """
     npm = shutil.which("npm")
     if not npm:
         log("npm not found on PATH - cannot build the frontend.")
         return False
-    if not frontend_deps_current() and not install_frontend_deps(npm):
+    if not frontend_deps_current() and not install_frontend_deps(npm, while_waiting):
         return False
     shutil.rmtree(DIST_NEXT, ignore_errors=True)
-    ok = run_step(
-        [npm, "run", "build", "--", "--outDir", DIST_NEXT.name, "--emptyOutDir"],
-        FRONTEND,
-    )
-    if not ok:
-        shutil.rmtree(DIST_NEXT, ignore_errors=True)
+    ok = False
+    try:
+        ok = run_step(
+            [npm, "run", "build", "--", "--outDir", DIST_NEXT.name, "--emptyOutDir"],
+            FRONTEND,
+            while_waiting,
+        )
+    finally:
+        if not ok:
+            shutil.rmtree(DIST_NEXT, ignore_errors=True)
     return ok
 
 
@@ -665,7 +743,11 @@ def sync_python_deps() -> bool:
     if not bash:
         log("bash not found - cannot re-sync Python dependencies.")
         return False
-    return run_step([bash, ".claude/scripts/bootstrap_venv.sh"], ROOT)
+    try:
+        return run_step([bash, ".claude/scripts/bootstrap_venv.sh"], ROOT)
+    except StepTimedOutError as error:
+        log(f"{error}.")
+        return False
 
 
 # --------------------------------------------------------------------------
@@ -684,17 +766,25 @@ class Supervisor:
         self.auto_pull = auto_pull
         self.deployed = head_commit()
         self.failed_commit: str | None = None
+        self.retry_failed_at: float | None = None
         self.last_pull_note: str | None = None
         self.ts_bin: str | None = None
         self.share: TailnetShare | None = None
         self.serve_proc: subprocess.Popen | None = None
         self.next_share_check = 0.0
         self.health_failures = 0
+        self.next_health_check = 0.0
+        self.last_restart = 0.0
 
     def run(self) -> int:
         """Build, start and supervise until interrupted."""
         log(f"Building frontend for {self.deployed[:8]}...")
-        if not build_frontend():
+        try:
+            built = build_frontend()
+        except StepTimedOutError as error:
+            log(f"{error}.")
+            built = False
+        if not built:
             log("Initial frontend build failed.")
             return 1
         swap_in_new_dist()
@@ -705,29 +795,47 @@ class Supervisor:
         self.start_share()
         self.announce()
         next_poll = time.monotonic() + self.poll_seconds
-        next_health_check = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS
-        last_restart = 0.0
+        self.next_health_check = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS
         while True:
             time.sleep(1)
-            if not self.server.alive:
-                if time.monotonic() - last_restart > RESTART_BACKOFF_SECONDS:
-                    log("Server exited unexpectedly - restarting.")
-                    last_restart = time.monotonic()
-                    self.health_failures = 0
-                    self.server.start()
-            elif time.monotonic() >= next_health_check:
-                next_health_check = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS
-                if self.check_health():
-                    last_restart = time.monotonic()
-            self.check_share()
+            self.keep_serving()
             if time.monotonic() < next_poll:
                 continue
             next_poll = time.monotonic() + self.poll_seconds
             if self.auto_pull:
                 self.pull()
             head = head_commit()
-            if head not in (self.deployed, self.failed_commit):
+            if self.should_deploy(head):
                 self.redeploy(head)
+
+    def should_deploy(self, head: str) -> bool:
+        """Whether ``head`` is new, or a timed-out build of it is due a retry."""
+        if head == self.deployed:
+            return False
+        if head != self.failed_commit:
+            return True
+        return (
+            self.retry_failed_at is not None
+            and time.monotonic() >= self.retry_failed_at
+        )
+
+    def keep_serving(self) -> None:
+        """Restart the server or the share if either stopped working.
+
+        Runs on every turn of the main loop and all through a frontend build,
+        so a slow build never leaves a dead server unattended.
+        """
+        if not self.server.alive:
+            if time.monotonic() - self.last_restart > RESTART_BACKOFF_SECONDS:
+                log("Server exited unexpectedly - restarting.")
+                self.last_restart = time.monotonic()
+                self.health_failures = 0
+                self.server.start()
+        elif time.monotonic() >= self.next_health_check:
+            self.next_health_check = time.monotonic() + HEALTH_CHECK_INTERVAL_SECONDS
+            if self.check_health():
+                self.last_restart = time.monotonic()
+        self.check_share()
 
     def check_health(self) -> bool:
         """Probe the running server and restart it once it stops answering.
@@ -769,9 +877,7 @@ class Supervisor:
             else:
                 log("No tailnet users allowlisted - set TAILNET_ALLOWED_USERS.")
         mode = (
-            "pulling from upstream and redeploying"
-            if self.auto_pull
-            else "redeploying"
+            "pulling from upstream and redeploying" if self.auto_pull else "redeploying"
         )
         log(f"Checking every {self.poll_seconds}s - {mode} when HEAD moves.")
 
@@ -801,12 +907,23 @@ class Supervisor:
             f"HEAD moved {self.deployed[:8]} -> {head[:8]} - redeploying "
             f"({', '.join(steps + ['restart'])})."
         )
-        if plan.build_frontend and not build_frontend():
+        try:
+            built = not plan.build_frontend or build_frontend(self.keep_serving)
+        except StepTimedOutError as error:
+            log(
+                f"{error} - ended it, still serving {self.deployed[:8]}. "
+                f"Trying again in {TIMED_OUT_BUILD_RETRY_SECONDS // 60} minutes."
+            )
+            self.failed_commit = head
+            self.retry_failed_at = time.monotonic() + TIMED_OUT_BUILD_RETRY_SECONDS
+            return
+        if not built:
             log(
                 f"Frontend build failed - still serving {self.deployed[:8]}. "
                 "Fix it and commit; the next commit is picked up automatically."
             )
             self.failed_commit = head
+            self.retry_failed_at = None
             return
         self.server.stop()
         if plan.sync_python_deps and not sync_python_deps():
@@ -815,6 +932,7 @@ class Supervisor:
             swap_in_new_dist()
         self.deployed = head
         self.failed_commit = None
+        self.retry_failed_at = None
         if self.server.start():
             log(f"Now serving {head[:8]}.")
         else:

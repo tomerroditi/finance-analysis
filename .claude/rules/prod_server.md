@@ -77,3 +77,9 @@ at most once a minute. And `npm ci` runs before a build whenever
 `frontend/node_modules/.prod-lock-hash` does not match `package-lock.json` (the app's
 own version aside): an install cut short, or a lockfile pulled while prod was down,
 used to fail the first build and end the process.
+
+A build step that hangs is ended, with everything it started, after 15 minutes
+(`STEP_TIMEOUT_SECONDS`), and that commit is tried again 10 minutes later. The server
+and the share are looked after during a build too (`keep_serving`). Every wait in the
+supervisor's loop needs a limit: a `tsc` that hung on 2026-12-25 stopped updates *and*
+health restarts until someone noticed.

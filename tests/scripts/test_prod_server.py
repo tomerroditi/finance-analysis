@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import types
 from pathlib import Path
 from typing import ClassVar
@@ -548,7 +549,7 @@ class TestFrontendDepsStamp:
         monkeypatch.setattr(prod, "FRONTEND", tmp_path)
         self.installs = []
         monkeypatch.setattr(
-            prod, "run_step", lambda argv, cwd: self.installs.append(argv) or True
+            prod, "run_step", lambda argv, cwd, *_: self.installs.append(argv) or True
         )
         return tmp_path
 
@@ -584,7 +585,7 @@ class TestFrontendDepsStamp:
 
     def test_failed_install_is_not_recorded(self, frontend, monkeypatch):
         """A failed ``npm ci`` is tried again next time."""
-        monkeypatch.setattr(prod, "run_step", lambda argv, cwd: False)
+        monkeypatch.setattr(prod, "run_step", lambda argv, cwd, *_: False)
         assert prod.install_frontend_deps("npm") is False
         assert prod.frontend_deps_current() is False
 
@@ -641,3 +642,97 @@ class TestSupervisorCheckShare:
         supervisor.share = None
         supervisor.check_share()
         assert self.starts == 0
+
+
+class TestRunStep:
+    """Tests for run_step() — a build step that may fail or hang."""
+
+    @pytest.mark.parametrize(("code", "expected"), [(0, True), (3, False)])
+    def test_reports_the_exit_code(self, tmp_path, code, expected):
+        """Verify success is exit code zero and nothing else."""
+        argv = [sys.executable, "-c", f"raise SystemExit({code})"]
+        assert prod.run_step(argv, tmp_path) is expected
+
+    def test_a_hung_step_is_ended_with_its_children(self, tmp_path):
+        """Verify the timeout ends the grandchild that is really stuck."""
+        beat = tmp_path / "beat"
+        child = (
+            "import pathlib, time\n"
+            "while True:\n"
+            f"    pathlib.Path({str(beat)!r}).write_text(str(time.time()))\n"
+            "    time.sleep(0.1)\n"
+        )
+        parent = (
+            f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+        )
+        waits = []
+
+        def wait_for_child():
+            waits.append(1)
+            deadline = time.monotonic() + 30
+            while not beat.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+
+        with pytest.raises(prod.StepTimedOutError):
+            prod.run_step(
+                [sys.executable, "-c", parent], tmp_path, wait_for_child, timeout=2
+            )
+
+        assert waits
+        assert beat.exists()
+        time.sleep(0.5)
+        last = beat.read_text()
+        time.sleep(1)
+        assert beat.read_text() == last
+
+
+class TestSupervisorTimedOutBuild:
+    """Tests for Supervisor.redeploy() when the frontend build hangs or fails."""
+
+    @staticmethod
+    def _supervisor(monkeypatch, build):
+        """Return a supervisor on ``old`` whose frontend build is ``build``."""
+        monkeypatch.setattr(prod, "head_commit", lambda: "old")
+        monkeypatch.setattr(prod, "log", lambda _message: None)
+        monkeypatch.setattr(
+            prod, "changed_paths_between", lambda old, new: ["frontend/src/App.tsx"]
+        )
+        monkeypatch.setattr(prod, "version_only_manifests", lambda *_: frozenset())
+        monkeypatch.setattr(prod, "build_frontend", build)
+        supervisor = prod.Supervisor("127.0.0.1", 8080, 15, auto_pull=True)
+        supervisor.server = _ScriptedServer([])
+        return supervisor
+
+    def test_timed_out_commit_is_retried_later(self, monkeypatch):
+        """Verify a hung build keeps the old version and is tried again."""
+
+        def hang(_while_waiting):
+            raise prod.StepTimedOutError("stuck")
+
+        supervisor = self._supervisor(monkeypatch, hang)
+        supervisor.redeploy("new")
+
+        assert supervisor.deployed == "old"
+        assert supervisor.should_deploy("new") is False
+        assert supervisor.should_deploy("newer") is True
+        supervisor.retry_failed_at = time.monotonic() - 1
+        assert supervisor.should_deploy("new") is True
+
+    def test_broken_commit_is_not_retried(self, monkeypatch):
+        """Verify a build that really failed waits for the next commit."""
+        supervisor = self._supervisor(monkeypatch, lambda _while_waiting: False)
+        supervisor.redeploy("new")
+
+        assert supervisor.should_deploy("new") is False
+        assert supervisor.retry_failed_at is None
+        assert supervisor.should_deploy("newer") is True
+
+    def test_server_is_looked_after_during_the_build(self, monkeypatch):
+        """Verify the build is handed the supervisor's own health check."""
+        handed = []
+        supervisor = self._supervisor(
+            monkeypatch, lambda while_waiting: handed.append(while_waiting) or False
+        )
+        supervisor.redeploy("new")
+
+        assert handed == [supervisor.keep_serving]
