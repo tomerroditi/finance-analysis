@@ -165,7 +165,6 @@ test.describe("Savings goals", () => {
     await ctx.dispose();
   });
 
-  // Demo Mode itself is per-page (localStorage), so it's seeded per-test.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });

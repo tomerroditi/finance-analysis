@@ -16,10 +16,6 @@ function escapeRegExp(value: string): string {
 const DEMO_HEADERS = { "X-FAD-Demo": "1" };
 
 test.describe("Project deletion frees its category", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });

@@ -3,20 +3,9 @@ import { gotoAndWait } from "./_helpers";
 import { enableDemoMode, resetDemoData } from "../helpers";
 
 /**
- * Creates a new monthly budget rule and verifies it appears in the list,
- * then deletes it to keep the demo dataset stable.
- *
- * Demo Mode is seeded per-page via `enableDemoMode` in `beforeEach` rather
- * than a `beforeAll` — the flag lives in the test's own browser context
- * (localStorage), which doesn't exist yet in `beforeAll` (no `page`
- * fixture there), and wouldn't carry over from a separately-created page
- * even if it did.
+ * Creates a new monthly budget rule and verifies it appears in the list.
  */
 test.describe("Budget rule creation flow", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });
@@ -57,14 +46,6 @@ test.describe("Budget rule creation flow", () => {
     await expect(page.getByText(ruleName).first()).toBeVisible({
       timeout: 10_000,
     });
-
-    // Cleanup: delete the rule we just created.
-    const ruleRow = page.locator("div", { hasText: ruleName }).first();
-    const deleteBtn = ruleRow.getByRole("button", { name: /delete rule/i });
-    if (await deleteBtn.isVisible().catch(() => false)) {
-      page.once("dialog", (d) => d.accept());
-      await deleteBtn.click();
-    }
 
     // --- A tag rule under its category's all_tags rule keeps its own spend ---
     // Demo Food carries an all_tags rule beside a Groceries sub-budget. The

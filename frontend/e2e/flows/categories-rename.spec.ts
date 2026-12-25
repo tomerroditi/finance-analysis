@@ -8,18 +8,8 @@ import { enableDemoMode, resetDemoData } from "../helpers";
  * payload, and confirms the new name appears in the UI.
  * Renames back to "Food" for cleanup, then adds a new tag to Food (formerly
  * flows/categories-add-tag.spec.ts) — both mutations share one page load.
- *
- * Demo Mode is seeded per-page via `enableDemoMode` in `beforeEach` rather
- * than a `beforeAll` — the flag lives in the test's own browser context
- * (localStorage), which doesn't exist yet in `beforeAll` (no `page`
- * fixture there), and wouldn't carry over from a separately-created page
- * even if it did.
  */
 test.describe("Categories rename + add-tag flow", () => {
-  // Restore pristine demo data before this file runs. The `mutating`
-  // project is serial and each file is expected to own its DB state; the
-  // demo database is process-global, so without this a predecessor's
-  // writes leak in and this spec asserts against data it did not set up.
   test.beforeAll(async () => {
     await resetDemoData();
   });

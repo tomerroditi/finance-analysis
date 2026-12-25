@@ -62,8 +62,6 @@ test.describe("OneZero resend-in-place 2FA", () => {
     await setOneZeroCredential(false);
   });
 
-  // Demo Mode itself is per-page (localStorage), so it's seeded per-test
-  // here rather than alongside the beforeAll credential setup above.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });

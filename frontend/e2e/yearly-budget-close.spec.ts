@@ -26,9 +26,6 @@ function currentMonthPath(): string {
 }
 
 test.describe("Closing a yearly budget rule", () => {
-  // Restore pristine demo data before this file runs. The `mutating` project
-  // is serial and each file owns its DB state; the demo database is
-  // process-global, so without this a predecessor's writes leak in.
   test.beforeAll(async () => {
     await resetDemoData();
   });

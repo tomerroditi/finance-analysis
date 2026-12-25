@@ -14,7 +14,6 @@ import { enableDemoMode, navigateTo, resetDemoData } from "./helpers";
  * finishes far too quickly for the pending state to be observable at all.
  */
 test.describe("Transactions row actions during a slow write", () => {
-  // Mutating spec: the refund mark writes to the shared demo DB.
   test.beforeAll(async () => {
     await resetDemoData();
   });

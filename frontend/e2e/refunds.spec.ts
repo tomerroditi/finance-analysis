@@ -171,8 +171,6 @@ test.describe("Refunds view", () => {
     await request.dispose();
   });
 
-  // Demo Mode itself is per-page (localStorage), so it's seeded per-test
-  // here rather than alongside the beforeAll seeding above.
   test.beforeEach(async ({ page }) => {
     await enableDemoMode(page);
   });
