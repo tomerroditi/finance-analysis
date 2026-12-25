@@ -3,6 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createElement } from "react";
+import { DialogProvider } from "../context/DialogContext";
 import { useScraping } from "../hooks/useScraping";
 import { useScrapingStore, useIsAnyScraping } from "./scrapingStore";
 import { scrapingApi } from "../services/api";
@@ -22,7 +23,11 @@ vi.mock("../services/api", () => ({
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = new QueryClient();
-  return createElement(QueryClientProvider, { client: qc }, children);
+  return createElement(
+    QueryClientProvider,
+    { client: qc },
+    createElement(DialogProvider, null, children),
+  );
 }
 
 const acc = { service: "banks", provider: "onezero", account_name: "Acc" };

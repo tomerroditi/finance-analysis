@@ -1368,6 +1368,8 @@
     "resendFailed": "Failed to resend code",
     "resendProcessExpired": "This sync session has expired. Start a new sync to try again.",
     "tfaSubmitFailed": "Couldn't send the code. Please try again.",
+    "syncStartFailed": "Couldn't start the sync: {{accounts}}. Please try again.",
+    "syncStopFailed": "Couldn't stop the sync of {{account}}. Please try again.",
     "openAccountFailed": "Couldn't load this account's details. Please try again.",
     "fieldsLoadFailed": "Couldn't load this provider's login form. Please try again.",
     "bankAccounts": "Bank accounts",

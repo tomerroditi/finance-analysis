@@ -1427,6 +1427,8 @@
     "resendFailed": "שליחת הקוד מחדש נכשלה",
     "resendProcessExpired": "הפעלת השליפה הזו פגה. התחל שליפה חדשה כדי לנסות שוב.",
     "tfaSubmitFailed": "לא הצלחנו לשלוח את הקוד. נסו שוב.",
+    "syncStartFailed": "לא הצלחנו להתחיל את הסנכרון: {{accounts}}. נסו שוב.",
+    "syncStopFailed": "לא הצלחנו לעצור את הסנכרון של {{account}}. נסו שוב.",
     "openAccountFailed": "לא הצלחנו לטעון את פרטי החשבון. נסו שוב.",
     "fieldsLoadFailed": "לא הצלחנו לטעון את טופס ההתחברות של הספק. נסו שוב.",
     "bankAccounts": "חשבונות בנק",

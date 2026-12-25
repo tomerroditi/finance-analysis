@@ -229,6 +229,10 @@ test.describe("DataSources", () => {
     // The button syncs the account that needs it, and only that one.
     await notice.getByRole("button", { name: "Sync now" }).click();
     await expect.poll(() => started.map((s) => s.provider)).toEqual(["hapoalim"]);
+    // The server refused, and the page says which account did not start.
+    await expect(page.getByRole("alert")).toContainText(
+      "Couldn't start the sync: Main Account",
+    );
 
     // Dismissing it clears the navigation's count too, and a reload does not
     // bring it back. The account itself stays marked.

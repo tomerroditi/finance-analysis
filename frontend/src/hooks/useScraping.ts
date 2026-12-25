@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { useNotify } from "../context/DialogContext";
 import { scrapingApi } from "../services/api";
 import { qkPrefix } from "../services/queryKeys";
 import { useScrapingStore, isLive } from "../stores/scrapingStore";
@@ -23,6 +25,10 @@ export const RESEND_COOLDOWN_SECONDS = 60;
  */
 export const INITIAL_2FA_COOLDOWN_SECONDS = 30;
 
+/** A request that never reached the server has its own app-wide notice. */
+const reachedServer = (error: unknown) =>
+  !!(error as { response?: unknown } | null)?.response;
+
 /**
  * Actions and read models over the app-wide scraping store.
  *
@@ -43,6 +49,8 @@ export function useScraping() {
   const setResendError = useScrapingStore((s) => s.setResendError);
   const clearResendError = useScrapingStore((s) => s.clearResendError);
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  const notify = useNotify();
 
   // Forces re-render every second while any cooldown is active so
   // `resendCooldownRemaining` recomputes and the countdown ticks down in
@@ -78,13 +86,14 @@ export function useScraping() {
     [resendCooldownEnd],
   );
 
-  // Start a single scraper
-  const startScraper = useCallback(
+  // Resolves whether the server refused to start it: a scrape that never
+  // started has no card state to show, so the caller has to say so.
+  const launch = useCallback(
     async (
       acc: Account,
       scrapingPeriodDays: number | null,
       opts?: { force2fa?: boolean },
-    ) => {
+    ): Promise<"started" | "refused" | "unreachable"> => {
       try {
         const res = await scrapingApi.start({
           service: acc.service,
@@ -96,11 +105,38 @@ export function useScraping() {
           ...(opts?.force2fa && { force_2fa: true }),
         });
         trackStarted(res.data, acc);
+        return "started";
       } catch (e) {
         console.error("Failed to start scraper:", e);
+        return reachedServer(e) ? "refused" : "unreachable";
       }
     },
     [trackStarted],
+  );
+
+  const reportNotStarted = useCallback(
+    (accounts: Account[]) => {
+      if (accounts.length === 0) return;
+      notify.error(
+        t("dataSources.syncStartFailed", {
+          accounts: accounts.map((acc) => acc.account_name).join(", "),
+        }),
+      );
+    },
+    [notify, t],
+  );
+
+  // Start a single scraper
+  const startScraper = useCallback(
+    async (
+      acc: Account,
+      scrapingPeriodDays: number | null,
+      opts?: { force2fa?: boolean },
+    ) => {
+      const outcome = await launch(acc, scrapingPeriodDays, opts);
+      if (outcome === "refused") reportNotStarted([acc]);
+    },
+    [launch, reportNotStarted],
   );
 
   // Start all accounts, skipping any that already have an active scraper
@@ -117,18 +153,21 @@ export function useScraping() {
       const activeScrapers = Object.values(
         useScrapingStore.getState().runningScrapers,
       ).filter(isLive);
-      accounts.forEach((acc) => {
-        const isActive = activeScrapers.some(
-          (s) =>
-            s.account.service === acc.service &&
-            s.account.provider === acc.provider &&
-            s.account.account_name === acc.account_name,
-        );
-        if (isActive) return;
-        startScraper(acc, scrapingPeriodDays);
-      });
+      const idle = accounts.filter(
+        (acc) =>
+          !activeScrapers.some(
+            (s) =>
+              s.account.service === acc.service &&
+              s.account.provider === acc.provider &&
+              s.account.account_name === acc.account_name,
+          ),
+      );
+      // One notice naming every account that did not start, not one each.
+      void Promise.all(idle.map((acc) => launch(acc, scrapingPeriodDays))).then((outcomes) =>
+        reportNotStarted(idle.filter((_, i) => outcomes[i] === "refused")),
+      );
     },
-    [startScraper],
+    [launch, reportNotStarted],
   );
 
   // Submit 2FA with optimistic update. A plain call, not a mutation: the
@@ -256,9 +295,14 @@ export function useScraping() {
         void queryClient.invalidateQueries({ queryKey: qkPrefix.lastScrapes });
       } catch (e) {
         console.error("Failed to abort:", e);
+        if (reachedServer(e)) {
+          notify.error(
+            t("dataSources.syncStopFailed", { account: scraper.account.account_name }),
+          );
+        }
       }
     },
-    [updateStatus, queryClient],
+    [updateStatus, queryClient, notify, t],
   );
 
   // Get scraper state for a specific account
