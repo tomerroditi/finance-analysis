@@ -1,5 +1,6 @@
-import { test, expect, request, type APIRequestContext, type Page, type Route } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
+import { test, expect, type APIRequestContext, type Page, type Route } from "@playwright/test";
+import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } from "./helpers";
+import { type LedgerTx, monthRules, openMonthly, rowKey, ruleFigures } from "./budgetHelpers";
 
 /**
  * Retagging a transaction from a monthly-budget rule's list moves it to its
@@ -13,34 +14,8 @@ import { API_BASE, enableDemoMode, navigateTo, resetDemoData, scrollFeedUntil } 
  * across reloads.
  */
 
-interface LedgerTx {
-  unique_id: number;
-  source: string;
-  category: string | null;
-  amount: number;
-  date: string;
-  split_id?: number | null;
-}
-
-interface AnalysisRule {
-  rule: { name: string };
-  current_amount: number;
-  data: LedgerTx[];
-}
-
 const TARGET_RULE = "Entertainment Budget";
 const TARGET_CATEGORY = "Entertainment";
-
-const rowKey = (tx: LedgerTx) => `${tx.source}_${tx.unique_id}`;
-
-async function monthRules(ctx: APIRequestContext): Promise<AnalysisRule[]> {
-  const now = new Date();
-  const res = await ctx.get(
-    `${API_BASE}/budget/analysis/${now.getFullYear()}/${now.getMonth() + 1}`,
-  );
-  expect(res.ok()).toBeTruthy();
-  return ((await res.json()) as { rules: AnalysisRule[] }).rules;
-}
 
 const isRetaggable = (row: LedgerTx) =>
   row.amount < 0 && row.source !== "cash_transactions" && row.split_id == null;
@@ -77,7 +52,7 @@ async function untagOneThisMonth(ctx: APIRequestContext, preferSameDay: boolean)
  * been retagged out of it.
  */
 async function pickUntaggedExpense(): Promise<LedgerTx> {
-  const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
+  const ctx = await demoApi();
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       const other = (await monthRules(ctx)).find((r) => r.rule.name === "Other Expenses");
@@ -96,7 +71,7 @@ async function pickUntaggedExpense(): Promise<LedgerTx> {
  * row of the month's pool, with the keys of every pool row on that date.
  */
 async function pickUntaggedWithSameDaySibling(): Promise<{ tx: LedgerTx; sameDay: string[] }> {
-  const ctx = await request.newContext({ extraHTTPHeaders: { "X-FAD-Demo": "1" } });
+  const ctx = await demoApi();
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const rules = await monthRules(ctx);
@@ -118,14 +93,6 @@ async function pickUntaggedWithSameDaySibling(): Promise<{ tx: LedgerTx; sameDay
   }
 }
 
-/** The figures cell of one monthly rule row, e.g. "0 ₪ / 800 ₪". */
-const ruleFigures = (page: Page, name: string) =>
-  page
-    .locator("div.rounded-xl", { has: page.getByText(name, { exact: true }) })
-    .getByTestId("ledger-figures")
-    .filter({ visible: true })
-    .first();
-
 /**
  * Find the row in the expanded pool's list and stage a retag into the target
  * rule in its inline editor, up to the Done click. The pool lists through the
@@ -145,11 +112,6 @@ async function stageRetag(page: Page, tx: LedgerTx) {
 
 const applyButton = (page: Page) =>
   page.getByTestId("recent-tx-editor").getByRole("button", { name: "Done" });
-
-async function openMonthly(page: Page) {
-  await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
-  await expect(page.getByTestId("budget-status-band")).toBeVisible({ timeout: 30_000 });
-}
 
 test.describe("Monthly budget retag", () => {
   test.beforeAll(async () => {

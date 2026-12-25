@@ -28,16 +28,12 @@ async function mockLastScrapes(
 ) {
   await page.route("**/scraping/last-scrapes", async (route) => {
     await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(
-        accounts.map((a) => ({
-          service: a.service ?? "banks",
-          provider: a.provider,
-          account_name: a.account_name,
-          last_scrape_date: a.last_scrape_date,
-        })),
-      ),
+      json: accounts.map((a) => ({
+        service: a.service ?? "banks",
+        provider: a.provider,
+        account_name: a.account_name,
+        last_scrape_date: a.last_scrape_date,
+      })),
     });
   });
 }

@@ -1,28 +1,17 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
-
-/** Escape a string for safe use inside a RegExp constructor. */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * `page.request` is Playwright's own HTTP client — it does not run the app's
- * JS, so the axios interceptor that attaches `X-FAD-Demo` from localStorage
- * never runs for it. Direct backend reads must declare the header themselves
- * to see the same database the UI (seeded via `enableDemoMode`) is showing.
- */
-const DEMO_HEADERS = { "X-FAD-Demo": "1" };
+import {
+  API_BASE,
+  currentMonthPath,
+  DEMO_HEADERS,
+  enableDemoMode,
+  escapeRegExp,
+  navigateTo,
+  resetDemoData,
+} from "./helpers";
 
 interface BudgetRuleRecord {
   name: string;
   category: string;
-}
-
-/** The month the Overview opens on, which is the one it reports rules for. */
-function currentMonthPath(): string {
-  const now = new Date();
-  return `${now.getFullYear()}/${now.getMonth() + 1}`;
 }
 
 test.describe("Closing a yearly budget rule", () => {

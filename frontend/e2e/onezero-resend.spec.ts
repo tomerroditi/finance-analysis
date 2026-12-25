@@ -1,5 +1,13 @@
-import { test, expect, request } from "@playwright/test";
-import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { test, expect } from "@playwright/test";
+import {
+  addBankAccount,
+  chooseCardAction,
+  enableDemoMode,
+  navigateTo,
+  removeBankAccount,
+  resetDemoData,
+  sourceCard,
+} from "./helpers";
 
 const PROCESS_ID = 4242;
 
@@ -14,52 +22,14 @@ const ONEZERO_ACCOUNT = "E2E OneZero Resend";
 // imported: e2e specs run outside the Vite graph and must not pull app modules.
 const INITIAL_2FA_COOLDOWN_SECONDS = 30;
 
-/**
- * Seed (or remove) a OneZero bank credential through the credentials API,
- * the same path the Data Sources "add account" form uses.
- *
- * This bypasses the browser (Node-side `request` fixture), so it must
- * declare the `X-FAD-Demo` header itself — Demo Mode is per-client now, and
- * a header-less request would land this throwaway account in the real
- * database instead of the demo one.
- */
-async function setOneZeroCredential(create: boolean) {
-  const ctx = await request.newContext({
-    extraHTTPHeaders: { "X-FAD-Demo": "1" },
-  });
-  try {
-    if (create) {
-      await ctx.post(`${API_BASE}/credentials/`, {
-        data: {
-          service: "banks",
-          provider: "onezero",
-          account_name: ONEZERO_ACCOUNT,
-          credentials: {
-            email: "e2e-resend@example.com",
-            password: "e2e-password",
-            phoneNumber: "+972501234567",
-          },
-        },
-      });
-    } else {
-      await ctx.delete(
-        `${API_BASE}/credentials/banks/onezero/${encodeURIComponent(ONEZERO_ACCOUNT)}`,
-      );
-    }
-  } finally {
-    await ctx.dispose();
-  }
-}
-
 test.describe("OneZero resend-in-place 2FA", () => {
   test.beforeAll(async () => {
-    // Build the demo DB before writing the throwaway credential into it.
     await resetDemoData();
-    await setOneZeroCredential(true);
+    await addBankAccount(ONEZERO_ACCOUNT);
   });
 
   test.afterAll(async () => {
-    await setOneZeroCredential(false);
+    await removeBankAccount(ONEZERO_ACCOUNT);
   });
 
   // Demo Mode itself is per-page (localStorage), so it's seeded per-test
@@ -101,41 +71,25 @@ test.describe("OneZero resend-in-place 2FA", () => {
 
     await page.route("**/api/scraping/start", async (route) => {
       startBody = route.request().postDataJSON();
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(PROCESS_ID),
-      });
+      await route.fulfill({ json: PROCESS_ID });
     });
 
     await page.route("**/api/scraping/status*", async (route) => {
       const url = new URL(route.request().url());
       const polledId = url.searchParams.get("scraping_process_id");
       if (polledId) polledProcessIds.push(polledId);
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "waiting_for_2fa" }),
-      });
+      await route.fulfill({ json: { status: "waiting_for_2fa" } });
     });
 
     await page.route("**/api/scraping/abort", async (route) => {
       abortCalled = true;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "aborted" }),
-      });
+      await route.fulfill({ json: { status: "aborted" } });
     });
 
     await page.route("**/api/scraping/resend-2fa", async (route) => {
       resendCallCount += 1;
       resendBody = route.request().postDataJSON();
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ status: "resent", process_id: PROCESS_ID }),
-      });
+      await route.fulfill({ json: { status: "resent", process_id: PROCESS_ID } });
     });
 
     await navigateTo(page, "/data-sources");
@@ -145,19 +99,7 @@ test.describe("OneZero resend-in-place 2FA", () => {
       page.getByRole("heading", { name: ONEZERO_ACCOUNT, exact: true }),
     ).toBeVisible();
 
-    // Find the account card so we can scope locators to it — the page can
-    // render multiple accounts (the demo dataset ships several), and
-    // role-based locators like "Resend" could otherwise match another
-    // card's button. Each card's outermost wrapper carries the "group"
-    // class (see DataSources.tsx); walk up from the account-name heading
-    // to that wrapper via XPath ancestor traversal — `.locator("div")
-    // .filter({ hasText }).last()` looked appealing but actually resolves
-    // to the *innermost* nested div (DOM order puts deeper nodes later),
-    // which excludes the sibling 2FA section entirely.
-    const card = page
-      .getByRole("heading", { name: ONEZERO_ACCOUNT, exact: true })
-      .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
-
+    const card = sourceCard(page, ONEZERO_ACCOUNT);
     await chooseCardAction(page, card, /Re-authenticate|אימות מחדש/);
 
     // Wait for the forced-2FA start to land, then for the status poll
