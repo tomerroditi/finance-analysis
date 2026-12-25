@@ -108,6 +108,38 @@ describe("BudgetGoalLink", () => {
     );
   });
 
+  it("spins only on the action that is running", async () => {
+    vi.mocked(savingsGoalsApi.setSpendingLink).mockReturnValue(new Promise(() => {}));
+    mockGoals([
+      makeGoal({ utilization_category: "Wedding" }),
+      makeGoal({ id: 2, name: "Car" }),
+    ]);
+    const { unmount } = renderWithProviders(<BudgetGoalLink category="Wedding" name="Wedding" />);
+    fireEvent.click(await screen.findByTestId("budget-goal-link"));
+    const goalButton = (name: string) => {
+      const row = screen.getAllByRole("button", { name: new RegExp(name) });
+      return row[row.length - 1];
+    };
+
+    fireEvent.click(goalButton("Car"));
+    await waitFor(() => expect(goalButton("Car")).toHaveAttribute("aria-busy", "true"));
+    const unlink = screen.getByRole("button", { name: "Remove link" });
+    expect(unlink).toBeDisabled();
+    expect(unlink).not.toHaveAttribute("aria-busy");
+    unmount();
+
+    renderWithProviders(<BudgetGoalLink category="Wedding" name="Wedding" />);
+    fireEvent.click(await screen.findByTestId("budget-goal-link"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Remove link" })).toHaveAttribute(
+        "aria-busy",
+        "true",
+      ),
+    );
+    expect(goalButton("Wedding fund")).not.toHaveAttribute("aria-busy");
+  });
+
   it("links a yearly envelope with its category and tags", async () => {
     mockGoals([makeGoal()]);
     renderWithProviders(

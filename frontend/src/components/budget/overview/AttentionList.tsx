@@ -32,7 +32,8 @@ interface AttentionListProps {
 export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, monthLabel }) => {
   const { t, i18n } = useTranslation();
   const Chevron = i18n.language === "he" ? ChevronLeft : ChevronRight;
-  const overCount = items.filter((item) => item.percent > 100).length;
+  // Read off the money, not the rounded percent: 100.4% is over its limit.
+  const overCount = items.filter((item) => item.remaining < 0).length;
   const closeCount = items.length - overCount;
 
   const tone =
@@ -78,7 +79,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
 
       <div className="flex flex-col gap-1.5">
         {items.map((item) => {
-          const isOver = item.percent > 100;
+          const isOver = item.remaining < 0;
           const KindIcon = item.kind === "project" ? Layers : CalendarRange;
           return (
             <button
