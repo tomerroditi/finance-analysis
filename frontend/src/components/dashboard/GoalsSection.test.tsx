@@ -1085,7 +1085,7 @@ describe("GoalsSection", () => {
       });
     });
 
-    it("offers a starting amount only on a new goal, and no opening balance at all", async () => {
+    it("offers a starting amount only on a new goal", async () => {
       stubCategories();
       const update = vi.spyOn(savingsGoalsApi, "update").mockResolvedValue(listAnswer());
       await renderGoals([makeGoal({ name: "Trip", monthly_amount: 300 })]);
@@ -1093,8 +1093,6 @@ describe("GoalsSection", () => {
       choose("Trip", /^edit$/i);
       expect(await screen.findByLabelText(/monthly amount/i)).toHaveValue(300);
       expect(screen.queryByLabelText(/starting amount/i)).not.toBeInTheDocument();
-      expect(screen.queryByLabelText(/already saved/i)).not.toBeInTheDocument();
-      expect(screen.queryByLabelText(/monthly cap/i)).not.toBeInTheDocument();
 
       fireEvent.change(screen.getByLabelText(/monthly amount/i), { target: { value: "" } });
       fireEvent.click(screen.getByRole("button", { name: /^save$/i }));

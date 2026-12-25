@@ -131,7 +131,7 @@ describe("RecurringSection", () => {
       const decide = vi.fn(() => new Promise(() => {}));
       await renderCard([makeItem()], decide);
 
-      fireEvent.click(await screen.findByTestId("recurring-pending-item"));
+      await screen.findByTestId("recurring-pending-item");
       fireEvent.click(
         screen.getByRole("button", { name: /Confirm .* as recurring/i }),
       );
@@ -157,7 +157,7 @@ describe("RecurringSection", () => {
     it("moves the monthly total at the same moment", async () => {
       await renderCard([makeItem()], vi.fn(() => new Promise(() => {})));
 
-      fireEvent.click(await screen.findByTestId("recurring-pending-item"));
+      await screen.findByTestId("recurring-pending-item");
       fireEvent.click(
         screen.getByRole("button", { name: /Confirm .* as recurring/i }),
       );
@@ -171,7 +171,7 @@ describe("RecurringSection", () => {
       const decide = vi.fn().mockRejectedValue(new Error("offline"));
       await renderCard([makeItem()], decide);
 
-      fireEvent.click(await screen.findByTestId("recurring-pending-item"));
+      await screen.findByTestId("recurring-pending-item");
       fireEvent.click(
         screen.getByRole("button", { name: /Confirm .* as recurring/i }),
       );

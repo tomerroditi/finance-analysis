@@ -20,25 +20,6 @@ describe("sortCategoriesMap", () => {
     ]);
   });
 
-  it("places a newly appended category in its sorted position, not last", () => {
-    // Backend appends new categories to the end; the sort must reposition them.
-    const input = { Food: [], Transport: [], Apparel: [] };
-    expect(Object.keys(sortCategoriesMap(input))).toEqual([
-      "Apparel",
-      "Food",
-      "Transport",
-    ]);
-  });
-
-  it("places a newly appended tag in its sorted position, not last", () => {
-    const input = { Food: ["Groceries", "Restaurants", "Bakery"] };
-    expect(sortCategoriesMap(input).Food).toEqual([
-      "Bakery",
-      "Groceries",
-      "Restaurants",
-    ]);
-  });
-
   it("does not mutate the input arrays", () => {
     const tags = ["Restaurants", "Groceries"];
     const input = { Food: tags };

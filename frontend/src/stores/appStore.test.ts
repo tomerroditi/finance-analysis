@@ -12,11 +12,18 @@ describe("appStore", () => {
     });
   });
 
-  describe("sidebar", () => {
-    it("starts open", () => {
-      expect(useAppStore.getState().sidebarOpen).toBe(true);
+  it("starts with the sidebar open, on this month, over every service", () => {
+    const now = new Date();
+    // Not `getState()`, which would only read back what `beforeEach` set.
+    expect(useAppStore.getInitialState()).toMatchObject({
+      sidebarOpen: true,
+      selectedYear: now.getFullYear(),
+      selectedMonth: now.getMonth() + 1,
+      selectedService: "all",
     });
+  });
 
+  describe("sidebar", () => {
     it("toggles closed then open", () => {
       useAppStore.getState().toggleSidebar();
       expect(useAppStore.getState().sidebarOpen).toBe(false);
@@ -27,12 +34,6 @@ describe("appStore", () => {
   });
 
   describe("year/month selection", () => {
-    it("defaults to current year and month", () => {
-      const now = new Date();
-      expect(useAppStore.getState().selectedYear).toBe(now.getFullYear());
-      expect(useAppStore.getState().selectedMonth).toBe(now.getMonth() + 1);
-    });
-
     it("sets year", () => {
       useAppStore.getState().setSelectedYear(2025);
       expect(useAppStore.getState().selectedYear).toBe(2025);
@@ -45,10 +46,6 @@ describe("appStore", () => {
   });
 
   describe("service filter", () => {
-    it("defaults to all", () => {
-      expect(useAppStore.getState().selectedService).toBe("all");
-    });
-
     it("sets service filter", () => {
       useAppStore.getState().setSelectedService("credit_cards");
       expect(useAppStore.getState().selectedService).toBe("credit_cards");

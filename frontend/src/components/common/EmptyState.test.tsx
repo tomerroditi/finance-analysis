@@ -72,18 +72,14 @@ describe("EmptyState", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("exposes itself as a status region for screen readers", () => {
-    renderWithProviders(
+  it("is a status region for screen readers, with or without an icon", () => {
+    const { rerender } = renderWithProviders(
       <EmptyState icon={Inbox} title="No transactions yet" />,
     );
-    expect(screen.getByRole("status")).toBeInTheDocument();
-  });
+    expect(screen.getByRole("status").querySelector("svg")).not.toBeNull();
 
-  it("renders without an icon when icon prop is omitted", () => {
-    renderWithProviders(<EmptyState title="No data" />);
-    expect(screen.getByRole("status")).toBeInTheDocument();
-    // No SVG icon wrapper present
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    rerender(<EmptyState title="No data" />);
+    expect(screen.getByRole("status").querySelector("svg")).toBeNull();
   });
 
   it("renders step cards with arrows when steps prop is provided", () => {
