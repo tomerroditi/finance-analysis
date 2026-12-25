@@ -42,6 +42,18 @@ RULE_CATEGORIES = {
 }
 
 
+#: Stored values that name no condition to match on.
+BROKEN_CONDITIONS = [
+    12345,
+    {},
+    {"type": "OR", "subconditions": [{
+        "type": "CONDITION", "field": "description",
+        "operator": "contains", "value": "Uber",
+    }, {}]},
+    [{"field": "description"}],
+]
+
+
 @pytest.fixture(autouse=True)
 def _rule_categories(monkeypatch):
     """Serve ``RULE_CATEGORIES`` from the categories cache for every test.
@@ -618,6 +630,23 @@ class TestApplyRulesPrecedence:
         assert "Skipping tagging rule" in caplog.text
         assert _cc_row(db_session, "b1").category is None
 
+    @pytest.mark.parametrize("conditions", BROKEN_CONDITIONS)
+    def test_rule_with_no_condition_is_not_a_catch_all(
+        self, service, db_session, conditions
+    ):
+        """It tags nothing, and does not contest the rows other rules match."""
+        _cc(db_session, "c1", "Uber Ride")
+        _cc(db_session, "c2", "Something else")
+        self._insert_rule(db_session, "Broken", conditions, "Shopping", "General")
+        self._insert_rule(
+            db_session, "Uber", _contains("Uber"), "Transport", "Rides"
+        )
+
+        assert service.apply_rules() == 1
+
+        assert _cc_row(db_session, "c1").category == "Transport"
+        assert _cc_row(db_session, "c2").category is None
+
     def test_broken_rule_name_never_reaches_the_log(
         self, service, db_session, caplog
     ):
@@ -700,22 +729,19 @@ class TestNormalizeConditions:
         assert result["value"] == "Visa"
 
     def test_single_condition_dict_missing_fields_uses_defaults(self, service):
-        """Verify a dict without 'type' uses defaults for missing field/operator/value."""
-        result = service._normalize_conditions({})
+        """A legacy leaf holding only a value searches the description for it."""
+        result = service._normalize_conditions({"value": "coffee"})
 
         assert result["type"] == "CONDITION"
         assert result["field"] == "description"
         assert result["operator"] == "contains"
-        assert result["value"] == ""
+        assert result["value"] == "coffee"
 
-    def test_non_dict_non_list_non_string_fallback(self, service):
-        """Verify an unexpected type (e.g. int) returns the last-resort fallback."""
-        result = service._normalize_conditions(12345)
-
-        assert result["type"] == "CONDITION"
-        assert result["field"] == "description"
-        assert result["operator"] == "contains"
-        assert result["value"] == ""
+    @pytest.mark.parametrize("conditions", BROKEN_CONDITIONS)
+    def test_a_node_that_is_no_condition_raises(self, service, conditions):
+        """A number, ``{}`` or a leaf with no value is a broken rule."""
+        with pytest.raises(ValueError, match="hold no condition"):
+            service._normalize_conditions(conditions)
 
 
 class TestUpdateRule:
