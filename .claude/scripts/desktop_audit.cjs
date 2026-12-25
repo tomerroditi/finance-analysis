@@ -24,6 +24,7 @@ const { chromium } = require("playwright");
 const PAGES = [
   ["dashboard", "/"],
   ["transactions", "/transactions"],
+  ["refunds", "/refunds"],
   ["budget-overview", "/budget"],
   ["budget-monthly", "/budget?tab=monthly"],
   ["budget-yearly", "/budget?tab=yearly"],

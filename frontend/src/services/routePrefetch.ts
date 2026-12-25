@@ -15,7 +15,6 @@ import {
   transactionsApi,
 } from "./api";
 import { makeQueryKeys } from "./queryKeys";
-import { useAppStore } from "../stores/appStore";
 import { needsTransactionList, readDashboardLayout } from "../hooks/useDashboardLayout";
 import { loadRouteChunk } from "../routeChunks";
 
@@ -87,12 +86,6 @@ const ROUTE_PREFETCH: Record<string, RoutePrefetch> = {
     warm(qc, k.pendingRefunds.all(), () =>
       pendingRefundsApi.getAll().then((r) => r.data),
     );
-    if (useAppStore.getState().selectedService === "refunds") {
-      warm(qc, k.pendingRefunds.sources(), () =>
-        pendingRefundsApi.getRefundSources().then((r) => r.data),
-      );
-      return;
-    }
     // Every service filter reads the merged list (see Transactions.tsx).
     warm(qc, k.transactions.list(undefined, false), () =>
       transactionsApi.getAll(undefined, false).then((r) => r.data),
@@ -107,6 +100,19 @@ const ROUTE_PREFETCH: Record<string, RoutePrefetch> = {
     // The goal links drive each row's goal icon; the goals themselves load
     // only when a row's goal picker opens.
     warm(qc, k.savingsGoals.links(), () => savingsGoalsApi.getLinks().then((r) => r.data));
+  },
+  "/refunds": (qc, { isDemoMode }) => {
+    const k = makeQueryKeys(isDemoMode);
+    warm(qc, k.pendingRefunds.all(), () =>
+      pendingRefundsApi.getAll().then((r) => r.data),
+    );
+    warm(qc, k.pendingRefunds.sources(), () =>
+      pendingRefundsApi.getRefundSources().then((r) => r.data),
+    );
+    // Suggested matches are read off the merged list.
+    warm(qc, k.transactions.list(undefined, false), () =>
+      transactionsApi.getAll(undefined, false).then((r) => r.data),
+    );
   },
   "/budget": (qc, { isDemoMode }) => {
     // The Overview tab, which the page opens on, for the current month.

@@ -10,6 +10,7 @@
 export const ROUTE_CHUNKS = {
   "/": () => import("./pages/Dashboard"),
   "/transactions": () => import("./pages/Transactions"),
+  "/refunds": () => import("./pages/Refunds"),
   "/budget": () => import("./pages/Budget"),
   "/categories": () => import("./pages/Categories"),
   "/wealth": () => import("./pages/Wealth"),
