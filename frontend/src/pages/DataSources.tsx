@@ -32,6 +32,8 @@ import { useScraping } from "../hooks/useScraping";
 import { useStaleSources } from "../hooks/useStaleSources";
 import { ProviderLogo } from "../components/common/ProviderLogo";
 import { Skeleton } from "../components/common/Skeleton";
+import { LoadError } from "../components/common/LoadError";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
 import { AccountCard } from "../components/dataSources/AccountCard";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
@@ -124,13 +126,23 @@ export function DataSources() {
   // simply stops matching instead of having to be swept.
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
-  const { data: accounts, isLoading } = useQuery({
+  const {
+    data: accounts,
+    isPending: accountsPending,
+    isLoadingError: accountsFailed,
+    refetch: refetchAccounts,
+  } = useQuery({
     queryKey: qk.credentials.accounts(),
     queryFn: () => credentialsApi.getAccounts().then((res) => res.data),
   });
 
   // Only the add-account wizard lists providers.
-  const { data: providers } = useQuery({
+  const {
+    data: providers,
+    isPending: providersPending,
+    isLoadingError: providersFailed,
+    refetch: refetchProviders,
+  } = useQuery({
     queryKey: qk.credentials.providers(),
     queryFn: () => credentialsApi.getProviders().then((res) => res.data),
     enabled: isAddOpen,
@@ -413,7 +425,7 @@ export function DataSources() {
     );
   };
 
-  if (isLoading)
+  if (accountsPending)
     return (
       <div className="space-y-1.5">
         <Skeleton variant="text" lines={2} className="w-64" />
@@ -554,7 +566,11 @@ export function DataSources() {
       )}
 
       <div className="grid grid-cols-1 gap-1.5">
-        {accounts?.length === 0 ? (
+        {accountsFailed ? (
+          <div className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)]">
+            <LoadError onRetry={refetchAccounts} />
+          </div>
+        ) : accounts?.length === 0 ? (
           <div className="bg-[var(--surface)] rounded-2xl border border-dashed border-[var(--surface-light)] p-6 md:p-12 text-center">
             <div className="mx-auto w-16 h-16 bg-[var(--surface-light)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
               <Globe size={32} />
@@ -796,6 +812,8 @@ export function DataSources() {
                 <p className="text-[var(--text-muted)] font-medium mb-6">
                   {t("dataSources.selectProvider")}
                 </p>
+                {providersPending && <LoadingSpinner />}
+                {providersFailed && <LoadError onRetry={refetchProviders} />}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pe-2">
                   {providers &&
                     providers[selectedService]?.map((p: string) => (

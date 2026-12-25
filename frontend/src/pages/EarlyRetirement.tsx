@@ -16,6 +16,8 @@ import {
 } from "../components/fire/tracked";
 import { ConfirmationModal } from "../components/modals/ConfirmationModal";
 import { PendingButton } from "../components/common/PendingButton";
+import { LoadError } from "../components/common/LoadError";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 
 const secondaryButton =
   "flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--text-muted)] hover:text-[var(--text)] " +
@@ -281,7 +283,7 @@ export function EarlyRetirement() {
         </div>
       </div>
 
-      {(calculateFailed || save.isError || planQuery.isError) && (
+      {(calculateFailed || save.isError) && (
         <div className="p-4 rounded-xl bg-[var(--surface)] border border-red-500/40">
           <p className="text-sm text-red-400">{t("fire.result.error")}</p>
         </div>
@@ -299,11 +301,23 @@ export function EarlyRetirement() {
         >
           <p className="text-sm text-[var(--text-muted)]">{t("fire.plan.needsSetup")}</p>
         </div>
+      ) : shown ? (
+        <ProjectionResults projection={shown} />
       ) : (
-        shown && <ProjectionResults projection={shown} />
+        <div className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]">
+          {savedProjection.isLoadingError ? (
+            <LoadError onRetry={savedProjection.refetch} />
+          ) : (
+            <LoadingSpinner />
+          )}
+        </div>
       )}
 
-      {planQuery.isLoading ? (
+      {planQuery.isLoadingError ? (
+        <div className="rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]">
+          <LoadError onRetry={planQuery.refetch} />
+        </div>
+      ) : planQuery.isPending ? (
         <div className="space-y-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-28 rounded-xl bg-[var(--surface)] animate-pulse" />
