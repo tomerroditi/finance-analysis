@@ -220,7 +220,9 @@ export function ProjectionResults({ projection }: Props) {
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             {projection.recommendation.months_saved > 0
               ? t("fire.advice.monthsSaved", { months: projection.recommendation.months_saved })
-              : t("fire.advice.noBenefit")}
+              : projection.recommendation.outcome === "improved_amazingly"
+                ? t("fire.advice.meetsGoals")
+                : t("fire.advice.noBenefit")}
           </p>
         </div>
       )}
