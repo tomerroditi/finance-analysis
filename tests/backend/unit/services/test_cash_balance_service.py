@@ -10,6 +10,23 @@ from backend.models.transaction import CashTransaction
 from backend.services.cash_balance_service import CashBalanceService
 
 
+def _cash(id_: str, amount: float, account: str = "Wallet", **fields) -> CashTransaction:
+    """Build one cash transaction; ``fields`` override the grocery defaults."""
+    return CashTransaction(
+        **{
+            "id": id_,
+            "date": "2024-01-01",
+            "account_name": account,
+            "description": "test",
+            "amount": amount,
+            "category": "Food",
+            "tag": "Groceries",
+            "source": "cash_transactions",
+            **fields,
+        }
+    )
+
+
 class TestCashBalanceService:
     """Tests for CashBalanceService functionality."""
 
@@ -38,30 +55,8 @@ class TestCashBalanceService:
         prior_wealth is calculated as: balance - sum of all cash transactions
         """
         # Add cash transactions summing to -200
-        txn1 = CashTransaction(
-            id="cash_1",
-            date="2024-01-01",
-            account_name="Main Wallet",
-            description="Expense 1",
-            amount=-100.0,
-            category="Food",
-            tag="Groceries",
-            source="cash_transactions",
-            type="expense",
-            status="completed",
-        )
-        txn2 = CashTransaction(
-            id="cash_2",
-            date="2024-01-02",
-            account_name="Main Wallet",
-            description="Expense 2",
-            amount=-100.0,
-            category="Transport",
-            tag="Gas",
-            source="cash_transactions",
-            type="expense",
-            status="completed",
-        )
+        txn1 = _cash("cash_1", -100.0, "Main Wallet")
+        txn2 = _cash("cash_2", -100.0, "Main Wallet")
         db_session.add_all([txn1, txn2])
         db_session.commit()
 
@@ -88,18 +83,7 @@ class TestCashBalanceService:
         When recalculating, prior_wealth should remain the same while balance is updated.
         """
         # Add initial cash transaction
-        txn1 = CashTransaction(
-            id="cash_1",
-            date="2024-01-01",
-            account_name="Main Wallet",
-            description="Expense 1",
-            amount=-100.0,
-            category="Food",
-            tag="Groceries",
-            source="cash_transactions",
-            type="expense",
-            status="completed",
-        )
+        txn1 = _cash("cash_1", -100.0, "Main Wallet")
         db_session.add(txn1)
         db_session.commit()
 
@@ -109,18 +93,7 @@ class TestCashBalanceService:
         service.set_balance("Main Wallet", 900.0)
 
         # Add new transaction
-        txn2 = CashTransaction(
-            id="cash_2",
-            date="2024-01-02",
-            account_name="Main Wallet",
-            description="Expense 2",
-            amount=-50.0,
-            category="Transport",
-            tag="Gas",
-            source="cash_transactions",
-            type="expense",
-            status="completed",
-        )
+        txn2 = _cash("cash_2", -50.0, "Main Wallet")
         db_session.add(txn2)
         db_session.commit()
 
@@ -182,18 +155,7 @@ class TestCashBalanceService:
         service.set_balance("Savings", 500.0)
 
         # Add a transaction to Savings
-        txn = CashTransaction(
-            id="cash_del_1",
-            date="2024-01-01",
-            account_name="Savings",
-            description="Test",
-            amount=-100.0,
-            category="Food",
-            tag="Groceries",
-            source="cash_transactions",
-            type="expense",
-            status="completed",
-        )
+        txn = _cash("cash_del_1", -100.0, "Savings")
         db_session.add(txn)
         db_session.commit()
 
@@ -247,18 +209,7 @@ class TestCashBalanceService:
         service.set_balance("Savings", 500.0)
 
         # Add a -200 transaction to Savings
-        txn = CashTransaction(
-            id="cash_recalc_1",
-            date="2024-01-01",
-            account_name="Savings",
-            description="Expense",
-            amount=-200.0,
-            category="Food",
-            tag="Groceries",
-            source="cash_transactions",
-            type="expense",
-            status="completed",
-        )
+        txn = _cash("cash_recalc_1", -200.0, "Savings")
         db_session.add(txn)
         db_session.commit()
 
@@ -329,24 +280,9 @@ class TestMigrateFromTransactions:
         """Verify migration creates balance records from existing transactions."""
         # Add transactions for two accounts
         txns = [
-            CashTransaction(
-                id="m1", date="2024-01-01", account_name="Wallet",
-                description="Expense", amount=-300.0, category="Food",
-                tag="Groceries", source="cash_transactions",
-                type="expense", status="completed",
-            ),
-            CashTransaction(
-                id="m2", date="2024-01-02", account_name="Wallet",
-                description="Income", amount=100.0, category="Salary",
-                tag="", source="cash_transactions",
-                type="income", status="completed",
-            ),
-            CashTransaction(
-                id="m3", date="2024-01-01", account_name="Savings",
-                description="Expense", amount=-500.0, category="Food",
-                tag="Groceries", source="cash_transactions",
-                type="expense", status="completed",
-            ),
+            _cash("m1", -300.0),
+            _cash("m2", 100.0),
+            _cash("m3", -500.0, "Savings"),
         ]
         db_session.add_all(txns)
         db_session.commit()
@@ -370,12 +306,7 @@ class TestMigrateFromTransactions:
 
     def test_migrate_net_positive_transactions(self, db_session: Session):
         """Verify migration sets prior_wealth=0 when transaction sum is positive."""
-        txn = CashTransaction(
-            id="m_pos", date="2024-01-01", account_name="Wallet",
-            description="Income", amount=500.0, category="Salary",
-            tag="", source="cash_transactions",
-            type="income", status="completed",
-        )
+        txn = _cash("m_pos", 500.0)
         db_session.add(txn)
         db_session.commit()
 
@@ -392,12 +323,7 @@ class TestMigrateFromTransactions:
         db_session.add(CashBalance(
             account_name="Wallet", balance=1000.0, prior_wealth_amount=1000.0,
         ))
-        txn = CashTransaction(
-            id="m_skip", date="2024-01-01", account_name="Wallet",
-            description="Expense", amount=-100.0, category="Food",
-            tag="Groceries", source="cash_transactions",
-            type="expense", status="completed",
-        )
+        txn = _cash("m_skip", -100.0)
         db_session.add(txn)
         db_session.commit()
 
@@ -409,18 +335,8 @@ class TestMigrateFromTransactions:
     def test_migrate_excludes_prior_wealth_account(self, db_session: Session):
         """Verify migration excludes transactions with account_name='Prior Wealth'."""
         txns = [
-            CashTransaction(
-                id="m_pw", date="2024-01-01", account_name="Prior Wealth",
-                description="Prior Wealth", amount=1000.0, category="",
-                tag="Prior Wealth", source="cash_transactions",
-                type="income", status="completed",
-            ),
-            CashTransaction(
-                id="m_real", date="2024-01-01", account_name="Wallet",
-                description="Expense", amount=-50.0, category="Food",
-                tag="Groceries", source="cash_transactions",
-                type="expense", status="completed",
-            ),
+            _cash("m_pw", 1000.0, "Prior Wealth", category="", tag="Prior Wealth"),
+            _cash("m_real", -50.0),
         ]
         db_session.add_all(txns)
         db_session.commit()
@@ -439,18 +355,8 @@ class TestDeletePriorWealthTransaction:
     def test_deletes_matching_prior_wealth_row(self, db_session: Session):
         """Verify only Prior Wealth rows with matching tag and account_name are deleted."""
         txns = [
-            CashTransaction(
-                id="pw_del", date="2024-01-01", account_name="Prior Wealth",
-                description="Prior Wealth", amount=1000.0, category="",
-                tag="Prior Wealth", source="cash_transactions",
-                type="income", status="completed",
-            ),
-            CashTransaction(
-                id="normal", date="2024-01-01", account_name="Wallet",
-                description="Groceries", amount=-50.0, category="Food",
-                tag="Groceries", source="cash_transactions",
-                type="expense", status="completed",
-            ),
+            _cash("pw_del", 1000.0, "Prior Wealth", category="", tag="Prior Wealth"),
+            _cash("normal", -50.0),
         ]
         db_session.add_all(txns)
         db_session.commit()
