@@ -691,7 +691,10 @@ class MonthlyBudgetService(BudgetService):
     def _month_totals(
         claims: pd.DataFrame, budget_rules: pd.DataFrame, year: int, month: int
     ) -> list[dict[str, Any]] | None:
-        """Return :meth:`_month_view`'s entries without their transaction lists.
+        """Return :meth:`_month_view`'s entries without their lists.
+
+        Neither the transactions behind each entry nor ``Other Expenses``'
+        per-category ``breakdown`` is built: both are lists over the rows.
 
         The trend and the alerts read only each rule's spend, and listing every
         claimed row (``ledger.transaction_records``) was most of what building
