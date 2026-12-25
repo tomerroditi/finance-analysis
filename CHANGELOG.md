@@ -1,3 +1,9 @@
+## v2.38.1 (2026-12-25)
+
+### Fix
+
+- **prod**: keep a stalled build from stopping updates and health restarts (#589)
+
 ## v2.38.0 (2026-12-25)
 
 ### Feat
