@@ -15,8 +15,6 @@ import {
   ChevronRight,
   X,
   AlertCircle,
-  Eye,
-  EyeOff,
   RefreshCw,
   ChevronDown,
   Shield,
@@ -27,7 +25,12 @@ import {
   scrapingApi,
   syncSchedulesApi,
 } from "../services/api";
-import type { BankBalance, CredentialAccount, SyncSchedule } from "../services/api";
+import type {
+  BankBalance,
+  CredentialAccount,
+  CredentialStorageMode,
+  SyncSchedule,
+} from "../services/api";
 import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
 
 import { useScraping } from "../hooks/useScraping";
@@ -38,6 +41,8 @@ import { LoadError } from "../components/common/LoadError";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
 import { AccountCard } from "../components/dataSources/AccountCard";
+import { CredentialField } from "../components/dataSources/CredentialField";
+import { StorageModeChoice } from "../components/dataSources/StorageModeChoice";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
@@ -47,16 +52,10 @@ import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
 import {
   INTERNATIONAL_PHONE_PROVIDERS,
-  ISRAEL_DIAL_PREFIX,
   isValidIsraeliMobile,
   toInternationalMobile,
-  toSubscriberDigits,
 } from "../utils/phoneNumbers";
 import { PendingButton } from "../components/common/PendingButton";
-
-// Sentinel the backend returns in place of stored secrets; sending it back
-// on save keeps the stored value (see backend CredentialsService.MASK_SENTINEL).
-const MASKED_VALUE = "__unchanged__";
 
 const SCRAPING_PERIODS = [
   { key: "auto", days: null },
@@ -105,13 +104,11 @@ export function DataSources() {
   const [accountName, setAccountName] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [formFields, setFormFields] = useState<string[]>([]);
-  const [showPasswords, setShowPasswords] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [optionalFields, setOptionalFields] = useState<string[]>([]);
+  const [storageMode, setStorageMode] = useState<CredentialStorageMode>("all");
   const [editingAccount, setEditingAccount] = useState<CredentialAccount | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CredentialAccount | null>(null);
   const [isViewOnly, setIsViewOnly] = useState(false);
-  const [phoneBlurred, setPhoneBlurred] = useState(false);
   useScrollLock(isAddOpen);
 
   const {
@@ -169,20 +166,19 @@ export function DataSources() {
   const selectProvider = (provider: string) => {
     if (provider !== selectedProvider) {
       setFields({});
-      setShowPasswords({});
-      setPhoneBlurred(false);
     }
     setSelectedProvider(provider);
     const isLatest = startDialogRequest();
     queryClient
       .fetchQuery({
         queryKey: ["credentials-fields", provider],
-        queryFn: () => credentialsApi.getFields(provider).then((res) => res.data.fields),
+        queryFn: () => credentialsApi.getFields(provider).then((res) => res.data),
       })
       .then(
-        (fieldNames) => {
+        (meta) => {
           if (!isLatest()) return;
-          setFormFields(fieldNames);
+          setFormFields(meta.fields);
+          setOptionalFields(meta.optional ?? []);
           setStep(3);
         },
         (err) => {
@@ -209,8 +205,8 @@ export function DataSources() {
     setFormFields([]);
     setEditingAccount(null);
     setIsViewOnly(false);
-    setShowPasswords({});
-    setPhoneBlurred(false);
+    setOptionalFields([]);
+    setStorageMode("all");
   };
   useBackToClose(isAddOpen, resetForm);
   // Only while the wizard is the dialog on top: an Escape for the command
@@ -219,29 +215,48 @@ export function DataSources() {
   useEscapeToClose(wizardRef, resetForm);
   useDialogFocus(wizardRef, isAddOpen);
 
+  // The details the app will hold, and so the only ones the form asks for.
+  const savedFields = formFields.filter(
+    (f) => storageMode === "all" || (storageMode === "no_password" && f !== "password"),
+  );
   const requiresIntlPhone =
     INTERNATIONAL_PHONE_PROVIDERS.has(selectedProvider) && formFields.includes("phoneNumber");
   // Legacy accounts may hold the local 05X form; normalize before judging it.
   const normalizedPhone = toInternationalMobile(fields.phoneNumber || "");
-  const phoneIsValid = !requiresIntlPhone || isValidIsraeliMobile(normalizedPhone);
-  const showPhoneError =
-    requiresIntlPhone && phoneBlurred && !isViewOnly && !!fields.phoneNumber && !phoneIsValid;
+  const phoneIsValid =
+    !savedFields.includes("phoneNumber") || !requiresIntlPhone || isValidIsraeliMobile(normalizedPhone);
+  // An account that starts saving a detail it used to ask for has to give it.
+  const lacksNewlySavedDetails =
+    !!editingAccount &&
+    storageMode !== (editingAccount.storage_mode ?? "all") &&
+    savedFields.some((f) => !optionalFields.includes(f) && !fields[f]);
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      credentialsApi.create({
+    mutationFn: () => {
+      const details = requiresIntlPhone ? { ...fields, phoneNumber: normalizedPhone } : fields;
+      return credentialsApi.create({
         service: selectedService,
         provider: selectedProvider,
         account_name: accountName,
-        credentials: requiresIntlPhone ? { ...fields, phoneNumber: normalizedPhone } : fields,
-      }),
+        credentials: Object.fromEntries(
+          Object.entries(details).filter(([field]) => savedFields.includes(field)),
+        ),
+        storage_mode: storageMode,
+      });
+    },
     // A new account changes the account list, the onboarding check's
     // `has_credentials` and the scrape list (which lists every account, so
-    // the budget's freshness badge sees a never-synced one) — nothing else
+    // the budget's freshness badge sees a never-synced one); what it saves
+    // decides whether it can sync by itself, so its schedule too — nothing else
     // until it is scraped.
     onMutate: () => ({
       refresh: {
-        only: [qkPrefix.credentialsAccounts, ["onboardingStatus"], qkPrefix.lastScrapes],
+        only: [
+          qkPrefix.credentialsAccounts,
+          ["onboardingStatus"],
+          qkPrefix.lastScrapes,
+          qkPrefix.syncSchedules,
+        ],
       },
     }),
     onSuccess: () => resetForm(),
@@ -354,6 +369,8 @@ export function DataSources() {
       setAccountName(acc.account_name);
       setFields(details.data);
       setFormFields(fieldsMeta ? fieldsMeta.data.fields : Object.keys(details.data));
+      setOptionalFields(fieldsMeta?.data.optional ?? []);
+      setStorageMode(acc.storage_mode ?? "all");
       setStep(3);
       setOpeningAccount(null);
       setIsAddOpen(true);
@@ -363,10 +380,6 @@ export function DataSources() {
       setOpeningAccount(null);
       notify.error(t("dataSources.openAccountFailed"));
     }
-  };
-
-  const togglePasswordVisibility = (field: string) => {
-    setShowPasswords((prev) => ({ ...prev, [field]: !prev[field] }));
   };
 
   // Derived from the live accounts list, so a key left behind by a
@@ -888,108 +901,44 @@ export function DataSources() {
                     />
                   </div>
 
-                  {formFields.map((field) => {
-                    if (field === "phoneNumber" && requiresIntlPhone) {
-                      return (
-                        <div key={field}>
-                          <label
-                            htmlFor="credential-phone"
-                            className="type-label block text-[var(--text-muted)] mb-2"
-                          >
-                            {t("dataSources.fields.phoneNumber")}
-                          </label>
-                          {/* The dial prefix is fixed chrome, so the pair is
-                              always LTR — "+972" must lead even in Hebrew. */}
-                          <div
-                            dir="ltr"
-                            className={`flex items-stretch bg-[var(--surface-base)] border rounded-xl transition-all focus-within:border-[var(--primary)] ${
-                              showPhoneError ? "border-red-500/60" : "border-[var(--surface-light)]"
-                            }`}
-                          >
-                            <span className="flex items-center ps-4 pe-2 font-medium text-[var(--text-muted)] select-none">
-                              {ISRAEL_DIAL_PREFIX}
-                            </span>
-                            <input
-                              id="credential-phone"
-                              type="tel"
-                              inputMode="numeric"
-                              autoComplete="tel-national"
-                              disabled={isViewOnly}
-                              placeholder={t("dataSources.phoneLocalPlaceholder")}
-                              aria-invalid={showPhoneError}
-                              aria-describedby={showPhoneError ? "credential-phone-error" : undefined}
-                              className="min-w-0 flex-1 bg-transparent pe-4 py-3.5 outline-none font-medium disabled:opacity-50"
-                              value={toSubscriberDigits(fields[field] || "")}
-                              onBlur={() => setPhoneBlurred(true)}
-                              onChange={(e) =>
-                                setFields({ ...fields, [field]: toInternationalMobile(e.target.value) })
-                              }
-                            />
-                          </div>
-                          {showPhoneError && (
-                            <p id="credential-phone-error" className="mt-1.5 text-xs text-red-400">
-                              {t("dataSources.invalidIsraeliMobile")}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    }
-                    const isSensitive =
-                      field.toLowerCase().includes("password") ||
-                      field.toLowerCase().includes("secret");
-                    const isMasked = fields[field] === MASKED_VALUE;
-                    return (
-                      <div key={field} className="relative group/field">
-                        <label htmlFor={`${fieldId}-credential-${field}`} className="type-label block text-[var(--text-muted)] mb-2">
-                          {/* Known credential fields get a translated label;
-                              unknown fields fall back to humanized camelCase. */}
-                          {t(`dataSources.fields.${field}`, {
-                            defaultValue: field.replace(/([A-Z])/g, " $1"),
-                          })}
-                        </label>
-                        <div className="relative">
-                          <input
-                            id={`${fieldId}-credential-${field}`}
-                            type={
-                              isSensitive && (isMasked || !showPasswords[field])
-                                ? "password"
-                                : "text"
-                            }
-                            disabled={isViewOnly}
-                            className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-xl px-4 py-3.5 outline-none focus:border-[var(--primary)] transition-all font-medium disabled:opacity-50 pe-12"
-                            value={fields[field] || ""}
-                            onFocus={(e) => {
-                              if (isSensitive && isMasked) e.target.select();
-                            }}
-                            onChange={(e) =>
-                              setFields({ ...fields, [field]: e.target.value })
-                            }
-                          />
-                          {isSensitive && !isMasked && (
-                            <button
-                              type="button"
-                              onClick={() => togglePasswordVisibility(field)}
-                              className="absolute end-4 top-1/2 -translate-y-1/2 p-2 text-[var(--text-muted)] hover:text-white transition-colors"
-                              title={showPasswords[field] ? t("common.hide") : t("common.show")}
-                            >
-                              {showPasswords[field] ? (
-                                <EyeOff size={16} />
-                              ) : (
-                                <Eye size={16} />
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {!isViewOnly && (
+                    <StorageModeChoice
+                      value={storageMode}
+                      onChange={setStorageMode}
+                      hasPassword={formFields.includes("password")}
+                    />
+                  )}
+
+                  {savedFields.map((field) => (
+                    <CredentialField
+                      key={`${selectedProvider}-${field}`}
+                      id={
+                        field === "phoneNumber" && requiresIntlPhone
+                          ? "credential-phone"
+                          : `${fieldId}-credential-${field}`
+                      }
+                      provider={selectedProvider}
+                      field={field}
+                      value={fields[field] || ""}
+                      onChange={(value) => setFields({ ...fields, [field]: value })}
+                      disabled={isViewOnly}
+                    />
+                  ))}
+
+                  {isViewOnly && storageMode !== "all" && (
+                    <p className="text-sm text-[var(--text-muted)]">
+                      {t(`dataSources.storage.${storageMode}.desc`)}
+                    </p>
+                  )}
                 </div>
 
                 {!isViewOnly && (
                   <div className="p-4 rounded-2xl bg-blue-500/5 border border-blue-500/10 flex gap-3">
                     <AlertCircle className="text-blue-400 shrink-0" size={20} />
                     <p className="text-xs text-blue-400/80 leading-relaxed font-medium">
-                      {t("dataSources.credentialsSecurityNote")}
+                      {storageMode === "all"
+                        ? t("dataSources.credentialsSecurityNote")
+                        : t("dataSources.storage.manualHint")}
                     </p>
                   </div>
                 )}
@@ -1009,7 +958,7 @@ export function DataSources() {
                       isViewOnly ? resetForm : () => createMutation.mutate()
                     }
                     disabled={
-                      (!isViewOnly && (!accountName || !phoneIsValid))
+                      !isViewOnly && (!accountName || !phoneIsValid || lacksNewlySavedDetails)
                     }
                     className="flex-[2] py-4 bg-[var(--primary-solid)] rounded-2xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >

@@ -136,7 +136,8 @@ class SyncScheduleService:
             One entry per account: ``service``, ``provider``,
             ``account_name``, ``interval_days``, ``hour``, ``is_default``,
             ``needs_reentry`` and ``next_run`` (ISO, or ``None`` when off or
-            when the account cannot sync until its details are re-entered).
+            when the account cannot sync by itself: its details must be
+            re-entered, or it asks for some at every sync).
         """
         now = now or datetime.now()
         stored = self.schedule_repo.get_all()
@@ -151,7 +152,7 @@ class SyncScheduleService:
             attempts = list(seen.values())
             next_run = (
                 None
-                if account["needs_reentry"]
+                if account["needs_reentry"] or account.get("ask_at_sync")
                 else next_run_at(
                     interval,
                     hour,

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from backend.config import AppConfig
+from backend.constants.providers import CredentialStorage
 from backend.database import get_db_context
 from backend.errors import EntityNotFoundException
 from backend.repositories.credentials_repository import CredentialsRepository
@@ -476,6 +477,8 @@ class ScraperAdapter:
         writer, so nothing else could save it. The result was an SMS prompt on
         every single scrape unless the user happened to use the force-2FA path.
 
+        An account that saves no login details keeps no token either.
+
         Merges the new token into the credentials as they are stored now, so
         an edit made while the scrape ran is kept, and writes nothing when the
         account has been disconnected in the meantime — saving would bring it
@@ -499,6 +502,8 @@ class ScraperAdapter:
             with get_db_context() as db:
                 repo = CredentialsRepository(db)
                 account = (self.service_name, self.provider_name, self.account_name)
+                if repo.get_storage_mode(*account) == CredentialStorage.NOTHING.value:
+                    return
                 # The password is deliberately left out: ``get_credentials``
                 # always materialises a ``password`` key (empty when none is
                 # stored), and re-sending it would rewrite — or blank — the
