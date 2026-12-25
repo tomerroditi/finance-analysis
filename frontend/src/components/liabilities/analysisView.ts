@@ -16,12 +16,33 @@ export interface PaymentComparison {
   expected_payment: number;
   actual_payment: number;
   difference: number;
+  /** The part of `actual_payment` the user recorded by hand. */
+  recorded_payment?: number;
+}
+
+/** A payment the user recorded on the loan, having no transaction for it. */
+export interface RecordedPayment {
+  id: number;
+  date: string;
+  amount: number;
+  /** Its real transaction is on file, so this one is not counted. */
+  superseded: boolean;
+}
+
+/** A scheduled payment due by today with none on file. */
+export interface MissingPayment {
+  payment_number: number;
+  date: string;
+  amount: number;
 }
 
 export interface AnalysisData {
   schedule: ScheduleEntry[];
   transactions: Array<Record<string, unknown>>;
   actual_vs_expected: PaymentComparison[];
+  /** Newest first. Absent from an answer cached by an older version. */
+  recorded_payments?: RecordedPayment[];
+  missing_payments?: MissingPayment[];
   summary: {
     total_receipts: number;
     total_payments: number;
@@ -117,4 +138,12 @@ export function rateHistory(schedule: ScheduleEntry[]): RatePeriod[] {
     periods.push({ date, rate, payment, change: last ? rate - last.rate : null });
   }
   return periods.reverse();
+}
+
+/** Whether a date and amount can be a payment on a loan taken on `loanStart`. */
+export function canBePayment(
+  payment: { date: string; amount: number },
+  loanStart: string,
+): boolean {
+  return payment.amount > 0 && payment.date >= loanStart && payment.date <= todayISO();
 }

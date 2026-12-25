@@ -1,11 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { paymentRows, rateHistory, scheduleByYear } from "./analysisView";
+import { canBePayment, paymentRows, rateHistory, scheduleByYear } from "./analysisView";
 
 const month = (date: string, expected: number, actual: number) => ({
   date,
   expected_payment: expected,
   actual_payment: actual,
   difference: actual - expected,
+});
+
+describe("canBePayment", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("takes an amount paid between the loan's start and today", () => {
+    vi.useFakeTimers({ now: new Date("2026-03-10T12:00:00") });
+    const fits = (date: string, amount: number) => canBePayment({ date, amount }, "2026-01-05");
+
+    expect(fits("2026-01-05", 10)).toBe(true);
+    expect(fits("2026-03-10", 10)).toBe(true);
+    expect(fits("2026-01-04", 10)).toBe(false);
+    expect(fits("2026-03-11", 10)).toBe(false);
+    expect(fits("2026-02-05", 0)).toBe(false);
+    expect(fits("", 10)).toBe(false);
+  });
 });
 
 describe("scheduleByYear", () => {

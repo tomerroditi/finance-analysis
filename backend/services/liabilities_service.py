@@ -25,12 +25,13 @@ from backend.constants.loans import (
 from backend.constants.tables import LiabilityTransactionsTableFields as LTF
 from backend.constants.tables import Tables
 from backend.errors import ValidationException
-from backend.models.liability import Liability
+from backend.models.liability import Liability, LiabilityTransaction
 from backend.repositories.insurance_account_repository import (
     InsuranceAccountRepository,
 )
 from backend.repositories.liabilities_repository import LiabilitiesRepository
 from backend.repositories.transactions import TransactionsRepository
+from backend.services.liability_payments import pair_by_date, superseded_payments
 from backend.services.rates_service import RatesService
 from backend.utils.policy_ids import policy_id_key
 from backend.utils.text_utils import to_title_case
@@ -526,6 +527,12 @@ class LiabilitiesService:
             - ``transactions`` – list of matched transaction dicts.
             - ``actual_vs_expected`` – list of monthly payment comparison dicts.
             - ``summary`` – dict with payment/interest totals and progress.
+            - ``recorded_payments`` – payments the user recorded on the loan
+              (``id``, ``date``, positive ``amount``, and ``superseded`` for one
+              whose real transaction is on file, which is not counted).
+            - ``missing_payments`` – scheduled payments due by today with none
+              on file (``payment_number``, ``date``, ``amount``); none once the
+              loan is paid off.
         """
         record = self.get_liability(liability_id)
         transactions = self.get_liability_transactions(liability_id)
@@ -568,7 +575,50 @@ class LiabilitiesService:
             "transactions": transactions,
             "actual_vs_expected": actual_vs_expected,
             "summary": summary,
+            "recorded_payments": self._recorded_payments(liability_id, record["tag"]),
+            "missing_payments": [
+                {
+                    "payment_number": entry["payment_number"],
+                    "date": entry["date"],
+                    "amount": entry["payment"],
+                }
+                for entry in (
+                    []
+                    if record["is_paid_off"]
+                    else self._unpaid_schedule(schedule, transactions)
+                )
+            ],
         }
+
+    def _recorded_payments(self, liability_id: int, tag: str) -> list[dict[str, Any]]:
+        """List the payments the user recorded on a loan, newest first.
+
+        Parameters
+        ----------
+        liability_id : int
+            ID of the liability.
+        tag : str
+            Tag matching the loan's real transactions.
+
+        Returns
+        -------
+        list[dict]
+            ``id``, ``date``, positive ``amount`` and ``superseded``.
+        """
+        recorded = self.liabilities_repo.get_liability_transactions(liability_id)
+        replaced = self._replaced_by_real(
+            recorded,
+            self._real_transactions(tag, self._get_liability_category_transactions()),
+        )
+        return [
+            {
+                "id": payment.id,
+                "date": payment.date,
+                "amount": abs(payment.amount),
+                "superseded": payment.id in replaced,
+            }
+            for payment in reversed(recorded)
+        ]
 
     def detect_tag_transactions(self, tag: str) -> dict[str, Any]:
         """
@@ -635,7 +685,7 @@ class LiabilitiesService:
 
         Fetches the liability's tag (unless provided), then filters all
         transactions by ``category == LIABILITIES_CATEGORY`` and matching tag,
-        and also includes auto-generated liability transactions. Sorted by date.
+        and also includes the payments recorded on the loan. Sorted by date.
 
         Parameters
         ----------
@@ -659,24 +709,25 @@ class LiabilitiesService:
         if combined.empty:
             return []
         # A numeric column keeps its NaN through ``where(..., None)``, and the
-        # generated rows leave several without a value.
+        # recorded rows leave several without a value.
         combined = combined.astype(object).where(combined.notna(), None)
         return combined.to_dict(orient="records")
 
     def _merged_transactions(
         self, liability_id: int, tag: str, liab_txns: pd.DataFrame
     ) -> pd.DataFrame:
-        """Merge a liability's real and auto-generated transactions.
+        """Merge a liability's real transactions with the recorded payments.
 
         Single source of truth for "what has been paid": the list view,
         the analysis summary and the debt-over-time chart all count
-        payments off this frame, so generating missing transactions moves
-        every view together.
+        payments off this frame, so recording a payment moves every view
+        together. A recorded payment whose real transaction is on file is
+        left out.
 
         Parameters
         ----------
         liability_id : int
-            ID of the liability (owner of the generated rows).
+            ID of the liability (owner of the recorded payments).
         tag : str
             Tag matching the real bank/CC/cash transactions.
         liab_txns : pd.DataFrame
@@ -688,37 +739,82 @@ class LiabilitiesService:
             Matching rows sorted by date with numeric ``amount``; empty
             when there are none.
         """
-        frames = []
-        if not liab_txns.empty:
-            matched = liab_txns[liab_txns["tag"] == tag].copy()
-            if not matched.empty:
-                matched["amount"] = pd.to_numeric(
-                    matched["amount"], errors="coerce"
-                ).fillna(0.0)
-                frames.append(matched)
+        real = self._real_transactions(tag, liab_txns)
+        frames = [] if real.empty else [real]
 
-        gen_txns = self.liabilities_repo.get_liability_transactions(liability_id)
-        if gen_txns:
-            frames.append(
-                pd.DataFrame(
-                    [
-                        {
-                            LTF.DATE.value: t.date,
-                            LTF.AMOUNT.value: t.amount,
-                            LTF.DESCRIPTION.value: t.description,
-                            "source": Tables.LIABILITY_TRANSACTIONS.value,
-                            "category": LIABILITIES_CATEGORY,
-                            "tag": tag,
-                            LTF.PAYMENT_NUMBER.value: t.payment_number,
-                        }
-                        for t in gen_txns
-                    ]
-                )
-            )
+        recorded = self.liabilities_repo.get_liability_transactions(liability_id)
+        replaced = self._replaced_by_real(recorded, real)
+        counted = [
+            {
+                LTF.DATE.value: t.date,
+                LTF.AMOUNT.value: t.amount,
+                LTF.DESCRIPTION.value: t.description,
+                "source": Tables.LIABILITY_TRANSACTIONS.value,
+                "category": LIABILITIES_CATEGORY,
+                "tag": tag,
+                LTF.PAYMENT_NUMBER.value: t.payment_number,
+                "payment_id": t.id,
+            }
+            for t in recorded
+            if t.id not in replaced
+        ]
+        if counted:
+            frames.append(pd.DataFrame(counted))
 
         if not frames:
             return pd.DataFrame()
         return pd.concat(frames, ignore_index=True).sort_values("date")
+
+    @staticmethod
+    def _real_transactions(tag: str, liab_txns: pd.DataFrame) -> pd.DataFrame:
+        """Return the bank, card and cash rows carrying a loan's tag.
+
+        Parameters
+        ----------
+        tag : str
+            The loan's tag.
+        liab_txns : pd.DataFrame
+            All transactions with ``category == LIABILITIES_CATEGORY``.
+
+        Returns
+        -------
+        pd.DataFrame
+            A copy of the matching rows, with a numeric ``amount``.
+        """
+        if liab_txns.empty:
+            return liab_txns
+        matched = liab_txns[liab_txns["tag"] == tag].copy()
+        matched["amount"] = pd.to_numeric(matched["amount"], errors="coerce").fillna(
+            0.0
+        )
+        return matched
+
+    @staticmethod
+    def _replaced_by_real(
+        recorded: list[LiabilityTransaction], real: pd.DataFrame
+    ) -> set[int]:
+        """Return the ids of recorded payments whose real transaction is on file.
+
+        Parameters
+        ----------
+        recorded : list[LiabilityTransaction]
+            The payments the user recorded on the loan.
+        real : pd.DataFrame
+            The loan's real transactions.
+
+        Returns
+        -------
+        set[int]
+            Ids of the payments not to count.
+        """
+        if not recorded or real.empty:
+            return set()
+        paid = real[real["amount"] < 0]
+        replaced = superseded_payments(
+            [(p.date, p.amount, p.payment_number) for p in recorded],
+            [(str(d), a) for d, a in zip(paid["date"], paid["amount"], strict=True)],
+        )
+        return {recorded[i].id for i in replaced}
 
     @staticmethod
     def _payment_date(start_date: date, months_ahead: int) -> date:
@@ -976,7 +1072,7 @@ class LiabilitiesService:
         The remaining balance is read off the amortization schedule at
         the position of the last payment made, so interest portions are
         not counted as principal reduction. Payments are counted from the
-        same merged real + auto-generated transactions the analysis
+        same merged real + recorded transactions the analysis
         summary uses, so both views report the same progress.
 
         A loan whose provider reports its balance reads that instead (see
@@ -1142,7 +1238,7 @@ class LiabilitiesService:
         record : dict
             Liability record.
         payment_count : int
-            Payments made so far, real and generated.
+            Payments made so far, real and recorded.
         schedule : list[dict]
             The loan's amortization schedule.
 
@@ -1159,7 +1255,7 @@ class LiabilitiesService:
         """Get debt-over-time data for all active liabilities using actual transactions.
 
         Returns a time series per liability showing the remaining balance after
-        each actual payment (real or auto-generated), plus a total line across
+        each actual payment (real or recorded), plus a total line across
         all liabilities. The balance after the k-th payment is read off the
         amortization schedule, so interest portions are not counted as
         principal reduction. A payment dated before the loan's recorded start
@@ -1235,61 +1331,210 @@ class LiabilitiesService:
 
         return {"series": series, "total": total}
 
-    def generate_missing_transactions(self, liability_id: int) -> int:
-        """Auto-generate missing payment transactions from the amortization schedule.
+    def add_payments(self, liability_id: int, payments: list[dict[str, Any]]) -> int:
+        """Record payments the app has no transaction for, all or none of them.
 
-        Creates liability-specific transactions (not bank transactions) for
-        months where no payment exists, up to and including the current month —
-        or, for a loan already paid off, the day it was.
+        They are records on the loan only: no account, budget or cash-flow
+        figure reads them. A payment given without a ``payment_number`` takes
+        the scheduled payment near its date that nothing on file covers, or
+        counts as one on top of the plan.
 
         Parameters
         ----------
         liability_id : int
-            ID of the liability to generate transactions for.
+            The loan the payments were made on.
+        payments : list[dict]
+            ``date`` (``YYYY-MM-DD``), positive ``amount`` and, for a payment
+            filled in from the plan, its ``payment_number``.
 
         Returns
         -------
         int
-            Number of transactions created.
+            Number of payments recorded.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the loan does not exist.
+        ValidationException
+            When there is nothing to record, an amount is not positive, a date
+            is before the loan or in the future, or a scheduled payment already
+            has one on file.
         """
+        if not payments:
+            raise ValidationException("No payments to record")
         record = self.get_liability(liability_id)
-        schedule = self._schedule_for_record(record)
+        open_slots = {
+            entry["payment_number"]: entry
+            for entry in self._unpaid_schedule(
+                self._schedule_for_record(record),
+                self.get_liability_transactions(liability_id, tag=record["tag"]),
+            )
+        }
+        numbers = []
+        for payment in payments:
+            self._check_payment(record, payment["date"], payment["amount"])
+            number = payment.get("payment_number")
+            if number is None:
+                number = self._slot_near(payment["date"], list(open_slots.values()))
+            elif number not in open_slots:
+                raise ValidationException(
+                    f"Payment {number} is already on file, or is not due yet"
+                )
+            open_slots.pop(number, None)
+            numbers.append(number)
 
-        # Real and previously generated payments both count as "paid".
-        transactions = self.get_liability_transactions(
-            liability_id, tag=record.get("tag")
-        )
-        existing_months = set()
-        for txn in transactions:
-            if txn.get("amount") is not None and txn["amount"] < 0:
-                existing_months.add(str(txn["date"])[:7])
-
-        current_month = date.today().strftime("%Y-%m")
-        paid_off_date = record["paid_off_date"] if record["is_paid_off"] else None
-        created = 0
-
-        for entry in schedule:
-            month_key = entry["date"][:7]
-            if month_key > current_month:
-                break
-            if paid_off_date and entry["date"] > paid_off_date:
-                break
-            if month_key in existing_months:
-                continue
-
+        for payment, number in zip(payments, numbers, strict=True):
             self.liabilities_repo.add_liability_transaction(
                 liability_id=liability_id,
-                date=entry["date"],
-                amount=-entry["payment"],
-                payment_number=entry["payment_number"],
-                description=f"{record['name']} - Payment #{entry['payment_number']}",
+                date=payment["date"],
+                amount=-payment["amount"],
+                payment_number=number,
+                description=f"{record['name']} - Payment",
             )
-            created += 1
+        self.liabilities_repo.commit()
+        return len(payments)
 
-        if created > 0:
-            self.liabilities_repo.commit()
+    def update_payment(
+        self, liability_id: int, payment_id: int, paid_on: str, amount: float
+    ) -> None:
+        """Change a recorded payment's date and amount.
 
-        return created
+        A new date is matched to the plan afresh.
+
+        Parameters
+        ----------
+        liability_id : int
+            The loan the payment belongs to.
+        payment_id : int
+            The recorded payment.
+        paid_on : str
+            Its date (``YYYY-MM-DD``).
+        amount : float
+            Its amount, positive.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the loan has no such recorded payment.
+        ValidationException
+            When the amount is not positive, or the date is before the loan or
+            in the future.
+        """
+        record = self.get_liability(liability_id)
+        stored = self.liabilities_repo.get_liability_transaction(
+            liability_id, payment_id
+        )
+        self._check_payment(record, paid_on, amount)
+        number = stored.payment_number
+        if paid_on != stored.date:
+            others = [
+                txn
+                for txn in self.get_liability_transactions(
+                    liability_id, tag=record["tag"]
+                )
+                if txn.get("payment_id") != payment_id
+            ]
+            number = self._slot_near(
+                paid_on,
+                self._unpaid_schedule(self._schedule_for_record(record), others),
+            )
+        self.liabilities_repo.update_liability_transaction(
+            liability_id,
+            payment_id,
+            date=paid_on,
+            amount=-amount,
+            payment_number=number,
+        )
+
+    def delete_payment(self, liability_id: int, payment_id: int) -> None:
+        """Remove a recorded payment.
+
+        Parameters
+        ----------
+        liability_id : int
+            The loan the payment belongs to.
+        payment_id : int
+            The recorded payment.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the loan has no such recorded payment.
+        """
+        self.liabilities_repo.delete_liability_transaction(liability_id, payment_id)
+
+    @staticmethod
+    def _check_payment(record: dict[str, Any], paid_on: str, amount: float) -> None:
+        """Refuse a payment that cannot have been made on the loan.
+
+        Parameters
+        ----------
+        record : dict
+            Liability record.
+        paid_on : str
+            The payment's date (``YYYY-MM-DD``).
+        amount : float
+            The payment's amount.
+
+        Raises
+        ------
+        ValidationException
+            When the amount is not positive, or the date is before the loan
+            started or in the future.
+        """
+        if amount <= 0:
+            raise ValidationException("A payment's amount must be positive")
+        if paid_on < str(record["start_date"]):
+            raise ValidationException("A payment cannot be dated before the loan")
+        if paid_on > date.today().isoformat():
+            raise ValidationException("A payment cannot be dated in the future")
+
+    @staticmethod
+    def _slot_near(paid_on: str, slots: list[dict[str, Any]]) -> int:
+        """Return the unpaid scheduled payment a date stands for, 0 for none.
+
+        Parameters
+        ----------
+        paid_on : str
+            The payment's date (``YYYY-MM-DD``).
+        slots : list[dict]
+            Scheduled payments without one on file.
+
+        Returns
+        -------
+        int
+            The scheduled payment's number.
+        """
+        pair = pair_by_date([paid_on], [slot["date"] for slot in slots])
+        return slots[pair[0]]["payment_number"] if pair else 0
+
+    @staticmethod
+    def _unpaid_schedule(
+        schedule: list[dict[str, Any]], transactions: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Return the scheduled payments due by today with none on file.
+
+        Parameters
+        ----------
+        schedule : list[dict]
+            The loan's amortization schedule.
+        transactions : list[dict]
+            The loan's transactions, real and recorded.
+
+        Returns
+        -------
+        list[dict]
+            The schedule entries no payment covers, in order.
+        """
+        paid_on = [str(t["date"]) for t in transactions if (t["amount"] or 0) < 0]
+        covered = pair_by_date([entry["date"] for entry in schedule], paid_on)
+        today = date.today().isoformat()
+        return [
+            entry
+            for i, entry in enumerate(schedule)
+            if i not in covered and entry["date"] <= today and entry["payment"] > 0
+        ]
 
     @staticmethod
     def _compare_actual_vs_expected(
@@ -1299,8 +1544,9 @@ class LiabilitiesService:
         """
         Compare actual payments against the amortization schedule by month.
 
-        Groups negative transactions by ``YYYY-MM`` and compares to schedule
-        entries for each month.
+        Each payment counts towards the scheduled payment it was made for, so
+        one that slipped into the next month does not leave a gap behind it; a
+        further one counts towards its own month's.
 
         Parameters
         ----------
@@ -1313,15 +1559,32 @@ class LiabilitiesService:
         -------
         list[dict]
             List of dicts with keys: ``date``, ``expected_payment``,
-            ``actual_payment``, ``difference``.
+            ``actual_payment``, ``difference`` and ``recorded_payment``, the
+            part of the actual one the user recorded by hand.
         """
+        paid = [
+            (
+                str(txn["date"]),
+                abs(txn["amount"]),
+                txn.get("source") == Tables.LIABILITY_TRANSACTIONS.value,
+            )
+            for txn in transactions
+            if (txn.get("amount") or 0) < 0
+        ]
+        made_for = {
+            payment: entry
+            for entry, payment in pair_by_date(
+                [entry["date"] for entry in schedule], [day for day, _, _ in paid]
+            ).items()
+        }
         actual_by_month: dict[str, float] = {}
-        for txn in transactions:
-            amount = txn.get("amount", 0)
-            if amount is not None and amount < 0:
-                month_key = str(txn["date"])[:7]
-                actual_by_month[month_key] = actual_by_month.get(month_key, 0.0) + abs(
-                    amount
+        recorded_by_month: dict[str, float] = {}
+        for i, (day, amount, is_recorded) in enumerate(paid):
+            month_key = (schedule[made_for[i]]["date"] if i in made_for else day)[:7]
+            actual_by_month[month_key] = actual_by_month.get(month_key, 0.0) + amount
+            if is_recorded:
+                recorded_by_month[month_key] = (
+                    recorded_by_month.get(month_key, 0.0) + amount
                 )
 
         current_month = date.today().strftime("%Y-%m")
@@ -1339,6 +1602,7 @@ class LiabilitiesService:
                     "expected_payment": round(expected, 2),
                     "actual_payment": round(actual, 2),
                     "difference": round(actual - expected, 2),
+                    "recorded_payment": round(recorded_by_month.get(month_key, 0.0), 2),
                 }
             )
 
