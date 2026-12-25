@@ -1,3 +1,9 @@
+## v2.34.5 (2026-12-25)
+
+### Fix
+
+- **demo**: never show a half-built demo database during a reset (#588)
+
 ## v2.34.4 (2026-12-25)
 
 ### Fix
