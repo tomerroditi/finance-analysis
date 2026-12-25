@@ -316,7 +316,7 @@ const content: DataFlowContent = {
     "credentials-vault": {
       title: "Credential Vault", tag: "Keyring + Fernet",
       sections: [
-        { heading: "Where Secrets Live", items: ["Passwords: the OS Keyring, never in code, YAML or the database", "Usernames, ID numbers and card digits: Fernet-encrypted in the DB, key also in the Keyring", "All keyring access goes through one module \u2014 nothing else imports keyring directly"] },
+        { heading: "Where Secrets Live", items: ["Passwords: the OS Keyring, never in code, YAML or the database", "Usernames, ID numbers and card digits: Fernet-encrypted in the DB, key also in the Keyring", "Per account you choose what is saved: everything, everything but the password, or nothing. What isn't saved is typed at each sync, held in memory for that scrape only, and the account never syncs automatically", "All keyring access goes through one module \u2014 nothing else imports keyring directly"] },
         { heading: "Refusals", text: "An insecure keyring backend (null or plaintext) is rejected on credential writes. CI and sandboxes opt in explicitly." },
         { heading: "2FA", text: "Providers that need an OTP prompt the browser through an async callback during the scrape \u2014 the code is never stored." },
       ],

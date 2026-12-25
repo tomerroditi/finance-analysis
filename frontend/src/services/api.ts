@@ -450,6 +450,15 @@ export const taggingApi = {
 };
 
 // Credentials API
+/** Which of an account's login details are saved between syncs. */
+export type CredentialStorageMode = "all" | "no_password" | "nothing";
+
+/** A login detail an account does not save, typed at every sync. */
+export interface AskedField {
+  name: string;
+  required: boolean;
+}
+
 export interface CredentialAccount {
   service: string;
   provider: string;
@@ -457,6 +466,9 @@ export interface CredentialAccount {
   /** Stored details are unreadable on this machine or the keyring has no
    * password — the account cannot scrape until they are re-entered. */
   needs_reentry?: boolean;
+  storage_mode?: CredentialStorageMode;
+  /** Empty when everything is saved; otherwise the account never syncs by itself. */
+  ask_at_sync?: AskedField[];
 }
 
 export interface CredentialDeleteResult {
@@ -469,12 +481,14 @@ export const credentialsApi = {
   getAccounts: () => api.get<CredentialAccount[]>("/credentials/accounts"),
   getProviders: () => api.get<Record<string, string[]>>("/credentials/providers"),
   getFields: (provider: string) =>
-    api.get<{ fields: string[] }>(`/credentials/fields/${encodeURIComponent(provider)}`),
+    api.get<{ fields: string[]; optional?: string[] }>(`/credentials/fields/${encodeURIComponent(provider)}`),
   create: (data: {
     service: string;
     provider: string;
     account_name: string;
     credentials: Record<string, string>;
+    /** Left out, an existing account keeps its mode. */
+    storage_mode?: CredentialStorageMode;
   }) => api.post("/credentials/", data),
   getAccountDetails: (service: string, provider: string, accountName: string) =>
     api.get(
@@ -512,6 +526,8 @@ export const scrapingApi = {
     account: string;
     scraping_period_days?: number;
     force_2fa?: boolean;
+    /** Details the account does not save, for this scrape alone. */
+    credentials?: Record<string, string>;
   }) => {
     return api.post("/scraping/start", payload);
   },
