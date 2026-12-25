@@ -142,7 +142,7 @@ describe("dashboard cards whose read failed", () => {
     server.use(http.get("/api/transactions/", () => new HttpResponse(null, { status: 500 })));
     renderWithProviders(<Dashboard />);
 
-    const title = await screen.findByText("Recent Transactions");
+    const title = await screen.findByText("Recent transactions");
     const card = title.closest("[data-card-id]") as HTMLElement;
     expect(await within(card).findByTestId("load-error")).toBeInTheDocument();
   });
