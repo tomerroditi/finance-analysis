@@ -80,7 +80,9 @@ class TestInvestmentsRoutes:
             f"/api/investments/{inv_id}/close?closed_date=2024-06-01"
         )
         assert response.status_code == 200
-        assert response.json()["status"] == "success"
+        closed = test_client.get(f"/api/investments/{inv_id}").json()
+        assert closed["is_closed"] == 1
+        assert closed["closed_date"] == "2024-06-01"
 
     def test_reopen_investment(self, test_client, seed_investments):
         """POST /api/investments/{id}/reopen reopens investment."""
@@ -92,7 +94,9 @@ class TestInvestmentsRoutes:
 
         response = test_client.post(f"/api/investments/{inv_id}/reopen")
         assert response.status_code == 200
-        assert response.json()["status"] == "success"
+        reopened = test_client.get(f"/api/investments/{inv_id}").json()
+        assert reopened["is_closed"] == 0
+        assert reopened["closed_date"] is None
 
     def test_delete_investment(self, test_client, seed_investments):
         """DELETE /api/investments/{id} removes investment."""
@@ -101,7 +105,7 @@ class TestInvestmentsRoutes:
 
         response = test_client.delete(f"/api/investments/{inv_id}")
         assert response.status_code == 200
-        assert response.json()["status"] == "success"
+        assert test_client.get(f"/api/investments/{inv_id}").status_code == 404
 
     def test_get_portfolio_analysis(self, test_client, seed_investments):
         """GET /api/investments/analysis/portfolio returns portfolio metrics."""
