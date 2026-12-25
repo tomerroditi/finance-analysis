@@ -7,6 +7,12 @@ import { liabilitiesApi } from "../services/api";
 import { renderWithProviders } from "../test-utils";
 import { Liabilities } from "./Liabilities";
 
+/** Pick an entry of the first loan card's "More actions" menu. */
+async function chooseAction(name: string) {
+  fireEvent.click((await screen.findAllByRole("button", { name: "More actions" }))[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
 describe("Liabilities", () => {
   describe("liability cards", () => {
     it("displays liability names from the API", async () => {
@@ -72,7 +78,14 @@ describe("Liabilities", () => {
       renderWithProviders(<Liabilities />);
 
       await screen.findByText("Closed By Hand");
-      expect(screen.getAllByTitle("Reopen")).toHaveLength(1);
+      const reopenable = () =>
+        screen.getAllByRole("button", { name: "More actions" }).filter((menu) => {
+          fireEvent.click(menu);
+          const offered = screen.queryByRole("menuitem", { name: "Reopen" }) !== null;
+          fireEvent.click(menu);
+          return offered;
+        });
+      expect(reopenable()).toHaveLength(1);
     });
 
     it("opens the form on a tag whose payments have no loan", async () => {
@@ -96,7 +109,7 @@ describe("Liabilities", () => {
     it("switches a fixed loan to follow prime", async () => {
       const update = vi.spyOn(liabilitiesApi, "update");
       renderWithProviders(<Liabilities />);
-      fireEvent.click(await screen.findByTitle("Edit"));
+      await chooseAction("Edit");
       const dialog = await screen.findByRole("dialog", { name: "Edit liability" });
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Loan type Fixed rate" }));
@@ -121,7 +134,7 @@ describe("Liabilities", () => {
   describe("closing a loan", () => {
     it("starts from the date of its last payment", async () => {
       renderWithProviders(<Liabilities />);
-      fireEvent.click(await screen.findByTitle("Mark paid off"));
+      await chooseAction("Mark paid off");
       const dialog = await screen.findByRole("dialog", { name: "Mark paid off" });
 
       expect(dialog.querySelector('input[type="date"]')).toHaveValue(
@@ -183,7 +196,7 @@ describe("Liabilities", () => {
         }),
       );
       renderWithProviders(<Liabilities />);
-      fireEvent.click(await screen.findByTitle("Edit"));
+      await chooseAction("Edit");
       const dialog = await screen.findByRole("dialog", { name: "Edit liability" });
       fireEvent.change(within(dialog).getByDisplayValue("Bank Hapoalim"), {
         target: { value: "" },

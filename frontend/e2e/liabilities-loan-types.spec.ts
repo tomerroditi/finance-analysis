@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 // Mutating spec (kept out of READ_ONLY_SPECS): creates a prime-linked loan
 // through the API and verifies the Liabilities page renders the new
@@ -58,7 +58,7 @@ test.describe("Liabilities loan types", () => {
 
       // --- Emptying the lender clears it, on the card and on the server ---
       await expect(card.getByText("E2E Bank")).toBeVisible();
-      await card.getByTitle("Edit").click();
+      await chooseCardAction(page, card, "Edit");
       const dialog = page.getByRole("dialog", { name: "Edit liability" });
       await dialog.getByRole("textbox").nth(1).fill("");
       await dialog.getByRole("button", { name: "Save" }).click();

@@ -1251,6 +1251,7 @@
     "profit": "רווח",
     "confirmDelete": "האם אתה בטוח שברצונך למחוק השקעה זו ואת כל התנועות שלה?",
     "reopen": "פתח מחדש",
+    "analysis": "ניתוח",
     "viewAnalysis": "הצג ניתוח",
     "opened": "נפתח",
     "updated": "עודכן",
@@ -1383,9 +1384,9 @@
     "setBalance": "הגדר יתרה",
     "scrapeFirstToSetBalance": "שלוף נתונים תחילה להגדרת יתרה",
     "abortScraping": "הפסק שליפה",
+    "syncAccount": "שלוף",
     "scrapeThisSource": "שלוף מקור זה",
     "forceTfa": "אימות מחדש (אילוץ קוד חד-פעמי)",
-    "forceTfaTitle": "שליחת קוד SMS חדש במקום שימוש בהתחברות השמורה",
     "showErrorDetails": "הצגת פרטי השגיאה",
     "errorTechnicalDetails": "פרטים טכניים",
     "scrapeError": {

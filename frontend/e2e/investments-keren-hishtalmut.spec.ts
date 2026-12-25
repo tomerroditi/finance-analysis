@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Creating a Keren Hishtalmut investment by hand, plus the scraped-policy
@@ -126,7 +126,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
       createdId = record.id;
 
       // Emptying the date and a fee in the edit form removes them.
-      await card.getByTitle("Edit").click();
+      await chooseCardAction(page, card, "Edit");
       await expect(modal).toBeVisible();
       await expect(modal.locator('input[type="date"]')).toHaveValue(LIQUIDITY_DATE);
       await modal.locator('input[type="date"]').fill("");
@@ -172,7 +172,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
       .first();
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    await card.getByTitle("Edit").click();
+    await chooseCardAction(page, card, "Edit");
 
     const modal = page.getByRole("dialog");
     const typeButton = modal.getByRole("button", { name: "Keren Hishtalmut" });

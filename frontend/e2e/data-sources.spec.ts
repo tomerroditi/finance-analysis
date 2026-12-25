@@ -1,5 +1,5 @@
 import { test, expect, request } from "@playwright/test";
-import { enableDemoMode, navigateTo, expectPageTitle, API_BASE, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, expectPageTitle, navigateTo, resetDemoData } from "./helpers";
 
 // Every `request.newContext()` below declares the demo header itself: the
 // `request` fixture/module is Playwright's own HTTP client, which does not
@@ -249,7 +249,7 @@ test.describe("DataSources", () => {
     );
     await navigateTo(page, "/data-sources");
 
-    await page.getByRole("button", { name: "View details" }).first().click();
+    await chooseCardAction(page, page.locator("div.group").first(), "View details");
     await expect(page.getByText(/Couldn't load this account's details/)).toBeVisible();
     await expect(page.locator("body")).not.toHaveClass(/modal-open/);
 
@@ -426,9 +426,7 @@ test.describe("DataSources", () => {
       await navigateTo(page, "/data-sources");
 
       // ---- Branch 1: the default must be non-destructive ----
-      await cardFor(keepAccount)
-        .getByRole("button", { name: "Disconnect account" })
-        .click();
+      await chooseCardAction(page, cardFor(keepAccount), "Disconnect account");
 
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
@@ -459,9 +457,7 @@ test.describe("DataSources", () => {
       // scroll container's fold there, and used to stay clipped in half with
       // nothing prompting the user to scroll.
       await page.setViewportSize({ width: 375, height: 700 });
-      await cardFor(wipeAccount)
-        .getByRole("button", { name: "Disconnect account" })
-        .click();
+      await chooseCardAction(page, cardFor(wipeAccount), "Disconnect account");
       await expect(dialog).toBeVisible();
       // A fresh open must not remember the previous session's choice.
       await expect(
@@ -532,7 +528,7 @@ test.describe("DataSources", () => {
     // hold the sentinel (rendered as a password field), never the real value,
     // and the reveal-password eye button must not be offered for it.
     await navigateTo(page, "/data-sources");
-    await page.getByRole("button", { name: "Edit account" }).first().click();
+    await chooseCardAction(page, page.locator("div.group").first(), "Edit account");
     const passwordInput = page.locator('input[type="password"]').first();
     await expect(passwordInput).toBeVisible();
     const value = await passwordInput.inputValue();
