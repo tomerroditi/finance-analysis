@@ -1,3 +1,9 @@
+## v2.37.0 (2026-12-25)
+
+### Feat
+
+- **dashboard**: count money as net cost or as cash flow (#397)
+
 ## v2.36.1 (2026-12-25)
 
 ### Fix
