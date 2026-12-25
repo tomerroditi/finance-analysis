@@ -237,7 +237,7 @@ Use the same `queryKey` array for the same data everywhere. The shared hooks enf
 ### Writes refresh through their plan, not `onSuccess`
 A `useMutation` does not invalidate on its own: the app-wide mutation cache
 sweeps after every write along the `RefreshPlan` its `onMutate` returns
-(CLAUDE.md → PWA / Offline Cache). Feedback on click, spinners for writes
+(`frontend_writes.md`). Feedback on click, spinners for writes
 that wait, and failure toasts: `frontend_writes.md`.
 
 ### But don't fan out — narrow keys + setQueryData patches
