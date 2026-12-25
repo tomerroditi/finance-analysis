@@ -142,7 +142,7 @@ describe("budget reads that failed", () => {
     expect(screen.queryByText(/No yearly/i)).not.toBeInTheDocument();
   });
 
-  it.each(VIEWS)("$name says so, and recovers on Try Again", async ({ path, view, insteadOf }) => {
+  it.each(VIEWS)("$name says so, and recovers on Try again", async ({ path, view, insteadOf }) => {
     let failing = true;
     server.use(
       http.get("/api/budget/projects/status", () =>
@@ -161,7 +161,7 @@ describe("budget reads that failed", () => {
     if (insteadOf) expect(screen.queryByText(insteadOf)).not.toBeInTheDocument();
 
     failing = false;
-    fireEvent.click(within(failure).getByRole("button", { name: "Try Again" }));
+    fireEvent.click(within(failure).getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(screen.queryByTestId("load-error")).not.toBeInTheDocument());
   });

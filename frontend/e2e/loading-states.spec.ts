@@ -40,7 +40,7 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No Projects Found/i)).toHaveCount(0);
   });
 
-  test("budget tabs whose reads failed say so, and 'Try Again' loads them", async ({
+  test("budget tabs whose reads failed say so, and 'Try again' loads them", async ({
     page,
   }) => {
     const reads = /\/api\/budget\/(analysis|yearly|projects)\//;
@@ -70,7 +70,7 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No Projects Found/i)).toHaveCount(0);
 
     await page.unroute(reads);
-    await failure.getByRole("button", { name: "Try Again" }).click();
+    await failure.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByTestId("ledger-figures").first()).toBeVisible();
     await expect(failure).toHaveCount(0);
   });
@@ -110,7 +110,7 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No refunds to track yet/i)).toHaveCount(0);
   });
 
-  test("a card whose read failed says so, and 'Try Again' loads it", async ({ page }) => {
+  test("a card whose read failed says so, and 'Try again' loads it", async ({ page }) => {
     const failing = "**/api/analytics/net-worth-over-time*";
     await page.route(failing, (route) =>
       route.fulfill({ status: 500, json: { detail: "Internal server error" } }),
