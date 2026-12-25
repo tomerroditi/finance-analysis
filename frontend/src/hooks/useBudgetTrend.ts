@@ -139,5 +139,13 @@ export function useBudgetTrend(
     }
   });
 
-  return { data, isLoading, hasData, byRule, byRuleLimit };
+  return {
+    data,
+    isLoading,
+    isLoadingError: trendQuery.isLoadingError,
+    refetch: trendQuery.refetch,
+    hasData,
+    byRule,
+    byRuleLimit,
+  };
 }

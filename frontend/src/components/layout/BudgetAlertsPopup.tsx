@@ -6,6 +6,7 @@ import { AlertTriangle, X } from "lucide-react";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
 import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
+import { LoadError } from "../common/LoadError";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
 
@@ -17,7 +18,7 @@ interface BudgetAlertsPopupProps {
 export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { data, isLoading } = useBudgetAlerts();
+  const { data, isLoading, isLoadingError, refetch } = useBudgetAlerts();
   const { isDismissed, dismiss, dismissAll } = useBudgetAlertDismissals(
     data?.year,
     data?.month,
@@ -78,6 +79,8 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
             <p className="text-sm text-[var(--text-muted)] text-center py-6">
               {t("budgetAlerts.loading")}
             </p>
+          ) : isLoadingError ? (
+            <LoadError onRetry={refetch} />
           ) : visibleAlerts.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)] text-center py-6">
               {t("budgetAlerts.empty")}

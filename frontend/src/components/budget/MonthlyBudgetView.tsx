@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import i18n from "../../i18n";
 import { budgetApi } from "../../services/api";
 import { Skeleton } from "../common/Skeleton";
+import { LoadError } from "../common/LoadError";
 import { EmptyState } from "../common/EmptyState";
 import { DemoModeConfirmPopover } from "../common/DemoModeConfirmPopover";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
@@ -91,7 +92,13 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   const freshness = useBudgetFreshness();
   const isAnyScraping = useIsAnyScraping();
 
-  const { data: analysis, isLoading, isPlaceholderData } = useQuery({
+  const {
+    data: analysis,
+    isLoading,
+    isLoadingError,
+    isPlaceholderData,
+    refetch,
+  } = useQuery({
     queryKey: qk.budget.analysis(year, month, false),
     queryFn: () => budgetApi.getAnalysis(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -293,6 +300,14 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
         <Skeleton variant="card" className="h-12" />
         <Skeleton variant="card" className="h-12" />
         <Skeleton variant="card" className="h-12" />
+      </div>
+    );
+
+  if (isLoadingError)
+    return (
+      <div className="space-y-1.5">
+        {commandBar}
+        <LoadError onRetry={refetch} />
       </div>
     );
 

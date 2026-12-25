@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { ChevronLeft, ChevronRight, Clock, Lock } from "lucide-react";
 import { budgetApi } from "../../../services/api";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
 import { formatMonthYear } from "../../../utils/dateFormatting";
 import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
@@ -44,7 +45,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
   const isRtl = i18n.language === "he";
   const qk = useQueryKeys();
 
-  const { data: overview, isLoading } = useQuery({
+  const { data: overview, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.overview(year, month, false),
     queryFn: () => budgetApi.getOverview(year, month).then((res) => res.data),
     placeholderData: keepPreviousData,
@@ -109,7 +110,16 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
     </div>
   );
 
-  if (isLoading || !overview) {
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
+      </div>
+    );
+  }
+
+  if (!overview) {
     return (
       <div className="flex flex-1 flex-col min-h-0">
         {nav}

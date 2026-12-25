@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { budgetApi, type YearlyAnalysis } from "../../../services/api";
 import { BudgetTotalBar } from "../../common/BudgetTotalBar";
 import { Skeleton } from "../../common/Skeleton";
+import { LoadError } from "../../common/LoadError";
 import { YearlyRuleModal } from "../../modals/YearlyRuleModal";
 import { useConfirm, useNotify } from "../../../context/DialogContext";
 import { useQueryKeys } from "../../../hooks/useQueryKeys";
@@ -36,7 +37,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
     YearlyAnalysis["rules"][number]["rule"] | null
   >(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });
@@ -175,6 +176,15 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
       <div className="flex flex-1 flex-col min-h-0">
         {nav}
         <Skeleton variant="chart" className="h-16" />
+      </div>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0">
+        {nav}
+        <LoadError onRetry={refetch} />
       </div>
     );
   }
