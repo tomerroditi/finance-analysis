@@ -5,20 +5,8 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-# Imported for their side effect of registering tables on ``Base.metadata``.
-from backend.models import (  # noqa: F401
-    bank_balance,
-    budget,
-    cash_balance,
-    category,
-    credential,
-    investment,
-    pending_refund,
-    scraping,
-    tagging_rules,
-    transaction,
-)
-from backend.models.base import Base
+# The package import registers every table on ``Base.metadata``.
+from backend.models import Base
 
 config = context.config
 
