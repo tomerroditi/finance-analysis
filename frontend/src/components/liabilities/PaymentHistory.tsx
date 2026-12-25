@@ -10,6 +10,7 @@ import type {
   PaymentStatus,
   RecordedPayment,
 } from "./analysisView";
+import { ActionDivider } from "../common/ActionDivider";
 
 /** Rows shown before "show all": the last year. */
 const RECENT_ROWS = 12;
@@ -197,6 +198,7 @@ function RecordedPayments({
             >
               <Pencil size={16} />
             </button>
+            <ActionDivider />
             <PendingButton
               pending={actions.removingId === payment.id}
               disabled={actions.removingId !== null}

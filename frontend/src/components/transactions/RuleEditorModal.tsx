@@ -448,7 +448,7 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                                 <tr className="text-start text-[var(--text-muted)]">
                                     <th className="px-4 py-2 font-medium text-start whitespace-nowrap">{t("common.date")}</th>
                                     <th className="px-4 py-2 font-medium text-start">{t("common.description")}</th>
-                                    <th className="px-4 py-2 font-medium text-end whitespace-nowrap">{t("common.amount")}</th>
+                                    <th className="px-4 py-2 font-medium text-right whitespace-nowrap">{t("common.amount")}</th>
                                     <th className="px-4 py-2 font-medium text-start whitespace-nowrap">{t("transactions.autoTagging.currentTag")}</th>
                                 </tr>
                             </thead>
@@ -461,7 +461,7 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                                         <td className="px-4 py-2 truncate max-w-xs" title={tx.description} dir="auto">
                                             {tx.description}
                                         </td>
-                                        <td className={`px-4 py-2 text-end whitespace-nowrap font-mono ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`}>
+                                        <td className={`px-4 py-2 text-right whitespace-nowrap tabular-nums ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`}>
                                             <span dir="ltr">{formatCurrency(tx.amount ?? 0, 2)}</span>
                                         </td>
                                         <td className="px-4 py-2">

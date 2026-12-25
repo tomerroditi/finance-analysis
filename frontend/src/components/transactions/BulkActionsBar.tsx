@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { Transaction } from "../../types/transaction";
 import { RuleQuickAction } from "./RuleQuickAction";
 import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 export interface BulkEditData {
   date: string;
@@ -186,15 +187,6 @@ export function BulkActionsBar({
         >
           <Eraser size={20} />
         </button>
-        {showDelete && (
-          <button
-            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-all"
-            onClick={onBulkDelete}
-            title={t("tooltips.deleteSelected")}
-          >
-            <Trash2 size={18} />
-          </button>
-        )}
         <button
           className="p-1.5 rounded-lg hover:bg-[var(--surface-light)] text-[var(--text-muted)]"
           onClick={onClearSelection}
@@ -202,6 +194,18 @@ export function BulkActionsBar({
         >
           <X size={20} />
         </button>
+        {showDelete && (
+          <>
+            <ActionDivider />
+            <button
+              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-all"
+              onClick={onBulkDelete}
+              title={t("tooltips.deleteSelected")}
+            >
+              <Trash2 size={18} />
+            </button>
+          </>
+        )}
       </div>
       </div>
     </div>

@@ -22,6 +22,7 @@ describe("formatCurrency", () => {
   it("renders positives with sign-magnitude-currency wrapped in LRI/PDI", () => {
     expect(formatCurrency(1_003_211)).toBe(wrap("1,003,211"));
     expect(formatCurrency(700)).toBe(wrap("700"));
+    expect(formatCurrency(322.7, 2, 2)).toBe(wrap("322.70"));
   });
 
   it("renders negatives with sign-magnitude-shekel", () => {

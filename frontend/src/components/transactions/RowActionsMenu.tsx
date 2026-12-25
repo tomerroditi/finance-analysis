@@ -8,6 +8,10 @@ import { useAnchoredPanel } from "../../hooks/useAnchoredPanel";
 export const ROW_MENU_ITEM =
   "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-start text-sm text-[var(--text-default)] transition-colors hover:bg-[var(--surface-light)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
+/** Added to a menu's Delete: a line above it, clear of the entry before. */
+export const ROW_MENU_ITEM_DELETE =
+  "relative mt-2 text-red-400 before:absolute before:inset-x-0 before:-top-1 before:h-px before:bg-[var(--surface-light)]";
+
 interface RowActionsMenuProps {
   /**
    * The menu's entries, given a `close` to call once one has been chosen.

@@ -31,6 +31,7 @@ import { rowsOfService } from "../writePlans";
 import type { Transaction } from "../types/transaction";
 import { isUncategorized } from "../utils/uncategorized";
 import { PendingButton } from "../components/common/PendingButton";
+import { ActionDivider } from "../components/common/ActionDivider";
 
 /**
  * The databases (real, demo) whose cash history was already seeded into cash
@@ -197,6 +198,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                     >
                       <DollarSign size={16} className="text-amber-500" />
                     </button>
+                    <ActionDivider />
                     <PendingButton
                       pending={deleteMutation.isPending && deleteMutation.variables === balance.account_name}
                       onClick={async () => {
@@ -535,6 +537,17 @@ export function Transactions() {
                       })}
                     </p>
                   )}
+                {/* The open filter panel has its own clear button once a filter is on. */}
+                {phoneRows.length === 0 &&
+                  (phoneFilterCount > 0 ? !phoneFiltersOpen : !!phoneFilters.filterText) && (
+                  <button
+                    type="button"
+                    onClick={resetPhoneFilters}
+                    className="w-full rounded-lg border border-[var(--primary)]/30 py-2 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+                  >
+                    {t("transactions.filters.clearAll")}
+                  </button>
+                )}
                 <RecentTransactionsFeed
                   embedded
                   fullPage

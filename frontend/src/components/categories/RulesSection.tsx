@@ -24,6 +24,7 @@ import { qkPrefix } from "../../services/queryKeys";
 import { serverMessage } from "../../utils/serverMessage";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import { PendingButton } from "../common/PendingButton";
+import { ActionDivider } from "../common/ActionDivider";
 
 /**
  * Categories-page entry point for auto-tagging rules: a launcher card that opens
@@ -257,7 +258,26 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                         <div className="text-center text-[var(--text-muted)] py-8">{t("transactions.autoTagging.loadingRules")}</div>
                     ) : filteredRules?.length === 0 ? (
                         <div className="text-center p-8 border border-dashed border-[var(--surface-light)] rounded-xl text-[var(--text-muted)]">
-                            {searchQuery ? t("transactions.autoTagging.noMatchingRules") : t("transactions.autoTagging.noRules")}
+                            <p>
+                                {searchQuery ? t("transactions.autoTagging.noMatchingRules") : t("transactions.autoTagging.noRules")}
+                            </p>
+                            {searchQuery ? (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery("")}
+                                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+                                >
+                                    {t("common.clearSearch")}
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={openCreate}
+                                    className="mt-3 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--primary-solid-hover)]"
+                                >
+                                    {t("transactions.autoTagging.newRule")}
+                                </button>
+                            )}
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
@@ -269,7 +289,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                                 >
                                     <div className="flex justify-between items-start gap-2 mb-2">
                                         <h4 className="type-item-title truncate" dir="auto">{rule.name}</h4>
-                                        <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
+                                        <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity shrink-0">
                                             <button
                                                 onClick={() => applySingleMutation.mutate({ id: rule.id, overwrite: false })}
                                                 className="p-2 hover:bg-emerald-500/10 text-emerald-400 rounded"
@@ -284,6 +304,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                                             >
                                                 <Edit2 size={16} />
                                             </button>
+                                            <ActionDivider />
                                             <button
                                                 onClick={() => askDeleteRule(rule)}
                                                 className="p-2 hover:bg-red-500/10 text-red-400 rounded"

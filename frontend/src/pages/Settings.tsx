@@ -96,7 +96,7 @@ function AlertThresholdInput({
         if (percent >= MIN_ALERT_PERCENT) onChange(percent / 100);
       }}
       onBlur={() => setTyped(null)}
-      className="w-16 bg-[var(--surface)] border border-[var(--surface-light)] rounded-md px-2 py-1 text-white text-sm outline-none text-end"
+      className="w-16 bg-[var(--surface)] border border-[var(--surface-light)] rounded-md px-2 py-1 text-white text-sm outline-none focus:border-[var(--primary)] text-end"
     />
   );
 }
