@@ -271,7 +271,7 @@ describe("DataSources", () => {
   });
 
   describe("opening an account's details", () => {
-    const viewButtons = () => screen.getAllByRole("button", { name: "View Details" });
+    const viewButtons = () => screen.getAllByRole("button", { name: "View details" });
 
     it("says so when the details cannot be loaded, and leaves the page usable", async () => {
       server.use(
@@ -292,8 +292,8 @@ describe("DataSources", () => {
 
       // A new account must not start out as the one that failed to open.
       await user.click(screen.getAllByRole("button", { name: /connect account/i })[0]);
-      expect(screen.getByRole("heading", { name: "Connect New Account" })).toBeInTheDocument();
-      expect(screen.getByText("Choose Service Type")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Connect new account" })).toBeInTheDocument();
+      expect(screen.getByText("Choose service type")).toBeInTheDocument();
       consoleError.mockRestore();
     });
 
@@ -328,8 +328,8 @@ describe("DataSources", () => {
       renderWithProviders(<DataSources />);
       await screen.findByRole("heading", { name: /Main Account/i });
       await user.click(screen.getAllByRole("button", { name: /connect account/i })[0]);
-      await user.click(screen.getByRole("button", { name: /^Bank Account/ }));
-      await screen.findByText("Select Provider");
+      await user.click(screen.getByRole("button", { name: /^Bank account/ }));
+      await screen.findByText("Select provider");
     }
 
     it("starts a clean form when another provider is picked", async () => {
@@ -366,7 +366,7 @@ describe("DataSources", () => {
       await user.click(await screen.findByRole("button", { name: /Leumi/ }));
 
       expect(await screen.findByText(/couldn't load this provider's login form/i)).toBeInTheDocument();
-      expect(screen.getByText("Select Provider")).toBeInTheDocument();
+      expect(screen.getByText("Select provider")).toBeInTheDocument();
       consoleError.mockRestore();
     });
 
@@ -391,8 +391,8 @@ describe("DataSources", () => {
       });
 
       await user.click(screen.getAllByRole("button", { name: /connect account/i })[0]);
-      await user.click(screen.getByRole("button", { name: /^Bank Account/ }));
-      await screen.findByText("Select Provider");
+      await user.click(screen.getByRole("button", { name: /^Bank account/ }));
+      await screen.findByText("Select provider");
       const providerButtons = await screen.findAllByRole("button", { name: /Hapoalim/ });
       await user.click(providerButtons[providerButtons.length - 1]);
 

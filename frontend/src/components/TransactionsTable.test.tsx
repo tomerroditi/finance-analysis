@@ -390,7 +390,7 @@ describe("TransactionsTable", () => {
         }),
       );
       renderTable({ transactions: [makePart(12, -70)], showActions: true });
-      await user.click(screen.getByRole("button", { name: "Mark as Pending Refund" }));
+      await user.click(screen.getByRole("button", { name: "Mark as pending refund" }));
 
       await waitFor(() =>
         expect(sent).toEqual([
@@ -442,15 +442,15 @@ describe("TransactionsTable", () => {
       expect(mark.tagName).toBe("SPAN");
       expect(mark.title).toMatch(/^Refund closed/);
       expect(mark.querySelector(".animate-pulse")).toBeNull();
-      expect(screen.queryByTitle("Cancel Pending Refund Request")).not.toBeInTheDocument();
-      expect(screen.queryByTitle("Mark as Pending Refund")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Cancel pending refund request")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Mark as pending refund")).not.toBeInTheDocument();
     });
 
     it("keeps offering to cancel one still awaited", async () => {
       withRefunds([refund({})]);
       renderTable({ transactions: [makeTx({ unique_id: "1" })], showActions: true });
 
-      expect(await screen.findByTitle("Cancel Pending Refund Request")).toBeEnabled();
+      expect(await screen.findByTitle("Cancel pending refund request")).toBeEnabled();
     });
 
     it("shows the refund awaited on a whole purchase on every part of it", async () => {
@@ -460,7 +460,7 @@ describe("TransactionsTable", () => {
         showActions: true,
       });
 
-      expect(await screen.findAllByTitle("Cancel Pending Refund Request")).toHaveLength(2);
+      expect(await screen.findAllByTitle("Cancel pending refund request")).toHaveLength(2);
     });
   });
 
@@ -476,7 +476,7 @@ describe("TransactionsTable", () => {
         showFilter: true,
         onOnlyUntaggedChange,
       });
-      const toggle = screen.getByRole("checkbox", { name: "Only Untagged" });
+      const toggle = screen.getByRole("checkbox", { name: "Only untagged" });
 
       await user.click(toggle);
       expect(onOnlyUntaggedChange).toHaveBeenLastCalledWith(true);
@@ -504,7 +504,7 @@ describe("TransactionsTable", () => {
   describe("add transaction button", () => {
     it("shows add button when onAddTransaction is provided with showFilter", () => {
       renderTable({ showFilter: true, onAddTransaction: vi.fn() });
-      expect(screen.getByText("Add Transaction")).toBeInTheDocument();
+      expect(screen.getByText("Add transaction")).toBeInTheDocument();
     });
   });
 

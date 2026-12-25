@@ -145,7 +145,7 @@ test.describe("RTL chevrons", () => {
     const proceedIcons = await page.evaluate(() => {
       const labels = ["חשבון בנק", "כרטיס אשראי", "חיסכון פנסיוני"];
       return labels.map((label) => {
-        const heading = Array.from(document.querySelectorAll("p")).find(
+        const heading = Array.from(document.querySelectorAll("button p")).find(
           (p) => p.textContent?.trim() === label,
         );
         if (!heading) return null;

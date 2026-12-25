@@ -66,7 +66,7 @@ async function renderCard(forecast: CashFlowForecast) {
       </DemoModeProvider>
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(screen.getByText("This Month")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText("This month")).toBeInTheDocument());
 }
 
 describe("CashFlowForecastSection", () => {

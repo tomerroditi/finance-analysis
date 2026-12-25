@@ -8,12 +8,13 @@ A goal with a target date now takes new money only up to that month, so the
 rows that let a past goal keep soaking up every later surplus no longer add
 up. As in ``bed2598a9609``, the open goals' ledger is cleared and recomputed on
 the next read. It is derived data only; closed goals keep their frozen rows.
+
+Does nothing now. The engine that recomputed the ledger was retired in
+``31ce8f3f673d``, which copies these rows into goal entries: an upgrade that
+crosses both in one start would copy an emptied ledger and lose the goals' money.
 """
 
 from collections.abc import Sequence
-
-import sqlalchemy as sa
-from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "ee9bb63e5eaf"
@@ -23,17 +24,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Clear the open goals' allocation rows so they are recomputed."""
-    conn = op.get_bind()
-    tables = sa.inspect(conn).get_table_names()
-    if "savings_goal_allocations" not in tables or "savings_goals" not in tables:
-        return
-    conn.execute(
-        sa.text(
-            "DELETE FROM savings_goal_allocations WHERE goal_id IN "
-            "(SELECT id FROM savings_goals WHERE status != 'closed')"
-        )
-    )
+    """Keep the rows: ``31ce8f3f673d`` turns them into goal entries."""
 
 
 def downgrade() -> None:

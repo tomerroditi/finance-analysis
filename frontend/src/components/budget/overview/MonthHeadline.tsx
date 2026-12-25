@@ -53,7 +53,7 @@ export function MonthHeadline({ overview, eyebrow }: MonthHeadlineProps) {
         <p className="flex items-baseline gap-2 flex-wrap">
           <span
             data-testid="overview-headline"
-            className={`type-hero font-mono leading-none ${HEADLINE_TONE[status.kind]}`}
+            className={`type-hero tabular-nums leading-none ${HEADLINE_TONE[status.kind]}`}
           >
             {formatCurrency(status.amount)}
           </span>

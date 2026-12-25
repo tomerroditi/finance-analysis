@@ -57,7 +57,7 @@ test.describe("Auto-tagging rules manager + editor", () => {
     expect(managerBox?.height ?? 0).toBeGreaterThan(500);
 
     // The "New Rule" button in the manager opens the rule editor.
-    await manager.getByRole("button", { name: /^New Rule$/ }).click();
+    await manager.getByRole("button", { name: /^New rule$/ }).click();
     const modal = page.locator(".modal-overlay").last();
     await expect(modal).toBeVisible();
 
@@ -183,7 +183,7 @@ test.describe("Auto-tagging rules manager + editor", () => {
 
     // Open the rules manager, then apply all rules.
     await page.getByRole("button", { name: /Auto-Tagging Rules/i }).click();
-    await page.getByRole("button", { name: /^Apply Rules$/ }).click();
+    await page.getByRole("button", { name: /^Apply rules$/ }).click();
 
     // The success toast goes through i18n: "Applied rules! N tagged." It must
     // render real copy, never the raw key path.

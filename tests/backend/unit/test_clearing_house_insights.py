@@ -66,11 +66,25 @@ class TestSyncInsuranceLoans:
         service = LiabilitiesService(db_session)
         service.sync_insurance_loans("7-925-053655", "KH", None, [LOAN])
 
-        service.sync_insurance_loans("7-925-053655", "KH", None, [{**LOAN, "balance": 0}])
+        service.sync_insurance_loans(
+            "7-925-053655", "KH", None, [{**LOAN, "balance": 0}], as_of="2029-01-31"
+        )
 
         [liability] = _liabilities(db_session)
         assert liability.is_paid_off
         assert liability.paid_off_date == "2029-01-15"
+
+    def test_a_loan_repaid_early_is_not_closed_in_the_future(self, db_session):
+        """Verify it closes on the date of the zero balance, not its scheduled end."""
+        service = LiabilitiesService(db_session)
+        service.sync_insurance_loans("7-925-053655", "KH", None, [LOAN])
+
+        service.sync_insurance_loans(
+            "7-925-053655", "KH", None, [{**LOAN, "balance": 0}], as_of="2026-05-31"
+        )
+
+        [liability] = _liabilities(db_session)
+        assert liability.paid_off_date == "2026-05-31"
 
     def test_a_later_loan_on_the_policy_gets_its_own_tag(self, db_session):
         """Verify a new loan does not collide with the repaid one before it."""
