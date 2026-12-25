@@ -138,12 +138,21 @@ def _iso_date(value: Optional[str]) -> Optional[str]:
     return value.split("T")[0]
 
 
-def _money(value: Any) -> float:
-    """Coerce a portal amount (number, numeric string or null) to a float."""
+def _reported_money(value: Any) -> Optional[float]:
+    """Read a portal amount, or ``None`` for a null, blank or unreadable one."""
     try:
-        return round(float(value or 0), 2)
+        return round(float(value), 2)
     except (TypeError, ValueError):
-        return 0.0
+        return None
+
+
+def _money(value: Any) -> float:
+    """Coerce a portal amount (number, numeric string or null) to a float.
+
+    An unknown amount counts as 0. Where a zero would mean emptied or repaid
+    (a policy's balance, what a loan still owes), use ``_reported_money``.
+    """
+    return _reported_money(value) or 0.0
 
 
 def complete_snapshots(desktop_items: dict) -> list[dict]:
@@ -232,11 +241,7 @@ def reports_balance(product: dict) -> bool:
         ``False`` for a null, blank or unreadable balance, which says nothing
         about what the policy holds.
     """
-    try:
-        float(product.get("accumulatedBalance"))
-    except (TypeError, ValueError):
-        return False
-    return True
+    return _reported_money(product.get("accumulatedBalance")) is not None
 
 
 def _component_bucket(component_name: str) -> str:
@@ -459,7 +464,7 @@ def build_statement(
     management_fee: Optional[float],
     monthly_risk_fee: Optional[float],
     months_charged: int,
-    closing_balance: float,
+    closing_balance: Optional[float],
 ) -> list[dict]:
     """Build the year-to-date movement statement the Insurances page classifies.
 
@@ -484,7 +489,7 @@ def build_statement(
         Risk-insurance premium charged in the report's month.
     months_charged : int
         Months the premium has been charged this year.
-    closing_balance : float
+    closing_balance : float, optional
         Balance at the snapshot date.
 
     Returns
@@ -508,7 +513,8 @@ def build_statement(
                 "amount": -round(abs(monthly_risk_fee) * months_charged, 2),
             }
         )
-    rows.append({"title": "יתרה נוכחית", "amount": closing_balance})
+    if closing_balance is not None:
+        rows.append({"title": "יתרה נוכחית", "amount": closing_balance})
     return rows
 
 
@@ -550,13 +556,14 @@ def build_loans(loans: Optional[list]) -> list[dict]:
     Returns
     -------
     list[dict]
-        One entry per loan: amount, outstanding balance, interest, monthly
+        One entry per loan: amount, outstanding balance (``None`` when the
+        portal gave none — a zero marks the loan repaid), interest, monthly
         repayment, number of payments, start and end dates, and scope.
     """
     return [
         {
             "amount": _money(loan.get("loanAmount")),
-            "balance": _money(loan.get("loanBalanceAmount")),
+            "balance": _reported_money(loan.get("loanBalanceAmount")),
             "interest_pct": loan.get("interestPercent"),
             "monthly_payment": _money(loan.get("refundPaymentAmount")),
             "payments_months": loan.get("paymentsInMonths"),
@@ -949,9 +956,10 @@ class MislakaScraper(BrowserScraper):
                     policy_id,
                     {"deposits": {}, "balance_history": {}, "latest": None},
                 )
-                entry["balance_history"][calc_date] = _money(
-                    product.get("accumulatedBalance")
-                )
+                if reports_balance(product):
+                    entry["balance_history"][calc_date] = _money(
+                        product.get("accumulatedBalance")
+                    )
                 entry["is_emptied"] = emptied
                 if emptied:
                     entry["details"] = build_details(product, calc_date)
@@ -1107,7 +1115,7 @@ class MislakaScraper(BrowserScraper):
                 management_fee,
                 risk_fee,
                 months_charged_this_year(calc_date, _iso_date(product.get("joinDate"))),
-                _money(product.get("accumulatedBalance")),
+                _reported_money(product.get("accumulatedBalance")),
             )
             details = build_details(product, calc_date)
             details["ytd_profit"] = profit
@@ -1204,17 +1212,20 @@ class MislakaScraper(BrowserScraper):
         Returns
         -------
         AccountResult
-            Deposits, newest balance and ``insurance_accounts`` metadata.
+            Deposits, newest balance and ``insurance_accounts`` metadata. The
+            balance is the newest one any report gave; without one the
+            metadata carries no balance, and a stored one is left alone.
         """
-        product, calc_date, policy_type, pension_type = entry["latest"]
-        balance = _money(product.get("accumulatedBalance"))
+        product, _, policy_type, pension_type = entry["latest"]
+        history = sorted(entry["balance_history"].items())
+        balance_date, balance = history[-1] if history else (None, None)
         details = entry.get("details") or {}
         is_pension = policy_type == "pension"
         return AccountResult(
             account_number=policy_id,
             transactions=sorted(entry["deposits"].values(), key=lambda t: t.date),
             balance=balance,
-            balance_date=calc_date,
+            balance_date=balance_date,
             metadata={
                 "provider": PROVIDER,
                 "policy_id": policy_id,
@@ -1223,8 +1234,11 @@ class MislakaScraper(BrowserScraper):
                 "account_name": product.get("policyName")
                 or product.get("productTypeName")
                 or policy_id,
-                "balance": balance,
-                "balance_date": calc_date,
+                **(
+                    {"balance": balance, "balance_date": balance_date}
+                    if history
+                    else {}
+                ),
                 "investment_tracks": json.dumps(
                     entry.get("tracks") or [], ensure_ascii=False
                 ),
@@ -1248,7 +1262,7 @@ class MislakaScraper(BrowserScraper):
                 "details": json.dumps(details, ensure_ascii=False),
                 "balance_history": [
                     {"date": date, "balance": amount}
-                    for date, amount in sorted(entry["balance_history"].items())
+                    for date, amount in history
                 ],
                 **({"is_emptied": True} if entry.get("is_emptied") else {}),
             },

@@ -1,3 +1,12 @@
+## v2.32.7 (2026-12-25)
+
+### Fix
+
+- **scraper**: report a Hapoalim login the bank blocked as a block (#533)
+- **insurance**: keep an unknown pension or loan balance from reading as zero (#531)
+- **scraper**: fail a Beinleumi-group sync whose page never loaded (#529)
+- **scraper**: fail a Leumi sync that could not read the account (#528)
+
 ## v2.32.6 (2026-12-25)
 
 ### Fix

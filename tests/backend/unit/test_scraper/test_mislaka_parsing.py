@@ -336,6 +336,25 @@ class TestMetadataBuilders:
         assert build_loans([placeholder]) == []
         assert build_loans(None) == []
 
+    @pytest.mark.parametrize(
+        ("reported", "expected"),
+        [(None, None), ("", None), (0, 0.0), ("12500.5", 12500.5)],
+        ids=["null", "blank", "zero", "amount"],
+    )
+    def test_only_a_reported_zero_repays_a_loan(self, reported, expected):
+        """Verify an unknown loan balance stays unknown: zero marks it paid off."""
+        [loan] = build_loans(
+            [
+                {
+                    "loanAmount": 20000,
+                    "loanBalanceAmount": reported,
+                    "isLoanExistsState": True,
+                }
+            ]
+        )
+
+        assert loan["balance"] == expected
+
     def test_representative_is_none_when_no_agent_is_appointed(self):
         """Verify a policy without an agent carries no representative."""
         assert build_representative({"hasRepresentativeState": False}) is None
@@ -439,6 +458,39 @@ class TestFetchData:
         portal = FakePortal({JULY_KEY: [_product()], AUGUST_KEY: august})
 
         assert asyncio.run(_scraper_with(portal).fetch_data()) == []
+
+    @pytest.mark.parametrize("unknown", [None, "", "n/a"])
+    def test_an_active_policy_without_a_balance_keeps_the_last_known_one(
+        self, unknown
+    ):
+        """Verify an unknown balance is never reported as zero."""
+        portal = FakePortal(
+            {
+                JULY_KEY: [_product()],
+                AUGUST_KEY: [_product(accumulatedBalance=unknown)],
+            }
+        )
+
+        [account] = asyncio.run(_scraper_with(portal).fetch_data())
+
+        meta = account.metadata
+        assert (account.balance, account.balance_date) == (12000.0, "2026-07-31")
+        assert (meta["balance"], meta["balance_date"]) == (12000.0, "2026-07-31")
+        assert meta["balance_history"] == [{"date": "2026-07-31", "balance": 12000.0}]
+        titles = [row["title"] for row in json.loads(meta["insurance_costs"])]
+        assert "יתרה נוכחית" not in titles
+
+    def test_a_balance_no_report_gives_is_left_out(self):
+        """Verify the metadata then carries no balance to overwrite a stored one."""
+        rows = [_product(accumulatedBalance=None)]
+        portal = FakePortal({JULY_KEY: rows, AUGUST_KEY: rows})
+
+        [account] = asyncio.run(_scraper_with(portal).fetch_data())
+
+        assert account.balance is None
+        assert "balance" not in account.metadata
+        assert "balance_date" not in account.metadata
+        assert account.metadata["balance_history"] == []
 
     @pytest.mark.parametrize("emptied_first", [True, False])
     def test_an_emptied_row_never_hides_a_live_one_of_the_same_policy(
