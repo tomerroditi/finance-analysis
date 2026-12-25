@@ -1,5 +1,7 @@
 """Pending refunds repository with SQLAlchemy ORM."""
 
+from collections.abc import Collection
+
 import pandas as pd
 from sqlalchemy import ColumnElement, Select, delete, select, update
 from sqlalchemy.orm import Session
@@ -77,14 +79,17 @@ class PendingRefundsRepository:
         self.db.refresh(pending)
         return pending
 
-    def get_all_pending_refunds(self, status: str | None = None) -> pd.DataFrame:
+    def get_all_pending_refunds(
+        self, status: str | Collection[str] | None = None
+    ) -> pd.DataFrame:
         """
         Get all pending refunds, optionally filtered by status.
 
         Parameters
         ----------
-        status : str, optional
-            Filter by status ('pending', 'partial', 'resolved', or 'closed').
+        status : str or collection of str, optional
+            Filter by status ('pending', 'partial', 'resolved', or 'closed'),
+            or by any of several.
 
         Returns
         -------
@@ -93,7 +98,8 @@ class PendingRefundsRepository:
         """
         stmt = select(PendingRefund)
         if status:
-            stmt = stmt.where(PendingRefund.status == status)
+            wanted = [status] if isinstance(status, str) else list(status)
+            stmt = stmt.where(PendingRefund.status.in_(wanted))
         return pd.read_sql(stmt, self.db.bind)
 
     def get_by_id(self, pending_id: int) -> PendingRefund | None:
