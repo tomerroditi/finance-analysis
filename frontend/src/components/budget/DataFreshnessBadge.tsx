@@ -27,7 +27,6 @@ interface DataFreshnessBadgeProps {
 interface TierStyle {
   icon: React.ReactNode;
   chip: string;
-  text: string;
 }
 
 /**
@@ -75,41 +74,30 @@ export const DataFreshnessBadge: React.FC<DataFreshnessBadgeProps> = ({
     if (showDetails) nudgeIntoView();
   }, [showDetails, nudgeIntoView]);
 
-  const styles: Record<FreshnessTier | "syncing", TierStyle> = {
+  const styles: Record<Exclude<FreshnessTier, "none"> | "syncing", TierStyle> = {
     syncing: {
       icon: <RefreshCw size={13} className="animate-spin shrink-0" />,
       chip: "bg-blue-500/10 border-blue-500/20 text-blue-400",
-      text: "text-blue-400",
     },
     fresh: {
       icon: <CheckCircle2 size={13} className="shrink-0" />,
       chip: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400",
-      text: "text-emerald-400",
     },
     aging: {
       icon: <Clock size={13} className="shrink-0" />,
       chip: "bg-[var(--surface-light)]/40 border-[var(--surface-light)] text-[var(--text-muted)]",
-      text: "text-[var(--text-muted)]",
     },
     stale: {
       icon: <Clock size={13} className="shrink-0" />,
       chip: "bg-amber-500/10 border-amber-500/20 text-amber-400",
-      text: "text-amber-400",
     },
     veryStale: {
       icon: <AlertTriangle size={13} className="shrink-0" />,
       chip: "bg-rose-500/10 border-rose-500/20 text-rose-400",
-      text: "text-rose-400",
     },
     never: {
       icon: <AlertTriangle size={13} className="shrink-0" />,
       chip: "bg-rose-500/10 border-rose-500/20 text-rose-400",
-      text: "text-rose-400",
-    },
-    none: {
-      icon: null,
-      chip: "",
-      text: "",
     },
   };
 

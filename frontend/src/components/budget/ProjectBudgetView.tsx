@@ -186,12 +186,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     onMutate: () => ({ refresh: projectPlan(selectedProject, "edit") }),
   });
 
-  const createRuleMutation = useMutation({
-    meta: { reportsOwnError: true },
-    mutationFn: (rule: object) => budgetApi.createRule(rule),
-    onMutate: () => ({ refresh: projectPlan(selectedProject, "edit") }),
-  });
-
   const handleCreateProject = (data: { category: string; total_budget: number }) =>
     createMutation.mutate(data);
 
@@ -226,11 +220,8 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   };
 
   const handleSaveRule = async (rule: object) => {
-    if (editingRule) {
-      await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
-    } else {
-      await createRuleMutation.mutateAsync(rule);
-    }
+    if (!editingRule) return;
+    await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
   };
 
   const toggleExpand = (id: string) =>

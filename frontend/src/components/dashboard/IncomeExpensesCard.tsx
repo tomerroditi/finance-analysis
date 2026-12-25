@@ -492,7 +492,6 @@ export function IncomeExpensesCard() {
           color={colorOf(focus)}
           scope={scope}
           limit={visiblePeriods}
-          allLabel={t("dashboard.scopeAll")}
           onClear={clearFocus}
         />
       );

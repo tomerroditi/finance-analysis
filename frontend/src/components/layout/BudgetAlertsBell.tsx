@@ -6,12 +6,12 @@ import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
 import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
 
 interface BudgetAlertsBellProps {
-  variant?: "sidebar" | "compact";
+  variant: "sidebar" | "compact";
   expanded?: boolean;
 }
 
 export function BudgetAlertsBell({
-  variant = "sidebar",
+  variant,
   expanded = true,
 }: BudgetAlertsBellProps) {
   const { t } = useTranslation();
@@ -36,7 +36,7 @@ export function BudgetAlertsBell({
         className={`relative ${baseClasses}`}
         aria-label={t("budgetAlerts.title")}
       >
-        <Bell size={variant === "compact" ? 20 : 20} />
+        <Bell size={20} />
         {variant === "sidebar" && expanded && (
           <span className="text-sm font-medium">{t("budgetAlerts.title")}</span>
         )}

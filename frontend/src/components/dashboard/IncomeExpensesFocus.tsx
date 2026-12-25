@@ -30,7 +30,6 @@ export function IncomeExpensesFocus({
   color,
   scope,
   limit,
-  allLabel,
   onClear,
 }: {
   /** Breakdown rows at the active scope, oldest period first. */
@@ -42,8 +41,6 @@ export function IncomeExpensesFocus({
   scope: Scope;
   /** How many of the most recent periods to show. */
   limit: number;
-  /** Label for the all-scope period key. */
-  allLabel: string;
   onClear: () => void;
 }) {
   const { t } = useTranslation();
@@ -130,7 +127,7 @@ export function IncomeExpensesFocus({
             className="col-span-3 grid grid-cols-subgrid items-center px-1 py-1.5 rounded-lg"
           >
             <div className="text-xs font-bold text-[var(--text-muted)] whitespace-nowrap">
-              {formatPeriodLabel(point.month, allLabel)}
+              {formatPeriodLabel(point.month, t("dashboard.scopeAll"))}
             </div>
             <div className="flex items-center gap-1.5">
               <div
