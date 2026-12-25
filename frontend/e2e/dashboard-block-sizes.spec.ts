@@ -148,7 +148,7 @@ test.describe("Dashboard half-width blocks", () => {
     expect(rowGutter, "row gutter between card rows").toBeLessThan(GUTTER + 2);
 
     // --- No block grows past the cap — taller content scrolls inside instead ---
-    for (const id of ids) {
+    for (const id of CARD_IDS) {
       expect(
         boxes[id].height,
         `${id} should not exceed the cap`,
@@ -211,7 +211,7 @@ test.describe("Dashboard half-width blocks", () => {
     // header, so their natural height exceeds the cap and they clamp to it
     // exactly. (Chart cards resize their plot to fit instead of overflowing at
     // the card level; list-heavy cards scroll inside their own inner regions.)
-    const tallest = Math.max(...ids.map((id) => boxes[id].height));
+    const tallest = Math.max(...CARD_IDS.map((id) => boxes[id].height));
     expect(
       tallest,
       "a card should reach the height cap",
