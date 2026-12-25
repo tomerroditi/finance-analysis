@@ -78,7 +78,7 @@ class TestTransactionsRepositoryFanOut:
             }
 
         # All five tables the repository knows about are represented.
-        assert set(tagging()) == set(repo.get_all_table_names())
+        assert set(tagging()) == set(repo.tables)
 
         repo.update_category_for_tag("Food", "Essentials", "Groceries")
         assert set(tagging().values()) == {("Essentials", "Groceries")}
@@ -124,9 +124,7 @@ class TestAddTransactionIdGeneration:
             amount=-30.0,
             provider="manual",
         )
-        result = repo.add_transaction(dto)
-
-        assert result is True
+        repo.add_transaction(dto)
 
         # New transaction should have id "13" (MAX(12) + 1)
         df = repo.get_table()
@@ -144,9 +142,7 @@ class TestAddTransactionIdGeneration:
             amount=-5.0,
             provider="manual",
         )
-        result = repo.add_transaction(dto)
-
-        assert result is True
+        repo.add_transaction(dto)
 
         df = repo.get_table()
         assert len(df) == 1
@@ -742,7 +738,6 @@ class TestGetTableSessionCache:
                 account_name="Wallet",
                 description="cache-buster",
                 amount=-10.0,
-                transaction_type="withdrawal",
                 provider="manual",
             ),
             service="cash",
