@@ -1,3 +1,9 @@
+## v2.33.7 (2026-12-25)
+
+### Refactor
+
+- **frontend**: keep one copy of repeated sums, merges and listeners (#579)
+
 ## v2.33.6 (2026-12-25)
 
 ### Refactor
