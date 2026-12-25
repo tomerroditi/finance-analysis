@@ -1,3 +1,9 @@
+## v2.32.3 (2026-12-25)
+
+### Fix
+
+- **security**: close the open code-scanning and dependency warnings (#492)
+
 ## v2.32.2 (2026-12-25)
 
 ### Fix
