@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 // Mutating spec (kept out of READ_ONLY_SPECS): creates a prime-linked
 // investment through the API and verifies the edit modal shows the
@@ -49,7 +49,7 @@ test.describe("Investments prime-linked rate type", () => {
         .first();
       await expect(card).toBeVisible({ timeout: 15_000 });
 
-      await card.getByTitle("Edit").click();
+      await chooseCardAction(page, card, "Edit");
 
       // Prime-linked selected → spread input (with the stored -1.5) and
       // no flat interest-rate input.

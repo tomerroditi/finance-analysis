@@ -73,6 +73,24 @@ test.describe("Investments", () => {
     await includeToggle.click();
     await expect(hideToggle).toBeVisible();
 
+    // --- A card names its actions: two buttons, the rest in a menu ---
+    const firstCard = page.locator("div.group").first();
+    await expect(firstCard.getByText("Update balance")).toBeVisible();
+    await firstCard.getByRole("button", { name: "More actions" }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Close investment", "Delete"]);
+    await page.keyboard.press("Escape");
+
+    // --- On a phone the card's three figures share a line ---
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    const tops = await Promise.all(
+      ["Deposits", "Withdrawals", "CAGR"].map(
+        async (label) => (await firstCard.getByText(label, { exact: true }).boundingBox())!.y,
+      ),
+    );
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+    await page.setViewportSize(desktop);
+
     // The gradient area fill lives in the single-series balance chart inside
     // the Investment Analysis modal (multi-line charts keep clean lines).
     await page

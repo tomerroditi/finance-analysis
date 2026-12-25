@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { API_BASE, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 /**
  * Creating a Keren Hishtalmut investment by hand, plus the scraped-policy
@@ -172,7 +172,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
       .first();
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    await card.getByTitle("Edit").click();
+    await chooseCardAction(page, card, "Edit");
 
     const modal = page.getByRole("dialog");
     const typeButton = modal.getByRole("button", { name: "Keren Hishtalmut" });
