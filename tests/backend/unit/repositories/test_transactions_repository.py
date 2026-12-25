@@ -1083,6 +1083,41 @@ class TestGetCategoryLastUsed:
         repo = TransactionsRepository(db_session)
         assert repo.get_category_last_used()["Transport"] == "2025-03-04"
 
+    def test_split_stored_under_the_service_name_counts(self, db_session):
+        """An old split row saying ``banks`` still dates its category."""
+        parent = BankTransaction(
+            id="bank-legacy",
+            date="2025-03-04",
+            provider="hapoalim",
+            account_name="Main",
+            description="split parent",
+            amount=-100.0,
+            category="Food",
+            source="bank_transactions",
+            type="split_parent",
+        )
+        db_session.add(parent)
+        db_session.commit()
+        db_session.add_all(
+            [
+                SplitTransaction(
+                    transaction_id=parent.unique_id,
+                    source="banks",
+                    amount=-10.0,
+                    category="Transport",
+                    tag="Gas",
+                ),
+                SplitTransaction(
+                    transaction_id=parent.unique_id, source="banks", amount=-90.0
+                ),
+            ]
+        )
+        db_session.commit()
+        repo = TransactionsRepository(db_session)
+
+        assert repo.get_category_last_used()["Transport"] == "2025-03-04"
+        assert repo.count_uncategorized() == 1
+
     def test_orphaned_split_is_ignored(self, db_session):
         """A split whose parent row is gone contributes nothing."""
         db_session.add(
