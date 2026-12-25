@@ -323,7 +323,7 @@ export function Liabilities() {
   if (listFailed) return <LoadError onRetry={refetchLiabilities} />;
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500 pb-20">
+    <div className="space-y-1.5 pb-20">
       {activeLiabilities.length > 0 ? (
         <OpenDebtOverview loans={activeLiabilities} />
       ) : paidOffLiabilities.length > 0 ? (
@@ -447,7 +447,7 @@ export function Liabilities() {
             </h2>
             <button
               onClick={() => setIsAddOpen(true)}
-              className="flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm bg-[var(--primary)] text-white hover:bg-[var(--primary-dark)] shadow-lg shadow-[var(--primary)]/20"
+              className="flex items-center gap-2 px-4 md:px-6 py-2 rounded-xl font-bold transition-all text-sm bg-[var(--primary-solid)] text-white hover:bg-[var(--primary-solid-hover)] shadow-lg shadow-[var(--primary)]/20"
             >
               <Plus size={18} /> {t("liabilities.addLiability")}
             </button>

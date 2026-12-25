@@ -167,7 +167,7 @@ export function StaleSourcesDialog({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
+              className="rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-solid-hover)]"
             >
               {t("common.done")}
             </button>
@@ -178,7 +178,7 @@ export function StaleSourcesDialog({ onClose }: { onClose: () => void }) {
                 icon={<RefreshCw size={16} />}
                 spinnerSize={16}
                 onClick={() => scrapeAll(left.map((row) => row.account), null)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-dark)] disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:opacity-60"
               >
                 {t("dataSources.scrapeAll")}
               </PendingButton>

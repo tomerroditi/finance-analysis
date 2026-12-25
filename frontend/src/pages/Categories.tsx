@@ -78,7 +78,7 @@ export function Categories() {
   const selectedTags = selectedCategory ? (categoriesRecord?.[selectedCategory] ?? []) : [];
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-500">
+    <div className="space-y-1.5">
       {/* Auto-Tagging Rules */}
       <RulesSection />
 
@@ -108,7 +108,7 @@ export function Categories() {
         </div>
         <button
           onClick={() => setIsAddCategoryOpen(true)}
-          className="flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 bg-[var(--primary)] text-white rounded-xl font-bold shadow-lg shadow-[var(--primary)]/20 hover:bg-[var(--primary-dark)] transition-all text-sm shrink-0"
+          className="flex items-center justify-center gap-2 px-4 md:px-6 py-2.5 bg-[var(--primary-solid)] text-white rounded-xl font-bold shadow-lg shadow-[var(--primary)]/20 hover:bg-[var(--primary-solid-hover)] transition-all text-sm shrink-0"
         >
           <Plus size={18} /> {t("categories.newCategory")}
         </button>
@@ -194,7 +194,7 @@ export function Categories() {
                 ).value.trim();
                 if (val) addCategory(val);
               }}
-              className="flex-1 py-2 bg-[var(--primary)] rounded-xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all"
+              className="flex-1 py-2 bg-[var(--primary-solid)] rounded-xl text-white font-bold hover:bg-[var(--primary-solid-hover)] transition-all"
             >
               {t("categories.create")}
             </button>

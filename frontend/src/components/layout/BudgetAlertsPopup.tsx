@@ -116,7 +116,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
 
                   <div className="w-full bg-[var(--surface-light)] rounded-full h-2 overflow-hidden mb-2">
                     <div
-                      className={`h-2 rounded-full ${colorClass} transition-all duration-500 ease-out`}
+                      className={`h-2 rounded-full ${colorClass} transition-all duration-300 ease-out`}
                       style={{ width: `${percent}%` }}
                     />
                   </div>
@@ -166,7 +166,7 @@ export function BudgetAlertsPopup({ isOpen, onClose }: BudgetAlertsPopupProps) {
           </button>
           <button
             onClick={handleOpenBudget}
-            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity"
+            className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
           >
             {t("budgetAlerts.openBudget")}
           </button>

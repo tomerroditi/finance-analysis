@@ -662,7 +662,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               <Filter size={14} />
               {t("transactions.filters.title")}
               {activeFilterCount > 0 && (
-                <span className="ms-0.5 px-1.5 py-0.5 text-2xs font-bold rounded-full bg-[var(--primary)] text-white leading-none">
+                <span className="ms-0.5 px-1.5 py-0.5 text-2xs font-bold rounded-full bg-[var(--primary-solid)] text-white leading-none">
                   {activeFilterCount}
                 </span>
               )}
@@ -793,7 +793,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
             {onAddTransaction && (
               <button
                 onClick={onAddTransaction}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary)] text-white rounded-lg hover:bg-[var(--primary-hover)] transition-colors text-xs font-medium shrink-0"
+                className="flex items-center gap-2 px-3 py-1.5 bg-[var(--primary-solid)] text-white rounded-lg hover:bg-[var(--primary-solid-hover)] transition-colors text-xs font-medium shrink-0"
               >
                 <Plus size={14} />
                 <span>{t("transactions.addTransaction")}</span>

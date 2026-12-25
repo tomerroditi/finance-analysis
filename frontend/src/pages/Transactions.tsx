@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useId } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { consumeNavigationIntent } from "../utils/navigationIntents";
 import { useEntryState } from "../hooks/useEntryState";
@@ -43,6 +43,7 @@ const cashMigrated = new Set<boolean>();
 
 function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQueryClient> }) {
   const { t } = useTranslation();
+  const fieldId = useId();
   const confirm = useConfirm();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -160,7 +161,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                       type="number"
                       value={editValue}
                       onChange={(e) => setEditValue(e.target.value)}
-                      className="w-32 px-2 py-1 bg-[var(--input-bg)] border border-[var(--input-border)] rounded text-[var(--text)] text-end"
+                      className="w-32 px-2 py-1 bg-[var(--surface-base)] border border-[var(--surface-light)] rounded text-[var(--text)] text-end"
                       placeholder="0"
                       min="0"
                       autoFocus
@@ -223,30 +224,32 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
       {showAddForm && (
         <div className="mt-4 bg-[var(--surface-light)] rounded-lg p-4 space-y-3">
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1">
+            <label htmlFor={`${fieldId}-envelope-name`} className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.envelopeName")}
             </label>
             <input
+              id={`${fieldId}-envelope-name`}
               type="text"
               value={newAccountName}
               onChange={(e) => setNewAccountName(e.target.value)}
               placeholder={t("transactions.envelopeNamePlaceholder")}
-              className="w-full px-3 py-2 bg-[var(--input-bg)] border border-[var(--input-border)] rounded text-[var(--text)]"
+              className="w-full px-3 py-2 bg-[var(--surface-base)] border border-[var(--surface-light)] rounded text-[var(--text)]"
               onKeyPress={(e) => {
                 if (e.key === "Enter") handleAddAccount();
               }}
             />
           </div>
           <div>
-            <label className="type-label block text-[var(--text-muted)] mb-1">
+            <label htmlFor={`${fieldId}-current-balance`} className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.currentBalance")}
             </label>
             <input
+              id={`${fieldId}-current-balance`}
               type="number"
               value={newBalance}
               onChange={(e) => setNewBalance(e.target.value)}
               placeholder="0"
-              className="w-full px-3 py-2 bg-[var(--input-bg)] border border-[var(--input-border)] rounded text-[var(--text)]"
+              className="w-full px-3 py-2 bg-[var(--surface-base)] border border-[var(--surface-light)] rounded text-[var(--text)]"
               min="0"
               onKeyPress={(e) => {
                 if (e.key === "Enter") handleAddAccount();
@@ -394,7 +397,7 @@ export function Transactions() {
                   <button
                     onClick={() => setSelectedService(value as "all" | "credit_cards" | "banks" | "cash" | "manual_investments" | "refunds")}
                     className={`px-2.5 md:px-4 py-1.5 md:py-2 rounded-lg transition-colors text-sm whitespace-nowrap ${selectedService === value
-                      ? "bg-[var(--primary)] text-white"
+                      ? "bg-[var(--primary-solid)] text-white"
                       : "bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-light)]"
                       }`}
                   >
@@ -508,7 +511,7 @@ export function Transactions() {
                       <SlidersHorizontal size={14} />
                       {t("transactions.filters.title")}
                       {phoneFilterCount > 0 && (
-                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-2xs font-bold text-white">
+                        <span dir="ltr" className="rounded-full bg-[var(--primary-solid)] px-1.5 text-2xs font-bold text-white">
                           {phoneFilterCount}
                         </span>
                       )}
@@ -546,7 +549,7 @@ export function Transactions() {
                         <button
                           type="button"
                           onClick={() => setIsCreateModalOpen(true)}
-                          className="flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-semibold text-white"
+                          className="flex items-center gap-1 rounded-lg bg-[var(--primary-solid)] px-2.5 py-1.5 text-xs font-semibold text-white"
                         >
                           <Plus size={14} /> {t("common.add")}
                         </button>

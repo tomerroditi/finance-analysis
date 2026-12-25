@@ -609,6 +609,8 @@
       "showingCount": "מוצגות {{shown}} מתוך {{total}}",
       "title": "מסננים",
       "search": "חיפוש בתיאורים ובהערות...",
+      "dateFrom": "מתאריך",
+      "dateTo": "עד תאריך",
       "dateRange": "טווח תאריכים",
       "amountRange": "טווח סכומים",
       "clearAll": "נקה את כל המסננים",

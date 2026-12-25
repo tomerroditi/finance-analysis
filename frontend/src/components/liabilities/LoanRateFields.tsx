@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { TrendingUp } from "lucide-react";
 import type { CurrentRates } from "../../services/api";
@@ -26,12 +27,14 @@ interface Props {
 /** The rate boxes for a loan type: a flat rate, or a spread over prime. */
 export function LoanRateFields({ form, onChange, currentRates }: Props) {
   const { t } = useTranslation();
+  const fieldId = useId();
 
   if (!isPrimeBased(form.loan_type)) {
     return (
       <div>
-        <label className={LABEL}>{t("liabilities.interestRate")} (%) *</label>
+        <label htmlFor={`${fieldId}-interest-rate`} className={LABEL}>{t("liabilities.interestRate")} (%) *</label>
         <input
+          id={`${fieldId}-interest-rate`}
           type="number"
           step="0.01"
           aria-label={t("liabilities.interestRate")}
@@ -69,8 +72,9 @@ export function LoanRateFields({ form, onChange, currentRates }: Props) {
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className={LABEL}>{t("liabilities.rateSpread")} (%) *</label>
+          <label htmlFor={`${fieldId}-rate-spread`} className={LABEL}>{t("liabilities.rateSpread")} (%) *</label>
           <input
+            id={`${fieldId}-rate-spread`}
             type="number"
             step="0.01"
             aria-label={t("liabilities.rateSpread")}
@@ -83,8 +87,9 @@ export function LoanRateFields({ form, onChange, currentRates }: Props) {
         </div>
         {form.loan_type === "variable_unlinked" && (
           <div>
-            <label className={LABEL}>{t("liabilities.rateResetMonths")} *</label>
+            <label htmlFor={`${fieldId}-rate-reset-months`} className={LABEL}>{t("liabilities.rateResetMonths")} *</label>
             <input
+              id={`${fieldId}-rate-reset-months`}
               type="number"
               min="1"
               aria-label={t("liabilities.rateResetMonths")}

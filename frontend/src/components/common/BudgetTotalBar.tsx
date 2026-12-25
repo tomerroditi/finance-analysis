@@ -94,7 +94,7 @@ export const BudgetTotalBar: React.FC<BudgetTotalBarProps> = ({
       <div className="relative h-2 rounded-full bg-[var(--surface-light)] overflow-hidden">
         <div
           data-testid="budget-total-bar-fill"
-          className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-500 ease-out`}
+          className={`absolute inset-y-0 start-0 rounded-full ${barColor} transition-all duration-300 ease-out`}
           style={{ width: `${percent}%` }}
         />
       </div>

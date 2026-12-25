@@ -240,7 +240,7 @@ function MonthCalendar({
                     selectedDay === cell.day ? "ring-2 ring-[var(--primary)]" : "hover:ring-1 hover:ring-[var(--text-muted)]"
                   }`}
                 >
-                  <span className="text-2xs text-[var(--text-primary)]/70">{cell.day}</span>
+                  <span className="text-2xs text-[var(--text)]/70">{cell.day}</span>
                 </button>
               ),
             )}

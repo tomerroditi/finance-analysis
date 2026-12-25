@@ -261,14 +261,14 @@ function GrowthBar({
     <div className="mt-3.5 flex h-2 gap-0.5 overflow-hidden rounded-full bg-[var(--surface-light)]">
       {grown > held && (
         <div
-          className="h-2 rounded-full bg-emerald-500 transition-all duration-500"
+          className="h-2 rounded-full bg-emerald-500 transition-all duration-300"
           style={{ width: toPercent(grown - held) }}
           data-testid="growth-bar-free"
         />
       )}
       {held > 0 && (
         <div
-          className="h-2 rounded-full bg-[var(--primary)] transition-all duration-500"
+          className="h-2 rounded-full bg-[var(--primary)] transition-all duration-300"
           style={{ width: toPercent(held) }}
           data-testid="growth-bar-goals"
         />

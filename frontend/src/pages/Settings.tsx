@@ -192,7 +192,7 @@ export function Settings() {
   };
 
   return (
-    <div className="space-y-1.5 animate-in fade-in duration-300">
+    <div className="space-y-1.5">
       <h1 className="type-page-title px-1">{t("settings.title")}</h1>
       <div className="grid grid-cols-1 items-start gap-1.5 lg:grid-cols-2">
         <div className="space-y-1.5">
@@ -200,13 +200,13 @@ export function Settings() {
           <div className="space-y-5">
         {/* Language Toggle */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-2 block">
+          <p className="type-label text-[var(--text-muted)] mb-2 block">
             {t("settings.language")}
-          </label>
-          <div className="relative flex bg-[var(--surface-light)] rounded-lg p-1" dir="ltr">
+          </p>
+          <div role="group" aria-label={t("settings.language")} className="relative flex bg-[var(--surface-light)] rounded-lg p-1" dir="ltr">
             {/* Sliding highlight - always uses left/right to avoid RTL flip */}
             <div
-              className="absolute top-1 bottom-1 w-[calc(50%-2px)] bg-[var(--primary)] rounded-md shadow-sm transition-all duration-200"
+              className="absolute top-1 bottom-1 w-[calc(50%-2px)] bg-[var(--primary-solid)] rounded-md shadow-sm transition-all duration-200"
               style={{ left: i18n.language === "en" ? "4px" : "calc(50% + 2px)" }}
             />
             {LANGUAGES.map(({ code, name }) => (
@@ -228,10 +228,10 @@ export function Settings() {
 
         {/* Theme */}
         <div>
-          <label className="type-label text-[var(--text-muted)] mb-2 block">
+          <p className="type-label text-[var(--text-muted)] mb-2 block">
             {t("settings.theme")}
-          </label>
-          <div className="flex bg-[var(--surface-light)] rounded-lg p-1" data-testid="theme-toggle">
+          </p>
+          <div role="group" aria-label={t("settings.theme")} className="flex bg-[var(--surface-light)] rounded-lg p-1" data-testid="theme-toggle">
             {(["dark", "light"] as const).map((option) => (
               <button
                 key={option}
@@ -240,7 +240,7 @@ export function Settings() {
                 onClick={() => setTheme(option)}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-medium transition-colors ${
                   theme === option
-                    ? "bg-[var(--primary)] text-white shadow-sm"
+                    ? "bg-[var(--primary-solid)] text-white shadow-sm"
                     : "text-[var(--text-muted)]"
                 }`}
               >
@@ -311,13 +311,13 @@ export function Settings() {
         {/* Database Backup */}
         <div>
           <div className="flex items-center justify-between mb-3">
-            <label className="type-label text-[var(--text-muted)]">
+            <span className="type-label text-[var(--text-muted)]">
               {t("settings.backup")}
-            </label>
+            </span>
             <PendingButton
               pending={createBackupMutation.isPending}
               onClick={() => createBackupMutation.mutate()}
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary)] text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity disabled:opacity-50"
             >
               {createBackupMutation.isPending
                 ? t("settings.creatingBackup")

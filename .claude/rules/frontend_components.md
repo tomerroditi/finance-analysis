@@ -204,11 +204,13 @@ Never inline `new Intl.NumberFormat("he-IL", ...)` in components.
 ## Styling
 
 ### Design System (CSS Custom Properties)
-All colors use CSS custom properties defined in `index.css` (dark theme):
+All colors use CSS custom properties defined in `index.css` (an undefined one
+fails silently; `designRules.test.ts` catches it, see `frontend_design.md`):
 ```
 --background, --surface, --surface-light    (backgrounds)
---text-primary, --text-muted                (text)
---accent, --accent-hover                    (interactive elements)
+--text, --text-muted                        (text)
+--primary, --primary-dark                   (blue text, icons, borders, bars)
+--primary-solid, --primary-solid-hover      (blue behind white text)
 --success, --danger, --warning              (semantic colors)
 ```
 Use as: `bg-[var(--surface)]`, `text-[var(--text-muted)]`, `border-[var(--surface-light)]`

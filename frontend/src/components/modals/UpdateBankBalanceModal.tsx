@@ -104,7 +104,7 @@ export function UpdateBankBalanceModal({
             }}
             placeholder={t("bankBalance.placeholder")}
             autoFocus
-            className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--surface-light)] text-white text-sm focus:outline-none focus:border-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full px-3 py-2 rounded-lg bg-[var(--background)] border border-[var(--surface-light)] text-white text-sm focus:outline-none focus:border-[var(--primary)] disabled:opacity-50 disabled:cursor-not-allowed"
           />
           {currentBalance != null && (
             <p className="text-2xs text-[var(--text-muted)]">

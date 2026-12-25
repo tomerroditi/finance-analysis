@@ -268,7 +268,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
             >
                 {isHighlighted && (
                     <span
-                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary)] text-white text-2xs font-bold leading-4"
+                        className="absolute -top-2.5 end-10 @min-[28rem]:end-2 px-1.5 rounded-full bg-[var(--primary-solid)] text-white text-2xs font-bold leading-4"
                         title={t("ruleBuilder.newConditionHint")}
                     >
                         {t("ruleBuilder.newCondition")}

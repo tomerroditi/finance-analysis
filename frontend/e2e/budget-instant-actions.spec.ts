@@ -322,7 +322,7 @@ test.describe("Monthly budget row actions answer on click", () => {
     // out. Wait for the first part to show its category before picking the
     // second's.
     await expect(
-      dialog.getByRole("button", { name: tx.category!, exact: true }).first(),
+      dialog.getByRole("button", { name: `Category ${tx.category!}`, exact: true }).first(),
     ).toBeVisible();
     await dialog.getByRole("button", { name: /select category/i }).click();
     await page.getByRole("listbox").getByRole("option", { name: tx.category!, exact: true }).click();

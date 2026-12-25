@@ -194,7 +194,7 @@ export function GoalsHistoryPanel() {
                   className={`px-2 py-1 rounded-md text-xs font-bold transition-colors ${
                     mode === option
                       ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
                   }`}
                 >
                   {t(
@@ -217,7 +217,7 @@ export function GoalsHistoryPanel() {
                   className={`px-2 py-1 rounded-md text-xs font-bold transition-colors disabled:opacity-40 ${
                     range === option
                       ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text)]"
                   }`}
                 >
                   {option === 0

@@ -11,6 +11,8 @@ const PANEL_MAX_HEIGHT_PX = 208;
 
 interface MultiSelectProps {
   options: string[];
+  /** Ties the trigger to its `<label id={`${id}-label`} htmlFor={id}>`. */
+  id?: string;
   selected: string[];
   onChange: (selected: string[]) => void;
   placeholder?: string;
@@ -27,6 +29,7 @@ interface MultiSelectProps {
 
 export const MultiSelect: React.FC<MultiSelectProps> = ({
   options,
+  id,
   selected,
   onChange,
   placeholder = "Select...",
@@ -124,12 +127,15 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     <div className="relative">
       <button
         ref={buttonRef}
+        id={id}
+        aria-labelledby={id && `${id}-label ${id}-value`}
         onClick={() => (isOpen ? closeDropdown() : setIsOpen(true))}
         onKeyDown={handleKeyDown}
         type="button"
         className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg hover:border-[var(--primary)]/50 transition-colors text-start"
       >
         <span
+          id={id && `${id}-value`}
           className={`truncate ${selected.length === 0 ? "text-[var(--text-muted)]" : "text-[var(--text-default)]"}`}
         >
           {selected.length === 0
