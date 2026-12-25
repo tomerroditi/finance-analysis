@@ -206,11 +206,17 @@ test.describe("Early retirement plan", () => {
     await expect(cash).toHaveValue("12345");
     await expect(page.getByTestId("fire-relink-balance")).toBeVisible();
 
-    const resetButtons = page.getByRole("button", { name: /^(Reset|איפוס)$/ });
-    await resetButtons.first().click();
-    // The confirmation's own Reset is the last one on the page.
-    await expect(resetButtons).toHaveCount(2);
-    await resetButtons.last().click();
+    const resetButton = page.getByRole("button", { name: /^(Reset|איפוס)$/ }).first();
+    const question = page.getByRole("alertdialog");
+    await resetButton.click();
+    // Escape is a "no": the plan keeps what was typed.
+    await expect(question).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(question).toBeHidden();
+    await expect(cash).toHaveValue("12345");
+
+    await resetButton.click();
+    await question.getByRole("button", { name: /^(Reset|איפוס)$/ }).click();
     await expect(cash).toHaveValue(tracked);
     await expect(page.getByTestId("fire-linked-balance")).toBeVisible();
   });
