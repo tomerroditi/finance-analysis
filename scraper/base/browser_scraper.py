@@ -16,7 +16,6 @@ from scraper.utils import (
     fetch_get_within_page,
     fetch_post_within_page,
     fill_input,
-    get_current_url,
     is_bot_challenge_url,
     navigate_after,
     wait_until_element_found,
@@ -24,9 +23,8 @@ from scraper.utils import (
 
 logger = logging.getLogger(__name__)
 
-# Together these leave room, within TERMINATE_TIMEOUT_SECONDS, to stop the
-# Playwright driver, which also ends a browser that would not close.
-SCREENSHOT_TIMEOUT_MS = 3000
+# Leaves room, within TERMINATE_TIMEOUT_SECONDS, to stop the Playwright
+# driver, which also ends a browser that would not close.
 BROWSER_CLOSE_TIMEOUT_SECONDS = 8
 
 LoginResultCheck = Union[str, re.Pattern, Callable[..., Awaitable[bool]]]
@@ -353,20 +351,7 @@ class BrowserScraper(BaseScraper):
         )
 
     async def terminate(self, success: bool) -> None:
-        """Take failure screenshot if configured, then close browser."""
-        if not success and self.options.store_failure_screenshot_path:
-            try:
-                await self.page.screenshot(
-                    path=self.options.store_failure_screenshot_path,
-                    timeout=SCREENSHOT_TIMEOUT_MS,
-                )
-                logger.info(
-                    "Failure screenshot saved to %s",
-                    self.options.store_failure_screenshot_path,
-                )
-            except Exception as e:
-                logger.warning("Failed to take failure screenshot: %s", e)
-
+        """Close the browser and stop the Playwright driver."""
         try:
             await asyncio.wait_for(
                 self.browser.close(), BROWSER_CLOSE_TIMEOUT_SECONDS
@@ -502,7 +487,7 @@ class BrowserScraper(BaseScraper):
         discarded in the same breath. The no-match case is the other half: every
         check missed and the only surviving clue was a log line.
         """
-        current_url = await get_current_url(self.page)
+        current_url = self.page.url
         if is_bot_challenge_url(current_url):
             raise self._bot_challenge_error()
 

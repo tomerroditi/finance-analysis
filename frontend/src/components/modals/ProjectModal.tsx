@@ -95,7 +95,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
               />
             )}
             {!isEdit && !isCategoriesLoading && availableCategories.length === 0 && (
-              <p className="mt-1 text-xs text-amber-500">
+              <p className="mt-1 text-xs text-amber-400">
                 {t("modals.project.noCategoriesAvailable")}
               </p>
             )}

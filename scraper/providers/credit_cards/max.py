@@ -433,39 +433,6 @@ async def _fetch_transactions_for_month(
     return transactions_by_account
 
 
-def _prepare_transactions(
-    txns: list[Transaction],
-    start_date: date,
-    combine_installments: bool,
-    enable_filter_by_date: bool,
-) -> list[Transaction]:
-    """Apply installment fixes, sorting, and date filtering.
-
-    Parameters
-    ----------
-    txns : list[Transaction]
-        Raw transaction list.
-    start_date : date
-        Earliest date to keep.
-    combine_installments : bool
-        Whether to combine installment transactions.
-    enable_filter_by_date : bool
-        Whether to filter out old transactions.
-
-    Returns
-    -------
-    list[Transaction]
-        Processed transaction list.
-    """
-    result = list(txns)
-    if not combine_installments:
-        result = fix_installments(result)
-    result = sort_transactions_by_date(result)
-    if enable_filter_by_date:
-        result = filter_old_transactions(result, start_date, combine_installments)
-    return result
-
-
 class MaxScraper(BrowserScraper):
     """Scraper for Max (formerly Leumi Card) credit card transactions.
 
@@ -574,11 +541,9 @@ class MaxScraper(BrowserScraper):
         # after a scrape that already covered its purchase date.
         accounts = []
         for account_number, txns in all_results.items():
-            prepared = _prepare_transactions(
-                txns,
+            prepared = filter_old_transactions(
+                sort_transactions_by_date(fix_installments(txns)),
                 effective_start.replace(day=1),
-                self.options.combine_installments,
-                True,
             )
             card = home_page_cards.get(account_number)
             accounts.append(

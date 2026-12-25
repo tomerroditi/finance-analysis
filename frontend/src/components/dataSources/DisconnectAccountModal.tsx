@@ -78,7 +78,7 @@ export function DisconnectAccountModal({
             />
             <span className="text-start">
               <span className="flex items-center gap-2 text-sm font-bold text-white">
-                <Archive size={14} className="text-[var(--primary)] shrink-0" />
+                <Archive size={14} className="text-[var(--primary-text)] shrink-0" />
                 {t("dataSources.keepDataOption")}
               </span>
               <span className="block mt-1 text-xs text-[var(--text-muted)] leading-relaxed">

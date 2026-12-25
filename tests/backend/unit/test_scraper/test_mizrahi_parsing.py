@@ -73,17 +73,8 @@ class TestMizrahiConvertTransactions:
         assert txn.identifier == "34567"
         assert txn.status == TransactionStatus.COMPLETED
 
-    def test_today_transaction_pending_when_flag_enabled(self):
-        """pending_if_today marks today's rows PENDING."""
-        result = asyncio.run(
-            _convert_transactions(
-                [_raw_row(IsTodayTransaction=True)], pending_if_today=True
-            )
-        )
-        assert result[0].status == TransactionStatus.PENDING
-
-    def test_today_transaction_completed_when_flag_disabled(self):
-        """Without pending_if_today even today's rows stay COMPLETED."""
+    def test_todays_transaction_is_completed(self):
+        """Even today's rows are COMPLETED."""
         result = asyncio.run(
             _convert_transactions([_raw_row(IsTodayTransaction=True)])
         )

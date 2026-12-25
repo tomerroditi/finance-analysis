@@ -79,7 +79,7 @@ export function RefundsCard() {
         </div>
         <button
           onClick={goToRefunds}
-          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary)] hover:opacity-80 transition-opacity"
+          className="flex items-center gap-0.5 text-sm font-medium text-[var(--primary-text)] hover:opacity-80 transition-opacity"
         >
           {t("dashboard.refundsCard.viewAll")}
           {isRtl ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}

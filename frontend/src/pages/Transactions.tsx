@@ -199,7 +199,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                       className="p-1.5 hover:bg-[var(--surface)] rounded transition-colors"
                       title={t("tooltips.editBalance")}
                     >
-                      <DollarSign size={16} className="text-amber-500" />
+                      <DollarSign size={16} className="text-amber-400" />
                     </button>
                     <ActionDivider />
                     <PendingButton
@@ -213,9 +213,9 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
                         });
                         if (ok) deleteMutation.mutate(balance.account_name);
                       }}
-                      className="p-1.5 hover:bg-[var(--surface)] rounded transition-colors text-red-500"
+                      className="p-1.5 hover:bg-[var(--surface)] rounded transition-colors text-red-400"
                       title={t("tooltips.deleteEnvelope")}
-                      icon={<Trash2 size={16} className="text-red-500" />}
+                      icon={<Trash2 size={16} className="text-red-400" />}
                       spinnerSize={16}
                     />
                   </>
@@ -519,7 +519,7 @@ export function Transactions() {
                       onClick={() => setPhoneFiltersOpen((open) => !open)}
                       className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
                         phoneFiltersOpen || phoneFilterCount > 0
-                          ? "border-[var(--primary)]/50 bg-[var(--primary)]/10 text-[var(--primary)]"
+                          ? "border-[var(--primary)]/50 bg-[var(--primary)]/10 text-[var(--primary-text)]"
                           : "border-[var(--surface-light)] text-[var(--text-muted)]"
                       }`}
                     >
@@ -556,7 +556,7 @@ export function Transactions() {
                   <button
                     type="button"
                     onClick={resetPhoneFilters}
-                    className="w-full rounded-lg border border-[var(--primary)]/30 py-2 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+                    className="w-full rounded-lg border border-[var(--primary)]/30 py-2 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
                   >
                     {t("transactions.filters.clearAll")}
                   </button>

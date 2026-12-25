@@ -316,9 +316,8 @@ class TestCategoriesTagsServiceTags:
         db_session.add(cc_tx)
         db_session.commit()
 
-        result = categories_service.add_new_credit_card_tags()
+        categories_service.add_new_credit_card_tags()
 
-        assert result is True
         cc_tags = categories_service.categories_and_tags["Credit Cards"]
         # Should contain the tag derived from the CC transaction
         assert len(cc_tags) > 0

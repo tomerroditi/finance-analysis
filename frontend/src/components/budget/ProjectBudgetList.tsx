@@ -100,7 +100,6 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
             onToggleExpand={() => toggleExpand(String(item.rule.id))}
             trend={
               <RuleSparkline
-                variant="burn"
                 series={bucketByMonth(
                   item.data as TrendTransaction[],
                   monthKeys,
@@ -145,7 +144,6 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
           actions={<LedgerRowAction kind="edit" label={t("budget.editRule")} />}
           trend={
             <RuleSparkline
-              variant="burn"
               series={bucketByMonth(
                 otherTransactions as TrendTransaction[],
                 monthKeys,

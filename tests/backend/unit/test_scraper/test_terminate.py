@@ -73,11 +73,9 @@ class TestTerminateTimeout:
 
         scraper._playwright.stop.assert_awaited_once_with()
 
-    def test_the_steps_fit_in_the_overall_limit(self):
-        """The screenshot and the close together leave time to stop the driver."""
-        steps = (
-            browser_scraper.SCREENSHOT_TIMEOUT_MS / 1000
-            + browser_scraper.BROWSER_CLOSE_TIMEOUT_SECONDS
+    def test_the_close_fits_in_the_overall_limit(self):
+        """Closing the browser leaves time to stop the driver."""
+        assert (
+            browser_scraper.BROWSER_CLOSE_TIMEOUT_SECONDS
+            < base_scraper.TERMINATE_TIMEOUT_SECONDS
         )
-
-        assert steps < base_scraper.TERMINATE_TIMEOUT_SECONDS

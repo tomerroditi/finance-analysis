@@ -45,6 +45,12 @@ describe("formatCurrency", () => {
     expect(formatCurrency(-1234.5678, 2)).toBe(wrap("-1,234.57"));
   });
 
+  it("keeps trailing zeros when a column asks for them", () => {
+    expect(formatCurrency(-322.7, 2, 2)).toBe(wrap("-322.70"));
+    expect(formatCurrency(150, 2, 2)).toBe(wrap("150.00"));
+    expect(formatCurrency(150, 2)).toBe(wrap("150"));
+  });
+
   it("uses non-breaking space so digits and ₪ never line-wrap apart", () => {
     expect(formatCurrency(1_000)).toContain(NBSP);
     expect(formatCurrency(1_000)).not.toContain(" ₪"); // regular space + ₪ would be wrappable

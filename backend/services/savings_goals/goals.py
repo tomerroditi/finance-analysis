@@ -231,10 +231,6 @@ class GoalCrudMixin:
             self.repo.update(goal_id, status=GOAL_STATUS_ACTIVE, closed_month=None)
         return self._after_write()
 
-    # ------------------------------------------------------------------
-    # Money in and out
-    # ------------------------------------------------------------------
-
     def add_entry(
         self,
         goal_id: int,
@@ -369,10 +365,6 @@ class GoalCrudMixin:
                     step["goal_id"], today, -step["amount"], ENTRY_COVER
                 )
         return self._after_write()
-
-    # ------------------------------------------------------------------
-    # Transaction links
-    # ------------------------------------------------------------------
 
     def link_transaction(
         self,

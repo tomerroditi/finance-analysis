@@ -112,7 +112,7 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
                 onClick={() => onFilterChange({ direction })}
                 className={`flex-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold transition-colors ${
                   filters.direction === direction
-                    ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                    ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                     : "text-[var(--text-muted)]"
                 }`}
               >

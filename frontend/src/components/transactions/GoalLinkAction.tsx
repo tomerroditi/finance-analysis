@@ -179,7 +179,7 @@ export function GoalLinkAction({
               : "p-1.5 rounded-md"
         } hover:bg-[var(--surface-light)] transition-colors ${
           existing
-            ? "text-[var(--primary)]"
+            ? "text-[var(--primary-text)]"
             : variant === "menu"
               ? "text-[var(--text-default)]"
               : "text-[var(--text-muted)] hover:text-white"

@@ -44,12 +44,6 @@ export interface PlatformFeature {
   highlights: string[];
 }
 
-export interface Callout {
-  icon: string;
-  title: string;
-  text: string;
-}
-
 /* ------------------------------------------------------------------ */
 /*  Content interface — everything that varies by language              */
 /* ------------------------------------------------------------------ */
@@ -311,12 +305,6 @@ export const connectionDefs: ConnectionDef[] = [
 ];
 
 /* ------------------------------------------------------------------ */
-/*  Callout icons — shared across languages                            */
-/* ------------------------------------------------------------------ */
-
-const calloutIcons = ["\u26A1", "\u26A1", "\u26A1", "\u26A1", "\u26A1", "\u26A1", "\u26A1"];
-
-/* ------------------------------------------------------------------ */
 /*  Platform feature icons — shared across languages                   */
 /* ------------------------------------------------------------------ */
 
@@ -348,13 +336,5 @@ export function buildPlatformFeatures(content: DataFlowContent): PlatformFeature
     title: f.title,
     desc: f.desc,
     highlights: f.highlights,
-  }));
-}
-
-export function buildCallouts(content: DataFlowContent): Callout[] {
-  return content.callouts.map((c, i) => ({
-    icon: calloutIcons[i] ?? "\u26A1",
-    title: c.title,
-    text: c.text,
   }));
 }

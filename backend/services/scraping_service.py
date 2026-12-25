@@ -5,7 +5,6 @@ import logging
 import sys
 import threading
 from datetime import date, datetime, timedelta
-from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -15,7 +14,7 @@ from backend.errors import BadRequestException, EntityNotFoundException
 from backend.repositories.credentials_repository import CredentialsRepository
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.repositories.transactions import TransactionsRepository
-from backend.scraper import ScraperAdapter, create_adapter, is_2fa_required
+from backend.scraper import ScraperAdapter, is_2fa_required
 from backend.scraper.adapter import (
     OtpRateLimitError,
     ResendNotSupportedError,
@@ -24,7 +23,6 @@ from backend.scraper.adapter import (
     _tfa_scrapers_waiting,
     scraper_registry_key,
 )
-from backend.services.scraping_history_service import ScrapingHistoryService
 
 logger = logging.getLogger(__name__)
 
@@ -295,22 +293,6 @@ class ScrapingService:
             "error_type": error_type,
         }
 
-    def get_last_scrape_dates(self) -> list[dict[str, Any]]:
-        """Get last successful scrape dates for all configured accounts.
-
-        Delegates to :class:`ScrapingHistoryService`, which carries the
-        implementation so the same answer is available without the scraper
-        stack. Kept here as a thin pass-through because callers already hold
-        a ``ScrapingService``.
-
-        Returns
-        -------
-        list[dict[str, Any]]
-            Records with ``service``, ``provider``, ``account_name`` and
-            ``last_scrape_date``.
-        """
-        return ScrapingHistoryService(self.db).get_last_scrape_dates()
-
     def get_active_scrapes(self) -> list[dict[str, str | int]]:
         """List the scrapes currently running for the caller's demo mode.
 
@@ -448,7 +430,7 @@ class ScrapingService:
                     service, provider, account, start_date, history_repo.IN_PROGRESS
                 )
 
-            adapter = create_adapter(
+            adapter = ScraperAdapter(
                 service,
                 provider,
                 account,

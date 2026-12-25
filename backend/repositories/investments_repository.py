@@ -10,12 +10,15 @@ from sqlalchemy.orm import Session
 from backend.errors import EntityNotFoundException
 from backend.models.investment import Investment
 from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
+from backend.repositories._sql import TagTrackedMixin
 from backend.utils.policy_ids import policy_id_key
 from backend.utils.session_cache import session_cache_get, session_cache_set
 
 
-class InvestmentsRepository:
+class InvestmentsRepository(TagTrackedMixin):
     """Repository for managing investment tracking records using ORM."""
+
+    model = Investment
 
     def __init__(self, db: Session) -> None:
         """Initialize the repository.
@@ -267,17 +270,7 @@ class InvestmentsRepository:
         EntityNotFoundException
             If no investment with the given ID exists.
         """
-        stmt = (
-            update(Investment)
-            .where(Investment.id == investment_id)
-            .values(prior_wealth_amount=amount)
-        )
-        result = self.db.execute(stmt)
-        self.db.commit()
-        if result.rowcount == 0:
-            raise EntityNotFoundException(
-                f"No investment found with ID {investment_id}"
-            )
+        self.update_investment(investment_id, prior_wealth_amount=amount)
 
     def close_investment(
         self, investment_id: int, closed_date: str, sync_closure: str | None = None
@@ -298,17 +291,12 @@ class InvestmentsRepository:
         EntityNotFoundException
             If no investment with the given ID exists.
         """
-        stmt = (
-            update(Investment)
-            .where(Investment.id == investment_id)
-            .values(is_closed=1, closed_date=closed_date, sync_closure=sync_closure)
+        self.update_investment(
+            investment_id,
+            is_closed=1,
+            closed_date=closed_date,
+            sync_closure=sync_closure,
         )
-        result = self.db.execute(stmt)
-        self.db.commit()
-        if result.rowcount == 0:
-            raise EntityNotFoundException(
-                f"No investment found with ID {investment_id}"
-            )
 
     def reopen_investment(
         self, investment_id: int, sync_closure: str | None = None
@@ -327,56 +315,9 @@ class InvestmentsRepository:
         EntityNotFoundException
             If no investment with the given ID exists.
         """
-        stmt = (
-            update(Investment)
-            .where(Investment.id == investment_id)
-            .values(is_closed=0, closed_date=None, sync_closure=sync_closure)
+        self.update_investment(
+            investment_id, is_closed=0, closed_date=None, sync_closure=sync_closure
         )
-        result = self.db.execute(stmt)
-        self.db.commit()
-        if result.rowcount == 0:
-            raise EntityNotFoundException(
-                f"No investment found with ID {investment_id}"
-            )
-
-    def get_names_by_category_tag(self, category: str, tag: str) -> list[str]:
-        """Names of the investments tracked under a category and tag.
-
-        Parameters
-        ----------
-        category : str
-            Category name to filter by.
-        tag : str
-            Tag name to filter by.
-
-        Returns
-        -------
-        list[str]
-            Names of the matching investments, open or not.
-        """
-        stmt = select(Investment.name).where(
-            Investment.category == category, Investment.tag == tag
-        )
-        return list(self.db.execute(stmt).scalars())
-
-    def rename_tag(self, category: str, old_tag: str, new_tag: str) -> None:
-        """Point every investment tracked under ``old_tag`` at ``new_tag``.
-
-        Parameters
-        ----------
-        category : str
-            Category the tag belongs to.
-        old_tag : str
-            Current tag name.
-        new_tag : str
-            New tag name.
-        """
-        self.db.execute(
-            update(Investment)
-            .where(Investment.category == category, Investment.tag == old_tag)
-            .values(tag=new_tag)
-        )
-        self.db.commit()
 
     def delete_investment(self, investment_id: int) -> None:
         """Delete an investment by ID.

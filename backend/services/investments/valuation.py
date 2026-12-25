@@ -341,30 +341,22 @@ class ValuationMixin:
         timeline = self._timeline(inv, transactions_df)
 
         if transactions_df.empty:
-            # No transactions — check if there's a snapshot (e.g. insurance-synced)
-            if not inv["is_closed"]:
-                today = _today()
-                if timeline.snapshot_dates and timeline.snapshot_dates[0] <= today:
-                    balance = timeline.current_value(today)
-                    return {
-                        "total_deposits": 0.0,
-                        "total_withdrawals": 0.0,
-                        "opening_balance": 0.0,
-                        "net_invested": 0.0,
-                        "current_balance": balance,
-                        "absolute_profit_loss": balance,
-                        "roi_percentage": 0.0,
-                        "total_years": 0.0,
-                        "cagr_percentage": None,
-                        "first_transaction_date": None,
-                    }
+            # An open holding may still have a snapshot (e.g. insurance-synced).
+            today = _today()
+            balance = 0.0
+            if (
+                not inv["is_closed"]
+                and timeline.snapshot_dates
+                and timeline.snapshot_dates[0] <= today
+            ):
+                balance = timeline.current_value(today)
             return {
                 "total_deposits": 0.0,
                 "total_withdrawals": 0.0,
                 "opening_balance": 0.0,
                 "net_invested": 0.0,
-                "current_balance": 0.0,
-                "absolute_profit_loss": 0.0,
+                "current_balance": balance,
+                "absolute_profit_loss": balance,
                 "roi_percentage": 0.0,
                 "total_years": 0.0,
                 "cagr_percentage": None,

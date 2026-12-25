@@ -408,7 +408,7 @@ export function Liabilities() {
                   }))}
                   sorted
                   showLegend
-                  labelMode="percent"
+                  showPercent
                   centerLabel={
                     <span className="text-base font-semibold text-[var(--text)]">
                       {formatCurrency(totalDebt)}
@@ -429,7 +429,7 @@ export function Liabilities() {
           <div className="flex items-center justify-between gap-3 mb-3 md:mb-4">
             <h2 className="type-section-title flex items-center gap-2">
               {t("liabilities.activeLiabilities")}
-              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
+              <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary-text)] px-2 py-0.5 rounded-full">
                 {activeLiabilities.length}
               </span>
             </h2>

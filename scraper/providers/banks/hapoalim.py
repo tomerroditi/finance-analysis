@@ -237,61 +237,17 @@ async def _fetch_poalim_xsrf_within_page(page, url: str, page_uuid: str):
         )
 
 
-async def _get_extra_scrap(
-    txns_result: dict, base_url: str, page, account_number: str
-) -> dict:
-    """Fetch additional PFM transaction details for each transaction.
-
-    Parameters
-    ----------
-    txns_result : dict
-        The initial transaction result with 'transactions' key.
-    base_url : str
-        Base PFM URL prefix.
-    page : Page
-        Playwright page instance.
-    account_number : str
-        The account identifier.
-
-    Returns
-    -------
-    dict
-        Updated transaction result with enriched reference numbers.
-    """
-    enriched = []
-    for transaction in txns_result.get("transactions", []):
-        pfm_details = transaction.get("pfmDetails", "")
-        serial_number = transaction.get("serialNumber")
-        if serial_number != 0 and pfm_details:
-            url = f"{base_url}{pfm_details}&accountId={account_number}&lang=he"
-            extra_details = await fetch_get_within_page(page, url, ignore_errors=True)
-            if extra_details and isinstance(extra_details, list) and len(extra_details) > 0:
-                txn_number = extra_details[0].get("transactionNumber")
-                if txn_number:
-                    transaction = {
-                        **transaction,
-                        "referenceNumber": txn_number,
-                        "additionalInformation": extra_details,
-                    }
-        enriched.append(transaction)
-    return {"transactions": enriched}
-
-
 async def _get_account_transactions(
-    base_url: str,
     api_site_url: str,
     page,
     account_number: str,
     start_date: str,
     end_date: str,
-    additional_transaction_information: bool = False,
 ) -> list[Transaction]:
     """Fetch and convert transactions for a single account.
 
     Parameters
     ----------
-    base_url : str
-        The base URL for PFM detail requests.
     api_site_url : str
         The REST API base URL.
     page : Page
@@ -302,8 +258,6 @@ async def _get_account_transactions(
         Start date in YYYYMMDD format.
     end_date : str
         End date in YYYYMMDD format.
-    additional_transaction_information : bool
-        Whether to fetch extra PFM details per transaction.
 
     Returns
     -------
@@ -333,11 +287,6 @@ async def _get_account_transactions(
         raise ScraperError(
             "Hapoalim's transactions reply has no transaction list "
             f"(it has: {', '.join(sorted(txns_result)) or 'nothing'})"
-        )
-
-    if additional_transaction_information and txns_result["transactions"]:
-        txns_result = await _get_extra_scrap(
-            txns_result, base_url, page, account_number
         )
 
     return _convert_transactions(txns_result["transactions"] or [])
@@ -647,7 +596,6 @@ class HapoalimScraper(BrowserScraper):
                 api_site_url, self.page, account_number
             )
             txns = await _get_account_transactions(
-                BASE_URL,
                 api_site_url,
                 self.page,
                 account_number,

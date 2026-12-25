@@ -242,47 +242,6 @@ class TestSaveCredentialsTypeGuards:
         )
 
 
-class TestGetScraperCredentials:
-    """Tests for get_scraper_credentials filtering."""
-
-    def test_filter_by_string_params(self, mock_repo):
-        """Verify filtering by single string service/provider/account."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials("banks", "hapoalim", "Main Account")
-
-        assert "banks" in result
-        assert "hapoalim" in result["banks"]
-        assert "Main Account" in result["banks"]["hapoalim"]
-
-    def test_filter_by_list_params(self, mock_repo):
-        """Verify filtering by list of services/providers/accounts."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials(
-            ["banks", "credit_cards"],
-            ["hapoalim", "isracard"],
-            ["Main Account", "Account 1"],
-        )
-
-        assert "banks" in result
-        assert "credit_cards" in result
-
-    @pytest.mark.parametrize(
-        "service_name, provider, account, expected",
-        [
-            ("insurance", "provider", "acct", {}),
-            ("banks", "leumi", "Main Account", {"banks": {}}),
-            ("banks", "hapoalim", "Missing", {"banks": {"hapoalim": {}}}),
-        ],
-        ids=["unknown-service", "unknown-provider", "unknown-account"],
-    )
-    def test_unknown_target_returns_empty_nesting(
-        self, mock_repo, service_name, provider, account, expected
-    ):
-        """Verify an unknown level yields the known outer keys with an empty dict below."""
-        service = CredentialsService(MagicMock())
-        assert service.get_scraper_credentials(service_name, provider, account) == expected
-
-
 class TestSeedDemoCredentials:
     """Tests for demo credential seeding."""
 

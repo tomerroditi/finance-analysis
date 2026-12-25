@@ -45,7 +45,6 @@ TRANSACTIONS_REQUEST_URLS = [
 ]
 PENDING_TRANSACTIONS_PAGE = "/osh/legacy/legacy-Osh-p420"
 PENDING_TRANSACTIONS_IFRAME = "p420.aspx"
-MORE_DETAILS_URL = f"{BASE_APP_URL}/Online/api/OSH/getMaherBerurimSMF"
 CHANGE_PASSWORD_URL = re.compile(
     r"https://www\.mizrahi-tefahot\.co\.il/login/index\.html#/change-pass"
 )
@@ -108,18 +107,13 @@ def _get_transaction_identifier(row: dict) -> Optional[str]:
         return str(ref)
 
 
-async def _convert_transactions(
-    txns: list[dict],
-    pending_if_today: bool = False,
-) -> list[Transaction]:
+async def _convert_transactions(txns: list[dict]) -> list[Transaction]:
     """Convert raw Mizrahi transaction dicts to Transaction objects.
 
     Parameters
     ----------
     txns : list[dict]
         Raw transaction rows from the API.
-    pending_if_today : bool
-        Whether to mark today's transactions as pending.
 
     Returns
     -------
@@ -138,13 +132,6 @@ async def _convert_transactions(
             continue
         date_iso = txn_date.isoformat()
 
-        is_today = row.get("IsTodayTransaction", False)
-        status = (
-            TransactionStatus.PENDING
-            if pending_if_today and is_today
-            else TransactionStatus.COMPLETED
-        )
-
         amount = to_amount(row.get("MC02SchumEZ"))
         results.append(
             Transaction(
@@ -156,7 +143,7 @@ async def _convert_transactions(
                 original_currency=SHEKEL_CURRENCY,
                 charged_amount=amount,
                 description=row.get("MC02TnuaTeurEZ", ""),
-                status=status,
+                status=TransactionStatus.COMPLETED,
             )
         )
     return results

@@ -1339,8 +1339,6 @@ export const savingsGoalsApi = {
   getFreeCash: () => api.get<SavingsGoalFreeCash>("/savings-goals/free-cash"),
   /** Applies the current `cover_plan`. */
   cover: () => api.post<SavingsGoal[]>("/savings-goals/free-cash/cover"),
-  getMonth: (year: number, month: number) =>
-    api.get<SavingsGoalMonth>(`/savings-goals/month/${year}/${month}`),
   getYearly: () => api.get<YearlyGrowth>("/savings-goals/yearly"),
   /** `null` clears the year's target. */
   setYearlyTarget: (year: number, targetAmount: number | null) =>

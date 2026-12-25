@@ -274,7 +274,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("rule")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 ${
                             mobileTab === "rule"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -284,7 +284,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         onClick={() => setMobileTab("matches")}
                         className={`flex-1 px-4 py-3 text-sm font-bold transition-colors border-b-2 flex items-center justify-center gap-1.5 ${
                             mobileTab === "matches"
-                                ? "border-[var(--primary)] text-[var(--primary)]"
+                                ? "border-[var(--primary)] text-[var(--primary-text)]"
                                 : "border-transparent text-[var(--text-muted)]"
                         }`}
                     >
@@ -292,7 +292,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
                         {showPreviewBadge && (
                             <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                                 mobileTab === "matches"
-                                    ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+                                    ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
                                     : "bg-[var(--surface-light)] text-[var(--text-muted)]"
                             }`} dir="ltr">{previewCount}</span>
                         )}

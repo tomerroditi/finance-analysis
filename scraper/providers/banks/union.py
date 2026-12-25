@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import re
 from datetime import date, timedelta
 
@@ -21,8 +20,6 @@ from scraper.utils import (
     wait_for_first,
     wait_until_element_found,
 )
-
-logger = logging.getLogger(__name__)
 
 SHEKEL_CURRENCY = "ILS"
 SHEKEL_CURRENCY_SYMBOL = "\u20aa"

@@ -55,7 +55,7 @@ describe("Investments", () => {
       await waitFor(() => {
         // The fixture's own name ("Migdal 007-916-407357") never contains
         // "Keren Hishtalmut", so this can only match the type badge —
-        // proving TYPE_KEY_MAP maps "hishtalmut" instead of falling through
+        // proving typeLabelKey maps "hishtalmut" instead of falling through
         // to "Other".
         expect(screen.getAllByText(/Keren Hishtalmut/i).length).toBeGreaterThan(0);
         expect(screen.queryAllByText(/^Other$/i).length).toBe(0);

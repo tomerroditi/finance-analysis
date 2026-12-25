@@ -271,14 +271,14 @@ export function TransactionFormModal({
                                         <button
                                             type="button"
                                             onClick={() => setTransactionType("expense")}
-                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "expense" ? "bg-red-500/20 text-red-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "expense" ? "bg-red-500/20 text-red-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
                                         >
                                             {t("modals.transactionForm.expense")}
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => setTransactionType("income")}
-                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "income" ? "bg-emerald-500/20 text-emerald-500" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
+                                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${transactionType === "income" ? "bg-emerald-500/20 text-emerald-400" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"}`}
                                         >
                                             {t("modals.transactionForm.income")}
                                         </button>

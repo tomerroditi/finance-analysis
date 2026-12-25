@@ -1,20 +1,17 @@
 from scraper.utils.browser import (
     click_button,
-    click_link,
     dropdown_elements,
     dropdown_select,
     element_present_on_page,
     fill_input,
     page_eval,
     page_eval_all,
-    set_value,
     wait_until_element_disappear,
     wait_until_element_found,
     wait_until_iframe_found,
 )
 from scraper.utils.dates import get_all_months
 from scraper.utils.fetch import (
-    fetch_get,
     fetch_get_with_retry,
     fetch_get_within_page,
     fetch_graphql,
@@ -22,7 +19,6 @@ from scraper.utils.fetch import (
     fetch_post_within_page,
 )
 from scraper.utils.navigation import (
-    get_current_url,
     is_bot_challenge_url,
     navigate_after,
     wait_for_redirect,
@@ -45,25 +41,21 @@ from scraper.utils.waiting import random_delay, sleep, wait_for_first, wait_unti
 
 __all__ = [
     "click_button",
-    "click_link",
     "dropdown_elements",
     "dropdown_select",
     "element_present_on_page",
     "fill_input",
     "page_eval",
     "page_eval_all",
-    "set_value",
     "wait_until_element_disappear",
     "wait_until_element_found",
     "wait_until_iframe_found",
     "get_all_months",
-    "fetch_get",
     "fetch_get_with_retry",
     "fetch_get_within_page",
     "fetch_graphql",
     "fetch_post",
     "fetch_post_within_page",
-    "get_current_url",
     "is_bot_challenge_url",
     "navigate_after",
     "wait_for_redirect",

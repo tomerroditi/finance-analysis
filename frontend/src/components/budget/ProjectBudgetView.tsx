@@ -186,12 +186,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     onMutate: () => ({ refresh: projectPlan(selectedProject, "edit") }),
   });
 
-  const createRuleMutation = useMutation({
-    meta: { reportsOwnError: true },
-    mutationFn: (rule: object) => budgetApi.createRule(rule),
-    onMutate: () => ({ refresh: projectPlan(selectedProject, "edit") }),
-  });
-
   const handleCreateProject = (data: { category: string; total_budget: number }) =>
     createMutation.mutate(data);
 
@@ -226,11 +220,8 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
   };
 
   const handleSaveRule = async (rule: object) => {
-    if (editingRule) {
-      await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
-    } else {
-      await createRuleMutation.mutateAsync(rule);
-    }
+    if (!editingRule) return;
+    await updateRuleMutation.mutateAsync({ id: editingRule.id, rule });
   };
 
   const toggleExpand = (id: string) =>
@@ -293,7 +284,6 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       label: t("budget.projectBurn"),
       trend: (
         <RuleSparkline
-          variant="burn"
           series={bucketByMonth(
             allTransactions as TrendTransaction[],
             monthKeys,
@@ -353,7 +343,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                   pending={deleteMutation.isPending}
                   onClick={handleDeleteProject}
                   data-testid="project-delete"
-                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-500 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
+                  className={`inline-flex items-center gap-2 px-3 md:px-4 text-xs md:text-sm bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg hover:bg-red-500/20 transition-colors shadow-sm font-medium whitespace-nowrap disabled:opacity-60 ${BAR_CONTROL}`}
                   icon={<Trash2 size={18} className="shrink-0" />}
                   spinnerSize={18}
                 >
@@ -433,7 +423,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
                       setIsEditMode(true);
                       setIsProjectModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
                   >
                     <PenSquare size={14} />
                     {t("budget.editTotalBudget")}

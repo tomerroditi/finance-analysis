@@ -510,7 +510,7 @@ export function RecentTransactionsFeed({
   const filterButtonClass = (active: boolean) =>
     `flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
       active
-        ? "bg-[var(--primary)]/20 text-[var(--primary)]"
+        ? "bg-[var(--primary)]/20 text-[var(--primary-text)]"
         : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
     }`;
 
@@ -560,7 +560,7 @@ export function RecentTransactionsFeed({
           </p>
           <Link
             to="/transactions"
-            className="text-sm font-medium text-[var(--primary)] hover:underline whitespace-nowrap shrink-0"
+            className="text-sm font-medium text-[var(--primary-text)] hover:underline whitespace-nowrap shrink-0"
           >
             {t("dashboard.viewAll")} <ForwardArrow />
           </Link>
@@ -613,7 +613,7 @@ export function RecentTransactionsFeed({
                 panelAlignTo={headerRef}
                 panelMaxWidth={SOURCE_PANEL_MAX_WIDTH}
                 triggerClassName={`whitespace-nowrap !text-xs font-medium ${
-                  activeSource ? "!border-[var(--primary)] text-[var(--primary)]" : ""
+                  activeSource ? "!border-[var(--primary)] text-[var(--primary-text)]" : ""
                 }`}
               />
             </div>
@@ -638,7 +638,7 @@ export function RecentTransactionsFeed({
             <button
               type="button"
               onClick={clearFeedFilters}
-              className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+              className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
             >
               {t("transactions.filters.clearAll")}
             </button>
@@ -762,7 +762,7 @@ export function RecentTransactionsFeed({
                           Everything else lives behind the "more" toggle. */}
                       <div className="hidden sm:grid grid-cols-4 flex-shrink-0 w-[128px]">
                         <button
-                          className={`w-[32px] h-[32px] flex items-center justify-center rounded-md transition-colors ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)]/40 hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`w-[32px] h-[32px] flex items-center justify-center rounded-md transition-colors ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)]/40 hover:text-white hover:bg-[var(--surface-light)]"}`}
                           title={t("tooltips.editCategoryTag")}
                           onClick={(e) => { e.stopPropagation(); if (isEditing) closeEditor(); else openEditor(tx); }}
                         >
@@ -892,7 +892,7 @@ export function RecentTransactionsFeed({
                           </div>
                         )}
                         <button
-                          className={`${ACTION_BUTTON_CLASS} ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`${ACTION_BUTTON_CLASS} ${isEditing ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
                           onClick={(e) => { e.stopPropagation(); if (isEditing) closeEditor(); else openEditor(tx); }}
                         >
                           <Tag size={13} className="shrink-0" />
@@ -1002,7 +1002,7 @@ export function RecentTransactionsFeed({
                           </>
                         )}
                         <button
-                          className={`${ACTION_BUTTON_CLASS} ${detailsOpen ? "bg-[var(--primary)]/20 text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
+                          className={`${ACTION_BUTTON_CLASS} ${detailsOpen ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"}`}
                           aria-expanded={detailsOpen}
                           onClick={(e) => {
                             e.stopPropagation();
