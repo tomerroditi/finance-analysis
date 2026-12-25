@@ -8,6 +8,7 @@ import { IconPickerModal } from "./IconPickerModal";
 import { useScrollLock } from "../../hooks/useScrollLock";
 import { useBackToClose } from "../../hooks/useBackToClose";
 import { useEscapeToClose } from "../../hooks/useEscapeToClose";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { PROTECTED_CATEGORIES, PROTECTED_TAGS } from "./constants";
 import { qkPrefix } from "../../services/queryKeys";
@@ -77,6 +78,7 @@ export function CategoryDetailPanel({
   useScrollLock(true);
   useBackToClose(true, onClose);
   useEscapeToClose(panelRef, onClose);
+  useDialogFocus(panelRef, true);
 
   const [isAddTagOpen, setIsAddTagOpen] = useState(false);
   const [isRelocateOpen, setIsRelocateOpen] = useState<string | null>(null);
@@ -183,7 +185,8 @@ export function CategoryDetailPanel({
           aria-modal="true"
           aria-label={category}
           data-testid="category-panel"
-          className="relative bg-[var(--surface)] border border-[var(--surface-light)] shadow-2xl flex flex-col max-h-[90vh] w-full max-w-[calc(100vw-2rem)] sm:max-w-md rounded-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+          tabIndex={-1}
+          className="outline-none relative bg-[var(--surface)] border border-[var(--surface-light)] shadow-2xl flex flex-col max-h-[90vh] w-full max-w-[calc(100vw-2rem)] sm:max-w-md rounded-2xl overflow-hidden animate-in zoom-in-95 duration-200"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Panel header */}

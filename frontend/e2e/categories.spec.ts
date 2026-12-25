@@ -72,7 +72,9 @@ test.describe("Categories", () => {
         a.localeCompare(b, "en", { sensitivity: "base", numeric: true }),
       ),
     );
-    await rulesDialog.getByRole("button", { name: /^close$/i }).click();
+    // The dialog has the keyboard: focus moved into it, and Escape closes it.
+    await expect(rulesDialog).toBeFocused();
+    await page.keyboard.press("Escape");
     await expect(rulesDialog).toBeHidden({ timeout: 3_000 });
 
     // --- Non-protected category panel: delete button visible without hover ---
