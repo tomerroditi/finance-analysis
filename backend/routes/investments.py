@@ -34,8 +34,17 @@ class InvestmentCreate(ApiRequestModel):
     notes: str | None = None
 
 
+_CLEARABLE_FIELDS = frozenset(
+    {"commission_deposit", "commission_management", "liquidity_date"}
+)
+
+
 class InvestmentUpdate(ApiRequestModel):
-    """Partial update of an investment; ``None`` fields are kept."""
+    """Partial update of an investment.
+
+    An omitted field is kept. An explicit ``null`` clears the liquidity date
+    or a commission, and is ignored for every other field.
+    """
 
     name: str | None = None
     type: str | None = None
@@ -165,7 +174,11 @@ def update_investment(
 ) -> dict[str, str]:
     """Update an investment."""
     service = InvestmentsService(db)
-    updates = {k: v for k, v in investment.model_dump().items() if v is not None}
+    updates = {
+        k: v
+        for k, v in investment.model_dump(exclude_unset=True).items()
+        if v is not None or k in _CLEARABLE_FIELDS
+    }
     service.update_investment(investment_id, **updates)
     return {"status": "success"}
 
@@ -259,7 +272,7 @@ def update_balance_snapshot(
     """Update an existing balance snapshot."""
     service = InvestmentsService(db)
     updates = {k: v for k, v in snapshot.model_dump().items() if v is not None}
-    service.update_balance_snapshot(snapshot_id, **updates)
+    service.update_balance_snapshot(investment_id, snapshot_id, **updates)
     return {"status": "success"}
 
 
@@ -271,5 +284,5 @@ def delete_balance_snapshot(
 ) -> dict[str, str]:
     """Delete a balance snapshot."""
     service = InvestmentsService(db)
-    service.delete_balance_snapshot(snapshot_id)
+    service.delete_balance_snapshot(investment_id, snapshot_id)
     return {"status": "success"}

@@ -36,7 +36,7 @@ test.describe("Investments — Keren Hishtalmut", () => {
     await enableDemoMode(page);
   });
 
-  test("creates a manual KH investment with its policy metadata", async ({
+  test("creates a manual KH investment, then clears some of its policy metadata", async ({
     page,
     request,
   }) => {
@@ -124,6 +124,18 @@ test.describe("Investments — Keren Hishtalmut", () => {
       );
       expect(record).toBeTruthy();
       createdId = record.id;
+
+      // Emptying the date and a fee in the edit form removes them.
+      await card.getByTitle("Edit").click();
+      await expect(modal).toBeVisible();
+      await expect(modal.locator('input[type="date"]')).toHaveValue(LIQUIDITY_DATE);
+      await modal.locator('input[type="date"]').fill("");
+      await modal.locator('input[type="number"]').nth(0).fill("");
+      await modal.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(modal).not.toBeVisible();
+      await expect(card.getByText(`Liquid ${LIQUIDITY_DATE}`)).toHaveCount(0);
+      await expect(card.getByText(`${DEPOSIT_FEE}%`)).toHaveCount(0);
+      await expect(card.getByText(`${MANAGEMENT_FEE}%`)).toBeVisible();
     } finally {
       if (createdId != null) {
         await request.delete(`${API_BASE}/investments/${createdId}`, {

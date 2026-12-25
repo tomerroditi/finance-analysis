@@ -329,13 +329,28 @@ describe("Investments", () => {
       expect(typeof payload.commission_deposit).toBe("number");
     });
 
-    it("omits commission_deposit entirely when the input was left empty", () => {
+    it("sends null for an emptied field, so the stored value is cleared", () => {
       const payload = buildInvestmentUpdatePayload({
         ...baseEditForm,
-        commission_deposit: "",
+        liquidity_date: "",
+      });
+
+      expect(payload).toMatchObject({
+        liquidity_date: null,
+        commission_deposit: null,
+        commission_management: null,
+      });
+    });
+
+    it("omits an empty locked field of a scraped policy", () => {
+      const payload = buildInvestmentUpdatePayload({
+        ...baseEditForm,
+        insurancePolicyId: "007-916-407357 (8296857)",
+        commission_management: "0.4",
       });
 
       expect(payload).not.toHaveProperty("commission_deposit");
+      expect(payload).toMatchObject({ commission_management: 0.4 });
     });
 
     it("omits liquidity_date and commission fields for non-KH types", () => {
