@@ -31,7 +31,7 @@ test.describe("Liabilities", () => {
     // Demo loans predate the loan-type columns and are backfilled as
     // fixed-rate Shpitzer, so every card shows the Fixed Rate label and an
     // effective interest-rate line.
-    await expect(page.getByText("Fixed Rate").first()).toBeVisible();
+    await expect(page.getByText("Fixed rate").first()).toBeVisible();
     await expect(page.getByText(/% interest/).first()).toBeVisible();
 
     // --- a loan against a pension policy, synced from the clearing house ---
@@ -53,7 +53,7 @@ test.describe("Liabilities", () => {
     await expect(loanAnalysis).toBeHidden();
 
     // --- headline and monthly payments ---
-    await expect(page.getByTestId("debt-overview")).toContainText("Debt-Free By");
+    await expect(page.getByTestId("debt-overview")).toContainText("Debt-free by");
     await expect(page.getByTestId("debt-payments").locator(".recharts-wrapper")).toBeVisible();
 
     // --- a loan's analysis: its own name, payments, then the plan by year ---
@@ -63,7 +63,7 @@ test.describe("Liabilities", () => {
     await mortgage.getByRole("button", { name: "Analysis" }).click();
     const analysis = page.getByRole("dialog", { name: "Home Mortgage" });
     await expect(analysis.getByTestId("loan-headline")).toBeVisible();
-    await analysis.getByRole("tab", { name: "Amortization Schedule" }).click();
+    await analysis.getByRole("tab", { name: "Amortization schedule" }).click();
     const thisYear = analysis.getByRole("button", {
       name: String(new Date().getFullYear()),
       exact: true,
@@ -76,10 +76,10 @@ test.describe("Liabilities", () => {
 
     // --- a fixed loan can be switched to follow prime (not saved here) ---
     await mortgage.getByTitle("Edit").click();
-    const edit = page.getByRole("dialog", { name: "Edit Liability" });
-    await edit.getByRole("button", { name: "Fixed Rate" }).click();
-    await page.getByRole("option", { name: "Prime-Linked" }).click();
-    await edit.getByLabel("Spread vs Prime").fill("-0.5");
+    const edit = page.getByRole("dialog", { name: "Edit liability" });
+    await edit.getByRole("button", { name: "Fixed rate" }).click();
+    await page.getByRole("option", { name: "Prime-linked" }).click();
+    await edit.getByLabel("Spread vs prime").fill("-0.5");
     await expect(edit.getByText(/This loan's rate today: [\d.]+%/)).toBeVisible();
     await edit.getByRole("button", { name: "Cancel" }).click();
     await expect(edit).toBeHidden();
@@ -90,9 +90,9 @@ test.describe("Liabilities", () => {
     const listed: { name: string; last_payment_date: string }[] = await (await loans).json();
     const today = new Date().toLocaleDateString("en-CA");
     const last = listed.find((l) => l.name === "Home Mortgage")!.last_payment_date;
-    await mortgage.getByTitle("Mark Paid Off").click();
+    await mortgage.getByTitle("Mark paid off").click();
     await expect(
-      page.getByRole("dialog", { name: "Mark Paid Off" }).locator('input[type="date"]'),
+      page.getByRole("dialog", { name: "Mark paid off" }).locator('input[type="date"]'),
     ).toHaveValue(last < today ? last : today);
   });
 
@@ -148,8 +148,8 @@ test.describe("Liabilities", () => {
     });
 
     await navigateTo(page, "/liabilities");
-    await page.getByRole("button", { name: "Add Liability" }).click();
-    const dialog = page.getByRole("dialog", { name: "Add Liability" });
+    await page.getByRole("button", { name: "Add liability" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add liability" });
 
     await dialog.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("option", { name: "E2E-Slow" }).click();

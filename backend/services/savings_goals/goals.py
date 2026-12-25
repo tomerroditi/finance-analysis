@@ -188,8 +188,13 @@ class GoalCrudMixin:
         ------
         EntityNotFoundException
             If the goal does not exist.
+        ValidationException
+            If the goal is already closed. Closing it again would move its
+            closing month forward, and its rules would claim the months between.
         """
         goal = self._require(goal_id)
+        if goal.status == GOAL_STATUS_CLOSED:
+            raise ValidationException(f"Savings goal {goal_id} is already closed")
         today = date.today()
         held = self._state_of(goal).available
         with self.repo.atomic():

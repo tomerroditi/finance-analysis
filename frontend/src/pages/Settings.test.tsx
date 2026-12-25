@@ -17,7 +17,7 @@ describe("Settings", () => {
     renderWithProviders(<Settings />);
 
     expect(screen.getByRole("switch", { name: "Demo Mode" })).not.toBeChecked();
-    const alerts = screen.getByRole("switch", { name: "Budget Alerts" });
+    const alerts = screen.getByRole("switch", { name: "Budget alerts" });
     expect(alerts).toBeChecked();
 
     alerts.focus();

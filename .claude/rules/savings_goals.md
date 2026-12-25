@@ -281,4 +281,7 @@ every goal write refreshes it — and because growth includes investment value,
   (goal, month) allocation became a `migrated` entry dated the 1st, an
   opening balance an entry at the start month. It reads the persisted
   `savings_goal_allocations`, so a goal's history is exactly what the old
-  card last stored.
+  card last stored. The earlier "restate the ledger" migrations no longer
+  empty that table: nothing recomputes it any more, so an upgrade crossing
+  both in one start would lose the goals' money
+  (`test_savings_goals_skipped_versions.py`).

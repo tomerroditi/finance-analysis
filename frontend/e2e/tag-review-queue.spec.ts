@@ -74,9 +74,9 @@ test.describe("tag review queue", () => {
       await page.keyboard.press("s");
     }
     await expect(always).toBeVisible();
-    await queue.getByRole("button", { name: "Select Category" }).click();
+    await queue.getByRole("button", { name: "Select category" }).click();
     await page.getByRole("option", { name: /Transportation/ }).click();
-    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await queue.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     await queue.getByRole("checkbox").check();
 
@@ -134,9 +134,9 @@ test.describe("tag review queue", () => {
     await expect(always).not.toBeChecked();
     await always.check();
     await matchOn.fill("RAANANA");
-    await queue.getByRole("button", { name: "Select Category" }).click();
+    await queue.getByRole("button", { name: "Select category" }).click();
     await page.getByRole("option", { name: /Shopping/ }).click();
-    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await queue.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     await expect(conflict).toContainText("Food / Groceries");
     await expect(queue.getByRole("button", { name: /Apply/ })).toBeDisabled();
@@ -186,9 +186,9 @@ test.describe("tag review queue", () => {
     // all larger than this one — so the amount tells the two rules apart.
     await queue.getByRole("checkbox").check();
     await queue.getByTestId("tag-review-match").fill("SHI");
-    await queue.getByRole("button", { name: "Select Category" }).click();
+    await queue.getByRole("button", { name: "Select category" }).click();
     await page.getByRole("option", { name: /Shopping/ }).click();
-    await queue.getByRole("button", { name: "Select Tag" }).click();
+    await queue.getByRole("button", { name: "Select tag" }).click();
     await page.getByRole("listbox").getByRole("option").first().click();
     const conflict = queue.getByTestId("tag-review-conflict");
     await expect(conflict).toContainText("Health / Gym");

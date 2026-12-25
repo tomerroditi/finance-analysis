@@ -213,7 +213,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
               <span className="flex-1 min-w-0 text-xs text-[var(--text-muted)]">
                 {segment.label}
               </span>
-              <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
+              <span dir="ltr" className="text-xs font-bold tabular-nums whitespace-nowrap">
                 {formatCurrency(segment.amount)}
               </span>
             </div>
@@ -231,7 +231,7 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
                   <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
                     {segment.label}
                   </span>
-                  <span dir="ltr" className="text-xs font-bold font-mono whitespace-nowrap">
+                  <span dir="ltr" className="text-xs font-bold tabular-nums whitespace-nowrap">
                     {formatCurrency(segment.amount)}
                   </span>
                 </span>

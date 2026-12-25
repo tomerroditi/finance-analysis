@@ -1,3 +1,28 @@
+## v2.32.8 (2026-12-25)
+
+### Fix
+
+- **tagging**: put a month-end card purchase on the right monthly bill (#547)
+- **demo**: bring an old demo database fully up to date, and reset it while it is in use (#538)
+- **tagging-rules**: skip a stored rule that names no condition instead of matching everything (#542)
+- **transactions**: count split parts stored under the old service name (#540)
+- **liabilities**: close a pension loan repaid early on the day it was seen repaid (#543)
+- **savings-goals**: refuse closing a closed goal, and keep a future start out of free cash (#537)
+- **investments**: let a liquidity date or fee be cleared, and scope balance edits to their investment (#530)
+- **savings-goals**: keep goals' money when an upgrade skips several versions (#535)
+- **dev**: make the developer scripts and scraper CLI do what they document (#539)
+- **launcher**: wait out a slow first start, and probe prod where it listens (#541)
+- **insurance**: fail a HaPhoenix sync when a policy page does not load (#534)
+
+## v2.32.7 (2026-12-25)
+
+### Fix
+
+- **scraper**: report a Hapoalim login the bank blocked as a block (#533)
+- **insurance**: keep an unknown pension or loan balance from reading as zero (#531)
+- **scraper**: fail a Beinleumi-group sync whose page never loaded (#529)
+- **scraper**: fail a Leumi sync that could not read the account (#528)
+
 ## v2.32.6 (2026-12-25)
 
 ### Fix

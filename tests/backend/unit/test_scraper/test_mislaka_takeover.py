@@ -8,6 +8,7 @@ HaPhoenix deposits it cannot report itself, and dedup the ones it can — while
 a HaPhoenix credential the user keeps scraping may only refresh the balance.
 """
 
+import json
 from contextlib import contextmanager
 from datetime import date
 from unittest.mock import patch
@@ -19,6 +20,7 @@ from backend.models.clearing_house_report import ClearingHouseReport
 from backend.models.insurance_account import InsuranceAccount
 from backend.models.investment import Investment
 from backend.models.investment_balance_snapshot import InvestmentBalanceSnapshot
+from backend.models.liability import Liability
 from backend.models.transaction import InsuranceTransaction
 from backend.repositories.transactions import TransactionsRepository
 from backend.services.investments import InvestmentsService
@@ -270,6 +272,52 @@ class TestHaPhoenixAfterTakeover:
 
         _mislaka_scrape(db_session)
         assert set(_transactions(db_session)["provider"]) == {"mislaka"}
+
+
+class TestUnknownBalance:
+    """The clearing house lists a live policy without saying what it holds."""
+
+    def test_the_stored_balance_and_open_loan_survive(self, db_session):
+        """Verify unknown figures neither zero the fund nor repay its loan."""
+        loan = {
+            "amount": 20000.0,
+            "balance": 12500.5,
+            "interest_pct": 3.1,
+            "payments_months": 48,
+            "received": "2025-02-01",
+            "ends": "2029-02-01",
+        }
+
+        def scrape(loan_balance: float | None, **meta: object) -> None:
+            metadata = _meta("mislaka", MISLAKA_ID, **meta)
+            metadata["details"] = json.dumps(
+                {"loans": [{**loan, "balance": loan_balance}]}
+            )
+            if "balance" not in meta:
+                del metadata["balance"], metadata["balance_date"]
+            _scrape(
+                db_session,
+                "mislaka",
+                "Clearing house",
+                ScrapingResult(
+                    success=True,
+                    accounts=[
+                        AccountResult(account_number=MISLAKA_ID, metadata=metadata)
+                    ],
+                ),
+            )
+
+        scrape(12500.5, balance=12311.0, balance_date="2026-08-31")
+        scrape(None, balance_history=[])
+
+        [account] = db_session.execute(select(InsuranceAccount)).scalars().all()
+        assert (account.balance, account.balance_date) == (12311.0, "2026-08-31")
+        [investment] = db_session.execute(select(Investment)).scalars().all()
+        service = InvestmentsService(db_session)
+        assert service.calculate_current_balance(investment.id) == 12311.0
+        [liability] = db_session.execute(select(Liability)).scalars().all()
+        assert not liability.is_paid_off
+        assert liability.reported_balance == 12500.5
 
 
 class TestEmptiedPolicy:

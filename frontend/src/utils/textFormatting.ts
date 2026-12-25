@@ -88,5 +88,5 @@ export function humanizeProvider(provider: string): string {
 }
 
 export function humanizeAccountType(service: string): string {
-  return `${humanizeService(service)} ${i18n.t("common.account")}`;
+  return i18n.t("common.serviceAccount", { service: humanizeService(service) });
 }

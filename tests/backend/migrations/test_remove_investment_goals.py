@@ -2,7 +2,8 @@
 
 Savings goals became cash only. Investment goals are deleted with their links
 and allocations, the ``kind`` / ``funding_*`` columns are dropped, cash goals
-survive untouched, and the open goals' ledger is cleared to be recomputed.
+survive untouched, and so does their ledger: a later revision turns it into
+goal entries.
 
 ``backend.database.get_database_url`` is monkeypatched so Alembic's online
 ``env.py`` targets the throwaway file instead of the user's real data DB.
@@ -98,8 +99,9 @@ class TestRemoveInvestmentGoals:
 
         assert _query(goals_db, "SELECT id FROM savings_goals ORDER BY id") == [(1,), (2,)]
         assert _query(goals_db, "SELECT goal_id FROM savings_goal_links") == [(1,)]
-        # Open goals' rows are cleared for the engine; the closed goal's stay.
-        assert _query(goals_db, "SELECT goal_id FROM savings_goal_allocations") == [(2,)]
+        assert _query(
+            goals_db, "SELECT goal_id FROM savings_goal_allocations ORDER BY goal_id"
+        ) == [(1,), (2,)]
 
     def test_the_investment_columns_are_dropped(self, goals_db):
         """``kind`` and the funding rule columns no longer exist."""
