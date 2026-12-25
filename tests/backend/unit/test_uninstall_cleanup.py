@@ -160,8 +160,8 @@ class TestCleanupRun:
         assert (demo, "credit_cards_max_Family Card_password") in deleted
         assert (demo, "banks_leumi_Visitor_password") in deleted
         assert deleted.count((demo, "banks_hapoalim_primary_password")) == 1
-        # 3 accounts × 4 fields × 2 namespaces, plus the two encryption keys.
-        assert report.keyring_entries_attempted == 26
+        # 3 accounts × 5 fields × 2 namespaces, plus the two encryption keys.
+        assert report.keyring_entries_attempted == 32
         assert not tmp_path.exists()
 
     def test_dry_run_makes_no_destructive_calls(
