@@ -1,3 +1,9 @@
+## v2.35.0 (2026-12-25)
+
+### Feat
+
+- **refunds**: give refunds a page of their own (#507)
+
 ## v2.34.6 (2026-12-25)
 
 ### Fix
