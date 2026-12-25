@@ -40,7 +40,7 @@ export function CredentialPrompt() {
       isOpen={!!request}
       onClose={clear}
       title={t("credentialPrompt.title")}
-      titleIcon={<KeyRound size={18} className="text-[var(--primary)]" />}
+      titleIcon={<KeyRound size={18} className="text-[var(--primary-text)]" />}
       maxWidth="sm"
       zIndex="z-[60]"
     >
