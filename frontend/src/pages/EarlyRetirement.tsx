@@ -5,6 +5,8 @@ import { Calculator, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { fireApi, type FirePlan, type FireProjection } from "../services/api";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { ScenarioSection, type TrackedLinks } from "../components/fire/ScenarioFields";
+import { LoadError } from "../components/common/LoadError";
+import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { ProjectionResults } from "../components/fire/ProjectionResults";
 import { SECTIONS, normalizeScenario, swapRows, type SectionSpec } from "../components/fire/schema";
 import {
@@ -16,8 +18,6 @@ import {
 } from "../components/fire/tracked";
 import { ConfirmationModal } from "../components/modals/ConfirmationModal";
 import { PendingButton } from "../components/common/PendingButton";
-import { LoadError } from "../components/common/LoadError";
-import { LoadingSpinner } from "../components/common/LoadingSpinner";
 
 const secondaryButton =
   "flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--text-muted)] hover:text-[var(--text)] " +
