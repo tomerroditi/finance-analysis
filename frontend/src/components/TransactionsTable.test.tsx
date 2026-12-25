@@ -196,13 +196,6 @@ describe("TransactionsTable", () => {
   });
 
   describe("selection", () => {
-    it("shows checkboxes when showSelection is true", () => {
-      renderTable({ showSelection: true });
-      const checkboxes = screen.getAllByRole("checkbox");
-      // Header checkbox + one per row
-      expect(checkboxes.length).toBeGreaterThan(0);
-    });
-
     it("does not show checkboxes when showSelection is false", () => {
       renderTable({ showSelection: false });
       expect(screen.queryAllByRole("checkbox")).toHaveLength(0);

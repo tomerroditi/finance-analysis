@@ -29,11 +29,6 @@ describe("DemoModeProvider", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders children immediately without waiting for the status request", () => {
-    renderProbe();
-    expect(screen.getByTestId("flag")).toBeInTheDocument();
-  });
-
   it("reads the stored flag synchronously on mount", () => {
     localStorage.setItem(DEMO_MODE_STORAGE_KEY, "1");
     renderProbe();

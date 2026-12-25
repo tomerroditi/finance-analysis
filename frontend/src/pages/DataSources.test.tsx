@@ -84,11 +84,9 @@ describe("DataSources", () => {
   });
 
   describe("bank balances", () => {
-    it("displays bank balance information", async () => {
+    it("displays the bank account's balance", async () => {
       renderWithProviders(<DataSources />);
-      await waitFor(() => {
-        expect(screen.getByRole("heading", { name: /Main Account/i })).toBeInTheDocument();
-      });
+      expect(await screen.findByTestId("bank-balance")).toHaveTextContent("50,000");
     });
   });
 

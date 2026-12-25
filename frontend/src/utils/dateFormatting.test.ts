@@ -7,7 +7,6 @@ import {
   formatShortDate,
   monthsAgoKey,
   todayISO,
-  DATE_FORMAT,
 } from "./dateFormatting";
 
 describe("formatDate", () => {
@@ -129,11 +128,5 @@ describe("local calendar keys", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 0, 3, 12, 0));
     expect(todayISO()).toBe("2026-01-03");
-  });
-});
-
-describe("DATE_FORMAT", () => {
-  it("is dd/MM/yyyy", () => {
-    expect(DATE_FORMAT).toBe("dd/MM/yyyy");
   });
 });

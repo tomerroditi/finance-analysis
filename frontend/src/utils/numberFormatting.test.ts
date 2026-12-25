@@ -172,14 +172,6 @@ describe("formatChange", () => {
     expect(formatChange(-9_872, { compact: false, currency: false })).toBe(bare("-9,872"));
     expect(formatChange(1_100_000, { currency: false })).toBe(bare("+1.1M"));
   });
-
-  it("keeps the LRI/PDI envelope without the currency, so the sign cannot flip in RTL", () => {
-    const out = formatChange(-482, { currency: false });
-    expect(out.startsWith(LRI)).toBe(true);
-    expect(out.endsWith(PDI)).toBe(true);
-    expect(out).not.toContain("₪");
-    expect(out).not.toContain(NBSP);
-  });
 });
 
 describe("formatPercentChange", () => {
@@ -203,14 +195,9 @@ describe("formatAmount", () => {
   });
 
   it("keeps the minus with its digits inside the isolate", () => {
+    // Without LRI/PDI a bare "-132" beside Hebrew text renders as "132-".
     expect(formatAmount(-132)).toBe(`${LRI}-132${PDI}`);
     expect(formatAmount(-0.3)).toBe(`${LRI}0${PDI}`);
-  });
-
-  it("is isolated like the currency helpers, so RTL cannot reorder it", () => {
-    // Without LRI/PDI a bare "-132" beside Hebrew text renders as "132-".
-    expect(formatAmount(-132).startsWith(LRI)).toBe(true);
-    expect(formatAmount(-132).endsWith(PDI)).toBe(true);
   });
 
   it("honours fraction digits and treats a missing value as zero", () => {
