@@ -71,14 +71,13 @@ export function hexToRgba(hex: string, alpha: number): string {
  */
 export function formatAxisNumber(value: number): string {
   const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
-  if (abs >= 1_000_000) {
-    return `${sign}${trimZero((abs / 1_000_000).toFixed(1))}M`;
-  }
-  if (abs >= 1_000) {
-    return `${sign}${trimZero((abs / 1_000).toFixed(1))}K`;
-  }
-  return `${sign}${Math.round(abs)}`;
+  // The unit is picked after rounding, so 999,960 is "1M" and not "1000K".
+  const whole = Math.round(abs);
+  const sign = value < 0 && whole > 0 ? "-" : "";
+  if (whole < 1_000) return `${sign}${whole}`;
+  const thousands = (abs / 1_000).toFixed(1);
+  if (Number(thousands) < 1_000) return `${sign}${trimZero(thousands)}K`;
+  return `${sign}${trimZero((abs / 1_000_000).toFixed(1))}M`;
 }
 
 function trimZero(s: string): string {

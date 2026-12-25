@@ -18,6 +18,7 @@ import { findConflicts, findLikelyOverlaps } from "./ruleConflicts";
 import type { Transaction } from "../../types/transaction";
 import { PossibleOverlapNote } from "./PossibleOverlapNote";
 import { formatCurrency } from "../../utils/numberFormatting";
+import { rowKey } from "../../utils/rowAddress";
 import { qkPrefix } from "../../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import type { RefreshPlan } from "../../queryInvalidation";
@@ -95,10 +96,11 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
             .map(r => `${r.category}::${r.tag}`)
     );
 
-    // Filter categories to only those with at least one available (unruled) tag
+    // Filter categories to only those with at least one available (unruled) tag,
+    // plus the one picked: a category just created has no tag at all yet.
     const availableCategories = categories
         ? Object.keys(categories).filter(cat =>
-            (categories[cat] || []).some(t => !takenTags.has(`${cat}::${t}`))
+            cat === category || (categories[cat] || []).some(t => !takenTags.has(`${cat}::${t}`))
         )
         : [];
 
@@ -144,7 +146,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     const { data: preview, isLoading: previewLoading } = useQuery({
         queryKey: qk.tagging.rulePreview(debouncedConditions),
         queryFn: () => taggingApi.previewRule(debouncedConditions).then(res => res.data),
-        enabled: isOpen && hasValidCondition(debouncedConditions),
+        enabled: isOpen && isComplete(debouncedConditions),
         staleTime: 5000,
     });
 
@@ -243,7 +245,7 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     );
 
     const previewCount = preview?.count ?? 0;
-    const showPreviewBadge = !previewLoading && hasValidCondition(debouncedConditions);
+    const showPreviewBadge = !previewLoading && isComplete(debouncedConditions);
 
     return (
         <div className="modal-overlay fixed inset-0 z-50 flex items-stretch sm:items-center justify-center">
@@ -364,20 +366,32 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
     );
 }
 
-// Helper to check if conditions have any value
+const isFilled = (value: unknown) => value != null && String(value).trim() !== "";
+const isNumber = (value: unknown) => isFilled(value) && Number.isFinite(Number(value));
+
+/** Whether a condition's value is one the backend accepts: a number (0 included), a full range, or some text. */
+function hasValue({ field, operator, value }: ConditionNode): boolean {
+    if (field !== "amount") return isFilled(value);
+    if (operator === "between") return Array.isArray(value) && value.length === 2 && value.every(isNumber);
+    return isNumber(value);
+}
+
+/** At least one condition is filled in, so there is something to compare with other rules. */
 function hasValidCondition(node: ConditionNode): boolean {
-    if (node.type === "CONDITION") {
-        return !!node.value;
-    }
-    if (node.subconditions) {
-        return node.subconditions.some(hasValidCondition);
-    }
-    return false;
+    if (node.type === "CONDITION") return hasValue(node);
+    return (node.subconditions ?? []).some(hasValidCondition);
+}
+
+/** Every condition is filled in: the backend refuses a tree with a blank one. */
+function isComplete(node: ConditionNode): boolean {
+    if (node.type === "CONDITION") return hasValue(node);
+    return !!node.subconditions?.length && node.subconditions.every(isComplete);
 }
 
 // Transaction Preview Component
 interface PreviewTransaction {
     unique_id?: string;
+    source?: string;
     date?: string;
     description?: string;
     amount?: number;
@@ -415,8 +429,8 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                     <>
                         {/* Mobile: card list */}
                         <ul className="md:hidden divide-y divide-[var(--surface-light)]/50">
-                            {matches.map((tx, i) => (
-                                <li key={tx.unique_id || i} className="px-4 py-3 hover:bg-[var(--surface-light)]/20">
+                            {matches.map((tx) => (
+                                <li key={rowKey(tx)} className="px-4 py-3 hover:bg-[var(--surface-light)]/20">
                                     <div className="flex items-start justify-between gap-3 mb-1">
                                         <span className="text-xs text-[var(--text-muted)] whitespace-nowrap" dir="ltr">
                                             {tx.date?.split("T")[0] || "—"}
@@ -453,8 +467,8 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                                 </tr>
                             </thead>
                             <tbody>
-                                {matches.map((tx, i) => (
-                                    <tr key={tx.unique_id || i} className="border-b border-[var(--surface-light)]/50 hover:bg-[var(--surface-light)]/20">
+                                {matches.map((tx) => (
+                                    <tr key={rowKey(tx)} className="border-b border-[var(--surface-light)]/50 hover:bg-[var(--surface-light)]/20">
                                         <td className="px-4 py-2 text-[var(--text-muted)] whitespace-nowrap">
                                             {tx.date?.split("T")[0] || "—"}
                                         </td>

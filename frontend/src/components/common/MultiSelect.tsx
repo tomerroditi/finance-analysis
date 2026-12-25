@@ -39,6 +39,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const panelStyle = useAnchoredPanel(buttonRef, isOpen, {
@@ -69,7 +70,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     const handler = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
-        buttonRef.current?.contains(target) ||
+        triggerRef.current?.contains(target) ||
         dropdownRef.current?.contains(target)
       )
         return;
@@ -118,47 +119,51 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
     buttonRef.current?.focus();
   };
 
-  const clearAll = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const clearAll = () => {
     onChange([]);
+    // The clear button goes with the selection; keep the keyboard here.
+    buttonRef.current?.focus({ preventScroll: true });
   };
 
   return (
     <div className="relative">
-      <button
-        ref={buttonRef}
-        id={id}
-        aria-labelledby={id && `${id}-label ${id}-value`}
-        onClick={() => (isOpen ? closeDropdown() : setIsOpen(true))}
-        onKeyDown={handleKeyDown}
-        type="button"
-        className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg hover:border-[var(--primary)]/50 transition-colors text-start"
-      >
-        <span
-          id={id && `${id}-value`}
-          className={`truncate ${selected.length === 0 ? "text-[var(--text-muted)]" : "text-[var(--text-default)]"}`}
+      <div ref={triggerRef} className="relative">
+        <button
+          ref={buttonRef}
+          id={id}
+          aria-labelledby={id && `${id}-label ${id}-value`}
+          onClick={() => (isOpen ? closeDropdown() : setIsOpen(true))}
+          onKeyDown={handleKeyDown}
+          type="button"
+          className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs bg-[var(--surface)] border border-[var(--surface-light)] rounded-lg hover:border-[var(--primary)]/50 transition-colors text-start"
         >
-          {selected.length === 0
-            ? placeholder
-            : t("common.countSelected", { count: selected.length })}
-        </span>
-        <div className="flex items-center gap-1 ms-1 shrink-0">
-          {selected.length > 0 && (
-            <button
-              type="button"
-              onClick={clearAll}
-              aria-label={t("common.clearSelection")}
-              className="p-0.5 hover:bg-[var(--surface-light)] rounded transition-colors"
-            >
-              <X size={10} className="text-[var(--text-muted)]" />
-            </button>
-          )}
+          <span
+            id={id && `${id}-value`}
+            className={`truncate ${selected.length === 0 ? "text-[var(--text-muted)]" : "text-[var(--text-default)] pe-5"}`}
+          >
+            {selected.length === 0
+              ? placeholder
+              : t("common.countSelected", { count: selected.length })}
+          </span>
           <ChevronDown
             size={12}
-            className={`text-[var(--text-muted)] transition-transform ${isOpen ? "rotate-180" : ""}`}
+            className={`ms-1 shrink-0 text-[var(--text-muted)] transition-transform ${isOpen ? "rotate-180" : ""}`}
           />
-        </div>
-      </button>
+        </button>
+        {/* Beside the trigger, not in it: a button inside a button is not
+            reachable by keyboard or screen reader. */}
+        {selected.length > 0 && (
+          <button
+            type="button"
+            onClick={clearAll}
+            onKeyDown={handleKeyDown}
+            aria-label={t("common.clearSelection")}
+            className="absolute end-7 top-1/2 -translate-y-1/2 p-0.5 hover:bg-[var(--surface-light)] rounded transition-colors"
+          >
+            <X size={10} className="text-[var(--text-muted)]" />
+          </button>
+        )}
+      </div>
 
       {selected.length > 0 && (
         <div className="flex flex-wrap gap-1 mt-1">

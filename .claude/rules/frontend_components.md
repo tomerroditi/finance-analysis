@@ -21,7 +21,7 @@ frontend/src/components/
 ├── investments/         # Investment page sub-components
 ├── fire/                # Early-retirement calculator: form schema, sections, results, tracked-data links
 ├── layout/              # App layout shell (Layout, Sidebar, TopBar)
-├── modals/              # Shared modals used across multiple features (ConfirmationModal, LinkRefundModal, SplitTransactionModal, etc.)
+├── modals/              # Shared modals used across multiple features (LinkRefundModal, SplitTransactionModal, etc.)
 ├── ErrorBoundary.tsx          # Error boundary wrapper
 └── TransactionsTable.tsx      # Core transaction table (used by Transactions page + budget views)
 ```

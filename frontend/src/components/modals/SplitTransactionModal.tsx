@@ -130,20 +130,25 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
   const isValid = isBalanced && splits.every((s) => s.category && s.amount > 0);
 
   const addSplit = () => {
-    setSplits([...splits, { id: makeSplitId(), amount: 0, category: "", tag: "" }]);
+    const added = { id: makeSplitId(), amount: 0, category: "", tag: "" };
+    setSplits((rows) => [...rows, added]);
   };
 
-  const removeSplit = (index: number) => {
-    if (splits.length <= 2) return;
-    setSplits(splits.filter((_, i) => i !== index));
+  const removeSplit = (id: number) => {
+    setSplits((rows) => (rows.length <= 2 ? rows : rows.filter((row) => row.id !== id)));
   };
 
-  const updateSplit = (index: number, field: keyof SplitItem, value: string | number) => {
-    const newSplits = [...splits];
-    newSplits[index] = { ...newSplits[index], [field]: value };
-    if (field === "category") newSplits[index].tag = ""; // Reset tag on category change
-    setSplits(newSplits);
+  // By id and on the current rows: creating a category or tag calls back once
+  // the server has stored it, after amounts and parts may have changed.
+  const updateSplit = (id: number, change: (row: SplitItem) => SplitItem) => {
+    setSplits((rows) => rows.map((row) => (row.id === id ? change(row) : row)));
   };
+  const setAmount = (id: number, amount: number) =>
+    updateSplit(id, (row) => ({ ...row, amount }));
+  const setCategory = (id: number, category: string) =>
+    updateSplit(id, (row) => ({ ...row, category, tag: "" }));
+  const setTag = (id: number, category: string, tag: string) =>
+    updateSplit(id, (row) => (row.category === category ? { ...row, tag } : row));
 
   const queryClient = useQueryClient();
 
@@ -228,7 +233,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                     <button
                       type="button"
                       data-testid="split-fill-leftover"
-                      onClick={() => updateSplit(index, "amount", leftover)}
+                      onClick={() => setAmount(split.id, leftover)}
                       disabled={isBalanced || leftover <= 0}
                       className="text-2xs font-bold text-[var(--primary)] whitespace-nowrap hover:underline disabled:opacity-30 disabled:no-underline disabled:cursor-not-allowed"
                     >
@@ -245,7 +250,7 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                       min="0"
                       step="0.01"
                       value={split.amount}
-                      onValueChange={(amount) => updateSplit(index, "amount", amount)}
+                      onValueChange={(amount) => setAmount(split.id, amount)}
                       className="w-full bg-[var(--surface-base)] border border-[var(--surface-light)] rounded-lg ps-8 pe-3 py-2 text-sm outline-none focus:border-[var(--primary)] transition-all"
                     />
                   </div>
@@ -259,13 +264,10 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                     id={`${fieldId}-category-${split.id}`}
                     options={categories ? Object.keys(categories).map((cat) => ({ label: cat, value: cat })) : []}
                     value={split.category}
-                    onChange={(val) => updateSplit(index, "category", val)}
+                    onChange={(val) => setCategory(split.id, val)}
                     placeholder={t("modals.transactionForm.selectCategory")}
                     size="sm"
-                    onCreateNew={async (name) => {
-                      const formatted = await createCategory(name);
-                      updateSplit(index, "category", formatted);
-                    }}
+                    onCreateNew={async (name) => setCategory(split.id, await createCategory(name))}
                   />
                 </div>
 
@@ -277,19 +279,19 @@ function SplitForm({ transaction, parts: currentParts, onClose }: SplitFormProps
                     id={`${fieldId}-tag-${split.id}`}
                     options={split.category && categories?.[split.category] ? categories[split.category].map((tag: string) => ({ label: tag, value: tag })) : []}
                     value={split.tag}
-                    onChange={(val) => updateSplit(index, "tag", val)}
+                    onChange={(val) => setTag(split.id, split.category, val)}
                     placeholder={t("modals.transactionForm.selectTag")}
                     disabled={!split.category}
                     size="sm"
                     onCreateNew={async (name) => {
                       const formatted = await createTag(split.category, name);
-                      updateSplit(index, "tag", formatted);
+                      setTag(split.id, split.category, formatted);
                     }}
                   />
                 </div>
 
                 <button
-                  onClick={() => removeSplit(index)}
+                  onClick={() => removeSplit(split.id)}
                   disabled={splits.length <= 2}
                   aria-label={t("common.delete")}
                   className="p-2 mb-0.5 rounded-lg hover:bg-rose-500/10 text-rose-400 disabled:opacity-20 transition-all"

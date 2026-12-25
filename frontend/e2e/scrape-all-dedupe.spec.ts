@@ -329,6 +329,16 @@ test.describe("Per-account scraping concurrency", () => {
       // …with the provider's raw text still available underneath.
       await expect(tooltip.getByText(ERROR_MESSAGE)).toBeVisible();
 
+      // Readable in the light theme too: dark text on a light panel.
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+      const headline = tooltip.getByText(/rejected the saved login|דחה את פרטי ההתחברות/);
+      await expect(headline).toHaveCSS("color", "rgb(15, 23, 42)");
+      await expect(headline.locator("xpath=..")).toHaveCSS(
+        "background-color",
+        "rgb(255, 255, 255)",
+      );
+      await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+
       // Anchored inside the 12px icon, the panel used to shrink-wrap to one
       // word per line and poke out past the card and the viewport. It must be
       // a readable width and sit wholly on screen.

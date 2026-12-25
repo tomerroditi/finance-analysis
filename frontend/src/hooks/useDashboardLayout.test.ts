@@ -1,5 +1,12 @@
+import { act, renderHook } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
-import { cardSize, normalize, DASHBOARD_CARDS, isBetaCard } from "./useDashboardLayout";
+import {
+  cardSize,
+  normalize,
+  DASHBOARD_CARDS,
+  isBetaCard,
+  useDashboardLayout,
+} from "./useDashboardLayout";
 
 describe("cardSize", () => {
   it("returns 'half' for the compact cards", () => {
@@ -129,5 +136,24 @@ describe("v2 -> v3 migration of the old 'charts' card", () => {
     expect(hidden).toEqual(expect.arrayContaining(["income_expenses", "net_worth"]));
     expect(order).not.toContain("income_expenses");
     expect(order).not.toContain("charts");
+  });
+});
+
+describe("two tabs open", () => {
+  it("adds to the layout another tab stored instead of undoing it", () => {
+    const { result } = renderHook(() => useDashboardLayout());
+    const reordered = [...result.current.layout.order].reverse();
+
+    act(() => {
+      localStorage.setItem(
+        "fa.dashboard.layout",
+        JSON.stringify({ v: 5, order: reordered, hidden: result.current.layout.hidden }),
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key: "fa.dashboard.layout" }));
+    });
+    expect(result.current.layout.order).toEqual(reordered);
+
+    act(() => result.current.toggleHidden(reordered[0]));
+    expect(result.current.layout.order).toEqual(reordered.slice(1));
   });
 });

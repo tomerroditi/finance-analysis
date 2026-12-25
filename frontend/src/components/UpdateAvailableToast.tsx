@@ -36,25 +36,25 @@ function rememberDismissed(latest: string): void {
 export function UpdateAvailableToast() {
   const { t } = useTranslation();
   const { data } = useUpdateCheck();
-  const [visible, setVisible] = useState(false);
-  const [dismissedLocally, setDismissedLocally] = useState(false);
+  // The version on show, so answering one says nothing about the next.
+  const [shown, setShown] = useState<string | null>(null);
 
   const latest = data?.latest ?? null;
 
   useEffect(() => {
     if (!data?.is_outdated || !latest) return;
     if (isDismissed(latest)) return;
-    const handle = window.setTimeout(() => setVisible(true), APPEAR_DELAY_MS);
+    const handle = window.setTimeout(() => setShown(latest), APPEAR_DELAY_MS);
     return () => window.clearTimeout(handle);
   }, [data?.is_outdated, latest]);
 
-  if (!data?.is_outdated || !latest || dismissedLocally || !visible) return null;
+  if (!data?.is_outdated || !latest || shown !== latest) return null;
 
   const downloadHref = data.asset_url ?? data.html_url ?? null;
 
   const handleDismiss = () => {
     rememberDismissed(latest);
-    setDismissedLocally(true);
+    setShown(null);
   };
 
   return (
