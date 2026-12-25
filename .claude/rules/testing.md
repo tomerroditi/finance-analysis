@@ -106,7 +106,6 @@ Composable, function-scoped seed data — tests pick only what they need:
 | `seed_tagging_rules` | Auto-tagging rules (Supermarket, Uber, Netflix) |
 | `seed_investments` | Investment records + manual investment transactions |
 | `sample_categories_yaml` | Categories-to-tags mapping dict (no DB) |
-| `sample_credentials_yaml` | Fake credentials dict (no DB — name is legacy; credentials are DB+Keyring now) |
 
 ### Route conftest (`tests/backend/routes/conftest.py`)
 Overrides `db_engine` with **StaticPool** (`make_memory_engine(poolclass=StaticPool)`, required for TestClient sharing the same in-memory DB) and provides `test_client` fixture with dependency overrides.
