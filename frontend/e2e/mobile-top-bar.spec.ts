@@ -15,6 +15,16 @@ test.describe("mobile navigation", () => {
   });
 
   test("bottom tabs switch sections, the top bar lists the section's pages", async ({ page }) => {
+    // One account overdue for a sync, the rest current.
+    await page.route("**/api/scraping/last-scrapes", async (route) => {
+      const response = await route.fetch();
+      const scrapes: object[] = await response.json();
+      const now = new Date().toISOString();
+      await route.fulfill({
+        response,
+        json: scrapes.map((s, i) => ({ ...s, last_scrape_date: i === 0 ? null : now })),
+      });
+    });
     await page.goto("/");
 
     const topBar = page.getByTestId("mobile-top-bar");
@@ -42,7 +52,7 @@ test.describe("mobile navigation", () => {
     await tabBar.getByRole("link", { name: /Spending/ }).click();
     await expect(page).toHaveURL(/\/transactions$/);
     const sectionTabs = page.getByTestId("mobile-section-tabs");
-    await expect(sectionTabs.getByRole("link")).toHaveText(["Transactions", "Budget", "Categories"]);
+    await expect(sectionTabs.getByRole("link")).toHaveText([/^Transactions\d*\+?$/, "Budget", "Categories"]);
 
     // On a phone the transactions are a two-line list, not a table that has
     // to be scrolled sideways to reach the amount; search narrows it.
@@ -113,6 +123,22 @@ test.describe("mobile navigation", () => {
     await expect(summary.getByTestId("wealth-net-worth")).toContainText("₪", { timeout: 45_000 });
     await expect(summary.getByTestId("wealth-pension")).toContainText(/\d+ polic/);
 
+    // Two by two on a phone, with every figure readable in full.
+    const tiles = await Promise.all(
+      ["net-worth", "investments", "pension", "debt"].map((name) =>
+        summary.getByTestId(`wealth-${name}`).boundingBox(),
+      ),
+    );
+    const [topStart, topEnd, bottomStart, bottomEnd] = tiles.map((box) => box!);
+    expect(topEnd.y).toBeCloseTo(topStart.y, 0);
+    expect(topEnd.x).toBeGreaterThan(topStart.x);
+    expect(bottomStart.y).toBeGreaterThan(topStart.y);
+    expect(bottomEnd.y).toBeCloseTo(bottomStart.y, 0);
+    const clipped = await summary
+      .locator(".tabular-nums")
+      .evaluateAll((figures) => figures.filter((el) => el.scrollWidth > el.clientWidth).length);
+    expect(clipped).toBe(0);
+
     // The net-worth history draws on a phone. Recharts sizes to 100% of its
     // box, so the card needs a definite height below `md`: with only a
     // min-height the box grew but the chart inside it measured zero.
@@ -125,7 +151,16 @@ test.describe("mobile navigation", () => {
 
     await tabBar.getByRole("link", { name: /Setup/ }).click();
     await expect(page).toHaveURL(/\/data-sources$/);
-    await expect(sectionTabs.getByRole("link")).toHaveText(["Data Sources", "Data Flow", "Settings"]);
+    // The Setup tab's count is on the page it is about, from any page of the
+    // section, and that page says what to do and which account it is.
+    await expect(sectionTabs.getByRole("link")).toHaveText(["Data Sources1", "Data Flow", "Settings"]);
+    await expect(page.getByTestId("stale-sources-notice")).toContainText("1 account needs a sync");
+    await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
+    await sectionTabs.getByRole("link", { name: "Settings" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(
+      sectionTabs.getByRole("link", { name: "Data Sources" }).getByTestId("page-tab-badge"),
+    ).toHaveText("1");
     await sectionTabs.getByRole("link", { name: "Data Flow" }).click();
     await expect(page).toHaveURL(/\/data-flow$/);
 

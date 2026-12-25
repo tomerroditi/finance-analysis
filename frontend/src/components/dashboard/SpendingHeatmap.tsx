@@ -143,11 +143,11 @@ export function SpendingHeatmap({
           <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
             <CalendarDays size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold">{t("dashboard.heatmap.title")}</p>
+          <p className="type-card-title">{t("dashboard.heatmap.title")}</p>
         </div>
         {selected && selectedCell ? (
           <div className="text-end" data-testid="heatmap-day-detail">
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)]" dir="auto">
+            <p className="text-xs text-[var(--text-muted)]" dir="auto">
               {new Date(selected.year, selected.month, selected.day).toLocaleDateString(
                 i18n.language === "he" ? "he-IL" : "en-US",
                 { weekday: "short", day: "numeric", month: "short" },
@@ -155,12 +155,12 @@ export function SpendingHeatmap({
               {" · "}
               {t("dashboard.heatmap.charges", { count: selectedCell.count })}
             </p>
-            <p dir="ltr" className="text-sm md:text-base font-bold text-start">{formatCurrency(selectedCell.spend)}</p>
+            <p dir="ltr" className="type-stat text-start">{formatCurrency(selectedCell.spend)}</p>
           </div>
         ) : !twoMonths && (
           <div className="text-end">
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)]">{t("dashboard.heatmap.monthTotal")}</p>
-            <p dir="ltr" className="text-sm md:text-base font-bold text-start">{formatCurrency(current.total)}</p>
+            <p className="text-xs text-[var(--text-muted)]">{t("dashboard.heatmap.monthTotal")}</p>
+            <p dir="ltr" className="type-stat text-start">{formatCurrency(current.total)}</p>
           </div>
         )}
       </div>
@@ -213,13 +213,13 @@ function MonthCalendar({
     <div className="min-w-0">
       {label && (
         <div className="flex items-center justify-between gap-2 mb-1">
-          <p className="text-[11px] md:text-xs font-semibold text-[var(--text-muted)]" dir="auto">{label}</p>
-          <p dir="ltr" className="text-[11px] md:text-xs font-bold">{formatCurrency(data.total)}</p>
+          <p className="text-xs font-semibold text-[var(--text-muted)]" dir="auto">{label}</p>
+          <p dir="ltr" className="text-xs font-bold">{formatCurrency(data.total)}</p>
         </div>
       )}
       <div className="grid grid-cols-7 gap-1 mb-1">
         {weekdayLabels.map((l, i) => (
-          <div key={i} className="text-center text-[9px] md:text-[10px] text-[var(--text-muted)] font-medium">{l}</div>
+          <div key={i} className="text-center text-2xs text-[var(--text-muted)] font-medium">{l}</div>
         ))}
       </div>
       <div className="space-y-1">
@@ -240,7 +240,7 @@ function MonthCalendar({
                     selectedDay === cell.day ? "ring-2 ring-[var(--primary)]" : "hover:ring-1 hover:ring-[var(--text-muted)]"
                   }`}
                 >
-                  <span className="text-[8px] md:text-[10px] text-[var(--text-primary)]/70">{cell.day}</span>
+                  <span className="text-2xs text-[var(--text-primary)]/70">{cell.day}</span>
                 </button>
               ),
             )}

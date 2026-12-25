@@ -109,7 +109,7 @@ const content: DataFlowContent = {
       sections: [
         { heading: "What It Provides", text: "The Bank of Israel key-rate series. The Israeli prime rate is that key rate + 1.5%, and it is what variable Israeli credit is quoted against." },
         { heading: "Who Consumes It", items: ["Prime-linked loans \u2014 rate = prime + per-loan spread (the spread may be negative)", "Variable-unlinked loans \u2014 re-priced every rate_reset_months at the prime of the reset date", "Prime-linked savings and deposits \u2014 same arithmetic on the investment side"] },
-        { heading: "Sync", text: "Seeded from a bundled history on first run and refreshed on demand via POST /rates/refresh. Stored in interest_rates, so amortization and compounding stay reproducible offline." },
+        { heading: "Sync", text: "Seeded from a bundled history on first run and checked against the Bank of Israel once a day. Stored in interest_rates, so amortization and compounding stay reproducible offline." },
       ],
     },
     scraper: {
@@ -210,7 +210,7 @@ const content: DataFlowContent = {
     "liab-mgmt": {
       title: "Liability Management", tag: "Loan Tracking",
       sections: [
-        { heading: "Operations", items: ["Create liability (principal, rate, term, start date, loan type)", "Generated payment rows land in liability_transactions", "Track payment records against the amortization schedule", "Mark as paid off with a specific date, reopen if needed"] },
+        { heading: "Operations", items: ["Create liability (principal, rate, term, start date, loan type)", "Payments added by hand or filled in from the plan land in liability_transactions, and give way when the real transaction arrives", "Track payment records against the amortization schedule", "Mark as paid off with a specific date, reopen if needed"] },
         { heading: "Rate Behavior", items: ["Fixed unlinked \u2014 one rate for the term", "Prime-linked \u2014 prime + spread, re-priced at every Bank of Israel step", "Variable unlinked \u2014 resets to the prime of the reset date, flat between resets"] },
         { heading: "Category Override", text: "Negative Liabilities (debt payments) override into expenses despite Liabilities being a non-expense category." },
       ],
@@ -443,7 +443,7 @@ const content: DataFlowContent = {
     "liab-page": {
       title: "Liabilities Page", tag: "Debt Tracking",
       sections: [
-        { heading: "Views", items: ["Liability cards with metrics", "Debt over time chart", "Amortization schedule", "Payment history"] },
+        { heading: "Views", items: ["Liability cards with metrics", "Debt over time chart", "Amortization schedule by year", "Payments by month, missing ones flagged", "Loan payments with no loan added"] },
       ],
     },
     "retire-page": {

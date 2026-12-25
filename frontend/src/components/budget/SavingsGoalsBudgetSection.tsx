@@ -31,7 +31,7 @@ export function SavingsGoalsBudgetSection({ month }: { month?: SavingsGoalMonth 
           <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
             <Target size={16} />
           </div>
-          <p className="text-sm md:text-base font-bold truncate">{t("budget.goals.title")}</p>
+          <p className="type-card-title truncate">{t("budget.goals.title")}</p>
         </div>
         <span
           className={`text-xs md:text-sm font-bold tabular-nums shrink-0 ${
@@ -50,12 +50,12 @@ export function SavingsGoalsBudgetSection({ month }: { month?: SavingsGoalMonth 
           >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[10px] font-bold text-[var(--text-muted)] tabular-nums shrink-0" dir="ltr">
+                <span className="text-2xs font-bold text-[var(--text-muted)] tabular-nums shrink-0" dir="ltr">
                   #{row.priority + 1}
                 </span>
                 <span className="truncate" dir="auto" title={row.name}>{row.name}</span>
               </div>
-              <div className="flex flex-wrap gap-x-2 text-[10px] md:text-xs text-[var(--text-muted)]">
+              <div className="flex flex-wrap gap-x-2 text-xs text-[var(--text-muted)]">
                 {row.added !== 0 && (
                   <span>{t("budget.goals.added", { amount: formatCurrency(row.added) })}</span>
                 )}

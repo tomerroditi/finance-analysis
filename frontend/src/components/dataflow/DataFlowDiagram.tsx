@@ -311,7 +311,7 @@ export function DataFlowDiagram() {
               {layers.map((layer) => (
                 <div
                   key={layer.id}
-                  className="text-[10px] font-medium uppercase tracking-[2px] font-mono text-center"
+                  className="type-label font-mono text-center"
                   style={{ color: layer.color }}
                 >
                   {layer.label}
@@ -355,15 +355,15 @@ export function DataFlowDiagram() {
                       <span className="text-lg mb-2 block" style={{ filter: "grayscale(0.2)" }}>
                         {node.icon}
                       </span>
-                      <div className="font-semibold text-[13px] text-[var(--text-primary)] mb-1 leading-tight">
+                      <div className="type-item-title text-[var(--text-primary)] mb-1">
                         {node.title}
                       </div>
-                      <div className="text-[11px] text-[var(--text-muted)] leading-relaxed font-light">
+                      <div className="text-2xs text-[var(--text-muted)] leading-relaxed font-light">
                         {node.desc}
                       </div>
                       {node.badge && (
                         <span
-                          className="inline-block font-mono text-[9px] font-medium px-1.5 py-0.5 rounded mt-2 border"
+                          className="inline-block font-mono text-2xs font-medium px-1.5 py-0.5 rounded mt-2 border"
                           style={{
                             background: layer.badgeColors.bg,
                             color: layer.badgeColors.text,
@@ -401,7 +401,7 @@ export function DataFlowDiagram() {
             className="h-8 px-2 flex items-center justify-center gap-1.5 rounded text-[var(--text-primary)] hover:bg-[var(--surface-light)] transition-colors"
           >
             <Maximize2 size={14} />
-            <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+            <span className="font-mono text-2xs text-[var(--text-muted)] tabular-nums">
               {Math.round(zoom * 100)}%
             </span>
           </button>
@@ -421,7 +421,7 @@ export function DataFlowDiagram() {
       {/* Platform Features */}
       <div>
         <h2
-          className="text-[10px] font-medium uppercase tracking-[2px] font-mono mb-4 pb-2 border-b border-[var(--surface-light)]"
+          className="type-label font-mono mb-4 pb-2 border-b border-[var(--surface-light)]"
           style={{ color: "#94a3b8" }}
         >
           <span className="opacity-40 me-1.5">✦</span>
@@ -435,16 +435,16 @@ export function DataFlowDiagram() {
             >
               <div className="flex items-center gap-2.5 mb-2.5">
                 <span className="text-lg">{f.icon}</span>
-                <h3 className="font-semibold text-[13px] text-[var(--text-primary)]">{f.title}</h3>
+                <h3 className="type-item-title text-[var(--text-primary)]">{f.title}</h3>
               </div>
-              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed font-light mb-3">
+              <p className="text-2xs text-[var(--text-muted)] leading-relaxed font-light mb-3">
                 {f.desc}
               </p>
               <ul className="list-none p-0 m-0">
                 {f.highlights.map((h, j) => (
                   <li
                     key={j}
-                    className="text-[11px] leading-relaxed text-[var(--text-primary)] font-light"
+                    className="text-2xs leading-relaxed text-[var(--text-primary)] font-light"
                   >
                     <ForwardArrow className="text-slate-500 font-medium me-1" />
                     {h}
@@ -493,11 +493,11 @@ export function DataFlowDiagram() {
             <div className="flex items-center gap-3 mb-4">
               <h2
                 id="data-flow-detail-title"
-                className="text-base font-semibold text-[var(--text-primary)]"
+                className="type-section-title text-[var(--text-primary)]"
               >
                 {detail.title}
               </h2>
-              <span className="font-mono text-[10px] px-2 py-0.5 rounded border bg-blue-500/10 text-blue-400 border-blue-500/20">
+              <span className="font-mono text-2xs px-2 py-0.5 rounded border bg-blue-500/10 text-blue-400 border-blue-500/20">
                 {detail.tag}
               </span>
               <button
@@ -512,11 +512,11 @@ export function DataFlowDiagram() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
               {detail.sections.map((s, i) => (
                 <div key={i}>
-                  <h3 className="font-mono text-[10px] font-medium uppercase tracking-[1.5px] text-[var(--text-muted)] mb-2.5">
+                  <h3 className="type-label font-mono text-[var(--text-muted)] mb-2.5">
                     {s.heading}
                   </h3>
                   {s.text && (
-                    <p className="text-[13px] leading-relaxed text-[var(--text-primary)] font-light">
+                    <p className="text-sm leading-relaxed text-[var(--text-primary)] font-light">
                       {s.text}
                     </p>
                   )}
@@ -525,7 +525,7 @@ export function DataFlowDiagram() {
                       {s.items.map((item, j) => (
                         <li
                           key={j}
-                          className="text-[13px] leading-relaxed text-[var(--text-primary)] font-light"
+                          className="text-sm leading-relaxed text-[var(--text-primary)] font-light"
                         >
                           <ForwardArrow className="text-blue-500 font-medium me-1" />
                           {item}
@@ -540,7 +540,7 @@ export function DataFlowDiagram() {
                           {j > 0 && (
                             <ForwardArrow className="text-[var(--text-muted)] text-xs" />
                           )}
-                          <span className="font-mono text-[11px] px-2.5 py-1 rounded bg-[var(--surface)] border border-[var(--surface-light)] text-[var(--text-primary)]">
+                          <span className="font-mono text-2xs px-2.5 py-1 rounded bg-[var(--surface)] border border-[var(--surface-light)] text-[var(--text-primary)]">
                             {step}
                           </span>
                         </span>

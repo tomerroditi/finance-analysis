@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { BankBalance, CredentialAccount, SyncSchedule } from "../../services/api";
 import { AutoSyncChip } from "./AutoSyncSchedule";
+import { TfaCodeEntry } from "./TfaCodeEntry";
 import type { ResendError, ScraperState } from "../../hooks/useScraping";
 import { PendingButton } from "../common/PendingButton";
 import { ProviderLogo } from "../common/ProviderLogo";
@@ -31,6 +32,8 @@ interface AccountCardProps {
   balance: BankBalance | undefined;
   /** Whether this account was scraped today (gates balance entry + badge). */
   scrapedToday: boolean;
+  /** Whether this account has gone over a week without a successful sync. */
+  needsSync: boolean;
   /** Whether this source is picked for the toolbar's multi-source scrape. */
   selected: boolean;
   onToggleSelected: (selected: boolean) => void;
@@ -63,6 +66,7 @@ export function AccountCard({
   lastScrapeDate,
   balance,
   scrapedToday,
+  needsSync,
   selected,
   onToggleSelected,
   tfaIsPending,
@@ -86,12 +90,14 @@ export function AccountCard({
   const isActive =
     scraper && (scraper.status === "in_progress" || scraper.status === "waiting_for_2fa");
 
-  const submitCode = () => {
-    if (tfaCode) onSubmitTfa(tfaCode);
-  };
-
   return (
-    <div className="group bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-3 md:p-5 hover:border-[var(--primary)]/30 hover:shadow-xl transition-all">
+    <div
+      className={`group bg-[var(--surface)] rounded-2xl border p-3 md:p-5 hover:shadow-xl transition-all ${
+        needsSync
+          ? "border-amber-500/50"
+          : "border-[var(--surface-light)] hover:border-[var(--primary)]/30"
+      }`}
+    >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-0">
       <div className="flex items-center gap-3 md:gap-5">
         <div className="w-14 h-14 shrink-0 rounded-2xl bg-white flex items-center justify-center p-2 text-gray-700">
@@ -118,10 +124,10 @@ export function AccountCard({
               drops to its own line instead of breaking the account name in
               two. */}
           <div className="flex flex-wrap items-center gap-2 mb-0.5">
-            <h3 className="font-bold text-lg text-white capitalize">
+            <h3 className="type-card-title text-white capitalize">
               {acc.account_name}
             </h3>
-            <span className="text-[10px] font-black uppercase tracking-widest whitespace-nowrap shrink-0 px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
+            <span className="type-label whitespace-nowrap shrink-0 px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
               {humanizeProvider(acc.provider)}
             </span>
           </div>
@@ -129,6 +135,15 @@ export function AccountCard({
             {humanizeAccountType(acc.service)}
           </p>
           <AutoSyncChip schedule={schedule} onEdit={onEditSchedule} />
+          {needsSync && (
+            <span
+              data-testid="needs-sync-badge"
+              className="mt-1.5 me-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400"
+            >
+              <AlertTriangle size={12} />
+              <span className="text-2xs font-semibold">{t("dataSources.needsSync")}</span>
+            </span>
+          )}
           {!!acc.needs_reentry && (
             <button
               onClick={onEdit}
@@ -137,7 +152,7 @@ export function AccountCard({
               title={t("dataSources.needsReentryHint")}
             >
               <KeyRound size={12} />
-              <span className="text-[10px] font-semibold">{t("dataSources.needsReentry")}</span>
+              <span className="text-2xs font-semibold">{t("dataSources.needsReentry")}</span>
             </button>
           )}
         </div>
@@ -221,7 +236,7 @@ export function AccountCard({
           {scraper?.status === "success" && (
             <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30">
               <CheckCircle2 size={12} className="text-emerald-400" />
-              <span className="text-[10px] font-semibold text-emerald-400">{t("dataSources.synced")}</span>
+              <span className="text-2xs font-semibold text-emerald-400">{t("dataSources.synced")}</span>
             </div>
           )}
           {scraper?.status === "failed" && (
@@ -245,22 +260,22 @@ export function AccountCard({
               data-testid="scrape-aborted-badge"
             >
               <Ban size={12} className="text-slate-300" />
-              <span className="text-[10px] font-semibold text-slate-300">{t("dataSources.aborted")}</span>
+              <span className="text-2xs font-semibold text-slate-300">{t("dataSources.aborted")}</span>
             </div>
           )}
           {(!scraper || !["in_progress", "waiting_for_2fa", "success", "failed", "canceled"].includes(scraper.status)) && (
             <>
               {!lastScrapeDate ? (
-                <span className="text-[10px] text-[var(--text-muted)] italic">{t("dataSources.neverSynced")}</span>
+                <span className="text-2xs text-[var(--text-muted)] italic">{t("dataSources.neverSynced")}</span>
               ) : scrapedToday ? (
                 <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30">
                   <CheckCircle2 size={12} className="text-emerald-400" />
-                  <span className="text-[10px] font-semibold text-emerald-400">{t("dataSources.synced")}</span>
+                  <span className="text-2xs font-semibold text-emerald-400">{t("dataSources.synced")}</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-1 text-[var(--text-muted)]">
                   <Clock size={12} />
-                  <span className="text-[10px]">{formatRelativeDate(lastScrapeDate)}</span>
+                  <span className="text-2xs">{formatRelativeDate(lastScrapeDate)}</span>
                 </div>
               )}
             </>
@@ -344,7 +359,7 @@ export function AccountCard({
         balance?.balance_source === "scraped" &&
         Math.abs(balance.last_drift ?? 0) >= 1 && (
           <p
-            className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-400"
+            className="mt-2 flex items-start gap-1.5 text-2xs text-amber-400"
             data-testid="balance-drift"
             title={t("dataSources.balanceDriftHint")}
           >
@@ -360,66 +375,18 @@ export function AccountCard({
           </p>
         )}
 
-      {/* 2FA Inline Section */}
-      {scraper?.status === "waiting_for_2fa" && (() => {
-        // Rate-limit detail is the backend's own actionable
-        // wait-and-retry hint — show it verbatim. Everything else
-        // gets a translated message (backend strings are
-        // English-only and not meant for direct display).
-        const resendError = resendErrorInfo
-          ? resendErrorInfo.kind === "rate_limited" && resendErrorInfo.detail
-            ? resendErrorInfo.detail
-            : resendErrorInfo.kind === "expired"
-              ? t("dataSources.resendProcessExpired")
-              : t("dataSources.resendFailed")
-          : undefined;
-        return (
-        <div className="mt-3 md:mt-4 pt-3 md:pt-4 border-t border-amber-500/20">
-          <div className="flex flex-col md:flex-row items-start md:items-center gap-3">
-            <Smartphone className="text-amber-400 shrink-0" size={18} />
-            <span className="text-xs text-amber-300">
-              {t("dataSources.enter2faCode")} <span className="text-white font-bold">{humanizeProvider(acc.provider)}</span>
-            </span>
-            <div className="flex items-center gap-2 ms-auto">
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder={t("dataSources.enter2faCodePlaceholder")}
-                maxLength={10}
-                className="w-28 bg-black/40 border border-amber-500/30 rounded-lg px-3 py-1.5 text-sm font-mono text-center outline-none focus:border-amber-400 text-white"
-                value={tfaCode}
-                onChange={(e) => onTfaCodeChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") submitCode();
-                }}
-              />
-              <button
-                onClick={submitCode}
-                disabled={!tfaCode || tfaIsPending}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-xs font-bold hover:bg-amber-400 transition-all disabled:opacity-50"
-              >
-                {t("dataSources.verify")}
-              </button>
-              <button
-                onClick={onResendTfa}
-                disabled={tfaIsPending || resendCooldownRemaining > 0}
-                className="px-3 py-1.5 rounded-lg bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-              >
-                {resendCooldownRemaining > 0
-                  ? t("dataSources.resendIn", { seconds: resendCooldownRemaining })
-                  : t("dataSources.resend")}
-              </button>
-            </div>
-          </div>
-          {!!resendError && (
-            <p className="mt-2 text-xs text-red-400 font-medium" dir="auto">
-              {resendError}
-            </p>
-          )}
-        </div>
-        );
-      })()}
+      {scraper?.status === "waiting_for_2fa" && (
+        <TfaCodeEntry
+          provider={acc.provider}
+          code={tfaCode}
+          onCodeChange={onTfaCodeChange}
+          onSubmit={onSubmitTfa}
+          onResend={onResendTfa}
+          isPending={tfaIsPending}
+          resendCooldown={resendCooldownRemaining}
+          resendErrorInfo={resendErrorInfo}
+        />
+      )}
     </div>
   );
 }

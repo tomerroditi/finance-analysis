@@ -124,7 +124,7 @@ export function BudgetRuleModal({
     >
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4 overflow-y-auto">
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("modals.budgetRule.ruleName")}
             </label>
             <input
@@ -139,7 +139,7 @@ export function BudgetRuleModal({
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("common.amount")} (ILS)
             </label>
             <input
@@ -156,7 +156,7 @@ export function BudgetRuleModal({
           {!isTotalBudgetRule && (
           <>
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("common.category")}
             </label>
             <SelectDropdown
@@ -183,7 +183,7 @@ export function BudgetRuleModal({
 
           <div>
             <div className="flex justify-between items-center mb-1.5">
-              <label className="block text-xs font-bold uppercase text-[var(--text-muted)]">
+              <label className="type-label block text-[var(--text-muted)]">
                 {t("modals.budgetRule.tags")}
               </label>
               {availableTags.length > 0 && !isProjectRule && (

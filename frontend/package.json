@@ -1,12 +1,12 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "2.21.1",
+  "version": "2.32.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -59,7 +59,7 @@
     "tailwindcss": "^4.1.18",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.68.0",
-    "vite": "^8.2.2",
+    "vite": "^8.4.0",
     "vitest": "^4.1.11"
   },
   "overrides": {

@@ -71,7 +71,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     >
         <form onSubmit={handleSubmit} className="p-4 md:p-6 space-y-4">
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("modals.project.projectName")} ({t("common.category")})
             </label>
             {isEdit ? (
@@ -98,7 +98,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             )}
           </div>
           <div>
-            <label className="block text-xs font-bold uppercase text-[var(--text-muted)] mb-1.5">
+            <label className="type-label block text-[var(--text-muted)] mb-1.5">
               {t("budget.totalBudget")}
             </label>
             <NumberInput

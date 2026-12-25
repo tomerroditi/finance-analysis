@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InsuranceAccount } from "../services/api";
-import { computePensionKpis } from "./pensionKpis";
+import { computePensionKpis, depositsByMonth } from "./pensionKpis";
 
 function account(overrides: Partial<InsuranceAccount>): InsuranceAccount {
   return {
@@ -103,5 +103,21 @@ describe("computePensionKpis", () => {
     expect(kpis.riskCost).toBe(700);
     expect(kpis.managementFee).toBe(300);
     expect(kpis.costsThisYear).toBe(1_000);
+  });
+});
+
+describe("depositsByMonth", () => {
+  it("adds up each month's deposits, oldest first, leaving withdrawals out", () => {
+    expect(
+      depositsByMonth([
+        { date: "2026-08-10", amount: 200 },
+        { date: "2026-07-10", amount: 100 },
+        { date: "2026-08-20", amount: 50 },
+        { date: "2026-08-21", amount: -500 },
+      ]),
+    ).toEqual([
+      { month: "2026-07", amount: 100 },
+      { month: "2026-08", amount: 250 },
+    ]);
   });
 });

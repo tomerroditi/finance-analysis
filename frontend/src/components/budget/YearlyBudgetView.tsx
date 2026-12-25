@@ -133,7 +133,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
           key: "spent",
           label: t("budget.yearly.spentYtd"),
           value: (
-            <span className="text-lg md:text-xl font-bold" dir="ltr">
+            <span className="type-stat" dir="ltr">
               {formatCurrency(summary.total_spent)}
             </span>
           ),
@@ -143,33 +143,33 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
           label: t("budget.yearly.health"),
           value: (
             <span className="flex items-baseline gap-1 flex-wrap">
-              <span className="text-lg md:text-xl font-bold text-emerald-400">
+              <span className="type-stat text-emerald-400">
                 {summary.on_track}
               </span>
-              <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+              <span className="text-xs text-[var(--text-muted)]">
                 {t("budget.onTrackLabel")}
               </span>
               {summary.over > 0 && (
                 <>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">·</span>
-                  <span className="text-lg md:text-xl font-bold text-rose-400">
+                  <span className="text-xs text-[var(--text-muted)]">·</span>
+                  <span className="type-stat text-rose-400">
                     {summary.over}
                   </span>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+                  <span className="text-xs text-[var(--text-muted)]">
                     {t("budget.overBudgetLabel")}
                   </span>
                 </>
               )}
               {summary.closed > 0 && (
                 <>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">·</span>
+                  <span className="text-xs text-[var(--text-muted)]">·</span>
                   <span
-                    className="text-lg md:text-xl font-bold text-[var(--text-muted)]"
+                    className="type-stat text-[var(--text-muted)]"
                     data-testid="yearly-closed-count"
                   >
                     {summary.closed}
                   </span>
-                  <span className="text-[10px] sm:text-xs text-[var(--text-muted)]">
+                  <span className="text-xs text-[var(--text-muted)]">
                     {t("budget.yearly.closedLabel")}
                   </span>
                 </>
@@ -182,10 +182,10 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
           label: t("budget.yearly.pace"),
           value: (
             <span className="block">
-              <span className="text-lg md:text-xl font-bold" dir="ltr">
+              <span className="type-stat" dir="ltr">
                 {Math.round(paceRatio * 100)}%
               </span>
-              <span className="block text-[10px] sm:text-xs text-[var(--text-muted)] truncate">
+              <span className="block text-xs text-[var(--text-muted)] truncate">
                 {t("budget.yearly.monthsElapsed", {
                   elapsed: elapsedMonths,
                   total: MONTHS_IN_YEAR,
@@ -282,7 +282,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
                     entry.closed ? (
                       <span
                         data-testid="yearly-closed-badge"
-                        className="inline-flex items-center gap-1 shrink-0 rounded-full bg-[var(--surface-light)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]"
+                        className="inline-flex items-center gap-1 shrink-0 rounded-full bg-[var(--surface-light)] px-1.5 py-0.5 text-2xs text-[var(--text-muted)]"
                       >
                         <Archive size={10} className="shrink-0" />
                         {t("budget.yearly.closedBadge")}

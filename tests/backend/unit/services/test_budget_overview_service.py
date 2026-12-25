@@ -84,12 +84,11 @@ class TestMonthFraming:
         assert result["days_left"] == 12
 
     def test_closed_month_is_fully_elapsed(self, db_session, frozen_today):
-        """A month already past counts every one of its days and offers no projection."""
+        """A month already past counts every one of its days."""
         result = BudgetOverviewService(db_session).get_overview(2026, 1)
         assert result["is_current_month"] is False
         assert result["days_elapsed"] == 31
         assert result["days_left"] == 0
-        assert result["projected"] is None
 
     def test_future_month_has_no_elapsed_days(self, db_session, frozen_today):
         """A month that has not started has nothing elapsed to extrapolate from."""
@@ -306,19 +305,6 @@ class TestCommitments:
         result = BudgetOverviewService(db_session).get_overview(2026, 1)
         assert result["committed_remaining"] == 0.0
         assert result["charges_due"] == []
-
-    def test_projection_adds_commitments_and_the_variable_rate(
-        self, db_session, frozen_today
-    ):
-        """The projection is spend, plus what is owed, plus the rate for days left."""
-        MonthlyBudgetService(db_session).create_rule(
-            "Total Budget", 20000.0, "Total Budget", ["all_tags"], 3, 2026
-        )
-        _seed(db_session, "2026-03-05", "Food", "Groceries", -1900.0, description="SUPER A")
-
-        result = BudgetOverviewService(db_session).get_overview(2026, 3)
-        expected = 1900.0 + 0.0 + (1900.0 / 19) * 12
-        assert result["projected"] == pytest.approx(expected, abs=0.02)
 
 
 class TestSeparatePools:

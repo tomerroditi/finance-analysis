@@ -63,7 +63,7 @@ export function MonthTrendStrip({ points, year, month, onSelect }: MonthTrendStr
 
   return (
     <div className="mt-3 pt-3 border-t border-[var(--surface-light)]">
-      <p className="text-[10px] sm:text-xs text-[var(--text-muted)] uppercase tracking-wide">
+      <p className="type-label text-[var(--text-muted)]">
         {t("budget.trend.title")}
       </p>
       <div
@@ -117,7 +117,7 @@ export function MonthTrendStrip({ points, year, month, onSelect }: MonthTrendStr
                 )}
               </span>
               <span
-                className={`text-[10px] leading-none whitespace-nowrap ${
+                className={`text-2xs leading-none whitespace-nowrap ${
                   isViewed ? "font-bold text-[var(--text-default)]" : "text-[var(--text-muted)]"
                 }`}
               >

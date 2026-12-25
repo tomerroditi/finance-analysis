@@ -171,7 +171,7 @@ def match_cadence(interval_days: float) -> tuple[str, int] | None:
     return best
 
 
-def interval_spread(diffs: pd.Series, median_interval: float) -> float:
+def interval_spread(diffs: np.ndarray, median_interval: float) -> float:
     """Return the robust coefficient of variation of the gaps between charges.
 
     Median absolute deviation over the median, rather than std over the
@@ -180,7 +180,7 @@ def interval_spread(diffs: pd.Series, median_interval: float) -> float:
 
     Parameters
     ----------
-    diffs : pd.Series
+    diffs : np.ndarray
         Gaps between consecutive charges, in days.
     median_interval : float
         Median of those gaps.
@@ -190,7 +190,7 @@ def interval_spread(diffs: pd.Series, median_interval: float) -> float:
     float
         Robust spread, 0 for perfectly even gaps.
     """
-    mad = float((diffs - median_interval).abs().median())
+    mad = float(np.median(np.abs(diffs - median_interval)))
     return mad / median_interval
 
 
@@ -237,13 +237,11 @@ def anchor_score(dates: pd.Series) -> float:
     float
         Share of charges within the anchor tolerance, 0..1.
     """
-    positions = dates.dt.day.astype(float)
-    best = 0.0
-    for candidate in positions.unique():
-        deviation = (positions - candidate).abs()
-        deviation = np.minimum(deviation, MONTH_CYCLE_DAYS - deviation)
-        best = max(best, float((deviation <= ANCHOR_TOLERANCE_DAYS).mean()))
-    return best
+    positions = dates.dt.day.to_numpy(dtype=float)
+    # One row per candidate anchor, one column per charge.
+    deviation = np.abs(positions - np.unique(positions)[:, np.newaxis])
+    deviation = np.minimum(deviation, MONTH_CYCLE_DAYS - deviation)
+    return float((deviation <= ANCHOR_TOLERANCE_DAYS).mean(axis=1).max())
 
 
 def amount_consistency(amounts: pd.Series, median_amount: float, band: float) -> float:
@@ -433,7 +431,10 @@ def detect_streams(
     """
     df = df.copy()
     df["date_parsed"] = pd.to_datetime(df["date"]).dt.normalize()
-    df["norm"] = df["description"].apply(normalize)
+    # The same few merchants repeat through a long history, so each distinct
+    # description is normalized once.
+    codes, descriptions = pd.factorize(df["description"], use_na_sentinel=False)
+    df["norm"] = np.array([normalize(d) for d in descriptions], dtype=object)[codes]
     df = df[df["norm"] != ""]
     if df.empty:
         return []
@@ -448,29 +449,33 @@ def detect_streams(
     # same netting on the income side makes a same-day reversal cancel the
     # deposit it undoes.
     #
-    # One grouping over both keys rather than a per-merchant groupby nested
-    # inside the merchant loop: pandas charges a fixed ~1 ms to set up each
-    # groupby, and with ~950 merchant labels that overhead *was* the
-    # detection pass. Sorting the MultiIndex once also leaves every
-    # merchant's days in date order, so the per-merchant sort goes away too.
-    daily_by_norm = df.groupby(["norm", "date_parsed"])["amount"].sum().sort_index()
+    # One grouping over both keys, whose sorted index leaves every merchant's
+    # days together and in date order. The merchants are then slices of plain
+    # arrays: nearly all of them are ruled out on their schedule, and one
+    # pandas object per merchant to do it cost more than the rest of the pass.
+    daily = df.groupby(["norm", "date_parsed"])["amount"].sum().sort_index()
+    daily = daily[daily > 0] if inflow else daily[daily < 0]
+    if daily.empty:
+        return []
+    norms = daily.index.levels[0]
+    norm_codes = daily.index.codes[0]
+    days = daily.index.get_level_values(1).to_numpy()
+    day_numbers = days.astype("datetime64[D]").astype(np.int64)
+    # Net magnitudes (positive).
+    net = daily.to_numpy() if inflow else -daily.to_numpy()
+    starts = np.flatnonzero(np.diff(norm_codes, prepend=-1))
+    ends = np.append(starts[1:], len(norm_codes))
     # Positional row indices per merchant, for the few candidates that
     # survive far enough to need their description and category.
     rows_by_norm = df.groupby("norm").indices
 
-    for norm, norm_daily in daily_by_norm.groupby(level=0):
-        daily_net = norm_daily.droplevel(0)
-        charges = daily_net[daily_net > 0] if inflow else daily_net[daily_net < 0]
-        if len(charges) < MIN_OCCURRENCES:
+    for start, end in zip(starts, ends, strict=True):
+        occurrences = int(end - start)
+        if occurrences < MIN_OCCURRENCES:
             continue
 
-        dates = charges.index.to_series().reset_index(drop=True)
-        # Net magnitudes (positive), aligned to date order.
-        magnitudes = charges.to_numpy()
-        amounts = pd.Series(magnitudes if inflow else -magnitudes)
-
-        diffs = dates.diff().dropna().dt.days
-        median_interval = float(diffs.median())
+        gaps = np.diff(day_numbers[start:end])
+        median_interval = float(np.median(gaps))
         if median_interval <= 0:
             continue
 
@@ -482,9 +487,13 @@ def detect_streams(
         # Regular gaps: the intervals themselves must be consistent, not
         # just their median. A merchant visited at scattered intervals
         # (groceries, cafés) is rejected here.
-        spread = interval_spread(diffs, median_interval)
+        spread = interval_spread(gaps, median_interval)
         if spread > MAX_INTERVAL_MAD_CV:
             continue
+
+        norm = norms[norm_codes[start]]
+        dates = pd.Series(days[start:end])
+        amounts = pd.Series(net[start:end])
 
         # How tightly the charges hold one day of the month. Scored, never
         # gated; see the constant.
@@ -494,9 +503,7 @@ def detect_streams(
         if amount <= 0:
             continue
 
-        qualified = qualifies_on_amount(
-            amounts, amount, spread, len(charges), direction
-        )
+        qualified = qualifies_on_amount(amounts, amount, spread, occurrences, direction)
         if qualified is None:
             continue
         amount_kind, amount_score = qualified
@@ -506,16 +513,16 @@ def detect_streams(
         # however evenly spaced those three happened to be.
         span_days = float((dates.iloc[-1] - dates.iloc[0]).days)
         expected_periods = span_days / period_days + 1
-        coverage = len(charges) / expected_periods if expected_periods > 0 else 0.0
+        coverage = occurrences / expected_periods if expected_periods > 0 else 0.0
         if coverage < MIN_COVERAGE:
             continue
 
         score = confidence(
             spread,
-            interval_shape(diffs, median_interval),
+            interval_shape(pd.Series(gaps), median_interval),
             anchor,
             amount_score,
-            len(charges),
+            occurrences,
         )
 
         last_amount = float(amounts.iloc[-1])
@@ -566,7 +573,7 @@ def detect_streams(
                 "cadence": cadence_name,
                 "period_days": period_days,
                 "monthly_equivalent": round(monthly_equivalent, 2),
-                "occurrences": len(charges),
+                "occurrences": occurrences,
                 "category": category,
                 "first_date": first_date.strftime("%Y-%m-%d"),
                 "last_date": last_date.strftime("%Y-%m-%d"),

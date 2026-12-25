@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import { ChartTooltip } from "./ChartTooltip";
 import { ChartLegend } from "./ChartLegend";
-import { CHART_COLORS, CHART_SURFACE_COLOR, CHART_TEXT_COLOR } from "../../utils/chartStyle";
+import { CHART_FONT_SIZE, CHART_COLORS, CHART_SURFACE_COLOR, CHART_TEXT_COLOR } from "../../utils/chartStyle";
 import { formatCurrency } from "../../utils/numberFormatting";
 
 export interface DonutSlice {
@@ -53,13 +53,13 @@ function percentInsideLabel({ cx = 0, cy = 0, midAngle = 0, innerRadius = 0, out
   const x = cx + r * Math.cos(-midAngle * RADIAN);
   const y = cy + r * Math.sin(-midAngle * RADIAN);
   return (
-    <text x={x} y={y} fill="#f8fafc" fontSize={11} fontWeight={600} textAnchor="middle" dominantBaseline="central">
+    <text x={x} y={y} fill="#f8fafc" fontSize={CHART_FONT_SIZE} fontWeight={600} textAnchor="middle" dominantBaseline="central">
       {`${Math.round(percent * 100)}%`}
     </text>
   );
 }
 
-/** Approximate advance width of one character at ``fontSize={11}``. */
+/** Approximate advance width of one character at `CHART_FONT_SIZE`. */
 const OUTSIDE_LABEL_CHAR_WIDTH = 6.2;
 
 function outsideLabel({ cx = 0, cy = 0, midAngle = 0, outerRadius = 0, percent = 0, name = "" }: SliceLabelProps) {
@@ -93,7 +93,7 @@ function outsideLabel({ cx = 0, cy = 0, midAngle = 0, outerRadius = 0, percent =
       x={x}
       y={y}
       fill={CHART_TEXT_COLOR}
-      fontSize={11}
+      fontSize={CHART_FONT_SIZE}
       textAnchor={anchorAtStart ? "start" : "end"}
       dominantBaseline="central"
     >

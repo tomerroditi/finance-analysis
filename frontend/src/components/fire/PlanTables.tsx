@@ -5,9 +5,9 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { flowLabel } from "./labels";
 
 const cardClass = "p-4 rounded-xl bg-[var(--surface)] border border-[var(--surface-light)]";
-const titleClass = "mb-3 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider";
+const titleClass = "type-label mb-3 text-[var(--text-muted)]";
 const headClass =
-  "px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap";
+  "type-label px-2 py-1.5 text-[var(--text-muted)] whitespace-nowrap";
 const cellClass = "px-2 py-2 align-top";
 
 /** A span of months in words: months under two years, years with a decimal above. */
@@ -21,7 +21,7 @@ function KindBadge({ recognised }: { recognised: boolean }) {
   const { t } = useTranslation();
   return (
     <span
-      className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
+      className={`inline-block px-1.5 py-0.5 rounded text-2xs font-medium ${
         recognised ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400"
       }`}
     >
@@ -83,7 +83,7 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
                       {formatCurrency(annuity.monthly)}
                     </div>
                     {annuity.factor ? (
-                      <div className="text-[10px] text-[var(--text-muted)]">
+                      <div className="text-2xs text-[var(--text-muted)]">
                         {t("fire.annuity.factor", { factor: annuity.factor.toFixed(1) })}
                       </div>
                     ) : null}
@@ -103,7 +103,7 @@ export function AnnuitiesTable({ annuities }: { annuities: FireAnnuity[] }) {
           </tr>
         </tfoot>
       </table>
-      <p className="mt-2 text-[11px] text-[var(--text-muted)]">{t("fire.annuity.legend")}</p>
+      <p className="mt-2 text-2xs text-[var(--text-muted)]">{t("fire.annuity.legend")}</p>
     </div>
   );
 }
@@ -144,7 +144,7 @@ export function DrawdownTable({ segments }: { segments: FireWithdrawal[] }) {
                     <span dir="ltr" className="text-[var(--text-secondary)]">
                       {segment.from_age.toFixed(1)}–{segment.to_age.toFixed(1)}
                     </span>
-                    <span className="text-[10px] text-[var(--text-muted)]">
+                    <span className="text-2xs text-[var(--text-muted)]">
                       {duration(segment.from_age, segment.to_age, t)}
                     </span>
                   </div>

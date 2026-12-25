@@ -171,7 +171,7 @@ export function GoalsHistoryPanel() {
           onClick={() => setOpen((isOpen) => !isOpen)}
           aria-expanded={open}
           aria-controls={PANEL_ID}
-          className="flex items-center gap-1 whitespace-nowrap text-xs md:text-sm font-bold hover:text-[var(--primary)] transition-colors"
+          className="flex items-center gap-1 whitespace-nowrap text-sm font-bold hover:text-[var(--primary)] transition-colors"
         >
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           {t("dashboard.goals.historyTitle")}
@@ -191,7 +191,7 @@ export function GoalsHistoryPanel() {
                   type="button"
                   onClick={() => setMode(option)}
                   aria-pressed={mode === option}
-                  className={`px-2 py-1 rounded-md text-[10px] md:text-xs font-bold transition-colors ${
+                  className={`px-2 py-1 rounded-md text-xs font-bold transition-colors ${
                     mode === option
                       ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -214,7 +214,7 @@ export function GoalsHistoryPanel() {
                   // "All time" is only honest while there is more history than
                   // the widest fixed window.
                   disabled={option === 0 && !hasMoreHistory}
-                  className={`px-2 py-1 rounded-md text-[10px] md:text-xs font-bold transition-colors disabled:opacity-40 ${
+                  className={`px-2 py-1 rounded-md text-xs font-bold transition-colors disabled:opacity-40 ${
                     range === option
                       ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -235,7 +235,7 @@ export function GoalsHistoryPanel() {
           {isLoading ? (
             <Skeleton variant="chart" className="h-40" />
           ) : rows.length === 0 || keys.length === 0 ? (
-            <p className="text-[10px] md:text-xs text-[var(--text-muted)] py-4 text-center">
+            <p className="text-xs text-[var(--text-muted)] py-4 text-center">
               {t("dashboard.goals.historyEmpty")}
             </p>
           ) : (
@@ -306,7 +306,6 @@ export function GoalsHistoryPanel() {
                     <Legend
                       content={
                         <ChartLegend
-                          fontSize={10}
                           hidden={hidden}
                           onToggle={toggleSeries}
                           onIsolate={isolateSeries}
@@ -356,7 +355,7 @@ export function GoalsHistoryPanel() {
             </div>
           )}
 
-          <p className="mt-2 text-[10px] text-[var(--text-muted)]">
+          <p className="mt-2 text-2xs text-[var(--text-muted)]">
             {t(
               mode === "cumulative"
                 ? "dashboard.goals.historyHintCumulative"

@@ -159,7 +159,7 @@ function RowSource({ source, links }: { source: string; links?: TrackedLinks }) 
     : links.sourceLabels[source] ?? t("fire.plan.linkedRow");
   return (
     <span
-      className="inline-flex items-center gap-1 text-[10px] text-sky-400 min-w-0"
+      className="inline-flex items-center gap-1 text-2xs text-sky-400 min-w-0"
       title={t("fire.plan.linkedRow")}
     >
       <Link2 className="shrink-0 w-3 h-3" />
@@ -209,7 +209,7 @@ export function ScenarioSection({
         data-testid={`fire-toggle-${section.key}`}
         onClick={() => onToggle?.(section.key)}
       >
-        <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+        <h3 className="type-label text-[var(--text-muted)]">
           {t(section.titleKey)}
         </h3>
         <span className="flex shrink-0 items-center gap-2 text-xs text-[var(--text-muted)]">
@@ -254,7 +254,7 @@ export function ScenarioSection({
               data-testid={`fire-row-${section.key}-${row}`}
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="flex items-center gap-2 min-w-0 text-[10px] text-[var(--text-muted)]">
+                <span className="flex items-center gap-2 min-w-0 text-2xs text-[var(--text-muted)]">
                   #{row}
                   {section.sourceField && (
                     <RowSource source={fields[`${section.sourceField}${row}`] ?? ""} links={links} />

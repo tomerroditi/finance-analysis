@@ -1,3 +1,95 @@
+## v2.32.0 (2026-12-25)
+
+### Feat
+
+- **liabilities**: add a loan's missing payments by hand or from its plan (#523)
+- **insurance**: close an emptied study fund's investment (#521)
+
+### Perf
+
+- **recurring**: rule merchants out without a pandas object each (#519)
+- **budget**: claim transactions once per category, tag and month (#515)
+
+## v2.31.3 (2026-12-25)
+
+### Fix
+
+- **liabilities**: show the balance the fund reports for a pension loan (#518)
+- **insurance**: drop an emptied pension or study fund to zero (#516)
+- **budget**: list partly returned refunds with the pending ones (#517)
+
+## v2.31.2 (2026-12-25)
+
+### Refactor
+
+- **frontend**: import date-fns functions directly (#513)
+
+## v2.31.1 (2026-12-24)
+
+### Fix
+
+- **budget**: lead the overview with what is left today, without a pace projection (#506)
+
+## v2.31.0 (2026-12-24)
+
+### Feat
+
+- **transactions**: add a back-to-top button to long transaction lists (#505)
+
+## v2.30.0 (2026-12-23)
+
+### Feat
+
+- **pension**: make the pension savings page easy to read (#502)
+
+## v2.29.0 (2026-12-23)
+
+### Feat
+
+- **dashboard**: handle every Needs you row without leaving the dashboard (#500)
+
+## v2.28.0 (2026-12-23)
+
+### Feat
+
+- **wealth**: show the summary figures two by two on phones (#496)
+
+## v2.27.0 (2026-12-23)
+
+### Feat
+
+- **rates**: let existing loans and bank deposits follow prime (#499)
+
+## v2.26.0 (2026-12-23)
+
+### Feat
+
+- **navigation**: show what the Setup count is asking for (#497)
+
+## v2.25.0 (2026-12-23)
+
+### Feat
+
+- **liabilities**: fuller page, automatic pay-off and current prime rate (#498)
+
+## v2.24.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: scroll the page from the sides of the transactions list on phones (#495)
+
+## v2.23.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: clearer budget card overview that fits phone screens (#494)
+
+## v2.22.0 (2026-12-22)
+
+### Feat
+
+- **dashboard**: search the recent transactions card (#493)
+
 ## v2.21.1 (2026-12-22)
 
 ### Fix

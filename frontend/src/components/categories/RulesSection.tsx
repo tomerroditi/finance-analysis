@@ -47,7 +47,7 @@ export function RulesSection() {
                     <ShieldCheck className="text-[var(--primary)]" size={22} />
                 </div>
                 <div className="min-w-0 flex-1">
-                    <h2 className="font-bold text-base md:text-lg truncate">{t("categories.rules.title")}</h2>
+                    <h2 className="type-card-title truncate">{t("categories.rules.title")}</h2>
                     <p className="text-xs text-[var(--text-muted)] truncate">{t("categories.rules.subtitle")}</p>
                 </div>
                 <span className="text-xs text-[var(--text-muted)] shrink-0" dir="ltr">
@@ -193,7 +193,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                 <div className="flex items-center justify-between gap-3 px-4 md:px-6 py-3 md:py-4 border-b border-[var(--surface-light)] bg-[var(--surface)]">
                     <div className="flex items-center gap-2 min-w-0">
                         <ShieldCheck className="text-[var(--primary)] shrink-0" size={20} />
-                        <h2 id="rules-manager-title" className="text-lg md:text-xl font-bold truncate">
+                        <h2 id="rules-manager-title" className="type-section-title truncate">
                             {t("categories.rules.title")}
                         </h2>
                     </div>
@@ -268,7 +268,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                                     className="group p-3 bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] hover:border-[var(--primary)]/30 transition-all"
                                 >
                                     <div className="flex justify-between items-start gap-2 mb-2">
-                                        <h4 className="font-bold text-sm truncate" dir="auto">{rule.name}</h4>
+                                        <h4 className="type-item-title truncate" dir="auto">{rule.name}</h4>
                                         <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity shrink-0">
                                             <button
                                                 onClick={() => applySingleMutation.mutate({ id: rule.id, overwrite: false })}

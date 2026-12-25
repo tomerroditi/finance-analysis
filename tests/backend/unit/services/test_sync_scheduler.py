@@ -80,6 +80,33 @@ LEUMI = {"service": "banks", "provider": "leumi", "account_name": "No code"}
 MAX = {"service": "credit_cards", "provider": "max", "account_name": "Card"}
 
 
+class TestRatesCheck:
+    """Tests for the daily interest-rate check."""
+
+    def _check(self, monkeypatch, status, now):
+        """Run a check at ``now`` whose refresh answers ``status``."""
+        monkeypatch.setattr(sync_scheduler.time, "monotonic", lambda: now)
+        with (
+            patch.object(sync_scheduler, "get_db_context", _fake_db),
+            patch("backend.services.rates_service.RatesService") as rates,
+        ):
+            rates.return_value.bring_up_to_date.return_value = {"status": status}
+            return sync_scheduler.check_rates_if_due()
+
+    def test_runs_once_a_day(self, monkeypatch):
+        """A check that got an answer is not repeated until a day has passed."""
+        monkeypatch.setattr(sync_scheduler, "_next_rates_check", 0.0)
+        assert self._check(monkeypatch, "unchanged", 10.0) is True
+        assert self._check(monkeypatch, "unchanged", 10.0 + 23 * 3600) is False
+        assert self._check(monkeypatch, "unchanged", 10.0 + 24 * 3600) is True
+
+    def test_retries_an_unreachable_bank_within_the_hour(self, monkeypatch):
+        """A check that failed is tried again after an hour, not a day."""
+        monkeypatch.setattr(sync_scheduler, "_next_rates_check", 0.0)
+        assert self._check(monkeypatch, "unavailable", 10.0) is True
+        assert self._check(monkeypatch, "updated", 10.0 + 3600) is True
+
+
 class TestPickNext:
     """Tests for the queue order: one at a time, code-needing accounts last."""
 

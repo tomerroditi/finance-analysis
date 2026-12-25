@@ -5,8 +5,9 @@
 #
 # 2000-2019 points are year-end approximations (secondary sources, ±0.25pp)
 # used as coarse anchors for loans originated in that era. 2020 onward is
-# decision-level and high-confidence. A live refresh (POST /api/rates/refresh)
-# appends newer decisions on top; seeded points are never overwritten by it.
+# decision-level and high-confidence. The background scheduler checks the live
+# rate once a day (as does POST /api/rates/refresh) and appends newer decisions
+# on top. A decision added here reaches existing databases on that same check.
 boi_rate:
   - { date: "2000-01-01", value: 8.2 }
   - { date: "2001-12-31", value: 5.6 }
@@ -39,3 +40,6 @@ boi_rate:
   - { date: "2024-01-01", value: 4.5 }
   - { date: "2025-11-24", value: 4.25 }
   - { date: "2026-01-05", value: 4.0 }
+  - { date: "2026-05-25", value: 3.75 }
+  - { date: "2026-07-06", value: 3.5 }
+  - { date: "2026-09-01", value: 3.25 }

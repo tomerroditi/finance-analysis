@@ -202,7 +202,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               {subLabel && (
                 <span
                   data-testid="ledger-sublabel"
-                  className="block text-[10px] tracking-wide text-[var(--text-muted)] truncate"
+                  className="block text-2xs tracking-wide text-[var(--text-muted)] truncate"
                   dir="auto"
                 >
                   {subLabel}
@@ -265,7 +265,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
             <span className="flex items-center gap-2">
               {bar}
               <span
-                className="font-mono text-[10px] text-[var(--text-muted)] whitespace-nowrap"
+                className="font-mono text-2xs text-[var(--text-muted)] whitespace-nowrap"
                 dir="ltr"
                 data-testid="ledger-figures"
               >
@@ -274,7 +274,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
               {trend}
             </span>
             {leftLabel && !actions && (
-              <span className="text-[10px] text-[var(--text-muted)]">
+              <span className="text-2xs text-[var(--text-muted)]">
                 {leftLabel}
               </span>
             )}
@@ -296,7 +296,7 @@ export const BudgetLedgerRow: React.FC<BudgetLedgerRowProps> = ({
       {actions && (
         <div className="md:hidden flex items-center justify-between gap-2 px-2 pb-1">
           <span
-            className="text-[10px] text-[var(--text-muted)] min-w-0"
+            className="text-2xs text-[var(--text-muted)] min-w-0"
             onClick={onToggleExpand}
             data-testid="ledger-left-label"
           >

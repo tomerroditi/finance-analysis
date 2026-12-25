@@ -27,7 +27,7 @@ export function BudgetSection({ categoryIcons }: BudgetSectionProps) {
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
 
   const tabClass = (tab: BudgetTabId) =>
-    `shrink-0 whitespace-nowrap px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+    `flex-auto whitespace-nowrap px-2 sm:px-3 py-1 rounded-md text-xs font-semibold transition-all ${
       activeTab === tab
         ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
         : "text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -37,19 +37,18 @@ export function BudgetSection({ categoryIcons }: BudgetSectionProps) {
     <div className="bg-[var(--surface)] rounded-2xl p-4 md:p-6 border border-[var(--surface-light)] flex flex-col h-full">
       {/* The card sits in a `overflow-y-auto` grid cell, which makes its
           horizontal overflow scrollable too — so a tab strip wider than the
-          card used to drag the whole card sideways, figures and all. The strip
-          scrolls on its own instead: `min-w-0` lets it shrink below its
-          content, `max-w-full` keeps it inside the card, and the tabs stay
-          `shrink-0 whitespace-nowrap`. See frontend_responsive.md →
-          "Tab Bars & Button Groups". */}
+          card used to drag the whole card sideways, figures and all. One-word
+          labels let all four tabs fit a phone (the full name stays as the
+          accessible one). If enlarged text still makes them too wide, the
+          strip scrolls on its own, with no scrollbar drawn. */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4 min-w-0">
-        <p className="shrink-0 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+        <p className="type-card-title shrink-0">
           {t("budget.title")}
         </p>
         <div className="w-full sm:w-auto max-w-full min-w-0 bg-[var(--surface-light)] rounded-lg overflow-hidden">
         <div
           data-testid="dashboard-budget-tabs"
-          className="flex w-full p-0.5 overflow-x-auto scrollbar-auto-hide"
+          className="flex w-full p-0.5 overflow-x-auto scrollbar-none"
         >
           <button
             onClick={() => setActiveTab("overview")}
@@ -62,8 +61,9 @@ export function BudgetSection({ categoryIcons }: BudgetSectionProps) {
             onClick={() => setActiveTab("monthly")}
             className={tabClass("monthly")}
             aria-pressed={activeTab === "monthly"}
+            aria-label={t("budget.monthlyBudget")}
           >
-            {t("budget.monthlyBudget")}
+            {t("budget.monthlyShort")}
           </button>
           <button
             onClick={() => setActiveTab("yearly")}
@@ -76,8 +76,9 @@ export function BudgetSection({ categoryIcons }: BudgetSectionProps) {
             onClick={() => setActiveTab("projects")}
             className={tabClass("projects")}
             aria-pressed={activeTab === "projects"}
+            aria-label={t("budget.projectBudgets")}
           >
-            {t("budget.projectBudgets")}
+            {t("budget.projectsShort")}
           </button>
         </div>
         </div>

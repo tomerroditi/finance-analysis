@@ -34,7 +34,7 @@ const LABEL_KEYS: Record<DashboardCardId, string> = Object.fromEntries(
 /** Small "Beta" pill for experimental cards. */
 function BetaBadge({ label }: { label: string }) {
   return (
-    <span className="shrink-0 rounded-full bg-amber-500/15 text-amber-400 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5">
+    <span className="type-label shrink-0 rounded-full bg-amber-500/15 text-amber-400 px-1.5 py-0.5">
       {label}
     </span>
   );
@@ -51,7 +51,7 @@ function SizeBadge({ size }: { size: DashboardCardSize }) {
   return (
     <span
       title={label}
-      className="shrink-0 inline-flex items-center gap-1 rounded-md bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]"
+      className="shrink-0 inline-flex items-center gap-1 rounded-md bg-[var(--surface)] px-1.5 py-0.5 text-2xs font-medium text-[var(--text-muted)]"
     >
       <Icon size={12} />
       {label}
@@ -168,7 +168,7 @@ export function DashboardLayoutManager() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-[var(--text-muted)]">
+        <p className="text-2xs text-[var(--text-muted)]">
           {t("settings.dashboardLayoutHelp")}
         </p>
         <button
@@ -182,7 +182,7 @@ export function DashboardLayoutManager() {
 
       {/* Visible / sortable */}
       <div>
-        <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
+        <p className="type-label text-[var(--text-muted)] mb-2">
           {t("settings.dashboardVisibleCards")}
         </p>
         {layout.order.length === 0 ? (
@@ -218,7 +218,7 @@ export function DashboardLayoutManager() {
       {/* Hidden */}
       {layout.hidden.length > 0 && (
         <div>
-          <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
+          <p className="type-label text-[var(--text-muted)] mb-2">
             {t("settings.dashboardHiddenCards")}
           </p>
           <div className="space-y-1.5">

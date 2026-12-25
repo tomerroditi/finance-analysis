@@ -662,7 +662,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
               <Filter size={14} />
               {t("transactions.filters.title")}
               {activeFilterCount > 0 && (
-                <span className="ms-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-[var(--primary)] text-white leading-none">
+                <span className="ms-0.5 px-1.5 py-0.5 text-2xs font-bold rounded-full bg-[var(--primary)] text-white leading-none">
                   {activeFilterCount}
                 </span>
               )}
@@ -975,7 +975,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                       {formatCurrency(tx.amount, 2)}
                       {tx.net_amount != null && (
                         <div
-                          className="text-[10px] font-normal text-[var(--text-muted)]"
+                          className="text-2xs font-normal text-[var(--text-muted)]"
                           dir="auto"
                           data-testid="tx-net-amount"
                         >
@@ -994,7 +994,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
                       title={`${accountOwner} - ${tx.account_name}${tx.source === "credit_card_transactions" && tx.account_number ? ` (${tx.account_number.slice(-4)})` : ""}`}
                     >
                       <div className="flex flex-col items-center min-w-0">
-                        <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-tight leading-none mb-1 truncate" dir="auto">
+                        <span className="type-label text-[var(--text-muted)] leading-none mb-1 truncate" dir="auto">
                           {accountOwner}
                         </span>
                         <span className="truncate font-medium text-[var(--text-default)]" dir="auto">

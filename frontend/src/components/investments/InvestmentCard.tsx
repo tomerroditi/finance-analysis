@@ -39,6 +39,7 @@ const TYPE_KEY_MAP: Record<string, string> = {
   stocks: "stocks",
   crypto: "crypto",
   bonds: "bonds",
+  deposit: "deposit",
   real_estate: "realEstate",
   pension: "pension",
   brokerage_account: "brokerageAccount",
@@ -92,9 +93,9 @@ export function InvestmentCard({
             <TrendingUp size={24} />
           </div>
           <div>
-            <h3 className="font-bold text-lg text-white">{inv.name}</h3>
+            <h3 className="type-card-title text-white">{inv.name}</h3>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
+              <span className="type-label px-2 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]">
                 {t(`investments.types.${TYPE_KEY_MAP[inv.type] || "other"}`)}
               </span>
               <span className="text-[var(--text-muted)]">•</span>
@@ -105,7 +106,7 @@ export function InvestmentCard({
           </div>
         </div>
         {!!inv.is_closed && (
-          <div className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-tighter bg-red-500/20 text-red-400">
+          <div className="type-label px-2.5 py-1 rounded-lg bg-red-500/20 text-red-400">
             {t("investments.closed")}
           </div>
         )}
@@ -118,7 +119,7 @@ export function InvestmentCard({
             inv.is_closed ? (
               <>
                 <p
-                  className={`text-2xl font-black ${(analysisData.profit_loss ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}
+                  className={`type-figure ${(analysisData.profit_loss ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}`}
                   dir="ltr"
                 >
                   {formatChange(analysisData.profit_loss ?? 0, { compact: false })}
@@ -132,7 +133,7 @@ export function InvestmentCard({
               </>
             ) : (
               <>
-                <p className="text-2xl font-black text-white" dir="ltr">
+                <p className="type-figure text-white" dir="ltr">
                   {formatCurrency(analysisData.balance)}
                 </p>
                 <p
@@ -168,20 +169,20 @@ export function InvestmentCard({
 
       {/* Metrics Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 md:gap-3 mb-3 md:mb-4">
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.deposits")}</p>
+        <div className="text-center px-1 py-2 rounded-lg bg-[var(--surface-base)]">
+          <p className="type-label text-[var(--text-muted)]">{t("investments.deposits")}</p>
           <p className="text-sm font-bold text-white mt-0.5">
             {analysisData ? formatCurrency(analysisData.total_deposits ?? 0) : "—"}
           </p>
         </div>
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.withdrawals")}</p>
+        <div className="text-center px-1 py-2 rounded-lg bg-[var(--surface-base)]">
+          <p className="type-label text-[var(--text-muted)]">{t("investments.withdrawals")}</p>
           <p className="text-sm font-bold text-white mt-0.5">
             {analysisData ? formatCurrency(analysisData.total_withdrawals ?? 0) : "—"}
           </p>
         </div>
-        <div className="text-center p-2 rounded-lg bg-[var(--surface-base)]">
-          <p className="text-[9px] uppercase font-bold text-[var(--text-muted)] tracking-wider">{t("investments.cagr")}</p>
+        <div className="text-center px-1 py-2 rounded-lg bg-[var(--surface-base)]">
+          <p className="type-label text-[var(--text-muted)]">{t("investments.cagr")}</p>
           <p className="text-sm font-bold text-white mt-0.5" dir="ltr">
             {analysisData?.cagr != null ? formatPercentChange(analysisData.cagr) : "—"}
           </p>
@@ -189,8 +190,18 @@ export function InvestmentCard({
       </div>
 
       {/* Metadata */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--text-muted)] font-medium mb-4 px-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-[var(--text-muted)] font-medium mb-4 px-1">
         <span>{t("investments.opened")} {inv.first_transaction_date || inv.created_date}</span>
+        {inv.interest_rate_type === "prime_linked" && inv.rate_spread != null && (
+          <>
+            <span>·</span>
+            <span dir="ltr">
+              {t("liabilities.primeLabel")}
+              {inv.rate_spread >= 0 ? "+" : ""}
+              {inv.rate_spread}%
+            </span>
+          </>
+        )}
         {inv.latest_snapshot_date && (
           <>
             <span>·</span>

@@ -92,7 +92,7 @@ export function IncomeExpensesFocus({
           </span>
           <X size={13} aria-label={t("dashboard.clearFilter")} />
         </button>
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-2xs text-[var(--text-muted)]">
           <span className="font-bold tabular-nums text-[var(--text-default)]">{formatCurrency(total)}</span>
           <span>
             {t(scope === "yearly" ? "dashboard.focusPerYear" : "dashboard.focusPerMonth")}{" "}
@@ -109,7 +109,7 @@ export function IncomeExpensesFocus({
       </div>
 
       <div className="grid gap-x-2" style={{ gridTemplateColumns: "max-content 1fr max-content" }}>
-        <div className="col-span-3 grid grid-cols-subgrid px-1 pb-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="type-label col-span-3 grid grid-cols-subgrid px-1 pb-2 text-[var(--text-muted)]">
           <div>
             {t(
               scope === "yearly"
@@ -180,7 +180,7 @@ function labelFits(value: number, cap: number): boolean {
 function BarLabel({ value, color }: { value: number; color: string }) {
   return (
     <span
-      className="text-[11px] font-bold px-2 whitespace-nowrap tabular-nums"
+      className="text-2xs font-bold px-2 whitespace-nowrap tabular-nums"
       style={{ color }}
     >
       {formatCurrency(value)}

@@ -58,6 +58,72 @@ async function expectHeaderLayout(card: Locator): Promise<void> {
   }).toPass({ timeout: 5_000 });
 }
 
+/**
+ * The search box rests at the end of the filters row, spreads over the chips
+ * and the source picker while focused, and shrinks back when left — keeping
+ * its text and moving nothing around it.
+ */
+async function expectSearchExpandsOverFilters(card: Locator): Promise<void> {
+  const filters = card.getByTestId("recent-tx-filters");
+  const box = card.getByTestId("recent-tx-search");
+  const input = card.getByRole("textbox", { name: "Search descriptions and notes..." });
+  const source = card.getByTestId("recent-tx-source");
+  const widths = async () => {
+    const [row, search] = await Promise.all([filters.boundingBox(), box.boundingBox()]);
+    return { row: row!.width, search: search!.width };
+  };
+  const resting = await widths();
+  expect(resting.search).toBeLessThan(resting.row / 2);
+  // One line, whatever the card's width: a second would stretch its grid row.
+  const rowHeight = (await filters.boundingBox())!.height;
+  expect(rowHeight).toBeLessThan(40);
+
+  await box.click();
+  await expect(input).toBeFocused();
+  await expect(async () => {
+    const { row, search } = await widths();
+    expect(Math.abs(row - search)).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 5_000 });
+  expect((await filters.boundingBox())!.height).toBe(rowHeight);
+  // What the user sees over the source picker is the search box.
+  const covered = await source.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!top?.closest('[data-testid="recent-tx-search"]');
+  });
+  expect(covered).toBe(true);
+
+  // --- It filters, and says so when nothing matches ---
+  const rows = card.getByTestId("recent-tx-row");
+  await input.fill("zzz-no-such-merchant");
+  await expect(rows).toHaveCount(0);
+  await expect(card.getByText("No transactions match the selected filters")).toBeVisible();
+  await card.getByRole("button", { name: "Clear search" }).click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(rows.first()).toBeVisible();
+
+  const label = (await card.getByTestId("recent-tx-meta").first().innerText()).trim();
+  const category = label.split(" / ")[0];
+  await input.fill(category);
+  await expect(card.getByTestId("recent-tx-meta").filter({ hasText: category }).first()).toBeVisible();
+
+  // --- Leaving shrinks it back and keeps the search; Escape clears it ---
+  await input.press("Enter");
+  await expect(input).not.toBeFocused();
+  await expect
+    .poll(async () => (await widths()).search, { timeout: 5_000 })
+    .toBeLessThanOrEqual(resting.search + 1);
+  await expect(input).toHaveValue(category);
+  await box.click();
+  await input.press("Escape");
+  await expect(input).toHaveValue("");
+  await expect(input).not.toBeFocused();
+  await expect
+    .poll(async () => (await widths()).search, { timeout: 5_000 })
+    .toBeLessThanOrEqual(resting.search + 1);
+}
+
 /** Scroll the feed's own scroll container by `delta` and return its scrollTop. */
 async function scrollFeed(page: Page, delta: number): Promise<number> {
   return page.evaluate(
@@ -366,12 +432,14 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await expect(sourcePicker).toContainText("All sources");
 
     await expectHeaderLayout(card);
+    await expectSearchExpandsOverFilters(card);
 
     // --- Phone width: the action bar spans the row, in at most two lines ---
     // The bar used to sit indented past the row's icon column, which left it
     // narrow enough to wrap seven actions onto three lines.
     await page.setViewportSize({ width: 390, height: 900 });
     await expectHeaderLayout(card);
+    await expectSearchExpandsOverFilters(card);
     const row = card.getByTestId("recent-tx-row").first();
     await expect(row).toBeVisible();
     await row.click();
@@ -457,5 +525,84 @@ test.describe("Dashboard recent transactions — row actions", () => {
     await marked.getByTitle("Mark as pending refund").click();
     await expect(marked.getByTitle("Pending refund", { exact: true })).toBeVisible();
     await expect(marked.getByTitle("Mark as pending refund")).toHaveCount(0);
+  });
+
+  test("on a phone the card's sides scroll the page and its middle the list", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    await enableDemoMode(page);
+    await navigateTo(page, "/");
+
+    const feed = recentCard(page).locator("[data-scroll-root]");
+    const firstRow = feed.getByTestId("recent-tx-row").first();
+    await expect(firstRow).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId("page-scroll-edge-left")).toBeAttached();
+
+    const cdp = await context.newCDPSession(page);
+    const pageTop = () => page.evaluate(() => window.scrollY);
+    const listTop = () => feed.evaluate((el) => el.scrollTop);
+    /**
+     * Back to the top of the list, centred on screen, and at rest there: a drag
+     * can leave the list or the page coasting, which carries on past a jump.
+     */
+    const rewind = async () => {
+      await expect(async () => {
+        await feed.evaluate((el) => {
+          el.scrollTo({ top: 0, behavior: "instant" });
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+        });
+        const settledAt = await pageTop();
+        await page.waitForTimeout(150);
+        expect(await listTop()).toBe(0);
+        expect(await pageTop()).toBe(settledAt);
+      }).toPass({ timeout: 15_000 });
+    };
+    /** Drag a finger 200px up the list at `x`, from the list centred on screen. */
+    const dragUpAt = async (x: number) => {
+      await rewind();
+      const y = 500;
+      const before = await pageTop();
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+      for (let step = 1; step <= 10; step++) {
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: y - step * 20 }],
+        });
+      }
+      // Lifting a finger that has stopped is a drag; lifting a moving one, a fling.
+      await page.waitForTimeout(150);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      return before;
+    };
+
+    // --- Either side moves the page and leaves the list where it was ---
+    for (const x of [50, 340]) {
+      const before = await dragUpAt(x);
+      await expect.poll(pageTop).toBeGreaterThan(before + 100);
+      expect(await listTop()).toBe(0);
+    }
+
+    // --- The middle still scrolls the list ---
+    await dragUpAt(195);
+    await expect.poll(listTop).toBeGreaterThan(100);
+
+    // --- A tap on a side still opens the row under it ---
+    await rewind();
+    const details = feed.getByRole("button", { name: "Details" });
+    await expect(details).toHaveCount(0);
+    const row = (await firstRow.boundingBox())!;
+    await page.touchscreen.tap(50, row.y + row.height / 2);
+    await expect(details).toBeVisible();
+
+    await context.close();
   });
 });

@@ -41,6 +41,80 @@ test.describe("Liabilities", () => {
     await expect(
       page.getByRole("heading", { name: "Keren Hishtalmut - Tech Company — loan" }),
     ).toBeVisible();
+
+    // --- it shows what the fund says is still owed, not what was borrowed ---
+    const pensionLoan = page.locator("div.group", { has: badge });
+    await expect(pensionLoan).toContainText("40,000");
+    await expect(pensionLoan).toContainText("31,867");
+    await pensionLoan.getByRole("button", { name: "Analysis" }).click();
+    const loanAnalysis = page.getByRole("dialog", { name: /Tech Company/ });
+    await expect(loanAnalysis.getByTestId("loan-headline")).toContainText("31,867");
+    await page.keyboard.press("Escape");
+    await expect(loanAnalysis).toBeHidden();
+
+    // --- headline and monthly payments ---
+    await expect(page.getByTestId("debt-overview")).toContainText("Debt-Free By");
+    await expect(page.getByTestId("debt-payments").locator(".recharts-wrapper")).toBeVisible();
+
+    // --- a loan's analysis: its own name, payments, then the plan by year ---
+    const mortgage = page.locator("div.group", {
+      has: page.getByRole("heading", { name: "Home Mortgage" }),
+    });
+    await mortgage.getByRole("button", { name: "Analysis" }).click();
+    const analysis = page.getByRole("dialog", { name: "Home Mortgage" });
+    await expect(analysis.getByTestId("loan-headline")).toBeVisible();
+    await analysis.getByRole("tab", { name: "Amortization Schedule" }).click();
+    const thisYear = analysis.getByRole("button", {
+      name: String(new Date().getFullYear()),
+      exact: true,
+    });
+    await expect(thisYear).toHaveAttribute("aria-expanded", "true");
+    await thisYear.click();
+    await expect(thisYear).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Escape");
+    await expect(analysis).toBeHidden();
+
+    // --- a fixed loan can be switched to follow prime (not saved here) ---
+    await mortgage.getByTitle("Edit").click();
+    const edit = page.getByRole("dialog", { name: "Edit Liability" });
+    await edit.getByRole("button", { name: "Fixed Rate" }).click();
+    await page.getByRole("option", { name: "Prime-Linked" }).click();
+    await edit.getByLabel("Spread vs Prime").fill("-0.5");
+    await expect(edit.getByText(/This loan's rate today: [\d.]+%/)).toBeVisible();
+    await edit.getByRole("button", { name: "Cancel" }).click();
+    await expect(edit).toBeHidden();
+
+    // --- closing a loan starts from its last payment ---
+    const loans = page.waitForResponse((r) => /\/api\/liabilities\/\?/.test(r.url()));
+    await page.reload();
+    const listed: { name: string; last_payment_date: string }[] = await (await loans).json();
+    const today = new Date().toLocaleDateString("en-CA");
+    const last = listed.find((l) => l.name === "Home Mortgage")!.last_payment_date;
+    await mortgage.getByTitle("Mark Paid Off").click();
+    await expect(
+      page.getByRole("dialog", { name: "Mark Paid Off" }).locator('input[type="date"]'),
+    ).toHaveValue(last < today ? last : today);
+  });
+
+  // Separate test: the loan list is stubbed before the page boots.
+  test("with every loan paid off, the page sums them up instead of zeros", async ({ page }) => {
+    await page.route(/\/api\/liabilities\/\?/, async (route) => {
+      const response = await route.fetch();
+      const loans = await response.json();
+      await route.fulfill({
+        json: loans.map((loan: object) => ({
+          ...loan,
+          is_paid_off: 1,
+          paid_off_date: "2026-01-15",
+          remaining_balance: 0,
+        })),
+      });
+    });
+    await navigateTo(page, "/liabilities");
+
+    await expect(page.getByTestId("debt-free-overview")).toContainText("No open loans");
+    await expect(page.getByTestId("debt-payments")).toBeVisible();
+    await expect(page.getByText("No liabilities tracked")).toHaveCount(0);
   });
 
   // Separate test: it needs two free tags and a held and a failing lookup,

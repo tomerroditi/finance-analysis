@@ -328,9 +328,8 @@ test.describe("Budget", () => {
     await expect(bar.getByText("Bills paid")).toBeVisible();
     await expect(bar.getByText("Bills still due")).toBeVisible();
 
-    // --- One answer leads the page, and the legend does not repeat it ---
+    // --- One answer leads the page, what has happened, not a forecast ---
     await expect(page.getByTestId("overview-headline")).toHaveText(/₪/);
-    await expect(bar.getByText("Free to spend")).toHaveCount(0);
 
     // --- Three pools, stated as three pools, under the month's true total ---
     await expect(page.getByTestId("budget-across-all-three")).toBeVisible();

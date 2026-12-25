@@ -12,7 +12,7 @@ import { ForwardArrow } from "../components/common/ForwardArrow";
 import { formatChange, formatCurrency } from "../utils/numberFormatting";
 
 const TILE =
-  "flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-4 transition-colors";
+  "flex min-w-0 flex-col gap-1 rounded-xl border border-[var(--surface-light)] bg-[var(--surface)] p-3 transition-colors sm:p-4";
 
 interface TileProps {
   testId: string;
@@ -46,19 +46,19 @@ function Tile({ testId, icon: Icon, label, value, hint, to, tone = "default" }: 
         {to && <ForwardArrow className="shrink-0 opacity-60 group-hover:opacity-100" />}
       </span>
       {value === undefined ? (
-        <Skeleton variant="text" lines={1} className="mt-1 h-7 w-32" />
+        <Skeleton variant="text" lines={1} className="mt-1 h-7 w-full max-w-32" />
       ) : value === null ? (
-        <span className="text-2xl font-bold text-[var(--text-muted)]">—</span>
+        <span className="type-figure text-[var(--text-muted)]">—</span>
       ) : (
         <span
           dir="ltr"
-          className={`truncate text-start text-2xl font-bold tabular-nums ${tone === "debt" && value > 0 ? "text-rose-400" : ""}`}
+          className={`type-figure truncate text-start tabular-nums ${tone === "debt" && value > 0 ? "text-rose-400" : ""}`}
         >
           {formatCurrency(value)}
         </span>
       )}
       {(hint || value === null) && (
-        <span className="truncate text-xs text-[var(--text-muted)]">
+        <span className="text-xs text-[var(--text-muted)] sm:truncate">
           {value === null ? t("common.loadFailed") : hint}
         </span>
       )}
@@ -119,7 +119,7 @@ export function Wealth() {
 
   return (
     <div className="space-y-1.5 animate-in fade-in duration-300">
-      <div data-testid="wealth-summary" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div data-testid="wealth-summary" className="grid grid-cols-2 gap-1.5 xl:grid-cols-4">
         <Tile
           testId="wealth-net-worth"
           icon={Scale}

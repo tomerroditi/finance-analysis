@@ -1,7 +1,7 @@
 """Pending refunds service with business logic."""
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any, Literal
 
 import pandas as pd
@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 #: Amounts closer than this are the same amount: money is stored as floats, so
 #: 33.33 + 33.33 + 33.34 can fall a hair short of 100.
 _EPS = 0.005
+
+#: Statuses of a refund that still expects money back.
+OPEN_STATUSES = ("pending", "partial")
 
 
 def refund_status(expected: float, refunded: float) -> str:
@@ -537,14 +540,28 @@ class PendingRefundsService:
 
         self.repo.delete_pending_refund(pending_refund_id)
 
-    def get_all_pending(self, status: str | None = None) -> list[dict[str, Any]]:
+    def get_open(self) -> list[dict[str, Any]]:
+        """
+        Get the refunds still owed money: none of it back yet, or only part.
+
+        Returns
+        -------
+        list[dict]
+            Records as :meth:`get_all_pending` gives them; ``remaining`` is
+            what each still owes.
+        """
+        return self.get_all_pending(status=OPEN_STATUSES)
+
+    def get_all_pending(
+        self, status: str | Collection[str] | None = None
+    ) -> list[dict[str, Any]]:
         """
         Get all pending refunds enriched with source details.
 
         Parameters
         ----------
-        status : str, optional
-            Filter by status.
+        status : str or collection of str, optional
+            Keep only refunds of this status, or of any of these.
 
         Returns
         -------

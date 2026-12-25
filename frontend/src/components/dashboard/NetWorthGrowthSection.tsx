@@ -21,9 +21,9 @@ const YEARS_SHOWN = 4;
 /** The room the year bars have between them, above and below zero (px). */
 const YEAR_BARS_PX = 52;
 
-const LEGEND_FIGURE = "mt-1 text-base md:text-lg font-bold leading-tight";
+const LEGEND_FIGURE = "type-stat mt-1";
 
-const TARGET_STATUS = "mt-2.5 text-xs md:text-sm font-semibold";
+const TARGET_STATUS = "mt-2.5 text-sm font-semibold";
 
 /** Whether an amount survives rounding to whole shekels. */
 const shows = (amount: number) => Math.abs(amount) >= 0.5;
@@ -85,7 +85,7 @@ export function NetWorthGrowthSection() {
     <div className="@container" data-testid="yearly-growth">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <p className="min-w-0 text-sm md:text-base font-bold">
+          <p className="type-card-title min-w-0">
             {t("dashboard.goals.growth.title", { year: thisYear.year })}
           </p>
           {shows(thisYear.investment_growth) && (
@@ -107,7 +107,7 @@ export function NetWorthGrowthSection() {
             onClick={startEditing}
             aria-label={target ? t("dashboard.goals.growth.editTarget") : undefined}
             title={target ? t("dashboard.goals.growth.editTarget") : undefined}
-            className="-my-2 -me-2 flex shrink-0 items-center gap-1.5 rounded-lg p-2 text-xs md:text-sm font-medium text-[var(--text-muted)] hover:text-[var(--primary)] transition-colors"
+            className="-my-2 -me-2 flex shrink-0 items-center gap-1.5 rounded-lg p-2 text-sm font-medium text-[var(--text-muted)] hover:text-[var(--primary)] transition-colors"
           >
             {/* On a narrow card the words alone leave the title its one line. */}
             <Pencil size={16} className={target ? "" : "@max-[330px]:hidden"} />
@@ -157,13 +157,13 @@ export function NetWorthGrowthSection() {
       <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-3">
         <div>
           <p
-            className={`text-[1.625rem] @min-[350px]:text-[2rem] font-bold leading-tight tracking-tight whitespace-nowrap ${thisYear.growth < 0 ? "text-red-400" : ""}`}
+            className={`type-figure @min-[350px]:type-hero whitespace-nowrap ${thisYear.growth < 0 ? "text-red-400" : ""}`}
             data-testid="yearly-growth-amount"
           >
             {formatChange(thisYear.growth, { compact: false })}
           </p>
           {!!target && (
-            <p className="mt-1 text-xs md:text-sm text-[var(--text-muted)]">
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
               {t("dashboard.goals.growth.ofTarget", { amount: formatShortCurrency(target) })}
             </p>
           )}
@@ -205,7 +205,7 @@ function YearBars({ years }: { years: YearlyGrowthYear[] }) {
       {shown.map((row) => (
         <div
           key={row.year}
-          className={`w-9 text-center text-[10px] leading-tight @max-[330px]:nth-last-[n+4]:hidden ${row.is_current ? "font-bold" : "text-[var(--text-muted)]"}`}
+          className={`w-9 text-center text-2xs leading-tight @max-[330px]:nth-last-[n+4]:hidden ${row.is_current ? "font-bold" : "text-[var(--text-muted)]"}`}
           title={formatChange(row.growth, { compact: false })}
         >
           <div
@@ -289,7 +289,7 @@ function LeftAfterGoals({ data }: { data: YearlyGrowth }) {
   return (
     <div className="mt-4 grid grid-cols-2 gap-x-4">
       <div data-testid="growth-left-after-goals">
-        <p className="flex items-center gap-1.5 text-xs md:text-sm text-[var(--text-muted)]">
+        <p className="flex items-center gap-1.5 text-sm text-[var(--text-muted)]">
           {left >= 0.5 && (
             <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden />
           )}
@@ -308,7 +308,7 @@ function LeftAfterGoals({ data }: { data: YearlyGrowth }) {
         </p>
       </div>
       <div data-testid="growth-in-goals">
-        <p className="flex items-center gap-1.5 text-xs md:text-sm text-[var(--text-muted)]">
+        <p className="flex items-center gap-1.5 text-sm text-[var(--text-muted)]">
           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--primary)]" aria-hidden />
           {t("dashboard.goals.growth.forGoals")}
         </p>

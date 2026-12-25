@@ -49,7 +49,7 @@ function SwitchRow({
       onClick={onToggle}
       className="flex w-full items-center justify-between gap-3 text-start"
     >
-      <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+      <span className="type-label text-[var(--text-muted)]">
         {label}
       </span>
       <span
@@ -193,14 +193,14 @@ export function Settings() {
 
   return (
     <div className="space-y-1.5 animate-in fade-in duration-300">
-      <h1 className="px-1 text-xl font-semibold">{t("settings.title")}</h1>
+      <h1 className="type-page-title px-1">{t("settings.title")}</h1>
       <div className="grid grid-cols-1 items-start gap-1.5 lg:grid-cols-2">
         <div className="space-y-1.5">
           <section data-testid="settings-appearance" className={CARD}>
           <div className="space-y-5">
         {/* Language Toggle */}
         <div>
-          <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+          <label className="type-label text-[var(--text-muted)] mb-2 block">
             {t("settings.language")}
           </label>
           <div className="relative flex bg-[var(--surface-light)] rounded-lg p-1" dir="ltr">
@@ -228,7 +228,7 @@ export function Settings() {
 
         {/* Theme */}
         <div>
-          <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2 block">
+          <label className="type-label text-[var(--text-muted)] mb-2 block">
             {t("settings.theme")}
           </label>
           <div className="flex bg-[var(--surface-light)] rounded-lg p-1" data-testid="theme-toggle">
@@ -300,7 +300,7 @@ export function Settings() {
                   <span className="text-sm text-[var(--text-muted)]">%</span>
                 </span>
               </label>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-2xs text-[var(--text-muted)]">
                 {t("settings.budgetAlertsThresholdHelp")}
               </p>
             </>
@@ -311,7 +311,7 @@ export function Settings() {
         {/* Database Backup */}
         <div>
           <div className="flex items-center justify-between mb-3">
-            <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+            <label className="type-label text-[var(--text-muted)]">
               {t("settings.backup")}
             </label>
             <PendingButton
@@ -378,7 +378,7 @@ export function Settings() {
           <UninstallSection />
         </div>
         <section data-testid="settings-dashboard" className={CARD}>
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <h2 className="type-label mb-3 text-[var(--text-muted)]">
             {t("settings.tabDashboard")}
           </h2>
           <DashboardLayoutManager />

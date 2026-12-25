@@ -55,7 +55,7 @@ export function ConfirmationModal({
                     }`}
             >
                 <div className="shrink-0 px-4 md:px-6 py-4 flex items-center justify-between border-b border-[var(--surface-light)] bg-[var(--surface-light)]/20">
-                    <h2 className="text-base md:text-lg font-bold text-white flex items-center gap-2">
+                    <h2 className="type-section-title text-white flex items-center gap-2">
                         {isDestructive && <AlertTriangle size={20} className="text-red-500" />}
                         {title}
                     </h2>

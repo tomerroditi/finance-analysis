@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { isToday } from "date-fns";
+import { Fragment, useState, useEffect } from "react";
+import { isToday } from "date-fns/isToday";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useScrollLock } from "../hooks/useScrollLock";
@@ -29,6 +29,7 @@ import type { BankBalance, CredentialAccount, SyncSchedule } from "../services/a
 import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
 
 import { useScraping } from "../hooks/useScraping";
+import { useStaleSources } from "../hooks/useStaleSources";
 import { ProviderLogo } from "../components/common/ProviderLogo";
 import { Skeleton } from "../components/common/Skeleton";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
@@ -36,7 +37,7 @@ import { AccountCard } from "../components/dataSources/AccountCard";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
-import { isScrapedToday } from "../utils/lastScrapes";
+import { isScrapedToday, isStaleScrape } from "../utils/lastScrapes";
 import { useLatestRequest } from "../hooks/useLatestRequest";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
@@ -278,6 +279,7 @@ export function DataSources() {
     queryKey: qk.scraping.syncSchedules(),
     queryFn: () => syncSchedulesApi.list().then((res) => res.data),
   });
+  const { waiting: waitingScrapes, dismissAll: dismissStaleNotice } = useStaleSources();
   const [scheduleTarget, setScheduleTarget] = useState<SyncSchedule | null>(null);
 
   const [balanceModalAccount, setBalanceModalAccount] = useState<
@@ -361,6 +363,33 @@ export function DataSources() {
   const selectedAccounts = (accounts ?? []).filter((acc) =>
     selectedKeys.has(accountKey(acc)),
   );
+
+  const lastScrapeOf = (acc: CredentialAccount) =>
+    lastScrapes?.find(
+      (s) =>
+        s.service === acc.service &&
+        s.provider === acc.provider &&
+        s.account_name === acc.account_name,
+    );
+
+  // Marks the account's card, whether or not its reminder was dismissed.
+  const needsSync = (acc: CredentialAccount) => {
+    const last = lastScrapeOf(acc);
+    return !!last && isStaleScrape(last.last_scrape_date);
+  };
+  // The accounts behind the count on the navigation's Data Sources entry.
+  const staleAccounts = (accounts ?? []).filter((acc) =>
+    waitingScrapes.some(
+      (s) =>
+        s.service === acc.service &&
+        s.provider === acc.provider &&
+        s.account_name === acc.account_name,
+    ),
+  );
+  const isSyncing = (acc: CredentialAccount) => {
+    const status = currentScraper(acc)?.status;
+    return status === "in_progress" || status === "waiting_for_2fa";
+  };
 
   const handleScrape = () => {
     if (!accounts?.length) return;
@@ -455,6 +484,49 @@ export function DataSources() {
           </button>
       </div>
 
+      {staleAccounts.length > 0 && (
+        <div
+          data-testid="stale-sources-notice"
+          className="flex w-full items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5"
+        >
+          <AlertCircle size={18} className="shrink-0 text-amber-400" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">
+              {t("dataSources.staleNotice", { count: staleAccounts.length })}
+            </p>
+            <p className="text-xs font-semibold">
+              {staleAccounts.map((acc, i) => (
+                <Fragment key={accountKey(acc)}>
+                  {i > 0 && ", "}
+                  <bdi>{`${acc.account_name} (${humanizeProvider(acc.provider)})`}</bdi>
+                </Fragment>
+              ))}
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {t("dataSources.staleNoticeDetail")}
+            </p>
+          </div>
+          <PendingButton
+            pending={staleAccounts.every(isSyncing)}
+            icon={<RefreshCw size={14} />}
+            spinnerSize={14}
+            onClick={() => scrapeAll(staleAccounts, scrapingPeriodDays)}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400 disabled:opacity-50"
+          >
+            {t("dataSources.syncStale")}
+          </PendingButton>
+          <button
+            type="button"
+            onClick={dismissStaleNotice}
+            aria-label={t("dataSources.dismissStale")}
+            title={t("dataSources.dismissStale")}
+            className="-ms-1 shrink-0 rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] hover:text-[var(--text-default)]"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {selectedAccounts.length > 0 && (
         <div
           data-testid="selection-bar"
@@ -486,7 +558,7 @@ export function DataSources() {
             <div className="mx-auto w-16 h-16 bg-[var(--surface-light)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
               <Globe size={32} />
             </div>
-            <h3 className="text-xl font-bold mb-2">{t("dataSources.noAccountsConnected")}</h3>
+            <h3 className="type-section-title mb-2">{t("dataSources.noAccountsConnected")}</h3>
             <p className="text-[var(--text-muted)] mb-8 max-w-sm mx-auto">
               {t("dataSources.noAccountsDesc")}
             </p>
@@ -505,9 +577,6 @@ export function DataSources() {
 
             const renderAccountCard = (acc: CredentialAccount, idx: number) => {
               const scraper = currentScraper(acc);
-              const lastScrape = lastScrapes?.find(
-                (s) => s.service === acc.service && s.provider === acc.provider && s.account_name === acc.account_name,
-              );
               const tfaKey = `${acc.service}_${acc.provider}_${acc.account_name}`;
               const bal = getAccountBalance(acc.provider, acc.account_name);
 
@@ -516,9 +585,10 @@ export function DataSources() {
                   key={`${acc.service}-${acc.provider}-${acc.account_name}-${idx}`}
                   acc={acc}
                   scraper={scraper}
-                  lastScrapeDate={lastScrape?.last_scrape_date}
+                  lastScrapeDate={lastScrapeOf(acc)?.last_scrape_date}
                   balance={bal}
                   scrapedToday={isScrapedToday(lastScrapes, acc.provider, acc.account_name)}
+                  needsSync={needsSync(acc)}
                   selected={selectedKeys.has(accountKey(acc))}
                   onToggleSelected={(isSelected) => toggleSelected(acc, isSelected)}
                   tfaIsPending={tfaIsPending}
@@ -583,7 +653,7 @@ export function DataSources() {
               <div className="space-y-1.5">
                 {bankAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mb-2">
                       {t("dataSources.bankAccounts")}
                     </h3>
                     {bankAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -591,7 +661,7 @@ export function DataSources() {
                 )}
                 {creditCardAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mt-6 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.creditCards")}
                     </h3>
                     {creditCardAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -599,7 +669,7 @@ export function DataSources() {
                 )}
                 {insuranceAccounts.length > 0 && (
                   <>
-                    <h3 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide px-2 mt-6 mb-2">
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.insurance")}
                     </h3>
                     {insuranceAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
@@ -626,7 +696,7 @@ export function DataSources() {
             </button>
 
             <div className="mb-4 md:mb-8">
-              <h2 className="text-xl md:text-2xl font-black mb-2">
+              <h2 className="type-section-title mb-2">
                 {isViewOnly
                   ? t("dataSources.accountDetails")
                   : editingAccount
@@ -663,7 +733,7 @@ export function DataSources() {
                       <Landmark size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.bankAccount")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -685,7 +755,7 @@ export function DataSources() {
                       <CreditCard size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.creditCard")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -707,7 +777,7 @@ export function DataSources() {
                       <Shield size={24} />
                     </div>
                     <div className="text-start">
-                      <p className="font-bold text-lg text-white">
+                      <p className="type-card-title text-white">
                         {t("dataSources.insurance")}
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
@@ -763,7 +833,7 @@ export function DataSources() {
               <div className={`space-y-4 md:space-y-6 animate-in duration-300 ${isRtl ? "slide-in-from-left-4" : "slide-in-from-right-4"}`}>
                 <p className="text-[var(--text-muted)] font-medium">
                   {isViewOnly ? t("dataSources.currentDetailsFor") : t("dataSources.enterDetailsFor")}{" "}
-                  <span className="text-white font-black">
+                  <span className="text-white font-bold">
                     {humanizeProvider(selectedProvider)}
                   </span>
                   :
@@ -780,7 +850,7 @@ export function DataSources() {
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                    <label className="type-label block text-[var(--text-muted)] mb-2">
                       {t("dataSources.displayName")}
                     </label>
                     <input
@@ -799,7 +869,7 @@ export function DataSources() {
                         <div key={field}>
                           <label
                             htmlFor="credential-phone"
-                            className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2"
+                            className="type-label block text-[var(--text-muted)] mb-2"
                           >
                             {t("dataSources.fields.phoneNumber")}
                           </label>
@@ -845,7 +915,7 @@ export function DataSources() {
                     const isMasked = fields[field] === MASKED_VALUE;
                     return (
                       <div key={field} className="relative group/field">
-                        <label className="block text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)] mb-2">
+                        <label className="type-label block text-[var(--text-muted)] mb-2">
                           {/* Known credential fields get a translated label;
                               unknown fields fall back to humanized camelCase. */}
                           {t(`dataSources.fields.${field}`, {
@@ -915,7 +985,7 @@ export function DataSources() {
                     disabled={
                       (!isViewOnly && (!accountName || !phoneIsValid))
                     }
-                    className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-black hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-[2] py-4 bg-[var(--primary)] rounded-2xl text-white font-bold hover:bg-[var(--primary-dark)] transition-all shadow-xl shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isViewOnly
                       ? t("common.close")

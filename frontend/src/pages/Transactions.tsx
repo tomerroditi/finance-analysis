@@ -13,6 +13,7 @@ import RefundsView from "../components/transactions/RefundsView";
 import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
 import { FilterPanel } from "../components/transactions/FilterPanel";
 import { DEFAULT_FILTERS, useTransactionFilters } from "../hooks/useTransactionFilters";
+import { ScrollToTopButton } from "../components/common/ScrollToTopButton";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
@@ -122,7 +123,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
   return (
     <div className="bg-[var(--surface)] rounded-xl p-4 md:p-6 border border-[var(--surface-light)] mb-4 md:mb-6">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-[var(--text)] font-semibold flex items-center gap-2">
+        <h3 className="type-card-title text-[var(--text)] flex items-center gap-2">
           <span className="text-xl">💵</span> {t("dashboard.cashBalances")}
         </h3>
         <button
@@ -222,7 +223,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
       {showAddForm && (
         <div className="mt-4 bg-[var(--surface-light)] rounded-lg p-4 space-y-3">
           <div>
-            <label className="block text-[var(--text-muted)] text-xs font-bold mb-1">
+            <label className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.envelopeName")}
             </label>
             <input
@@ -237,7 +238,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
             />
           </div>
           <div>
-            <label className="block text-[var(--text-muted)] text-xs font-bold mb-1">
+            <label className="type-label block text-[var(--text-muted)] mb-1">
               {t("transactions.currentBalance")}
             </label>
             <input
@@ -380,7 +381,7 @@ export function Transactions() {
   ] as const;
 
   return (
-    <div className="relative">
+    <div className="group/page relative">
       <div className="space-y-1.5 min-w-0">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-2 md:gap-4 overflow-x-auto scrollbar-auto-hide pb-1">
@@ -507,7 +508,7 @@ export function Transactions() {
                       <SlidersHorizontal size={14} />
                       {t("transactions.filters.title")}
                       {phoneFilterCount > 0 && (
-                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-white">
+                        <span dir="ltr" className="rounded-full bg-[var(--primary)] px-1.5 text-2xs font-bold text-white">
                           {phoneFilterCount}
                         </span>
                       )}
@@ -583,6 +584,10 @@ export function Transactions() {
           )}
         </div>
       </div>
+
+      {/* Above the phone's tab bar; out of the way of the bulk actions bar,
+          which takes the same spot while rows are selected. */}
+      <ScrollToTopButton className="bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 group-has-[[data-testid=bulk-actions-bar]]/page:hidden" />
 
       <TagReviewQueue
         isOpen={reviewOpen && !!transactions}

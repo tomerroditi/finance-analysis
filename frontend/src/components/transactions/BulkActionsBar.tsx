@@ -74,7 +74,7 @@ export function BulkActionsBar({
         {/* Details group - only for manual transactions */}
         {allSelectedAreManual && (
           <>
-            <span className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider">{t("transactions.bulk.details")}</span>
+            <span className="type-label text-[var(--text-muted)]">{t("transactions.bulk.details")}</span>
             <input
               type="date"
               value={bulkEditData.date}
@@ -130,7 +130,7 @@ export function BulkActionsBar({
           </>
         )}
         {/* Tags group - always visible */}
-        <span className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider">{t("transactions.bulk.tags")}</span>
+        <span className="type-label text-[var(--text-muted)]">{t("transactions.bulk.tags")}</span>
         <div className="w-40">
           <SelectDropdown
             options={categories ? Object.keys(categories).map((cat) => ({ label: cat, value: cat })) : []}

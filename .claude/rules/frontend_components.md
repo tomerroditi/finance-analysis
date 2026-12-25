@@ -213,6 +213,30 @@ All colors use CSS custom properties defined in `index.css` (dark theme):
 ```
 Use as: `bg-[var(--surface)]`, `text-[var(--text-muted)]`, `border-[var(--surface-light)]`
 
+### Type Scale
+Pick text by its **role**, never by a size that looks right in the one card.
+The roles are utilities in `index.css`, each carrying size, weight and line
+height, and never colour:
+
+| Class | Use |
+|---|---|
+| `type-page-title` | The page's `<h1>` |
+| `type-section-title` | A group of cards ("Active investments"), a dialog's heading |
+| `type-card-title` | Every card's name: a dashboard widget, a chart, an account, a loan |
+| `type-item-title` | A named thing among several inside a card (a savings goal, a rule, a pension fund) |
+| `type-label` | The small uppercase line naming a figure, column, form field or badge. Never a card's title |
+| `type-hero` | The one figure a page or card opens on |
+| `type-figure` | A card's main figure |
+| `type-stat` | A supporting figure in a row of them |
+
+Everything else is `text-sm` (body, buttons, list rows), `text-xs` (captions,
+hints, segmented toggles) or `text-2xs` (11px: badges, dense metadata — nothing
+is smaller). Text drawn in a chart is `CHART_FONT_SIZE` (`utils/chartStyle.ts`).
+Bold stops at `font-bold`. A role takes a variant when a card needs a smaller
+one while narrow: `type-figure @min-[350px]:type-hero`. `src/typeScale.test.ts`
+rejects arbitrary sizes, heavier weights, headings without a role, hand-rolled
+uppercase, and a size or weight written beside a role.
+
 ### Tailwind CSS 4
 - Mobile-first responsive: base styles for mobile, `sm:`, `md:`, `lg:` for larger
 - Use logical properties for RTL (see `frontend_i18n.md`)
@@ -223,7 +247,7 @@ Use as: `bg-[var(--surface)]`, `text-[var(--text-muted)]`, `border-[var(--surfac
 ### Transaction Lists
 Two components render transaction rows:
 - `TransactionsTable.tsx` — the Transactions page only (sortable, paginated, bulk selection).
-- `dashboard/RecentTransactionsSection.tsx` → `RecentTransactionsFeed` — the dashboard card, and (with `embedded`) every budget pool's list via `budget/TransactionCollapsibleList.tsx`. Date-grouped rows that mount in batches as the list scrolls, so a long pool never renders all its rows up front. Moving a row to another budget month is offered only where the host passes `monthMoves` (the Monthly tab).
+- `dashboard/RecentTransactionsSection.tsx` → `RecentTransactionsFeed` — the dashboard card, and (with `embedded`) every budget pool's list via `budget/TransactionCollapsibleList.tsx`. Date-grouped rows that mount in batches as the list scrolls, so a long pool never renders all its rows up front. Moving a row to another budget month is offered only where the host passes `monthMoves` (the Monthly tab). The dashboard card alone has a search box (`dashboard/FeedSearchBox.tsx`): it rests at the end of the filters row and spreads over the chips and the source picker while focused, matching through `utils/transactionSearch.ts` like the Transactions page.
 - Both fetch what decorates their rows themselves: refund state and its actions through `useRowRefunds()`, drawn by `transactions/refunds/RefundState.tsx`. A host never builds a refund map or passes one down.
 - A row's actions go through `utils/rowAddress.ts`, so a split part is written by its split id. A part offers "Edit split" and "Undo split", and no Delete (`split_transactions.md`).
 - A **closed** refund shows a plain, non-interactive mark: its record is settled, and removing it from a row would rewrite the budget. Any other can be dropped from the row, after a confirm.

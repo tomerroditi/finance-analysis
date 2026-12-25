@@ -41,7 +41,9 @@ ownership honest, and all four are load-bearing:
   ``E2E_BACKEND_PORT_BASE`` / ``E2E_FRONTEND_PORT_BASE``);
 * Vite runs with ``--strictPort`` so a taken port is a hard failure rather than
   a silent fall-forward to the next free one — and a server that loses the race
-  between the free-port probe and its own bind is retried on fresh ports;
+  between the free-port probe and its own bind is retried on fresh ports.
+  ``--bypass-lock`` turns off Vite's one-dev-server-per-project check, which
+  would stop every shard but the first;
 * readiness means *our* server answered — the backend must have created
   ``data.db`` inside this shard's ``FAD_USER_DIR``, which a squatter cannot
   fake — and server output goes to per-shard log files, not ``/dev/null``.
@@ -104,7 +106,7 @@ LIFECYCLE_SPECS = ["e2e/demo.setup.ts", "e2e/demo.teardown.ts"]
 def spec_files() -> list[str]:
     """Every `.spec.ts` under `frontend/e2e`, as paths relative to `frontend/`."""
     return sorted(
-        str(path.relative_to(FRONTEND_DIR))
+        path.relative_to(FRONTEND_DIR).as_posix()
         for path in (FRONTEND_DIR / "e2e").rglob("*.spec.ts")
     )
 
@@ -505,7 +507,10 @@ class Pair:
             # `--strictPort`: without it Vite quietly falls forward to the next
             # free port when its assigned one is taken, and this run would then
             # pin its shard to a server it neither started nor can kill.
-            ["npm", "run", "dev", "--", "--strictPort"],
+            # `--bypass-lock`: Vite (8.4+) allows one dev server per project
+            # and exits when it finds another, but N of them is the point here;
+            # each already owns its port and backend.
+            ["npm", "run", "dev", "--", "--strictPort", "--bypass-lock"],
             FRONTEND_DIR,
             {
                 **os.environ,

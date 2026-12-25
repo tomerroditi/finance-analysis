@@ -298,8 +298,6 @@ export interface BudgetOverview {
   committed_remaining: number;
   free_to_spend: number;
   variable_per_day: number;
-  /** ``null`` once the month is settled — then there is a final figure, not a projection. */
-  projected: number | null;
   charges_due: BudgetChargeDue[];
   projects_month_spent: number;
   yearly_month_spent: number;
@@ -554,6 +552,7 @@ export const scrapingApi = {
         provider: string;
         account_name: string;
         last_scrape_date: string | null;
+        last_failed_date?: string | null;
       }[]
     >("/scraping/last-scrapes"),
 };
@@ -720,9 +719,22 @@ export interface Liability {
   total_paid: number;
   percent_paid: number;
   payments_made: number;
+  /** The date of the latest payment on file, if any. */
+  last_payment_date: string | null;
+  /** Its payments cleared the balance, so it is paid off whether or not marked. */
+  fully_repaid: boolean;
   current_rate: number;
   /** Set when the liability mirrors a loan against a pension/KH policy. */
   insurance_loan_key?: string | null;
+}
+
+/** A payment to record on a loan. */
+export interface NewLoanPayment {
+  date: string;
+  /** Positive, in shekels. */
+  amount: number;
+  /** The scheduled payment it fills in, when it comes from the plan. */
+  payment_number?: number;
 }
 
 export const liabilitiesApi = {
@@ -741,8 +753,12 @@ export const liabilitiesApi = {
   getAnalysis: (id: number) => api.get(`/liabilities/${id}/analysis`),
   detectTransactions: (tag: string) =>
     api.get("/liabilities/detect-transactions", { params: { tag } }),
-  generateTransactions: (id: number) =>
-    api.post(`/liabilities/${id}/generate-transactions`),
+  addPayments: (id: number, payments: NewLoanPayment[]) =>
+    api.post(`/liabilities/${id}/payments`, { payments }),
+  updatePayment: (id: number, paymentId: number, payment: { date: string; amount: number }) =>
+    api.put(`/liabilities/${id}/payments/${paymentId}`, payment),
+  deletePayment: (id: number, paymentId: number) =>
+    api.delete(`/liabilities/${id}/payments/${paymentId}`),
 };
 
 // Interest rates API

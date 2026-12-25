@@ -2,6 +2,7 @@
 paths:
   - "index.py"
   - "vercel.json"
+  - "scripts/vercel_ignore_build.sh"
   - "backend/demo_sessions.py"
   - "backend/utils/vercel_blob.py"
   - "frontend/src/services/demoMode.ts"
@@ -81,6 +82,32 @@ is what `backend/demo_sessions.py` fixes.
   That makes a single visitor's session consistent even before Blob is
   connected, but not durable: cold starts still wipe `/tmp`.
 
+## Staying inside the free plan
+
+The Hobby plan includes 4 CPU-hours a month, counted over a rolling 30 days,
+and Vercel pauses the whole account past that (it did on Dec 24, 2026).
+Building is not what counts; running the function is. Each deployed version
+is a separate copy with its own cold start and empty `data_cache`, so the
+first page opened on it recomputes everything.
+
+- **Previews are opt-in.** `scripts/vercel_ignore_build.sh` (the
+  `ignoreCommand`) skips every branch push unless the commit message contains
+  `[preview]`. Add it only to the push you want to open on a phone.
+- **`main` deploys only when the demo changed** since the last version that
+  deployed, so version bumps, docs, tests and CI commits skip. The demo's
+  version label can therefore trail the release by one.
+- **`dependabot/**` and `tmp/**` never deploy** (`git.deploymentEnabled`).
+- **Page addresses are static.** The `rewrites` rule answers everything but
+  `/api/`, `/assets/` and `/health` with `index.html` from the CDN. Without it
+  a refresh on `/transactions`, and any scanner probing `/wp-login.php`, falls
+  through to the Python function and can cold-start it.
+- **`excludeFiles`** keeps `node_modules`, `research/` and tests out of the
+  function, which also leaves room for the precompiled bytecode Vercel adds.
+- To deploy a skipped commit anyway, use Redeploy in the dashboard with
+  "Use project's Ignore Build Step" unticked.
+
+`tests/backend/unit/test_vercel_ignore_build.py` pins all of this.
+
 ## Vercel project setup (one-time, not in the repo)
 
 1. Storage → create a **Blob** store, access **private**, connect it to the
@@ -135,3 +162,8 @@ sandboxes stop persisting (warnings in the function logs), nothing 500s.
   never touches it; `vercel.json`'s `headers` block carries the same
   anti-framing / nosniff / referrer headers (a `<meta>` CSP cannot set
   `frame-ancestors`). `test_vercel_entry.py` pins them.
+
+## Cold start and per-visitor sandboxes
+
+- **Vercel serverless (`index.py` → `backend/main.py` lifespan):** the `if is_vercel(): yield; return` guard (`backend/runtime.py`) MUST stay at the very top of `lifespan`, before any import that transitively pulls in `keyring` — `backend/startup.py` keeps its keyring-backed imports inside its functions for the same reason (`scraping_service` → `credentials_repository` → `import keyring`). `keyring` is intentionally absent from the Vercel `requirements.txt` (no OS keyring in the sandbox; demo mode never scrapes), so any keyring-backed import placed above the guard crashes cold start with `ModuleNotFoundError: No module named 'keyring'` → the whole function 500s with `FUNCTION_INVOCATION_FAILED` on every route (it fails in lifespan, so it takes down all routes). Regression guard: `tests/backend/unit/test_vercel_lifespan.py`
+- **Vercel demo sandboxes are per-visitor and Blob-backed.** `index.py` sets `FAD_DEMO_SESSIONS=1`; the frontend sends a per-browser `X-FAD-Demo-Session` id on every request and the middleware routes demo requests to `demo_env/sessions/<id>/demo_data.db`, revalidating against Vercel Blob on every request and mirroring the whole file back after each successful write. **`BLOB_READ_WRITE_TOKEN` is required on Vercel**: without it sandboxes are instance-local, a write on one instance is invisible to reads on another, and the layout shows the amber "Demo changes are not being saved" notice (`DemoSandboxNotice`). `GET /api/testing/demo_mode_status` → `blob_configured` tells you with one curl whether the token reached the function. `vercel.json` sets `"fluid": true` so one warm instance serves a visitor's whole burst. Never enable `FAD_DEMO_SESSIONS` locally or under Playwright — the e2e suite depends on one shared demo file. Full rules: `.claude/rules/vercel_demo.md`

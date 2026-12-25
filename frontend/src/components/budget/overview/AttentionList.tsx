@@ -60,7 +60,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
           <span className={`inline-flex p-1.5 rounded-lg shrink-0 ${tone}`}>
             <HeaderIcon size={16} />
           </span>
-          <p className="font-bold text-sm md:text-base truncate">
+          <p className="type-card-title truncate">
             {isPast
               ? t("budget.overview.overOrClose")
               : t("budget.overview.needsAttention")}
@@ -96,7 +96,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
                   {item.name}
                 </span>
                 {item.kind !== "monthly" && (
-                  <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                  <span className="type-label inline-flex items-center gap-1 text-[var(--text-muted)]">
                     <KindIcon size={10} className="shrink-0" />
                     {item.kind === "project" ? t("budget.project") : t("budget.yearly.tab")}
                   </span>
@@ -109,7 +109,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
                 >
                   {item.percent}%
                 </span>
-                <span className="text-[11px] text-[var(--text-muted)]">
+                <span className="text-2xs text-[var(--text-muted)]">
                   {item.remaining < 0
                     ? t("budget.overByAmount", {
                         amount: formatCurrency(Math.abs(item.remaining)),
@@ -134,7 +134,7 @@ export const AttentionList: React.FC<AttentionListProps> = ({ items, isPast, mon
       </div>
 
       {isPast && (
-        <p className="text-[11px] text-[var(--text-muted)] text-pretty mt-auto">
+        <p className="text-2xs text-[var(--text-muted)] text-pretty mt-auto">
           {t("budget.overview.closedAgainstLimit", { month: monthLabel })}
         </p>
       )}

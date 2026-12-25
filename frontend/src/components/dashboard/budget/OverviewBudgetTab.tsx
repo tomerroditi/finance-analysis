@@ -9,16 +9,14 @@ import { useQueryKeys } from "../../../hooks/useQueryKeys";
 import { formatMonthYear } from "../../../utils/dateFormatting";
 import { formatAmount, formatCurrency } from "../../../utils/numberFormatting";
 import { CommitmentBar } from "../../budget/overview/CommitmentBar";
-import { percentOf, rankRules } from "../../budget/overview/ruleMath";
+import { MonthHeadline } from "../../budget/overview/MonthHeadline";
+import { percentOf, rankRules, ruleColor, ruleTextColor } from "../../budget/overview/ruleMath";
 import { budgetLink } from "../../../utils/budgetNavigation";
 import { monthMayStillChange, useBudgetFreshness } from "../../../hooks/useBudgetFreshness";
 import { ForwardArrow } from "../../common/ForwardArrow";
 
 /** How many long rules fit the card before it outgrows the dashboard slot. */
-const CARD_ENVELOPES = 2;
-
-/** A rule is "hot" once this full. */
-const HOT = 90;
+const CARD_ENVELOPES = 3;
 
 interface OverviewBudgetTabProps {
   year: number;
@@ -30,15 +28,11 @@ interface OverviewBudgetTabProps {
 /**
  * The dashboard budget card's Overview tab: the whole budget in one glance.
  *
- * Says nothing about pace. The card shows where the month's budget stands as
- * four parts (charged, chosen, still owed, free), a verdict built from those
- * parts rather than from elapsed days, and the rules that need a decision.
- *
- * The yearly-and-projects block is the card's answer to a question the old
- * design got wrong: those rules have no monthly limit, so one column states
- * what this month put in and the other where the rule stands overall, each
- * under its own heading. On a settled month the second column is headed "now",
- * because that is what it describes.
+ * Reads in the Budget page's order: the month's answer (the same headline the
+ * page opens on), what the money went on, then the yearly and project rules.
+ * Those have no monthly limit, so each row shows where the rule stands overall
+ * and, apart from it, what this month put in. On another month the block says
+ * the standing is as of today, because that is what it describes.
  */
 export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
   year,
@@ -81,7 +75,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
         >
           {isRtl ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] w-36 text-center">
+        <p data-testid="dashboard-budget-month" className="text-sm font-semibold w-32 sm:w-36 text-center">
           {monthName}
         </p>
         <button
@@ -93,7 +87,7 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
         </button>
       </div>
       {overview && (
-        <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap text-2xs sm:text-xs text-[var(--text-muted)]">
           {overview.is_current_month ? (
             <>
               <Clock size={12} />
@@ -128,8 +122,6 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
     is_current_month: isCurrent,
     monthly_spent: spent,
     monthly_budget: budget,
-    free_to_spend: free,
-    projected,
     long_envelopes: longRules,
   } = overview;
 
@@ -152,153 +144,101 @@ export const OverviewBudgetTab: React.FC<OverviewBudgetTabProps> = ({
     );
   }
 
-  const finalOrProjected = projected ?? spent;
-  const delta = budget - finalOrProjected;
-  const hasCeiling = budget > 0;
   const ranked = rankRules(longRules);
   const shown = ranked.slice(0, CARD_ENVELOPES);
   const remaining = ranked.length - shown.length;
-  const troubled = ranked.filter((rule) => percentOf(rule) >= HOT).length;
 
   return (
     <div className="flex flex-1 flex-col min-h-0">
       {nav}
 
-      <div className="flex items-baseline gap-2 flex-wrap mb-2.5">
-        {/* Spent and ceiling are ONE left-to-right run, not two flex items.
-            As siblings they lay out in the container's direction, so under
-            RTL they swap and the slash lands at the far left of the line,
-            divorced from the figures it divides. Same shape, same fix as
-            `BudgetTotalBar`. */}
-        <span
-          dir="ltr"
-          data-testid="overview-headline"
-          className="flex items-baseline gap-2 flex-wrap"
-        >
-          <span className="text-2xl font-bold font-mono">
-            {/* One ₪ on the line, carried by the ceiling — unless there is no
-                ceiling to carry it, in which case the spend keeps its own. */}
-            {hasCeiling ? formatAmount(spent) : formatCurrency(spent)}
-          </span>
-          <span className="text-sm text-[var(--text-muted)] font-mono">
-            / {hasCeiling ? formatCurrency(budget) : "—"}
-          </span>
-        </span>
-        <span
-          className={`text-xs font-medium px-2 py-0.5 rounded-full ${
-            (isCurrent ? free : delta) < 0
-              ? "bg-rose-500/10 text-rose-400"
-              : "bg-emerald-500/10 text-emerald-400"
-          }`}
-        >
-          {isCurrent
-            ? t("budget.overview.freeAfterCommitments", {
-                amount: hasCeiling ? formatAmount(free) : formatCurrency(free),
-              })
-            : delta < 0
-              ? t("budget.overview.overBudget", {
-                  amount: hasCeiling
-                    ? formatAmount(Math.abs(delta))
-                    : formatCurrency(Math.abs(delta)),
-                })
-              : t("budget.overview.underBudget", {
-                  amount: hasCeiling ? formatAmount(delta) : formatCurrency(delta),
-                })}
-        </span>
+      <MonthHeadline overview={overview} />
+
+      <div className="mt-4">
+        {/* Free to spend differs from the headline only while bills are due. */}
+        <CommitmentBar
+          overview={overview}
+          height={12}
+          compact
+          hideFreeInLegend={!overview.is_current_month || overview.committed_remaining <= 0}
+        />
       </div>
 
-      <CommitmentBar overview={overview} height={12} compact hideFreeInLegend />
-
-      <p className="text-sm text-[var(--text-muted)] text-pretty mt-3">
-        <span
-          className={`font-semibold ${delta < 0 ? "text-rose-400" : "text-emerald-400"}`}
-        >
-          {isCurrent
-            ? delta < 0
-              ? t("budget.overview.headingOver")
-              : t("budget.overview.headingUnder")
-            : delta < 0
-              ? t(notFinal ? "budget.overview.soFarOver" : "budget.overview.closedOver")
-              : t(notFinal ? "budget.overview.soFarUnder" : "budget.overview.closedUnder")}
-        </span>{" "}
-        &mdash;{" "}
-        {t("budget.overview.verdictLive", {
-          amount: formatCurrency(finalOrProjected),
-          delta:
-            delta < 0
-              ? t("budget.overview.overBudget", {
-                  amount: formatCurrency(Math.abs(delta)),
-                })
-              : t("budget.overview.underBudget", {
-                  amount: formatCurrency(delta),
-                }),
-        })}
-      </p>
-
       {shown.length > 0 && (
-        <div className="mt-3.5 pt-3 border-t border-[var(--surface-light)]">
-          {/* Two headings, because the two figures mean different things. */}
-          <div className="grid grid-cols-[minmax(0,1fr)_72px_52px] gap-2 mb-0.5">
-            <span className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">
+        <div className="mt-4 pt-3 border-t border-[var(--surface-light)]">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 mb-1">
+            <span className="type-label text-[var(--text-muted)]">
               {t("budget.overview.longRulesShort")}
             </span>
-            <span className="text-end text-[10px] uppercase text-[var(--text-muted)]">
-              {t("budget.overview.inMonth", { month: shortMonth })}
-            </span>
-            <span className="text-end text-[10px] uppercase text-[var(--text-muted)]">
+            {/* The standing is always today's, whatever month is on screen. */}
+            <span className="text-2xs text-[var(--text-muted)]">
               {isCurrent
-                ? t("budget.overview.overall")
+                ? t("budget.overview.longRulesOutside")
                 : t("budget.overview.overallNow")}
             </span>
           </div>
           {shown.map((rule) => {
             const percent = percentOf(rule);
             return (
-              <div
+              <Link
                 key={`${rule.kind}-${rule.name}`}
+                to={
+                  rule.kind === "project"
+                    ? budgetLink("projects", { project: rule.category })
+                    : budgetLink("yearly", { year })
+                }
                 data-testid="card-long-rule"
-                className="grid grid-cols-[minmax(0,1fr)_72px_52px] gap-2 items-center py-1.5 border-b border-[var(--surface-light)] last:border-b-0"
+                className="block -mx-2 px-2 py-2 rounded-lg hover:bg-[var(--surface-light)]/40 transition-colors"
               >
-                <span className="font-semibold text-[13px] truncate" dir="auto">
-                  {rule.name}
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="font-semibold text-sm truncate" dir="auto">
+                    {rule.name}
+                  </span>
+                  <span
+                    dir="ltr"
+                    className={`shrink-0 text-xs font-mono font-bold ${ruleTextColor(percent)}`}
+                  >
+                    {rule.budget > 0 ? `${percent}%` : "—"}
+                  </span>
                 </span>
-                <span dir="ltr" className="text-end text-[11px] font-mono font-bold">
-                  {rule.month_contribution
-                    ? formatCurrency(rule.month_contribution)
-                    : "—"}
+                <span className="block h-1.5 my-1.5 rounded-full bg-[var(--surface-light)] overflow-hidden">
+                  <span
+                    className={`block h-full rounded-full ${ruleColor(percent)}`}
+                    style={{ width: `${Math.min(percent, 100)}%` }}
+                  />
                 </span>
-                <span
-                  dir="ltr"
-                  className={`text-end text-[11px] font-mono font-bold ${
-                    percent > 100
-                      ? "text-rose-400"
-                      : percent > HOT
-                        ? "text-amber-400"
-                        : "text-[var(--text-default)]"
-                  }`}
-                >
-                  {rule.budget > 0 ? `${percent}%` : "—"}
+                <span className="flex flex-wrap justify-between gap-x-3 text-2xs text-[var(--text-muted)]">
+                  {/* Joined by hand, so it is one left-to-right run. */}
+                  <span dir="ltr" data-testid="card-long-rule-standing">
+                    <span>
+                      {rule.budget > 0
+                        ? formatAmount(rule.spent)
+                        : formatCurrency(rule.spent)}
+                    </span>
+                    <span> / {rule.budget > 0 ? formatCurrency(rule.budget) : "—"}</span>
+                  </span>
+                  {!!rule.month_contribution && (
+                    <span>
+                      {t("budget.overview.inMonth", { month: shortMonth })}:{" "}
+                      {formatCurrency(rule.month_contribution)}
+                    </span>
+                  )}
                 </span>
-              </div>
+              </Link>
             );
           })}
-          <p className="text-[11px] text-[var(--text-muted)] mt-1.5">
-            {remaining > 0
-              ? t("budget.overview.moreOutside", { count: remaining })
-              : t("budget.overview.separatePools", {
-                  amount: formatCurrency(budget),
-                })}
-          </p>
         </div>
       )}
 
-      <div className="text-end mt-auto pt-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 mt-auto pt-3">
+        <span className="text-2xs text-[var(--text-muted)]">
+          {remaining > 0 && t("budget.overview.moreLongRules", { count: remaining })}
+        </span>
         <Link
           to={budgetLink("overview", { year, month })}
-          className="text-sm font-medium text-[var(--primary)] hover:underline"
+          className="ms-auto text-sm font-medium text-[var(--primary)] hover:underline"
         >
-          {t("budget.overview.openOverview")}{" "}
-          {troubled > 0 ? `(${troubled})` : ""} <ForwardArrow />
+          {t("budget.overview.openOverview")} <ForwardArrow />
         </Link>
       </div>
     </div>
