@@ -1,3 +1,15 @@
+## v2.33.3 (2026-12-25)
+
+### Fix
+
+- **dashboard**: keep quick legend clicks, long periods and old dates honest (#556)
+- **frontend**: say when a page's read failed instead of "nothing here" (#551)
+- **budget**: say when a budget read failed instead of showing no budget (#536)
+
+### Refactor
+
+- **backend**: remove constants and re-exports nothing uses (#564)
+
 ## v2.33.2 (2026-12-25)
 
 ### Fix
