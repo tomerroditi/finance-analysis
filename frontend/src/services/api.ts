@@ -526,7 +526,6 @@ export const scrapingApi = {
     provider: string;
     account: string;
     scraping_period_days?: number;
-    force_2fa?: boolean;
     /** Details the account does not save, for this scrape alone. */
     credentials?: Record<string, string>;
   }) => {

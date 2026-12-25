@@ -1,3 +1,21 @@
+## v2.36.0 (2026-12-25)
+
+### Feat
+
+- **budget**: break the monthly "Other Expenses" row down by category (#425)
+
+## v2.35.1 (2026-12-25)
+
+### Fix
+
+- **deps**: bump the frontend-minor-patch group across 1 directory with 18 updates (#582)
+
+## v2.35.0 (2026-12-25)
+
+### Feat
+
+- **refunds**: give refunds a page of their own (#507)
+
 ## v2.34.6 (2026-12-25)
 
 ### Fix

@@ -345,7 +345,6 @@ class ScrapingService:
         provider: str,
         account: str,
         scraping_period_days: int | None = None,
-        force_2fa: bool = False,
         notify_otp: bool = False,
         credentials: dict[str, Any] | None = None,
     ) -> int:
@@ -379,9 +378,6 @@ class ScrapingService:
             Number of days to scrape back from today, never less than the
             automatic start date reaches (see ``_get_scraper_start_date``).
             ``None`` uses the automatic start date.
-        force_2fa : bool, optional
-            Ignore any stored long-term OTP token so the provider runs its
-            interactive 2FA flow.
         notify_otp : bool, optional
             Push a notification to every subscribed browser when the provider
             asks for a one-time code. Set for automatic syncs, which nobody is
@@ -419,11 +415,6 @@ class ScrapingService:
             self.credentials_repo.get_credentials(service, provider, account),
             credentials,
         )
-        # A forced re-auth must ignore any stored OneZero long-term token so the
-        # scraper falls into the interactive SMS flow; the adapter persists the
-        # fresh token afterwards.
-        if force_2fa:
-            creds = {k: v for k, v in creds.items() if k != "otpLongTermToken"}
         requires_2fa = is_2fa_required(service, provider)
 
         with _launch_lock:
@@ -440,7 +431,7 @@ class ScrapingService:
             # adapter's _otp_callback flips status to WAITING_FOR_2FA only when
             # the scraper actually awaits the OTP, so the UI never shows a 2FA
             # prompt for providers that didn't end up needing one (e.g. Hapoalim
-            # from a trusted device, OneZero with a stored long-term token).
+            # from a trusted device).
             with get_db_context() as db:
                 history_repo = ScrapingHistoryRepository(db)
                 process_id = history_repo.record_scrape_start(
@@ -454,7 +445,6 @@ class ScrapingService:
                 creds,
                 start_date,
                 process_id,
-                force_2fa=force_2fa,
                 on_otp_requested=_push_otp_request if notify_otp else None,
             )
 

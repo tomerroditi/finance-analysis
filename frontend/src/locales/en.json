@@ -88,7 +88,6 @@
     "noResults": "Nothing matches",
     "reviewUntagged": "Categorize untagged transactions",
     "reviewRecurring": "Review recurring charges",
-    "openRefunds": "Open refunds",
     "transactionCount_one": "{{count}} transaction",
     "transactionCount_other": "{{count}} transactions"
   },
@@ -116,6 +115,7 @@
     "logo": "Finance",
     "dashboard": "Dashboard",
     "transactions": "Transactions",
+    "refunds": "Refunds",
     "budget": "Budget",
     "categories": "Categories",
     "investments": "Investments",
@@ -1086,7 +1086,13 @@
       "amount": "Amount",
       "name": "A–Z"
     },
-    "alsoThisMonth": "Also this month"
+    "alsoThisMonth": "Also this month",
+    "otherBreakdown": {
+      "show": "Show by category",
+      "hide": "Hide category breakdown",
+      "count_one": "{{count}} txn",
+      "count_other": "{{count}} txns"
+    }
   },
   "budgetAlerts": {
     "title": "Budget alerts",
@@ -1357,7 +1363,6 @@
     "abortScraping": "Stop sync",
     "syncAccount": "Sync",
     "scrapeThisSource": "Sync this source",
-    "forceTfa": "Re-authenticate (force 2FA)",
     "showErrorDetails": "Show error details",
     "errorTechnicalDetails": "Technical details",
     "scrapeError": {
@@ -1438,8 +1443,7 @@
       "num": "Identification code",
       "nationalID": "National ID",
       "email": "Email",
-      "phoneNumber": "Phone number",
-      "otpLongTermToken": "OTP long-term token"
+      "phoneNumber": "Phone number"
     },
     "phoneLocalPlaceholder": "501234567",
     "invalidIsraeliMobile": "Enter an Israeli mobile number: 5 followed by 8 digits (e.g. +972 501234567).",

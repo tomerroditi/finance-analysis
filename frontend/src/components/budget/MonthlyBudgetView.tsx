@@ -17,7 +17,12 @@ import { BudgetStatusBand } from "./BudgetStatusBand";
 import { BudgetNoticeLine } from "./BudgetNoticeLine";
 import { useRulesCopiedToast } from "./useRulesCopiedToast";
 import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
-import { sortRules, useRuleSort } from "./ruleSort";
+import {
+  OtherExpensesBreakdown,
+  type OtherExpensesCategory,
+} from "./OtherExpensesBreakdown";
+import { useOtherBreakdown } from "./useOtherBreakdown";
+import { isOtherExpenses, sortRules, useRuleSort } from "./ruleSort";
 import { RuleSortControl } from "./RuleSortControl";
 import { MonthTrendStrip, type MonthTrendPoint } from "./MonthTrendStrip";
 import { DataFreshnessBadge } from "./DataFreshnessBadge";
@@ -52,6 +57,8 @@ interface BudgetAnalysisItem {
   data: Transaction[];
   allow_edit: boolean;
   allow_delete: boolean;
+  /** Only on the "Other Expenses" catch-all: its spend per category. */
+  breakdown?: OtherExpensesCategory[];
 }
 
 interface MonthlyBudgetViewProps {
@@ -84,6 +91,7 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
     false,
   );
   const [ruleSort, setRuleSort] = useRuleSort();
+  const [showOtherBreakdown, toggleOtherBreakdown] = useOtherBreakdown();
 
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
@@ -340,18 +348,35 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
   // fell out of line with its neighbours (see LedgerRowAction).
   const buildActions = (item: BudgetAnalysisItem) => (
     <>
-      <LedgerRowAction
-        kind="edit"
-        label={t("budget.editRule")}
-        onClick={
-          item.allow_edit
-            ? () => {
-                setEditingRule(item.rule);
-                setIsRuleModalOpen(true);
-              }
-            : undefined
-        }
-      />
+      {isOtherExpenses(item) ? (
+        // The catch-all has nothing to edit, so its first slot toggles the
+        // per-category split instead — the slot count, and so the row's
+        // width, stays the same as every rule above it.
+        <LedgerRowAction
+          kind="breakdown"
+          label={
+            showOtherBreakdown
+              ? t("budget.otherBreakdown.hide")
+              : t("budget.otherBreakdown.show")
+          }
+          pressed={showOtherBreakdown}
+          testId="other-expenses-breakdown-toggle"
+          onClick={toggleOtherBreakdown}
+        />
+      ) : (
+        <LedgerRowAction
+          kind="edit"
+          label={t("budget.editRule")}
+          onClick={
+            item.allow_edit
+              ? () => {
+                  setEditingRule(item.rule);
+                  setIsRuleModalOpen(true);
+                }
+              : undefined
+          }
+        />
+      )}
       <LedgerRowAction
         kind="delete"
         label={t("budget.deleteRule")}
@@ -382,6 +407,14 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       isExpanded={expandedRuleId === String(item.rule.id)}
       onToggleExpand={() => toggleExpand(String(item.rule.id))}
       actions={buildActions(item)}
+      details={
+        isOtherExpenses(item) && showOtherBreakdown ? (
+          <OtherExpensesBreakdown
+            breakdown={item.breakdown ?? []}
+            transactions={item.data}
+          />
+        ) : undefined
+      }
     >
       <div className="ps-3 pb-3">
         <TransactionCollapsibleList

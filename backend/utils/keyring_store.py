@@ -63,8 +63,7 @@ FIELD_ENCRYPTION_KEY_NAME = "field-encryption-key"
 # Windows Credential Manager refuses a credential over 2560 bytes, and
 # keyring writes UTF-16: 1280 characters, 640 outside the Basic Multilingual
 # Plane. CredWrite then fails with error 1783 ("The stub received bad data"),
-# which is what OneZero's long-term token hit after every scrape, so it was
-# never stored. A value over _CHUNK_CHARS is therefore stored as numbered
+# and the secret is not stored. A value over _CHUNK_CHARS is therefore stored as numbered
 # part entries, and the entry under its own name holds only a manifest:
 # _CHUNK_MARKER + the number of parts. 512 characters fit whatever they are
 # (2048 bytes at most). The same layout is used on every backend, so reads

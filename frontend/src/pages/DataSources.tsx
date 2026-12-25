@@ -651,9 +651,7 @@ export function DataSources() {
                   resendErrorInfo={
                     scraper ? resendErrors[scraper.process_id] : undefined
                   }
-                  onStartScrape={(opts) =>
-                    startScraper(acc, scrapingPeriodDays, opts)
-                  }
+                  onStartScrape={() => startScraper(acc, scrapingPeriodDays)}
                   onAbortScrape={() => abortScraper(scraper!)}
                   onOpenBalanceModal={() =>
                     setBalanceModalAccount({

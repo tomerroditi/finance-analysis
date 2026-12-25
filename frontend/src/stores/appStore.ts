@@ -10,9 +10,9 @@ interface AppState {
   setPaletteOpen: (open: boolean) => void;
 
   // Active service filter for transactions
-  selectedService: "all" | "credit_cards" | "banks" | "cash" | "manual_investments" | "refunds";
+  selectedService: "all" | "credit_cards" | "banks" | "cash" | "manual_investments";
   setSelectedService: (
-    service: "all" | "credit_cards" | "banks" | "cash" | "manual_investments" | "refunds",
+    service: "all" | "credit_cards" | "banks" | "cash" | "manual_investments",
   ) => void;
 }
 

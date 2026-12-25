@@ -34,6 +34,10 @@ export function useRuleSort(): [RuleSortMode, (mode: RuleSortMode) => void] {
   return [mode, update];
 }
 
+/** Whether an entry is the leftover under every rule rather than a rule of its own. */
+export const isOtherExpenses = (item: { rule: { category?: string } }): boolean =>
+  item.rule.category === OTHER_EXPENSES;
+
 /** Share of the limit spent; net refunds count as nothing spent. */
 function usedShare(item: SortableRule): number {
   const spent = Math.max(item.current_amount || 0, 0);
@@ -47,7 +51,6 @@ function usedShare(item: SortableRule): number {
  * it stays at the bottom whatever the order.
  */
 export function sortRules<T extends SortableRule>(items: T[], mode: RuleSortMode): T[] {
-  const isOther = (item: T) => item.rule.category === OTHER_EXPENSES;
   const compare = (a: T, b: T): number => {
     if (mode === "name") return a.rule.name.localeCompare(b.rule.name);
     const diff =
@@ -57,8 +60,8 @@ export function sortRules<T extends SortableRule>(items: T[], mode: RuleSortMode
     return diff || a.rule.name.localeCompare(b.rule.name);
   };
   return [
-    ...items.filter((item) => !isOther(item)).sort(compare),
-    ...items.filter(isOther),
+    ...items.filter((item) => !isOtherExpenses(item)).sort(compare),
+    ...items.filter(isOtherExpenses),
   ];
 }
 

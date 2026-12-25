@@ -175,7 +175,7 @@ class TestScrapingServiceStart:
         )
         create_adapter.assert_called_once_with(
             "credit_cards", "isracard", "Acc1", {"user": "test"}, expected_start, 7,
-            force_2fa=False, on_otp_requested=None,
+            on_otp_requested=None,
         )
         launch.assert_called_once_with(adapter)
         key = scraper_registry_key(False, "credit_cards", "isracard", "Acc1")
@@ -201,23 +201,6 @@ class TestScrapingServiceStart:
         key = scraper_registry_key(False, "banks", "hapoalim", "MyAcc")
         assert ss._tfa_scrapers_waiting[key] is adapter
         assert ss._active_scrapers[key] is adapter
-
-    def test_force_2fa_strips_token_and_forwards_flag(
-        self, service, launch, history_repo, create_adapter, is_2fa_required
-    ):
-        """force_2fa=True drops otpLongTermToken from creds and passes the flag."""
-        is_2fa_required.return_value = True
-        service.credentials_repo.get_credentials.return_value = {
-            "email": "e", "password": "p", "phoneNumber": "+1", "otpLongTermToken": "OLD",
-        }
-        history_repo.record_scrape_start.return_value = 7
-
-        service.start_scraping_single("banks", "onezero", "Acc", force_2fa=True)
-
-        creds_arg = create_adapter.call_args.args[3]
-        assert "otpLongTermToken" not in creds_arg
-        assert creds_arg["email"] == "e"
-        assert create_adapter.call_args.kwargs["force_2fa"] is True
 
     def test_typed_password_reaches_the_scraper(
         self, service, launch, history_repo, create_adapter, is_2fa_required
@@ -256,22 +239,6 @@ class TestScrapingServiceStart:
         history_repo.record_scrape_start.return_value = 9
         service.start_scraping_single("banks", "onezero", "Acc", notify_otp=True)
         assert create_adapter.call_args.kwargs["on_otp_requested"] is ss._push_otp_request
-
-    def test_default_keeps_token_and_flag_false(
-        self, service, launch, history_repo, create_adapter, is_2fa_required
-    ):
-        """Without force_2fa the stored token is preserved and the flag is False."""
-        is_2fa_required.return_value = True
-        service.credentials_repo.get_credentials.return_value = {
-            "email": "e", "password": "p", "otpLongTermToken": "OLD",
-        }
-        history_repo.record_scrape_start.return_value = 8
-
-        service.start_scraping_single("banks", "onezero", "Acc")
-
-        creds_arg = create_adapter.call_args.args[3]
-        assert creds_arg["otpLongTermToken"] == "OLD"
-        assert create_adapter.call_args.kwargs["force_2fa"] is False
 
 
 class TestScrapingServiceSingleFlight:

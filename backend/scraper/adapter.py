@@ -26,12 +26,10 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from backend.config import AppConfig
-from backend.constants.providers import CredentialStorage
 from backend.database import get_db_context
 from backend.errors import EntityNotFoundException
 from backend.repositories.credentials_repository import CredentialsRepository
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
-from backend.services.credentials_service import CredentialsService
 from backend.services.scrape_ingestion import ingestion_for
 from backend.utils.log_sanitize import scrub
 
@@ -175,8 +173,6 @@ class ScraperAdapter:
         Oldest transaction date to fetch.
     process_id : int
         Scraping history record ID for status tracking.
-    force_2fa : bool, optional
-        Persist a refreshed long-term OTP token after a successful run.
     on_otp_requested : Callable[[ScraperAdapter], None], optional
         Called (inside the scrape's demo context) once the scraper actually
         awaits an OTP — how an automatic sync asks for its code by push.
@@ -196,7 +192,6 @@ class ScraperAdapter:
         credentials: dict[str, Any],
         start_date: date,
         process_id: int,
-        force_2fa: bool = False,
         on_otp_requested: Callable[["ScraperAdapter"], None] | None = None,
     ) -> None:
         self.service_name = service_name
@@ -205,7 +200,6 @@ class ScraperAdapter:
         self.credentials = credentials
         self.start_date = start_date
         self.process_id = process_id
-        self.force_2fa = force_2fa
         self.on_otp_requested = on_otp_requested
 
         # Identity prefix on every log line this adapter emits. Includes the
@@ -382,14 +376,10 @@ class ScraperAdapter:
                     scrub(self._error),
                 )
             finally:
-                # Persist before anything that can raise, and regardless of how the
-                # scrape ended. A token is minted the moment login succeeds, so a
-                # later fetch_data failure (or the 5-minute timeout) must not throw
-                # it away — doing so costs the user another SMS for a failure that
-                # had nothing to do with authentication, and every wasted SMS walks
-                # them toward the provider's own rate limit.
+                # However the scrape ended: the token was issued at login, and
+                # losing it to a later failure would cost another SMS.
                 if scraper is not None:
-                    self._persist_refreshed_otp_token(scraper)
+                    self._save_id_token(scraper)
 
                 # Unregister FIRST: _record_scraping_attempt is a DB write that
                 # can raise, and a raise before unregistering would leave this
@@ -465,72 +455,37 @@ class ScraperAdapter:
         if _active_scrapers.get(key) is self:
             _active_scrapers.pop(key, None)
 
-    def _persist_refreshed_otp_token(self, scraper: "BaseScraper") -> None:
-        """Persist a freshly obtained long-term token, however it was obtained.
+    def _save_id_token(self, scraper: "BaseScraper") -> None:
+        """Save the ID token an SMS login obtained, so the next one needs no code.
 
-        A long-term token lets later scrapes skip the SMS round trip entirely,
-        so it is worth keeping whenever one is minted — not only on a forced
-        re-auth. This used to return early unless ``force_2fa`` was set, which
-        silently discarded the token from a *first* connect: the provider's
-        credential form has no ``otpLongTermToken`` field (it cannot — the token
-        does not exist until a scrape has run), and this method is the only
-        writer, so nothing else could save it. The result was an SMS prompt on
-        every single scrape unless the user happened to use the force-2FA path.
-
-        An account that saves no login details keeps no token either.
-
-        Merges the new token into the credentials as they are stored now, so
-        an edit made while the scrape ran is kept, and writes nothing when the
-        account has been disconnected in the meantime — saving would bring it
-        back. Any failure is logged and swallowed — it must never fail the
-        scrape.
+        Saves nothing when the account was disconnected or moved to another
+        login while the scrape ran. A failure is logged and swallowed: it must
+        not fail the scrape.
 
         Parameters
         ----------
         scraper : BaseScraper
-            The scraper instance that just ran; may expose
-            ``refreshed_otp_long_term_token``.
+            The scraper that just ran; may expose ``refreshed_id_token``.
         """
-        token = getattr(scraper, "refreshed_otp_long_term_token", None)
+        token = getattr(scraper, "refreshed_id_token", None)
         if not token:
             return
-        if token == self.credentials.get("otpLongTermToken"):
-            # Unchanged token — skip the Keyring write rather than rewrite the
-            # same secret on every scrape.
-            return
+        account = (self.service_name, self.provider_name, self.account_name)
         try:
             with get_db_context() as db:
-                repo = CredentialsRepository(db)
-                account = (self.service_name, self.provider_name, self.account_name)
-                if repo.get_storage_mode(*account) == CredentialStorage.NOTHING.value:
-                    return
-                # The password is deliberately left out: ``get_credentials``
-                # always materialises a ``password`` key (empty when none is
-                # stored), and re-sending it would rewrite — or blank — the
-                # Keyring entry on every token refresh. Omitted fields leave
-                # the Keyring untouched.
-                merged = {
-                    k: v
-                    for k, v in repo.get_credentials(*account).items()
-                    if k != "password"
-                }
-                merged["otpLongTermToken"] = token
-                repo.save_credentials(*account, merged)
-            # Written past the service, whose cache would go on holding the old
-            # token.
-            CredentialsService.clear_cache()
-            logger.info(
-                "%s: Persisted long-term token; later scrapes can skip the SMS",
-                scrub(self._log_id),
-            )
+                saved = CredentialsRepository(db).save_id_token(
+                    *account, token, email=self.credentials.get("email")
+                )
+            if saved:
+                logger.info("%s: Saved a new ID token", scrub(self._log_id))
         except EntityNotFoundException:
             logger.info(
-                "%s: Account was disconnected; its long-term token is not saved",
+                "%s: Account was disconnected; its ID token is not saved",
                 scrub(self._log_id),
             )
         except Exception as exc:
             logger.warning(
-                "%s: Failed to persist refreshed long-term token — %s",
+                "%s: Failed to save the ID token — %s",
                 scrub(self._log_id),
                 scrub(exc),
             )

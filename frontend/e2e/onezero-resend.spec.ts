@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
 import {
   addBankAccount,
-  chooseCardAction,
   enableDemoMode,
   navigateTo,
   removeBankAccount,
@@ -12,10 +11,7 @@ import {
 const PROCESS_ID = 4242;
 
 // A throwaway OneZero account, seeded into the demo DB so the 2FA resend UI
-// (OneZero-only "Re-authenticate (force 2FA)" button, then the inline 2FA
-// block) has an account to render against. This spec also owns the forced-2FA
-// wire-contract coverage (the start request must carry force_2fa: true) that
-// used to live in a separate onezero-force-2fa.spec.ts.
+// (Sync, then the inline 2FA block) has an account to render against.
 const ONEZERO_ACCOUNT = "E2E OneZero Resend";
 
 // Mirrors INITIAL_2FA_COOLDOWN_SECONDS in src/hooks/useScraping.ts. Not
@@ -98,16 +94,16 @@ test.describe("OneZero resend-in-place 2FA", () => {
     ).toBeVisible();
 
     const card = sourceCard(page, ONEZERO_ACCOUNT);
-    await chooseCardAction(page, card, /Re-authenticate|אימות מחדש/);
+    await card.getByRole("button", { name: "Sync this source" }).click();
 
-    // Wait for the forced-2FA start to land, then for the status poll
+    // Wait for the start to land, then for the status poll
     // (stubbed to "waiting_for_2fa") to flip the card into the inline 2FA
     // section where Verify/Resend live.
     await expect
       .poll(() => startBody)
       .toMatchObject({
         provider: "onezero",
-        force_2fa: true,
+        account: ONEZERO_ACCOUNT,
       });
 
     // Locate Resend structurally (last button in the 2FA action row: input,
@@ -129,7 +125,7 @@ test.describe("OneZero resend-in-place 2FA", () => {
 
     // Reaching waiting_for_2fa means the provider just sent a code, so Resend
     // starts inside an initial cooldown (INITIAL_2FA_COOLDOWN_SECONDS) rather
-    // than live. Before that existed, "Re-authenticate" followed immediately by
+    // than live. Before that existed, "Sync" followed immediately by
     // "Resend" fired a second OTP seconds after the first.
     await expect(resendButton).toBeDisabled();
     await expect(resendButton).toHaveText(/\d/);

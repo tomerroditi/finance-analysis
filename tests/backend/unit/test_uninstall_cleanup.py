@@ -122,10 +122,10 @@ class TestCleanupRun:
 
         report = cleanup.run(wipe_data=False, user_dir=tmp_path)
 
-        # 2 rows × 4 fields × 2 service namespaces = 16 attempts, plus the
-        # service-level field-encryption key in both namespaces = 18.
-        assert report.keyring_entries_attempted == 18
-        assert fake_keyring.delete_password.call_count == 18
+        # 2 rows × 5 fields × 2 service namespaces = 20 attempts, plus the
+        # service-level field-encryption key in both namespaces = 22.
+        assert report.keyring_entries_attempted == 22
+        assert fake_keyring.delete_password.call_count == 22
 
         # Spot-check a few of the calls.
         called_pairs = set(fake_keyring._deleted)  # type: ignore[attr-defined]
@@ -160,8 +160,8 @@ class TestCleanupRun:
         assert (demo, "credit_cards_max_Family Card_password") in deleted
         assert (demo, "banks_leumi_Visitor_password") in deleted
         assert deleted.count((demo, "banks_hapoalim_primary_password")) == 1
-        # 3 accounts × 4 fields × 2 namespaces, plus the two encryption keys.
-        assert report.keyring_entries_attempted == 26
+        # 3 accounts × 5 fields × 2 namespaces, plus the two encryption keys.
+        assert report.keyring_entries_attempted == 32
         assert not tmp_path.exists()
 
     def test_dry_run_makes_no_destructive_calls(
@@ -176,9 +176,9 @@ class TestCleanupRun:
         assert report.user_dir_removed is True  # would have been removed
         assert tmp_path.exists()  # but actually wasn't
         assert fake_keyring.delete_password.call_count == 0
-        # All 10 attempts (1 row × 4 fields × 2 namespaces, plus the
+        # All 12 attempts (1 row × 5 fields × 2 namespaces, plus the
         # field-encryption key in both namespaces) are reported but skipped.
-        assert report.keyring_entries_attempted == 10
+        assert report.keyring_entries_attempted == 12
         assert report.keyring_entries_deleted == 0
 
     def test_keyring_passworddeleteerror_is_swallowed(
