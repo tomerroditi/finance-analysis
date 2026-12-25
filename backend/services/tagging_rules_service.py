@@ -833,7 +833,7 @@ class TaggingRulesService:
 
         For each untagged bank transaction, checks whether its amount matches the
         total credit card charges for any known CC account in the same calendar month
-        (CC dates are shifted +1 month +1 day to align billing cycles). Matching is
+        (CC dates are shifted +1 month to align billing cycles). Matching is
         done within a ±0.01 tolerance. A debit is tagged with the ``"Credit
         Cards"`` category and the account's tag only when the match is one to
         one: a total two debits share, or a debit two accounts' totals share,
@@ -862,11 +862,8 @@ class TaggingRulesService:
             return 0
 
         cc_data = self.transactions_repo.get_table(service=Tables.CREDIT_CARD.value)
-        # A card is billed the following month, and its scraped dates run one
-        # day early, so shift by a month and a day to land on the bill's month.
-        cc_data["date"] = pd.to_datetime(cc_data["date"]) + pd.DateOffset(
-            months=1, days=1
-        )
+        # A card is billed the month after the purchase.
+        cc_data["date"] = pd.to_datetime(cc_data["date"]) + pd.DateOffset(months=1)
         cc_data["month"] = cc_data["date"].dt.strftime("%Y-%m")
 
         if cc_data.empty:
