@@ -79,7 +79,7 @@ import {
 import { isUncategorized } from "../../utils/uncategorized";
 import { Skeleton } from "../common/Skeleton";
 import { useTranslation } from "react-i18next";
-import { formatRecentDate } from "../../utils/dateFormatting";
+import { formatMonthYear, formatRecentDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { isToday } from "date-fns/isToday";
 import { isYesterday } from "date-fns/isYesterday";
@@ -112,10 +112,7 @@ const SOURCE_ICONS: Record<string, typeof CreditCard> = {
 };
 
 const monthIndexLabel = (idx: number) =>
-  new Date(Math.floor(idx / 12), idx % 12).toLocaleString(
-    i18n.language === "he" ? "he-IL" : "en-US",
-    { month: "long", year: "numeric" },
-  );
+  formatMonthYear(new Date(Math.floor(idx / 12), idx % 12));
 
 const ACTION_BUTTON_CLASS =
   "flex items-center gap-1 px-1.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap";

@@ -1,5 +1,5 @@
 import React, { Fragment, useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
   ArrowUp,
@@ -23,7 +23,7 @@ import {
 import { SplitTransactionModal } from "./modals/SplitTransactionModal";
 import { LinkRefundModal } from "./modals/LinkRefundModal";
 import { TransactionEditorModal } from "./modals/TransactionEditorModal";
-import { tagRow, taggingApi, transactionsApi } from "../services/api";
+import { tagRow, transactionsApi } from "../services/api";
 import { formatDate } from "../utils/dateFormatting";
 import { humanizeProvider, humanizeService } from "../utils/textFormatting";
 import { RowActionsMenu, ROW_MENU_ITEM, ROW_MENU_ITEM_DELETE } from "./transactions/RowActionsMenu";
@@ -46,7 +46,7 @@ import { TransactionNoteModal } from "./modals/TransactionNoteModal";
 import { isSplitPart } from "../utils/splitParts";
 import { bulkBatches, isManualEntry, isOfSplit, rowKey } from "../utils/rowAddress";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
-import { useCategories } from "../hooks/useCategories";
+import { useCategories, useCategoryIcons } from "../hooks/useCategories";
 import { useTaggingRules } from "../hooks/useTaggingRules";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { useTranslation } from "react-i18next";
@@ -54,7 +54,6 @@ import { formatCurrency } from "../utils/numberFormatting";
 import type { Transaction } from "../types/transaction";
 import { useConfirm, useNotify } from "../context/DialogContext";
 import { useEntryState } from "../hooks/useEntryState";
-import { useQueryKeys } from "../hooks/useQueryKeys";
 import {
   budgetRefresh,
   patchBudgetForDelete,
@@ -207,7 +206,6 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
 }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const qk = useQueryKeys();
   const { createCategory, createTag } = useCategoryTagCreate();
   const confirm = useConfirm();
   const notify = useNotify();
@@ -227,11 +225,7 @@ export const TransactionsTable: React.FC<TransactionsTableProps> = ({
   const [columnDropdownOpen, setColumnDropdownOpen] = useState(false);
   const columnDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Category icons
-  const { data: categoryIcons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-  });
+  const { data: categoryIcons } = useCategoryIcons();
 
   // Close column dropdown on outside click
   useEffect(() => {

@@ -1,23 +1,19 @@
 import { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
-import { taggingApi } from "../services/api";
 import { Skeleton } from "../components/common/Skeleton";
 import { Modal } from "../components/common/Modal";
 import { PendingButton } from "../components/common/PendingButton";
-import { useCategories, useCategoryUsage } from "../hooks/useCategories";
+import { useCategories, useCategoryIcons, useCategoryUsage } from "../hooks/useCategories";
 import { CategoryDetailPanel } from "../components/categories/CategoryDetailPanel";
 import { RulesSection } from "../components/categories/RulesSection";
 import { CategoryCard } from "../components/categories/CategoryCard";
 import { UnusedCategoriesSection } from "../components/categories/UnusedCategoriesSection";
 import { useEntryState } from "../hooks/useEntryState";
-import { useQueryKeys } from "../hooks/useQueryKeys";
 import { useCategoryTagCreate } from "../hooks/useCategoryTagCreate";
 
 export function Categories() {
   const { t } = useTranslation();
-  const qk = useQueryKeys();
   const { createCategory, isCreating } = useCategoryTagCreate();
 
   const [searchQuery, setSearchQuery] = useEntryState("categories.search", "");
@@ -26,10 +22,7 @@ export function Categories() {
   const [newCategory, setNewCategory] = useState<string | null>(null);
   const [unusedExpanded, setUnusedExpanded] = useEntryState("categories.unused", false);
   const { data: categories, isLoading } = useCategories();
-  const { data: icons } = useQuery({
-    queryKey: qk.tagging.icons(),
-    queryFn: () => taggingApi.getIcons().then((res) => res.data),
-  });
+  const { data: icons } = useCategoryIcons();
   const { data: usage } = useCategoryUsage();
 
   // The new category lands in the grid at once; only the categories map,

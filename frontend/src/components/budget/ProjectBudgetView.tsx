@@ -6,7 +6,11 @@ import { budgetApi, type ProjectStatus } from "../../services/api";
 import { ProjectModal } from "../modals/ProjectModal";
 import { BudgetRuleModal } from "../modals/BudgetRuleModal";
 import { useConfirm, useNotify } from "../../context/DialogContext";
-import { ProjectBudgetList } from "./ProjectBudgetList";
+import {
+  ProjectBudgetList,
+  type ProjectBudgetRule,
+  type ProjectRuleItem,
+} from "./ProjectBudgetList";
 import { isAllTagsRule } from "../../utils/budgetRules";
 import { BAR_CONTROL, BudgetCommandBar } from "./BudgetCommandBar";
 import { BudgetStatusBand, type BandStat } from "./BudgetStatusBand";
@@ -26,26 +30,11 @@ import {
   projectMonthKeys,
   type TrendTransaction,
 } from "../../utils/budgetTrends";
+import { serverMessage } from "../../utils/serverMessage";
 import type { Transaction } from "../../types/transaction";
 import { PendingButton } from "../common/PendingButton";
 import { ActionDivider } from "../common/ActionDivider";
 import { EmptyState } from "../common/EmptyState";
-
-interface ProjectBudgetRule {
-  id: number;
-  name: string;
-  category: string;
-  amount: number;
-  tags?: string | string[];
-}
-
-interface ProjectRuleItem {
-  rule: ProjectBudgetRule;
-  current_amount: number;
-  data: Transaction[];
-  allow_edit: boolean;
-  allow_delete: boolean;
-}
 
 interface ProjectBudgetViewProps {
   tabs: React.ReactNode;
@@ -145,8 +134,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
       // backend — e.g. the category picker being bypassed/racing another tab
       // into claiming a category already used by a monthly/yearly budget —
       // is said here and the user can pick again.
-      const axiosErr = error as { response?: { data?: { detail?: string } } };
-      notify.error(axiosErr.response?.data?.detail || t("budget.failedCreateProject"));
+      notify.error(serverMessage(error) ?? t("budget.failedCreateProject"));
     },
   });
 

@@ -10,7 +10,7 @@ import { isAllTagsRule } from "../../utils/budgetRules";
 import { formatMonthCompact } from "../../utils/dateFormatting";
 import { rowKey } from "../../utils/rowAddress";
 
-interface ProjectBudgetRule {
+export interface ProjectBudgetRule {
   id: number;
   name: string;
   category: string;
@@ -18,7 +18,7 @@ interface ProjectBudgetRule {
   tags?: string | string[];
 }
 
-interface ProjectRuleItem {
+export interface ProjectRuleItem {
   rule: ProjectBudgetRule;
   current_amount: number;
   data: Transaction[];

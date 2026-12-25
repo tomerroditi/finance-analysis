@@ -25,7 +25,7 @@ import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { ChartLegend } from "../charts/ChartLegend";
-import { formatMonthCompact, formatMonthYear } from "../../utils/dateFormatting";
+import { formatMonthCompact, formatMonthYear, parseMonthKey } from "../../utils/dateFormatting";
 import {
   AXIS_DEFAULTS,
   CHART_COLORS,
@@ -50,12 +50,6 @@ const HISTORY_RANGES = [6, 12, 0] as const;
 const PANEL_ID = "goals-history-panel";
 
 type HistoryRange = (typeof HISTORY_RANGES)[number];
-
-/** Parse a `YYYY-MM` key into a local-time Date (never UTC midnight). */
-function monthDate(month: string): Date {
-  const [year, index] = month.split("-").map(Number);
-  return new Date(year, index - 1, 1);
-}
 
 /**
  * The goals read month by month, under the current standings.
@@ -153,7 +147,7 @@ export function GoalsHistoryPanel() {
   const tooltip = (
     <ChartTooltip
       compact
-      labelFormatter={(m) => formatMonthYear(monthDate(String(m)))}
+      labelFormatter={(m) => formatMonthYear(parseMonthKey(String(m)))}
       filter={(entry) => entry.value !== 0}
     />
   );

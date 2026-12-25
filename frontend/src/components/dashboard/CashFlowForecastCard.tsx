@@ -18,7 +18,7 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { AXIS_DEFAULTS, CHART_COLORS, formatAxisNumber } from "../../utils/chartStyle";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { AreaGradientDef } from "../charts/AreaGradientDef";
-import { formatDate } from "../../utils/dateFormatting";
+import { formatDate, formatMonthYear } from "../../utils/dateFormatting";
 
 /**
  * "This Month" cash-flow forecast hero.
@@ -29,7 +29,7 @@ import { formatDate } from "../../utils/dateFormatting";
  * ``/analytics/cash-flow-forecast``.
  */
 export function CashFlowForecastSection() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const qk = useQueryKeys();
 
   const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
@@ -55,10 +55,7 @@ export function CashFlowForecastSection() {
 
   if (!data) return null;
 
-  const monthLabel = new Date(data.month + "-01").toLocaleDateString(
-    i18n.language === "he" ? "he-IL" : "en-US",
-    { month: "long", year: "numeric" },
-  );
+  const monthLabel = formatMonthYear(`${data.month}-01`);
 
   const endPositive = data.projected_end_balance >= 0;
   const netPositive = data.projected_net >= 0;

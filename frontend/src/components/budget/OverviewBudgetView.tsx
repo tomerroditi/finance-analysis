@@ -11,7 +11,7 @@ import {
   type SavingsGoalMonth,
 } from "../../services/api";
 import { formatCurrency } from "../../utils/numberFormatting";
-import { formatShortDate } from "../../utils/dateFormatting";
+import { formatMonthYear, formatShortDate } from "../../utils/dateFormatting";
 import type { BudgetLinkParams, BudgetTabId } from "../../utils/budgetNavigation";
 import { Skeleton } from "../common/Skeleton";
 import { ForwardArrow } from "../common/ForwardArrow";
@@ -135,10 +135,7 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
 
   const locale = i18n.language === "he" ? "he-IL" : "en-US";
   const monthLabel = new Date(year, month - 1).toLocaleString(locale, { month: "long" });
-  const periodLabel = new Date(year, month - 1).toLocaleString(locale, {
-    month: "long",
-    year: "numeric",
-  });
+  const periodLabel = formatMonthYear(new Date(year, month - 1));
   const isCurrentMonth =
     year === today.getFullYear() && month === today.getMonth() + 1;
 
