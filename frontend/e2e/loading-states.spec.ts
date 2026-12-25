@@ -40,6 +40,25 @@ test.describe("Loading states", () => {
     await expect(page.getByText(/No Projects Found/i)).toHaveCount(0);
   });
 
+  test("the net worth card shows a spinner, not 'no data', while loading", async ({
+    page,
+  }) => {
+    const release = await holdRequests(page, "**/api/analytics/net-worth-over-time*");
+    await navigateTo(page, "/");
+
+    const card = page.locator('[data-card-id="net_worth"]');
+    await expect(card).toBeVisible({ timeout: 45_000 });
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.getByTestId("loading-spinner")).toBeVisible();
+    await expect(card.getByText(/No net worth data/i)).toHaveCount(0);
+
+    release();
+    await expect(card.locator(".recharts-wrapper").first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(card.getByTestId("loading-spinner")).toHaveCount(0);
+  });
+
   test("pages whose read failed say so instead of 'nothing here'", async ({ page }) => {
     const failing =
       /\/api\/(transactions\/(\?.*)?$|backups\/|credentials\/(accounts|providers)|fire\/plan\/projection)/;
@@ -75,25 +94,6 @@ test.describe("Loading states", () => {
     await page.unroute(failing);
     await inWizard.getByRole("button", { name: "Try Again" }).click();
     await expect(page.getByRole("button", { name: /Leumi/ }).first()).toBeVisible();
-  });
-
-  test("the net worth card shows a spinner, not 'no data', while loading", async ({
-    page,
-  }) => {
-    const release = await holdRequests(page, "**/api/analytics/net-worth-over-time*");
-    await navigateTo(page, "/");
-
-    const card = page.locator('[data-card-id="net_worth"]');
-    await expect(card).toBeVisible({ timeout: 45_000 });
-    await card.scrollIntoViewIfNeeded();
-    await expect(card.getByTestId("loading-spinner")).toBeVisible();
-    await expect(card.getByText(/No net worth data/i)).toHaveCount(0);
-
-    release();
-    await expect(card.locator(".recharts-wrapper").first()).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(card.getByTestId("loading-spinner")).toHaveCount(0);
   });
 
   test("the refunds view shows a spinner, not 'no refunds', while loading", async ({
