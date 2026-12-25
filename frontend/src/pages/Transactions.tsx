@@ -9,7 +9,6 @@ import { transactionsApi, cashBalancesApi } from "../services/api";
 import { TagReviewQueue } from "../components/transactions/TagReviewQueue";
 import { useCashBalances } from "../hooks/useCashBalances";
 import { TransactionsTable } from "../components/TransactionsTable";
-import RefundsView from "../components/transactions/RefundsView";
 import { Plus, Trash2, DollarSign, X, ListChecks, Search, SlidersHorizontal } from "lucide-react";
 import { FilterPanel } from "../components/transactions/FilterPanel";
 import { DEFAULT_FILTERS, useTransactionFilters } from "../hooks/useTransactionFilters";
@@ -342,7 +341,6 @@ export function Transactions() {
     queryKey: qk.transactions.list(undefined, includeSplitParents),
     queryFn: () =>
       transactionsApi.getAll(undefined, includeSplitParents).then((res) => res.data as Transaction[]),
-    enabled: selectedService !== "refunds",
     select: selectService,
   });
 
@@ -384,7 +382,6 @@ export function Transactions() {
     { value: "banks", label: t("services.bank") },
     { value: "cash", label: t("services.cash") },
     { value: "manual_investments", label: t("services.investment") },
-    { value: "refunds", label: t("dashboard.refunds") },
   ] as const;
 
   return (
@@ -394,35 +391,23 @@ export function Transactions() {
           <div className="flex items-center gap-2 md:gap-4 overflow-x-auto scrollbar-auto-hide pb-1">
             <div className="flex gap-1.5 md:gap-2 items-center">
               {services.map(({ value, label }) => (
-                <div key={value} className="flex items-center gap-1 md:gap-2">
-                  {value === "refunds" && (
-                    <div className="w-px h-6 bg-[var(--surface-light)] mx-0.5 md:mx-1" />
-                  )}
-                  <button
-                    onClick={() => setSelectedService(value as "all" | "credit_cards" | "banks" | "cash" | "manual_investments" | "refunds")}
-                    className={`px-2.5 md:px-4 py-1.5 md:py-2 rounded-lg transition-colors text-sm whitespace-nowrap ${selectedService === value
-                      ? "bg-[var(--primary-solid)] text-white"
-                      : "bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-light)]"
-                      }`}
-                  >
-                    {label}
-                  </button>
-                </div>
+                <button
+                  key={value}
+                  onClick={() => setSelectedService(value)}
+                  className={`px-2.5 md:px-4 py-1.5 md:py-2 rounded-lg transition-colors text-sm whitespace-nowrap ${selectedService === value
+                    ? "bg-[var(--primary-solid)] text-white"
+                    : "bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-light)]"
+                    }`}
+                >
+                  {label}
+                </button>
               ))}
             </div>
           </div>
         </div>
 
-        <div
-          className={
-            selectedService === "refunds"
-              ? "pt-1.5"
-              : "bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] overflow-hidden p-2 md:p-4"
-          }
-        >
-          {selectedService === "refunds" ? (
-            <RefundsView />
-          ) : isPending ? (
+        <div className="bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] overflow-hidden p-2 md:p-4">
+          {isPending ? (
             <div className="p-8 space-y-4">
               <Skeleton variant="text" lines={1} className="w-48" />
               <Skeleton variant="card" className="h-64" />

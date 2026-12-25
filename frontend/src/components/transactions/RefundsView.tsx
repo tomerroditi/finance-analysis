@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import { ArrowLeftRight, PartyPopper, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatCurrency } from "../../utils/numberFormatting";
@@ -18,7 +19,7 @@ import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useLinkRefund } from "../../hooks/useLinkRefund";
 import { useTransactionNote } from "../../hooks/useTransactionNote";
-import { useAppStore } from "../../stores/appStore";
+import type { TransactionsLinkState } from "../../hooks/useTransactionsService";
 import { qkPrefix } from "../../services/queryKeys";
 import {
   REFUND_WRITE_PLAN,
@@ -55,11 +56,6 @@ const matchesQuery = (refund: PendingRefund, query: string) =>
     ...(refund.links?.map((link) => link.description) ?? []),
   ].some((field) => field?.toLowerCase().includes(query));
 
-interface RefundsViewProps {
-  /** Where "Go to transactions" leads outside the Transactions page, which switches its own tab. */
-  onBrowseTransactions?: () => void;
-}
-
 /**
  * The Refunds view: a to-do list of the money still owed back.
  *
@@ -69,13 +65,13 @@ interface RefundsViewProps {
  * shows what is owed, what came back and how long it has been, so nothing
  * needs expanding or hovering to be read.
  */
-const RefundsView: React.FC<RefundsViewProps> = ({ onBrowseTransactions }) => {
+const RefundsView: React.FC = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const qk = useQueryKeys();
   const confirm = useConfirm();
   const notify = useNotify();
-  const setSelectedService = useAppStore((state) => state.setSelectedService);
+  const navigate = useNavigate();
   const [linkingRefund, setLinkingRefund] = useState<PendingRefund | null>(null);
   const [linkingSource, setLinkingSource] = useState<RefundSource | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -92,8 +88,7 @@ const RefundsView: React.FC<RefundsViewProps> = ({ onBrowseTransactions }) => {
     queryFn: () => pendingRefundsApi.getRefundSources().then((res) => res.data),
   });
 
-  // The merged list the Transactions page already holds: suggestions are read
-  // off it, never fetched for.
+  // The merged list the Transactions page reads too: suggestions come off it.
   const { data: incoming } = useQuery({
     queryKey: qk.transactions.list(undefined, false),
     queryFn: () => transactionsApi.getAll().then((res) => res.data as Transaction[]),
@@ -296,7 +291,11 @@ const RefundsView: React.FC<RefundsViewProps> = ({ onBrowseTransactions }) => {
           </p>
           <button
             type="button"
-            onClick={onBrowseTransactions ?? (() => setSelectedService("all"))}
+            onClick={() =>
+              navigate("/transactions", {
+                state: { service: "all" } satisfies TransactionsLinkState,
+              })
+            }
             className="mt-4 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90"
           >
             {t("transactions.refunds.goToTransactions")}

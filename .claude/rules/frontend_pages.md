@@ -14,6 +14,7 @@ Pages are top-level views mapped to routes. They orchestrate layout, compose fea
 |------|-------|-------------|
 | `Dashboard.tsx` | `/` | Overview with KPIs, charts, budget section, recent transactions feed |
 | `Transactions.tsx` | `/transactions` | Full transaction table with filters, bulk actions, auto-tagging |
+| `Refunds.tsx` | `/refunds` | Money still owed back: waiting refunds, leftovers, history (`components/transactions/RefundsView.tsx`) |
 | `Budget.tsx` | `/budget` | Monthly + project budget views with rules and spending gauges |
 | `Categories.tsx` | `/categories` | Category/tag management with drag-and-drop reordering |
 | `Investments.tsx` | `/investments` | Investment portfolio with balance charts and profit/loss |
