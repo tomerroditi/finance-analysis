@@ -17,6 +17,40 @@ describe("Categories", () => {
     });
   });
 
+  describe("new category dialog", () => {
+    it("sends one request however often Create is asked for, and stays open until it lands", async () => {
+      let answer: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      let requests = 0;
+      server.use(
+        http.post("/api/tagging/categories", async () => {
+          requests += 1;
+          await held;
+          return HttpResponse.json({ status: "success" });
+        }),
+      );
+      renderWithProviders(<Categories />);
+      fireEvent.click(await screen.findByRole("button", { name: /new category/i }));
+      const dialog = screen.getByRole("dialog");
+      const input = within(dialog).getByRole("textbox");
+      fireEvent.change(input, { target: { value: "Hobbies" } });
+      const create = within(dialog).getByRole("button", { name: "Create" });
+      fireEvent.click(create);
+      await waitFor(() => expect(requests).toBe(1));
+      expect(create).toBeDisabled();
+      expect(create).toHaveAttribute("aria-busy", "true");
+      fireEvent.click(create);
+      fireEvent.keyDown(input, { key: "Enter" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(requests).toBe(1);
+
+      answer();
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    });
+  });
+
   describe("category grid", () => {
     it("displays category cards from the API", async () => {
       renderWithProviders(<Categories />);

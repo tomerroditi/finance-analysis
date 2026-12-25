@@ -26,6 +26,7 @@ interface ScrapeErrorTooltipProps {
  */
 const KNOWN_ERROR_TYPES = [
   "INVALID_PASSWORD",
+  "INVALID_OTP",
   "CHANGE_PASSWORD",
   "ACCOUNT_BLOCKED",
   "TWO_FACTOR_RETRIEVER_MISSING",
@@ -135,20 +136,20 @@ export function ScrapeErrorTooltip({ message, errorType }: ScrapeErrorTooltipPro
               : { top: 0, left: 0, visibility: "hidden" }
           }
         >
-          <div className="rounded border border-gray-700 bg-gray-900 p-2 text-2xs shadow-lg">
-            <p className="whitespace-normal break-words font-semibold text-white">
+          <div className="rounded border border-[var(--surface-light)] bg-[var(--surface)] p-2 text-2xs shadow-lg">
+            <p className="whitespace-normal break-words font-semibold text-[var(--text)]">
               {headline}
             </p>
             {!!detail && (
               <>
-                <p className="type-label mt-1.5 text-gray-500">
+                <p className="type-label mt-1.5 text-[var(--text-muted)]">
                   {t("dataSources.errorTechnicalDetails")}
                 </p>
                 {/* dir="auto" — provider text may be Hebrew, and it must not be
                     forced into the surrounding UI direction. */}
                 <p
                   dir="auto"
-                  className="whitespace-normal break-words font-mono text-2xs leading-snug text-gray-400"
+                  className="whitespace-normal break-words font-mono text-2xs leading-snug text-[var(--text-muted)]"
                 >
                   {detail}
                 </p>

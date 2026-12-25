@@ -14,8 +14,8 @@ import {
   syncWithTracked,
   type Draft,
 } from "../components/fire/tracked";
-import { ConfirmationModal } from "../components/modals/ConfirmationModal";
 import { PendingButton } from "../components/common/PendingButton";
+import { useConfirm } from "../context/DialogContext";
 
 const secondaryButton =
   "flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--text-muted)] hover:text-[var(--text)] " +
@@ -51,7 +51,7 @@ export function EarlyRetirement() {
   const [draft, setDraft] = useState<Draft | null>(null);
   // An unsaved calculation, shown in place of the saved plan's projection.
   const [preview, setPreview] = useState<FireProjection | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const confirm = useConfirm();
 
   // Default staleness: a write to anything the plan follows refreshes the
   // `fire` family, and a restored snapshot is revalidated on boot (App.tsx),
@@ -135,6 +135,15 @@ export function EarlyRetirement() {
     onMutate: () => FIRE_WRITE,
     onSuccess: adopt,
   });
+  const confirmReset = async () => {
+    const agreed = await confirm({
+      title: t("fire.plan.resetTitle"),
+      message: t("fire.plan.resetMessage"),
+      confirmLabel: t("common.reset"),
+      isDestructive: true,
+    });
+    if (agreed) reset.mutate();
+  };
 
   const links: TrackedLinks | undefined = useMemo(() => {
     if (!plan) return undefined;
@@ -250,7 +259,7 @@ export function EarlyRetirement() {
             pending={reset.isPending}
             className={secondaryButton}
             disabled={!plan || busy}
-            onClick={() => setConfirmReset(true)}
+            onClick={() => void confirmReset()}
             icon={<RotateCcw className="w-4 h-4" />}
             spinnerSize={16}
           >
@@ -343,19 +352,6 @@ export function EarlyRetirement() {
           ))}
         </div>
       )}
-
-      <ConfirmationModal
-        isOpen={confirmReset}
-        onClose={() => setConfirmReset(false)}
-        onConfirm={() => {
-          setConfirmReset(false);
-          reset.mutate();
-        }}
-        title={t("fire.plan.resetTitle")}
-        message={t("fire.plan.resetMessage")}
-        confirmLabel={t("common.reset")}
-        isDestructive
-      />
     </div>
   );
 }

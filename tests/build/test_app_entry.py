@@ -53,11 +53,6 @@ def tmp_user_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-# ---------------------------------------------------------------------------
-# Helpers.
-# ---------------------------------------------------------------------------
-
-
 class TestResourceRoot:
     """Tests for ``_resource_root``."""
 
@@ -118,11 +113,6 @@ class TestPickPort:
         # The port should be free; binding right after the picker confirms it.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("127.0.0.1", port))
-
-
-# ---------------------------------------------------------------------------
-# CLI dispatch.
-# ---------------------------------------------------------------------------
 
 
 class TestDefaultMode:
@@ -212,11 +202,6 @@ class TestCli:
         """``--uninstall-cleanup`` needs exactly one of --wipe / --keep-data."""
         with pytest.raises(SystemExit):
             app_entry.main(["--uninstall-cleanup", *extra])
-
-
-# ---------------------------------------------------------------------------
-# --uninstall-cleanup mode delegates to backend.uninstall.cleanup.run.
-# ---------------------------------------------------------------------------
 
 
 class TestRunUninstallCleanup:

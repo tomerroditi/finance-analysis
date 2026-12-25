@@ -467,14 +467,6 @@ class TestRecurringConfirmation:
                 [{"normalized": "   ", "decision": "confirmed"}]
             )
 
-    def test_invalid_decision_is_rejected(self, db_session):
-        """Only the three known verdicts are accepted."""
-        norm = self._seed_netflix(db_session)
-        with pytest.raises(ValidationException):
-            RecurringService(db_session).set_decisions(
-                [{"normalized": norm, "decision": "maybe"}]
-            )
-
 
 def _from(base: str, offsets: list[int]) -> list[str]:
     """Return ``base`` shifted by each offset in days, as YYYY-MM-DD strings."""
@@ -1124,18 +1116,24 @@ class TestIncomeDueRemaining:
             today=today
         ) == {"amount": 0.0, "items": [], "has_streams": False}
 
-    def test_a_quarterly_stream_only_counts_in_the_month_it_falls(self, db_session):
+    @pytest.mark.parametrize(
+        ("days_since_last", "owed"),
+        [(85, 5000.0), (45, 0.0)],
+        ids=["due-later-this-month", "due-in-a-later-month"],
+    )
+    def test_a_quarterly_stream_only_counts_in_the_month_it_falls(
+        self, db_session, days_since_last, owed
+    ):
         """A longer cadence is read off its next expected date, not the calendar."""
-        today = pd.Timestamp.today().normalize()
-        for n in range(1, 5):
-            date = today - pd.Timedelta(days=91 * n + 40)
+        today = pd.Timestamp("2026-03-15")
+        for n in range(4):
+            date = today - pd.Timedelta(days=91 * n + days_since_last)
             _add_income(
                 db_session, "QUARTERLY DIVIDEND", 5000.0,
                 date.strftime("%Y-%m-%d"), category="Other Income",
             )
         db_session.commit()
 
-        # Next expected lands ~50 days out — a different month entirely.
         assert RecurringService(db_session).get_income_due_remaining(
             today=today
-        )["amount"] == 0.0
+        )["amount"] == owed

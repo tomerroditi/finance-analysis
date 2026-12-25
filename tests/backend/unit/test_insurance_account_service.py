@@ -116,120 +116,50 @@ def _old_date() -> str:
     return old.isoformat()
 
 
+def _account(
+    policy_id: str, policy_type: str = "hishtalmut", **fields
+) -> InsuranceAccount:
+    """Build one HaPhoenix policy."""
+    return InsuranceAccount(
+        provider="hafenix",
+        policy_id=policy_id,
+        policy_type=policy_type,
+        account_name=f"Account {policy_id}",
+        balance=50000.0,
+        **fields,
+    )
+
+
+def _deposit(policy_id: str, day: str, amount: float) -> InsuranceTransaction:
+    """Build one deposit into ``policy_id``."""
+    return InsuranceTransaction(
+        id=f"{policy_id}-{day}",
+        date=day,
+        provider="hafenix",
+        account_name=f"Account {policy_id}",
+        account_number=policy_id,
+        description="deposit",
+        amount=amount,
+        source="insurance_transactions",
+    )
+
+
 @pytest.fixture
 def seed_insurance_with_transactions(db_session):
-    """Seed insurance accounts and transactions for monthly contribution tests."""
-    # Two active hishtalmut accounts, one inactive
-    accounts = [
-        InsuranceAccount(
-            provider="hafenix",
-            policy_id="KH-A",
-            policy_type="hishtalmut",
-            account_name="KH Active A",
-            balance=100000.0,
-        ),
-        InsuranceAccount(
-            provider="hafenix",
-            policy_id="KH-B",
-            policy_type="hishtalmut",
-            account_name="KH Active B",
-            balance=50000.0,
-        ),
-        InsuranceAccount(
-            provider="hafenix",
-            policy_id="KH-OLD",
-            policy_type="hishtalmut",
-            account_name="KH Inactive",
-            balance=30000.0,
-        ),
-        InsuranceAccount(
-            provider="hafenix",
-            policy_id="PN-A",
-            policy_type="pension",
-            pension_type="makifa",
-            account_name="Pension Active",
-            balance=400000.0,
-        ),
-        InsuranceAccount(
-            provider="hafenix",
-            policy_id="PN-OLD",
-            policy_type="pension",
-            pension_type="mashlima",
-            account_name="Pension Inactive",
-            balance=100000.0,
-        ),
-    ]
-    for a in accounts:
-        db_session.add(a)
-
-    # Transactions for active KH-A (current month)
-    db_session.add(
-        InsuranceTransaction(
-            id="txn-kh-a-1",
-            date=_current_month_date(),
-            provider="hafenix",
-            account_name="KH Active A",
-            account_number="KH-A",
-            description="deposit",
-            amount=1500.0,
-            source="insurance_transactions",
-        )
-    )
-    # Transactions for active KH-B (previous month)
-    db_session.add(
-        InsuranceTransaction(
-            id="txn-kh-b-1",
-            date=_prev_month_date(),
-            provider="hafenix",
-            account_name="KH Active B",
-            account_number="KH-B",
-            description="deposit",
-            amount=800.0,
-            source="insurance_transactions",
-        )
-    )
-    # Old transaction for inactive KH-OLD
-    db_session.add(
-        InsuranceTransaction(
-            id="txn-kh-old-1",
-            date=_old_date(),
-            provider="hafenix",
-            account_name="KH Inactive",
-            account_number="KH-OLD",
-            description="deposit",
-            amount=500.0,
-            source="insurance_transactions",
-        )
-    )
-    # Transaction for active pension (current month)
-    db_session.add(
-        InsuranceTransaction(
-            id="txn-pn-a-1",
-            date=_current_month_date(),
-            provider="hafenix",
-            account_name="Pension Active",
-            account_number="PN-A",
-            description="deposit",
-            amount=2500.0,
-            source="insurance_transactions",
-        )
-    )
-    # Old transaction for inactive pension
-    db_session.add(
-        InsuranceTransaction(
-            id="txn-pn-old-1",
-            date=_old_date(),
-            provider="hafenix",
-            account_name="Pension Inactive",
-            account_number="PN-OLD",
-            description="deposit",
-            amount=1000.0,
-            source="insurance_transactions",
-        )
-    )
-
+    """Seed policies of both kinds: active ones, and ones last paid months ago."""
+    db_session.add_all([
+        _account("KH-A"),
+        _account("KH-B"),
+        _account("KH-OLD"),
+        _account("PN-A", "pension", pension_type="makifa"),
+        _account("PN-OLD", "pension", pension_type="mashlima"),
+        _deposit("KH-A", _current_month_date(), 1500.0),
+        _deposit("KH-B", _prev_month_date(), 800.0),
+        _deposit("KH-OLD", _old_date(), 500.0),
+        _deposit("PN-A", _current_month_date(), 2500.0),
+        _deposit("PN-OLD", _old_date(), 1000.0),
+    ])
     db_session.commit()
-    return accounts
 
 
 class TestMonthlyContributions:
@@ -261,27 +191,8 @@ class TestMonthlyContributions:
         self, insurance_service, db_session
     ):
         """Returns nothing when accounts exist but none are active."""
-        db_session.add(
-            InsuranceAccount(
-                provider="hafenix",
-                policy_id="KH-STALE",
-                policy_type="hishtalmut",
-                account_name="Stale KH",
-                balance=50000.0,
-            )
-        )
-        db_session.add(
-            InsuranceTransaction(
-                id="txn-stale",
-                date=_old_date(),
-                provider="hafenix",
-                account_name="Stale KH",
-                account_number="KH-STALE",
-                description="deposit",
-                amount=600.0,
-                source="insurance_transactions",
-            )
-        )
+        db_session.add(_account("KH-STALE"))
+        db_session.add(_deposit("KH-STALE", _old_date(), 600.0))
         db_session.commit()
         result = insurance_service.get_monthly_contributions("hishtalmut")
         assert result == {}
@@ -290,15 +201,7 @@ class TestMonthlyContributions:
         self, insurance_service, db_session
     ):
         """Returns nothing when accounts exist but have no transactions at all."""
-        db_session.add(
-            InsuranceAccount(
-                provider="hafenix",
-                policy_id="KH-EMPTY",
-                policy_type="hishtalmut",
-                account_name="Empty KH",
-                balance=20000.0,
-            )
-        )
+        db_session.add(_account("KH-EMPTY"))
         db_session.commit()
         result = insurance_service.get_monthly_contributions("hishtalmut")
         assert result == {}
@@ -307,41 +210,11 @@ class TestMonthlyContributions:
         self, insurance_service, db_session
     ):
         """When multiple transactions exist, uses the latest one."""
-        db_session.add(
-            InsuranceAccount(
-                provider="hafenix",
-                policy_id="KH-MULTI",
-                policy_type="hishtalmut",
-                account_name="KH Multi",
-                balance=70000.0,
-            )
-        )
+        db_session.add(_account("KH-MULTI"))
         # Older transaction
-        db_session.add(
-            InsuranceTransaction(
-                id="txn-multi-old",
-                date=_prev_month_date(),
-                provider="hafenix",
-                account_name="KH Multi",
-                account_number="KH-MULTI",
-                description="deposit",
-                amount=900.0,
-                source="insurance_transactions",
-            )
-        )
+        db_session.add(_deposit("KH-MULTI", _prev_month_date(), 900.0))
         # Newer transaction (current month)
-        db_session.add(
-            InsuranceTransaction(
-                id="txn-multi-new",
-                date=_current_month_date(),
-                provider="hafenix",
-                account_name="KH Multi",
-                account_number="KH-MULTI",
-                description="deposit",
-                amount=1200.0,
-                source="insurance_transactions",
-            )
-        )
+        db_session.add(_deposit("KH-MULTI", _current_month_date(), 1200.0))
         db_session.commit()
         result = insurance_service.get_monthly_contributions("hishtalmut")
         # Should use latest (1200), not older (900)
