@@ -45,7 +45,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
     <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary)]">
+          <div className="p-1.5 rounded-lg bg-[var(--primary)]/15 text-[var(--primary-text)]">
             <Layers size={16} />
           </div>
           <p className="type-card-title truncate">
@@ -100,7 +100,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
 
       <button
         onClick={onViewAll}
-        className="inline-flex items-center gap-1 mt-3 text-xs font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors"
+        className="inline-flex items-center gap-1 mt-3 text-xs font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
       >
         {t("budget.viewAllProjects")}
         <ArrowRight size={14} className={isRtl ? "rotate-180" : ""} />

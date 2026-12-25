@@ -11,8 +11,6 @@ interface LegendEntry {
 
 interface ChartLegendProps {
   payload?: LegendEntry[];
-  /** Extra top gap between the plot area and the legend row. */
-  gapTop?: number;
   /**
    * Series keys currently hidden. Only meaningful alongside `onToggle` —
    * without it the legend stays the plain, unclickable row it has always been.
@@ -40,7 +38,6 @@ const DOUBLE_CLICK_GRACE_MS = 220;
  */
 export function ChartLegend({
   payload,
-  gapTop = 6,
   hidden,
   onToggle,
   onIsolate,
@@ -83,7 +80,7 @@ export function ChartLegend({
   return (
     <ul
       className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1"
-      style={{ paddingTop: gapTop, fontSize: CHART_FONT_SIZE, color: CHART_TEXT_COLOR }}
+      style={{ paddingTop: 6, fontSize: CHART_FONT_SIZE, color: CHART_TEXT_COLOR }}
     >
       {entries.map((entry, i) => {
         const key = keyOf(entry);

@@ -209,7 +209,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
           <p className="text-sm text-[var(--text-muted)] mb-3">{t("budget.yearly.empty")}</p>
           <Link
             to={budgetLink("yearly", { year })}
-            className="flex items-center gap-2 text-sm font-medium text-[var(--primary)] hover:text-[var(--primary-dark)] transition-colors cursor-pointer"
+            className="flex items-center gap-2 text-sm font-medium text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors cursor-pointer"
           >
             <Plus size={16} />
             {t("budget.yearly.addRule")}
@@ -237,7 +237,7 @@ export const YearlyBudgetTab: React.FC<YearlyBudgetTabProps> = ({
       <div className="text-end">
         <Link
           to={budgetLink("yearly", { year })}
-          className="text-sm font-medium text-[var(--primary)] hover:underline"
+          className="text-sm font-medium text-[var(--primary-text)] hover:underline"
         >
           {t("dashboard.viewAllBudgetRules")} <ForwardArrow />
         </Link>

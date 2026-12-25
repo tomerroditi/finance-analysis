@@ -1,7 +1,8 @@
-import { Fragment, type ComponentType, type ReactNode } from "react";
+import { Fragment, useState, type ComponentType, type ReactNode } from "react";
 import { type LucideProps } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useIsDemoMode } from "../../context/DemoModeContext";
+import { DemoModeConfirmPopover } from "./DemoModeConfirmPopover";
 import { ForwardArrow } from "./ForwardArrow";
 
 interface EmptyStateProps {
@@ -34,12 +35,11 @@ interface EmptyStateProps {
     onClick: () => void;
   };
   /**
-   * Offer "Try demo mode" as the secondary action. The empty state owns the
-   * label and hides the offer while this browser is already in Demo Mode —
-   * an empty demo page offering demo mode is a dead end. Ignored when
-   * `secondary` is given.
+   * Offer "Try demo mode" as the secondary action, confirmed under the
+   * buttons. Hidden while this browser is already in Demo Mode — an empty demo
+   * page offering demo mode is a dead end. Ignored when `secondary` is given.
    */
-  demoOffer?: () => void;
+  demoOffer?: boolean;
   /**
    * Optional fully-rendered footer slot for cases where the action isn't
    * a single button (e.g. inline confirmation dialogs).
@@ -71,10 +71,11 @@ export function EmptyState({
 }: EmptyStateProps) {
   const { t } = useTranslation();
   const isDemoMode = useIsDemoMode();
+  const [confirmingDemo, setConfirmingDemo] = useState(false);
   const secondary =
     secondaryProp ??
     (demoOffer && !isDemoMode
-      ? { label: t("emptyStates.tryDemoMode"), onClick: demoOffer }
+      ? { label: t("emptyStates.tryDemoMode"), onClick: () => setConfirmingDemo(true) }
       : undefined);
   const isPage = size === "page";
 
@@ -116,7 +117,7 @@ export function EmptyState({
                 </p>
               </div>
               {i < steps.length - 1 && (
-                <ForwardArrow className="text-[var(--primary)] text-base shrink-0 mt-3" />
+                <ForwardArrow className="text-[var(--primary-text)] text-base shrink-0 mt-3" />
               )}
             </Fragment>
           ))}
@@ -145,6 +146,11 @@ export function EmptyState({
         </div>
       )}
       {footer && <div className="mt-4">{footer}</div>}
+      {confirmingDemo && (
+        <div className="mt-4">
+          <DemoModeConfirmPopover onClose={() => setConfirmingDemo(false)} />
+        </div>
+      )}
     </div>
   );
 }

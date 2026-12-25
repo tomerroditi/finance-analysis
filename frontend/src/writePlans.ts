@@ -62,6 +62,17 @@ export const REFUND_LINK_PLAN: RefreshPlan = {
   skip: [...UNCHANGED_BY_RETAG, qkPrefix.investments, qkPrefix.liabilities, qkPrefix.cashBalances],
 };
 
+/**
+ * The refresh after a tagging rule is saved. Saving applies it at once,
+ * retagging rows in months nothing here knows — so every tag-fed read
+ * refreshes, the rule list first; only the reads a retag never changes are
+ * left alone.
+ */
+export const RULE_SAVE_PLAN: RefreshPlan = {
+  first: [qkPrefix.taggingRules],
+  skip: UNCHANGED_BY_RETAG.filter((key) => key[0] !== qkPrefix.taggingRules[0]),
+};
+
 /** Restore every cached list to what it held before a patch. */
 function snapshotLists(client: QueryClient): () => void {
   const before = client.getQueriesData<Transaction[]>({ queryKey: qkPrefix.transactionsList });

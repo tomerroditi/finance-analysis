@@ -10,7 +10,7 @@ import { isAllTagsRule } from "../../utils/budgetRules";
 import { formatMonthCompact } from "../../utils/dateFormatting";
 import { rowKey } from "../../utils/rowAddress";
 
-interface ProjectBudgetRule {
+export interface ProjectBudgetRule {
   id: number;
   name: string;
   category: string;
@@ -18,7 +18,7 @@ interface ProjectBudgetRule {
   tags?: string | string[];
 }
 
-interface ProjectRuleItem {
+export interface ProjectRuleItem {
   rule: ProjectBudgetRule;
   current_amount: number;
   data: Transaction[];
@@ -100,7 +100,6 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
             onToggleExpand={() => toggleExpand(String(item.rule.id))}
             trend={
               <RuleSparkline
-                variant="burn"
                 series={bucketByMonth(
                   item.data as TrendTransaction[],
                   monthKeys,
@@ -145,7 +144,6 @@ export const ProjectBudgetList: React.FC<ProjectBudgetListProps> = ({
           actions={<LedgerRowAction kind="edit" label={t("budget.editRule")} />}
           trend={
             <RuleSparkline
-              variant="burn"
               series={bucketByMonth(
                 otherTransactions as TrendTransaction[],
                 monthKeys,

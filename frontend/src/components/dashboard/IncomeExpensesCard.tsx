@@ -492,7 +492,6 @@ export function IncomeExpensesCard() {
           color={colorOf(focus)}
           scope={scope}
           limit={visiblePeriods}
-          allLabel={t("dashboard.scopeAll")}
           onClear={clearFocus}
         />
       );
@@ -588,7 +587,7 @@ export function IncomeExpensesCard() {
                     onClick={() => setIncomeView(key)}
                     className={`px-2 md:px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                       incomeView === key
-                        ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                        ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                         : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
                     }`}
                   >
@@ -692,7 +691,7 @@ function ScopeToggle({ scope, onChange }: { scope: Scope; onChange: (next: Scope
           aria-pressed={scope === key}
           className={`px-2 md:px-2.5 py-1 rounded-md text-2xs md:text-xs font-bold whitespace-nowrap transition-all ${
             scope === key
-              ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+              ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
               : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
           }`}
         >
@@ -750,7 +749,7 @@ function RefundModeInfo({ mode, tone }: { mode: RefundMode; tone: string }) {
         aria-expanded={open}
         aria-label={t("dashboard.refundInfo.title")}
         className={`-ms-px flex items-center px-2 rounded-e-lg border border-[var(--surface-light)] bg-[var(--surface-base)] transition-colors hover:border-[var(--primary)] ${tone} ${
-          open ? "text-[var(--primary)]" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
+          open ? "text-[var(--primary-text)]" : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
         }`}
       >
         <Info size={14} />
@@ -781,7 +780,7 @@ function RefundModeInfo({ mode, tone }: { mode: RefundMode; tone: string }) {
                     <p className="flex items-center justify-between gap-2 font-semibold text-[var(--text-default)]">
                       {t(`dashboard.refundMode.${option}`)}
                       {option === mode && (
-                        <span className="type-label text-[var(--primary)]">
+                        <span className="type-label text-[var(--primary-text)]">
                           {t("dashboard.refundInfo.current")}
                         </span>
                       )}
@@ -836,7 +835,7 @@ function FilterChip({
       title={title}
       className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors ${
         active
-          ? "bg-[var(--primary)]/10 border-[var(--primary)]/20 text-[var(--primary)]"
+          ? "bg-[var(--primary)]/10 border-[var(--primary)]/20 text-[var(--primary-text)]"
           : "bg-[var(--surface-light)] border-[var(--surface-light)] text-[var(--text-muted)]"
       }`}
     >
@@ -872,7 +871,7 @@ function RangeChips({
             aria-pressed={range === key}
             className={`shrink-0 whitespace-nowrap px-2 md:px-3 py-1 rounded-lg text-xs font-bold transition-all ${
               range === key
-                ? "bg-[var(--surface)] text-[var(--primary)] shadow-sm"
+                ? "bg-[var(--surface)] text-[var(--primary-text)] shadow-sm"
                 : "text-[var(--text-muted)] hover:text-[var(--text-default)]"
             }`}
           >
@@ -1465,7 +1464,7 @@ function SegmentTooltip({
             type="button"
             data-testid="composition-tooltip-filter"
             onClick={onFilter}
-            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-2xs font-bold text-[var(--primary)]"
+            className="mt-1.5 w-full rounded-md bg-[var(--primary)]/15 px-2 py-1 text-2xs font-bold text-[var(--primary-text)]"
           >
             {t("dashboard.filterToSeries")}
           </button>
@@ -1506,7 +1505,7 @@ function PeriodPager({
       {hasMore && (
         <button
           onClick={onShowMore}
-          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary)] hover:underline"
+          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--primary-text)] hover:underline"
         >
           <ChevronDown size={14} />
           {t(scope === "yearly" ? "dashboard.showEarlierYears" : "dashboard.showEarlierMonths", {

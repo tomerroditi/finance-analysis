@@ -10,7 +10,6 @@ import { useScrapingStore, isLive } from "../stores/scrapingStore";
 import type { Account, ResendError, ScraperState } from "../stores/scrapingStore";
 
 export type { Account, ResendError, ScraperState };
-export { useIsAnyScraping } from "../stores/scrapingStore";
 
 /** Cooldown window enforced client-side after a resend attempt, win or lose. */
 export const RESEND_COOLDOWN_SECONDS = 60;

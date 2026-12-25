@@ -23,8 +23,3 @@ export function consumeNavigationIntent(locationKey: string, intent: string): bo
   handled.add(id);
   return true;
 }
-
-/** Test-only: forget which intents ran. */
-export function resetNavigationIntentsForTests() {
-  handled.clear();
-}

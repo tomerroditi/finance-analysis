@@ -1,18 +1,20 @@
 import { describe, it, expect } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
-  applyRetag,
+  applyRowChanges,
   patchBudgetForDelete,
   patchBudgetForMonthMove,
   patchBudgetForSplit,
   patchBudgetNets,
   patchBudgetForRetag,
   patchBudgetForUnsplit,
+  retagChange,
   widenForCascade,
   UNCHANGED_BY_RETAG,
   type AnalysisRow,
   type ClaimContext,
   type MonthlyAnalysis,
+  type RetagEdit,
 } from "./budgetOptimistic";
 
 /**
@@ -91,7 +93,10 @@ const edit = (uniqueId: number, category?: string, tag?: string) => ({
   tag,
 });
 
-describe("applyRetag", () => {
+const applyRetag = (analysis: MonthlyAnalysis, edits: RetagEdit[], ctx: ClaimContext) =>
+  applyRowChanges(analysis, retagChange(edits), ctx);
+
+describe("retagChange", () => {
   it("moves a row and its cost out of Other Expenses into the rule that now claims it", () => {
     const next = applyRetag(month(), [edit(3, "Entertainment", "Cinema")], NONE);
 

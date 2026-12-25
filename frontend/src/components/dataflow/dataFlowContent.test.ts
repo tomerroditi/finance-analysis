@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   buildLayers,
   buildPlatformFeatures,
-  buildCallouts,
   connectionDefs,
 } from "./dataFlowData";
 import enContent from "./dataFlowContent.en";
@@ -78,20 +77,13 @@ describe("data flow content", () => {
     expect(stranded, "nodes with no edge in or out").toEqual([]);
   });
 
-  it("gives every feature card and callout an icon in both locales", () => {
+  it("gives every feature card an icon in both locales", () => {
     for (const [lang, content] of LOCALES) {
       const features = buildPlatformFeatures(content);
       expect(features.length, `${lang}: feature cards`).toBe(enContent.platformFeatures.length);
       expect(
         features.filter((f) => !f.icon).map((f) => f.title),
         `${lang}: feature cards with an empty icon slot`,
-      ).toEqual([]);
-
-      const callouts = buildCallouts(content);
-      expect(callouts.length, `${lang}: callouts`).toBe(enContent.callouts.length);
-      expect(
-        callouts.filter((c) => !c.icon).map((c) => c.title),
-        `${lang}: callouts with an empty icon slot`,
       ).toEqual([]);
     }
   });

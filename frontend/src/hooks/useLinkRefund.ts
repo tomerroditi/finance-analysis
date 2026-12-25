@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { pendingRefundsApi, type PendingRefund } from "../services/api";
 import { useDialog } from "../context/DialogContext";
 import { useQueryKeys } from "./useQueryKeys";
+import { serverMessage } from "../utils/serverMessage";
 import { REFUND_LINK_PLAN, patchRefundLink } from "../writePlans";
 import { rowAddress, writableAddress, type RowAddress } from "../utils/rowAddress";
 import type { Transaction } from "../types/transaction";
@@ -31,14 +32,8 @@ const linkedMoney = ({ source, unique_id, split_id }: RowAddress) => ({
 const tagLabel = (category?: string | null, tag?: string | null) =>
   [category, tag].filter(Boolean).join(" / ");
 
-export const linkErrorDetail = (err: unknown) =>
-  (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-
 /** The server refuses a link across tags until the caller agrees to retag. */
-const needsRetag = (err: unknown) => {
-  const detail = linkErrorDetail(err);
-  return typeof detail === "string" && detail.includes("retag");
-};
+const needsRetag = (err: unknown) => serverMessage(err)?.includes("retag") ?? false;
 
 interface Options {
   /** The caller shows a failed link itself (inside its dialog), so no toast. */

@@ -44,7 +44,7 @@ export function AutoSyncChip({ schedule, onEdit, asksAtSync = false }: AutoSyncC
       className={`mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-2xs font-semibold transition-colors ${
         off
           ? "border-[var(--surface-light)] text-[var(--text-muted)] hover:text-[var(--text)]"
-          : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20"
+          : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary-text)] hover:bg-[var(--primary)]/20"
       }`}
     >
       <CalendarClock size={12} />
