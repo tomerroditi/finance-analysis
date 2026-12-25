@@ -2,6 +2,7 @@
 paths:
   - "index.py"
   - "vercel.json"
+  - "scripts/vercel_ignore_build.sh"
   - "backend/demo_sessions.py"
   - "backend/utils/vercel_blob.py"
   - "frontend/src/services/demoMode.ts"
@@ -80,6 +81,32 @@ is what `backend/demo_sessions.py` fixes.
   spinning a fresh instance (and a fresh `/tmp`) per concurrent request.
   That makes a single visitor's session consistent even before Blob is
   connected, but not durable: cold starts still wipe `/tmp`.
+
+## Staying inside the free plan
+
+The Hobby plan includes 4 CPU-hours a month, counted over a rolling 30 days,
+and Vercel pauses the whole account past that (it did on Dec 24, 2026).
+Building is not what counts; running the function is. Each deployed version
+is a separate copy with its own cold start and empty `data_cache`, so the
+first page opened on it recomputes everything.
+
+- **Previews are opt-in.** `scripts/vercel_ignore_build.sh` (the
+  `ignoreCommand`) skips every branch push unless the commit message contains
+  `[preview]`. Add it only to the push you want to open on a phone.
+- **`main` deploys only when the demo changed** since the last version that
+  deployed, so version bumps, docs, tests and CI commits skip. The demo's
+  version label can therefore trail the release by one.
+- **`dependabot/**` and `tmp/**` never deploy** (`git.deploymentEnabled`).
+- **Page addresses are static.** The `rewrites` rule answers everything but
+  `/api/`, `/assets/` and `/health` with `index.html` from the CDN. Without it
+  a refresh on `/transactions`, and any scanner probing `/wp-login.php`, falls
+  through to the Python function and can cold-start it.
+- **`excludeFiles`** keeps `node_modules`, `research/` and tests out of the
+  function, which also leaves room for the precompiled bytecode Vercel adds.
+- To deploy a skipped commit anyway, use Redeploy in the dashboard with
+  "Use project's Ignore Build Step" unticked.
+
+`tests/backend/unit/test_vercel_ignore_build.py` pins all of this.
 
 ## Vercel project setup (one-time, not in the repo)
 
