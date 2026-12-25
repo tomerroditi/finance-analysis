@@ -73,5 +73,5 @@ class TestSmartAdvice:
         plan.decumulation_return_pct = 0.0246
         baseline = solve(plan, RECORDED_IN)
         recommendation = advise(plan, baseline, RECORDED_IN)
-        if recommendation is not None and recommendation.outcome is AdviceOutcome.IMPROVED:
-            assert recommendation.months_saved > 0
+        assert recommendation.outcome is AdviceOutcome.IMPROVED
+        assert recommendation.months_saved == 32
