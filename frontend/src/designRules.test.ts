@@ -88,7 +88,7 @@ describe("design rules", () => {
         typeof value === "string" ? [[path + key, value] as [string, string]] : strings(value, `${path}${key}.`),
       );
     const titled = strings(en).filter(([, text]) => {
-      const words = text.replace(/\{\{.*?\}\}|<[^>]+>/g, "").replace(names, "").match(/[A-Za-z][A-Za-z']*/g) ?? [];
+      const words = text.split(/\{\{.*?\}\}|<[^>]+>/).join(" ").replace(names, "").match(/[A-Za-z][A-Za-z']*/g) ?? [];
       const isLabel = words.length <= 7 && !/[.!?:—] /.test(text);
       const start = /^[A-Z]/.test(text.replace(names, "").trim()) ? 1 : 0;
       return isLabel && words.slice(start).some((word) => /^[A-Z][a-z]/.test(word));
