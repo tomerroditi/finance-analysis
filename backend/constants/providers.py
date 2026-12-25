@@ -1,7 +1,7 @@
 """Financial service providers, their services, and credential login fields."""
 
 from enum import Enum
-from typing import ClassVar
+from typing import Any, ClassVar
 
 cc_providers = [
     "amex",
@@ -191,6 +191,24 @@ class Fields(Enum):
     PHONE_NUMBER = "phoneNumber"
 
 
+class CredentialStorage(Enum):
+    """Which of an account's login details are saved between syncs.
+
+    Attributes
+    ----------
+    ALL : str
+        Everything the login needs, so the account can sync by itself.
+    NO_PASSWORD : str
+        Everything but the password, which is typed at every sync.
+    NOTHING : str
+        No login detail at all; every one is typed at every sync.
+    """
+
+    ALL = "all"
+    NO_PASSWORD = "no_password"
+    NOTHING = "nothing"
+
+
 class LoginFields:
     """Class defining the required login fields for different financial service providers.
 
@@ -240,6 +258,39 @@ class LoginFields:
     }
 
     @staticmethod
+    def _provider_config(provider: str) -> Any:
+        """Return the scraper framework's config for a provider, or ``None``."""
+        import importlib
+        import os
+        import sys
+
+        project_root = os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        )
+        if project_root not in sys.path:
+            sys.path.insert(0, project_root)
+        return importlib.import_module(
+            "scraper.models.credentials"
+        ).PROVIDER_CONFIGS.get(provider)
+
+    @staticmethod
+    def get_optional_fields(provider: str) -> list[str]:
+        """Get the login fields a provider can do without.
+
+        Parameters
+        ----------
+        provider : str
+            The name of the provider.
+
+        Returns
+        -------
+        list[str]
+            Field names used only when present (e.g. Max's ID number).
+        """
+        config = LoginFields._provider_config(provider)
+        return list(config.optional_fields) if config else []
+
+    @staticmethod
     def get_fields(provider: str) -> list[str]:
         """Get the login fields for a specific provider, optional ones last.
 
@@ -258,20 +309,7 @@ class LoginFields:
             Required field names followed by optional ones (e.g. Max's ID
             number, used only when Max asks for it).
         """
-        import importlib
-        import os
-        import sys
-
-        project_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        if project_root not in sys.path:
-            sys.path.insert(0, project_root)
-        PROVIDER_CONFIGS = importlib.import_module(
-            "scraper.models.credentials"
-        ).PROVIDER_CONFIGS
-
-        config = PROVIDER_CONFIGS.get(provider)
+        config = LoginFields._provider_config(provider)
         if config:
             return config.required_fields + config.optional_fields
         return LoginFields.providers_fields.get(provider, [])

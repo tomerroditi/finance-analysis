@@ -92,3 +92,27 @@ class TestScrapeLaunchRouteThroughThreadpool:
         assert response.json() == 42
         assert ran.wait(timeout=5), "adapter.run() never executed via the route"
         assert observed["loop"] is scraper_loop
+
+
+class TestTypedCredentials:
+    """Login details typed for one scrape."""
+
+    def test_start_forwards_typed_credentials(self, test_client):
+        """POST /api/scraping/start hands the typed details to the service."""
+        service = MagicMock()
+        service.start_scraping_single.return_value = 7
+        with patch("backend.routes.scraping.ScrapingService", lambda db: service):
+            response = test_client.post(
+                "/api/scraping/start",
+                json={
+                    "service": "banks",
+                    "provider": "leumi",
+                    "account": "Acc",
+                    "credentials": {"password": "typed"},
+                },
+            )
+
+        assert response.json() == 7
+        assert service.start_scraping_single.call_args.kwargs["credentials"] == {
+            "password": "typed"
+        }

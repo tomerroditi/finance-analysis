@@ -1429,6 +1429,24 @@
       "afterFirstSync": "starts after the first sync",
       "needsReentry": "paused — re-enter details",
       "saveFailed": "Couldn't save the schedule. Please try again."
+    },
+    "storage": {
+      "legend": "What should the app save?",
+      "optional": "optional",
+      "all": {
+        "title": "Save everything",
+        "desc": "The account can sync by itself. The password is kept in this computer's keychain."
+      },
+      "no_password": {
+        "title": "Don't save the password",
+        "desc": "You type the password at every sync. The other details are saved."
+      },
+      "nothing": {
+        "title": "Don't save any login details",
+        "desc": "You type all of them at every sync. Only the account's name and provider are saved."
+      },
+      "manualOnly": "Syncs only when you start it",
+      "manualHint": "This account asks for login details at every sync, so it can't sync automatically."
     }
   },
   "liabilities": {
@@ -2244,5 +2262,13 @@
     "sent": "Code sent — syncing {{account}}.",
     "expired": "This code request is no longer waiting. Start a sync from Data Sources to get a new code.",
     "alreadySynced": "This account has already synced."
+  },
+  "credentialPrompt": {
+    "title": "Login details",
+    "notSaved": "Used for this sync only. The app doesn't save them.",
+    "skip": "Skip",
+    "startFailed": "Couldn't start the sync. Please try again.",
+    "othersWaiting_one": "1 more account to go",
+    "othersWaiting_other": "{{count}} more accounts to go"
   }
 }

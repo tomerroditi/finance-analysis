@@ -135,7 +135,11 @@ export function AccountCard({
           <p className="text-sm text-[var(--text-muted)] font-medium">
             {humanizeAccountType(acc.service)}
           </p>
-          <AutoSyncChip schedule={schedule} onEdit={onEditSchedule} />
+          <AutoSyncChip
+            schedule={schedule}
+            onEdit={onEditSchedule}
+            asksAtSync={!!acc.ask_at_sync?.length}
+          />
           {needsSync && (
             <span
               data-testid="needs-sync-badge"

@@ -13,7 +13,12 @@ import { scrapingApi } from "../services/api";
 import { useScrapingStore } from "../stores/scrapingStore";
 import type { ScraperState } from "./useScraping";
 
+vi.mock("../context/DemoModeContext", () => ({
+  useDemoMode: () => ({ isDemoMode: false }),
+}));
+
 vi.mock("../services/api", () => ({
+  credentialsApi: { getAccounts: vi.fn().mockResolvedValue({ data: [] }) },
   scrapingApi: {
     start: vi.fn().mockResolvedValue({ data: 1 }),
     getStatus: vi.fn().mockResolvedValue({ data: { status: "in_progress" } }),

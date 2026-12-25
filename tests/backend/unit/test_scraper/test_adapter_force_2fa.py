@@ -134,6 +134,20 @@ class TestPersistRefreshedOtpToken:
         ), patch("backend.scraper.adapter.get_db_context"):
             adapter._persist_refreshed_otp_token(scraper)  # must not raise
 
+    def test_account_that_saves_nothing_keeps_no_token(self):
+        """A token is a login detail too, so it is not written for such an account."""
+        adapter = _adapter(force_2fa=False)
+        scraper = SimpleNamespace(refreshed_otp_long_term_token="NEW")
+        mock_repo = MagicMock()
+        mock_repo.get_storage_mode.return_value = "nothing"
+        with patch(
+            "backend.scraper.adapter.CredentialsRepository", return_value=mock_repo
+        ), patch("backend.scraper.adapter.get_db_context") as mock_ctx:
+            mock_ctx.return_value.__enter__.return_value = MagicMock()
+            adapter._persist_refreshed_otp_token(scraper)
+
+        mock_repo.save_credentials.assert_not_called()
+
 
 class TestTokenSurvivesAFailedScrape:
     """A token minted at login is kept even when the scrape later fails."""

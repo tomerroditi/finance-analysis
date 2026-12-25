@@ -5,6 +5,7 @@ import { CommandPalette } from "./CommandPalette";
 import { DemoSandboxNotice } from "./DemoSandboxNotice";
 import { ScrapingTracker } from "../ScrapingTracker";
 import { OtpPrompt } from "../OtpPrompt";
+import { CredentialPrompt } from "../CredentialPrompt";
 import { useAppStore } from "../../stores/appStore";
 import { useScrollRestoration } from "../../hooks/useScrollRestoration";
 
@@ -20,6 +21,8 @@ export function Layout() {
       {/* Opened by a push notification's link: an automatic sync waiting
           for its one-time code. */}
       <OtpPrompt />
+      {/* Any sync of an account that does not save its whole login. */}
+      <CredentialPrompt />
       <Sidebar />
       <CommandPalette />
       <main

@@ -1,7 +1,7 @@
 import { useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, KeyRound } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { PendingButton } from "../common/PendingButton";
@@ -14,11 +14,25 @@ import { SYNC_INTERVALS, hourLabel, nextRunLabel, syncIntervalLabel } from "./sy
 interface AutoSyncChipProps {
   schedule: SyncSchedule | undefined;
   onEdit: () => void;
+  /** The account asks for login details at every sync, so it has no schedule. */
+  asksAtSync?: boolean;
 }
 
 /** One line on an account card: how often it syncs by itself, and when next. */
-export function AutoSyncChip({ schedule, onEdit }: AutoSyncChipProps) {
+export function AutoSyncChip({ schedule, onEdit, asksAtSync = false }: AutoSyncChipProps) {
   const { t } = useTranslation();
+  if (asksAtSync) {
+    return (
+      <span
+        data-testid="asks-at-sync-chip"
+        title={t("dataSources.storage.manualHint")}
+        className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-[var(--surface-light)] text-2xs font-semibold text-[var(--text-muted)]"
+      >
+        <KeyRound size={12} />
+        <span>{t("dataSources.storage.manualOnly")}</span>
+      </span>
+    );
+  }
   if (!schedule) return null;
   const off = schedule.interval_days === 0;
   return (

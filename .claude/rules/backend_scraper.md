@@ -126,6 +126,29 @@ OneZero falls back from a stored token to the SMS flow only when the bank turns
 the token down (HTTP 400/401/403, or an error reply); a network failure or a
 bot-protection page fails the scrape without sending a code.
 
+## Accounts that don't save their whole login
+
+`credentials.storage_mode` (`CredentialStorage`: `all`, `no_password`,
+`nothing`; NULL reads as `all`) is the user's choice per account.
+`CredentialsRepository.save_credentials` is the one place that enforces it: a
+field the mode excludes is never written, and a keyring entry left from an
+earlier mode is deleted. Any new write of a login detail goes through it.
+
+- `fields_to_ask(provider, mode)` (`credentials_service.py`) says what has to
+  be typed; the accounts list carries it as `ask_at_sync`, and
+  `POST /scraping/start` takes the values as `credentials`.
+  `add_typed_credentials` accepts only fields the account does not save and
+  refuses a missing required one (400).
+- Typed values live in the adapter for that run and nowhere else. A 2FA resend
+  relaunches with the adapter's own copy, since they can't be re-read.
+- OneZero's long-term token is kept in `no_password` (it is useless without
+  the password) and never in `nothing`, which means an SMS every sync.
+- Such an account has no `next_run`: nobody is there to type.
+- In the frontend every sync goes through `useScraping.startScraper`, which
+  reads the accounts list afresh and queues the account in
+  `credentialPromptStore` for `CredentialPrompt` (mounted in `Layout`) when
+  there is something to ask. Never call `scrapingApi.start` from elsewhere.
+
 ## Demo mode
 
 `adapter.py` redirects to dummy scrapers when `AppConfig().is_demo_mode` and the

@@ -122,6 +122,15 @@ class TestSyncScheduleService:
         service.update_schedule("banks", "hapoalim", "Main", 0, 9)
         assert service.due_accounts(NOW) == []
 
+    def test_account_that_asks_at_sync_is_never_due(self, db_session, monkeypatch):
+        """Nobody is there to type its password, so it plans no automatic sync."""
+        asking = {**ACCOUNTS[0], "ask_at_sync": [{"name": "password", "required": True}]}
+        monkeypatch.setattr(CredentialsService, "get_accounts_list", lambda self: [asking])
+        _history(db_session, "hapoalim", "Main", datetime(2026, 12, 1, 9), "success")
+        service = SyncScheduleService(db_session)
+        assert service.list_schedules(NOW)[0]["next_run"] is None
+        assert service.due_accounts(NOW) == []
+
     def test_live_scrape_is_not_due(self, db_session, accounts):
         """An account already syncing is skipped until its run is stale."""
         _history(db_session, "hapoalim", "Main", datetime(2026, 12, 1, 9), "success")
