@@ -184,3 +184,9 @@ export async function scrollFeedUntil(feed: Locator, row: Locator): Promise<bool
     await rows.nth(count).waitFor({ timeout: 2_000 }).catch(() => {});
   }
 }
+
+/** Pick an entry of a card's "More actions" menu, which is portaled out of it. */
+export async function chooseCardAction(page: Page, card: Locator, name: string | RegExp) {
+  await card.getByRole("button", { name: /More actions|פעולות נוספות/ }).click();
+  await page.getByRole("menuitem", { name }).click();
+}

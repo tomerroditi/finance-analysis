@@ -261,6 +261,19 @@ class TestGoalLifecycle:
         assert all(e["source"] != ENTRY_CLOSE for e in reopened["entries"])
         assert service.get_free_cash()["free_cash"] == 700
 
+    def test_close_of_a_closed_goal_is_refused(self, db_session, service):
+        """A second close must not move the month the goal stopped claiming."""
+        created = _only(service.create(name="Vacation", target_amount=1000))
+        service.close(created["id"])
+        goal = db_session.get(SavingsGoal, created["id"])
+        goal.closed_month = "2024-03"
+        db_session.commit()
+
+        with pytest.raises(ValidationException):
+            service.close(created["id"])
+
+        assert _only(service.get_all())["closed_month"] == "2024-03"
+
     def test_close_missing_raises_not_found(self, service):
         """Closing an unknown goal surfaces a 404-mapped exception."""
         with pytest.raises(EntityNotFoundException):

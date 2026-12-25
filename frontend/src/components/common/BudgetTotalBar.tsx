@@ -69,10 +69,10 @@ export const BudgetTotalBar: React.FC<BudgetTotalBarProps> = ({
               the same reason the envelope rows below carry `dir="ltr"` on the
               span that holds both figures. */}
           <span className="flex items-baseline flex-wrap gap-2" dir="ltr">
-            <span className="type-figure font-mono">
+            <span className="type-figure tabular-nums">
               {formatAmount(clamped)}
             </span>
-            <span className="text-xs md:text-sm text-[var(--text-muted)] font-mono">
+            <span className="text-xs md:text-sm text-[var(--text-muted)] tabular-nums">
               / {formatCurrency(total)}
             </span>
           </span>

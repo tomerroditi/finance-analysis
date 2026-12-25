@@ -52,21 +52,25 @@ export type InvestmentFormState = {
  * non-empty `"0"` — is distinguishable from a field the user never
  * touched: an emptiness check (not truthiness) decides omission, and a
  * non-empty value is sent as a number.
+ *
+ * With `clearEmpty` an empty field is sent as `null`, which the update
+ * endpoint reads as "remove the stored value"; omitting it would keep it.
  */
 function khFields(
   type: string,
   liquidity_date: string,
   commission_deposit: string,
   commission_management: string,
+  clearEmpty = false,
 ): Record<string, unknown> {
   if (!KH_TYPES.has(type)) return {};
-  return {
-    ...(liquidity_date ? { liquidity_date } : {}),
-    ...(commission_deposit !== "" ? { commission_deposit: Number(commission_deposit) } : {}),
-    ...(commission_management !== ""
-      ? { commission_management: Number(commission_management) }
-      : {}),
+  const fields = {
+    liquidity_date: liquidity_date || null,
+    commission_deposit: commission_deposit !== "" ? Number(commission_deposit) : null,
+    commission_management: commission_management !== "" ? Number(commission_management) : null,
   };
+  if (clearEmpty) return fields;
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null));
 }
 
 /**
@@ -99,8 +103,9 @@ export type InvestmentEditFormState = {
  * `type` is omitted entirely when the investment is owned by the scraped
  * insurance pipeline (`insurancePolicyId != null`) — the backend rejects a
  * `type` change on those records with a 400, and this keeps an unrelated
- * rename from tripping that guard. The KH-only fields follow the same
- * emptiness-based omission as the create form (see `khFields`).
+ * rename from tripping that guard. An emptied KH-only field is sent as `null`
+ * so the stored value goes (see `khFields`); on a scraped policy those fields
+ * are locked, and an empty one is omitted.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function buildInvestmentUpdatePayload(
@@ -113,7 +118,13 @@ export function buildInvestmentUpdatePayload(
     rate_spread: form.rate_spread,
     notes: form.notes,
     ...(form.insurancePolicyId == null ? { type: form.type } : {}),
-    ...khFields(form.type, form.liquidity_date, form.commission_deposit, form.commission_management),
+    ...khFields(
+      form.type,
+      form.liquidity_date,
+      form.commission_deposit,
+      form.commission_management,
+      form.insurancePolicyId == null,
+    ),
   };
 }
 
@@ -139,8 +150,7 @@ const EDIT_FORM_RESET: InvestmentEditFormState & { investmentId: number | null }
  * `"0"` rather than `""` — mirroring `khFields`' distinction between "the
  * user set this to 0%" and "this was never set". A truthiness-based seed
  * (`inv.commission_deposit || ""`) would silently turn a stored `0` back
- * into `""`, and the next save would omit the field entirely, reverting
- * the fee to whatever the backend previously had for it.
+ * into `""`, and the next save would clear the fee.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function seedEditForm(
@@ -391,10 +401,10 @@ export function Investments() {
       )}
 
       {/* Active Investments */}
-      <div>
+      <div className="pt-4">
         {activeInvestments.length > 0 ? (
           <>
-            <div className="flex items-center justify-between mb-4 md:mb-6">
+            <div className="flex items-center justify-between gap-2 mb-3 md:mb-4">
               <h2 className="type-section-title flex items-center gap-2">
                 {t("investments.activeInvestments")}
                 <span className="text-2xs font-bold bg-[var(--primary)]/20 text-[var(--primary)] px-2 py-0.5 rounded-full">
@@ -404,7 +414,7 @@ export function Investments() {
               <button
                 onClick={() => setIsAddOpen(true)}
                 disabled={Object.keys(filteredCategories).length === 0}
-                className="flex items-center gap-2 px-4 md:px-6 py-2 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 md:gap-2 md:px-6 py-2 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-all shadow-lg shadow-[var(--primary)]/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:grayscale text-sm"
                 title={
                   Object.keys(filteredCategories).length === 0
                     ? t("investments.allTagsInUse")
@@ -479,8 +489,8 @@ export function Investments() {
 
       {/* Closed Investments */}
       {closedInvestments.length > 0 && (
-        <div className="pt-8 border-t border-[var(--surface-light)]">
-          <h2 className="type-section-title mb-4 md:mb-6 flex items-center gap-2 text-[var(--text-muted)]">
+        <div className="pt-6">
+          <h2 className="type-section-title mb-3 md:mb-4 flex items-center gap-2 text-[var(--text-muted)]">
             {t("investments.closedInvestments")}
             <span className="text-2xs font-bold bg-[var(--surface-light)] px-2 py-0.5 rounded-full">
               {closedInvestments.length}

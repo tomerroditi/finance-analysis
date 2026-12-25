@@ -114,11 +114,11 @@ class TestWindowCap:
             with pytest.raises(OtpRateLimitError):
                 limiter.check_and_record(phone)
 
-        # Advance past the window so the original recorded timestamps expire,
-        # then confirm we're not somehow further capped by the repeated
-        # blocked attempts above.
-        clock.advance(OTP_PREPARE_WINDOW_SECONDS)
-        limiter.check_and_record(phone)  # must succeed — window has rolled over
+        # Move just past the moment the first accepted prepare (t=0) leaves
+        # the window. The rejected attempts, made later, would still be inside
+        # it and fill the cap had they been recorded.
+        clock.advance(OTP_PREPARE_WINDOW_SECONDS - clock() + 1)
+        limiter.check_and_record(phone)  # must succeed: a slot is free again
 
 
 class TestPerPhoneIsolation:

@@ -73,7 +73,7 @@ describe("dashboard cards whose read failed", () => {
     if (insteadOf) expect(screen.queryByText(insteadOf)).not.toBeInTheDocument();
 
     failing = false;
-    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(screen.queryByTestId("load-error")).not.toBeInTheDocument());
   });

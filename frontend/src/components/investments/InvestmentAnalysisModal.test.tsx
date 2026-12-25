@@ -37,7 +37,7 @@ function openDialog(onClose: () => void = () => {}) {
       onClose={onClose}
     />,
   );
-  return screen.getByRole("dialog", { name: "Investment Analysis" });
+  return screen.getByRole("dialog", { name: "Investment analysis" });
 }
 
 const answerWith = (body: InvestmentAnalysis) =>
@@ -69,7 +69,7 @@ describe("InvestmentAnalysisModal", () => {
     expect(await within(dialog).findByText("Couldn't load this.")).toBeInTheDocument();
 
     answerWith(analysis());
-    fireEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
 
     expect(await kpi("CAGR")).toHaveTextContent("+11.80%");
     expect(within(dialog).queryByTestId("load-error")).not.toBeInTheDocument();
