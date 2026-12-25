@@ -1,3 +1,9 @@
+## v2.34.4 (2026-12-25)
+
+### Fix
+
+- **retirement**: credit advice that makes a chosen retirement age work (#586)
+
 ## v2.34.3 (2026-12-25)
 
 ### Fix
