@@ -94,6 +94,43 @@ test.describe("Loading states", () => {
     await expect(card.getByTestId("loading-spinner")).toHaveCount(0);
   });
 
+  test("pages whose read failed say so instead of 'nothing here'", async ({ page }) => {
+    const failing =
+      /\/api\/(transactions\/(\?.*)?$|backups\/|credentials\/(accounts|providers)|fire\/plan\/projection)/;
+    await page.route(failing, (route) =>
+      route.fulfill({ status: 500, json: { detail: "Internal server error" } }),
+    );
+    const failure = page.getByTestId("load-error");
+    const failed = () => expect(failure).toBeVisible({ timeout: 45_000 });
+
+    // --- Transactions: no "connect your accounts", then the real list ---
+    await navigateTo(page, "/transactions");
+    await failed();
+    await expect(page.getByText(/No transactions yet/i)).toHaveCount(0);
+
+    // --- Early Retirement ---
+    await navigateTo(page, "/early-retirement");
+    await failed();
+    await expect(page.getByTestId("fire-plan-save")).toBeEnabled();
+
+    // --- Settings: the backups are unknown, not none ---
+    await navigateTo(page, "/settings");
+    await failed();
+    await expect(page.getByText(/No backups/i)).toHaveCount(0);
+
+    // --- Data Sources: the accounts, and the wizard's provider list ---
+    await navigateTo(page, "/data-sources");
+    await failed();
+    await page.getByRole("button", { name: "Connect account" }).click();
+    await page.getByRole("button", { name: /^Bank account/ }).click();
+    const inWizard = page.locator(".modal-overlay").getByTestId("load-error");
+    await expect(inWizard).toBeVisible({ timeout: 15_000 });
+
+    await page.unroute(failing);
+    await inWizard.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("button", { name: /Leumi/ }).first()).toBeVisible();
+  });
+
   test("the refunds view shows a spinner, not 'no refunds', while loading", async ({
     page,
   }) => {

@@ -15,6 +15,7 @@ import { UninstallSection } from "../components/settings/UninstallSection";
 import { DashboardLayoutManager } from "../components/settings/DashboardLayoutManager";
 import { NotificationsSection } from "../components/settings/NotificationsSection";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
+import { LoadError } from "../components/common/LoadError";
 import { PendingButton } from "../components/common/PendingButton";
 import { NumberInput } from "../components/common/NumberInput";
 
@@ -130,7 +131,12 @@ export function Settings() {
   const qk = useQueryKeys();
   const [restoringFile, setRestoringFile] = useState<string | null>(null);
 
-  const { data: backups = [], isPending: isBackupsLoading } = useQuery({
+  const {
+    data: backups = [],
+    isPending: isBackupsLoading,
+    isLoadingError: backupsFailed,
+    refetch: refetchBackups,
+  } = useQuery({
     queryKey: qk.backups.list(),
     queryFn: () => backupApi.list().then((res) => res.data),
   });
@@ -327,6 +333,8 @@ export function Settings() {
 
           {isBackupsLoading ? (
             <LoadingSpinner size="inline" />
+          ) : backupsFailed ? (
+            <LoadError size="inline" onRetry={refetchBackups} />
           ) : backups.length === 0 ? (
             <p className="text-xs text-[var(--text-muted)] text-center py-3">
               {t("settings.noBackups")}
