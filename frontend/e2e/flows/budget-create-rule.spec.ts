@@ -28,13 +28,13 @@ test.describe("Budget rule creation flow", () => {
   test("creates a new monthly budget rule", async ({ page }) => {
     const ruleName = `E2E Test Budget ${Date.now()}`;
     await gotoAndWait(page, "/budget");
-    // Overview is the landing tab; "Add Rule" lives on the monthly ledger.
+    // Overview is the landing tab; "Add rule" lives on the monthly ledger.
     await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
     await expect(page.getByTestId("budget-status-band")).toBeVisible({
       timeout: 30_000,
     });
 
-    // Open the Add Rule modal.
+    // Open the Add rule modal.
     await page
       .getByRole("button", { name: /^add rule$/i })
       .first()

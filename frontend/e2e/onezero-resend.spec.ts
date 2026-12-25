@@ -1,5 +1,5 @@
 import { test, expect, request } from "@playwright/test";
-import { enableDemoMode, navigateTo, API_BASE } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo } from "./helpers";
 
 const PROCESS_ID = 4242;
 
@@ -168,11 +168,7 @@ test.describe("OneZero resend-in-place 2FA", () => {
       .getByRole("heading", { name: ONEZERO_ACCOUNT, exact: true })
       .locator("xpath=ancestor::div[contains(@class, 'group')][1]");
 
-    const reauth = card.getByRole("button", {
-      name: /Re-authenticate|אימות מחדש/,
-    });
-    await expect(reauth).toBeVisible();
-    await reauth.click();
+    await chooseCardAction(page, card, /Re-authenticate|אימות מחדש/);
 
     // Wait for the forced-2FA start to land, then for the status poll
     // (stubbed to "waiting_for_2fa") to flip the card into the inline 2FA

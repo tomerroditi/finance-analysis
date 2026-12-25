@@ -49,7 +49,7 @@ test.describe("Auto-tagging quick action", () => {
     await expect(bulkBar).toBeVisible({ timeout: 5_000 });
 
     const ruleButton = bulkBar.getByRole("button", {
-      name: /Add Rule|View Rule/,
+      name: /Add rule|View rule/,
     });
     await expect(ruleButton).toBeVisible();
 
@@ -67,7 +67,7 @@ test.describe("Auto-tagging quick action", () => {
     const dialogBox = await modal.getByRole("dialog").boundingBox();
     expect(dialogBox?.height ?? 0).toBeGreaterThan(500);
 
-    if (/Add Rule/.test(label)) {
+    if (/Add rule/.test(label)) {
       // "Add Rule" pre-fills a description-contains condition from the
       // selected transaction. The seeded keyword is a VERBATIM substring of the
       // description (merchant prefix up to the first generic word / number), so
@@ -130,7 +130,7 @@ test.describe("Auto-tagging quick action", () => {
     const bulkBar = page
       .locator("div.fixed.bottom-4, div.fixed.md\\:bottom-8")
       .last();
-    const ruleButton = bulkBar.getByRole("button", { name: /^Add Rule$/ });
+    const ruleButton = bulkBar.getByRole("button", { name: /^Add rule$/ });
     await expect(ruleButton).toBeVisible({ timeout: 5_000 });
     await expect(ruleButton).toBeEnabled();
 

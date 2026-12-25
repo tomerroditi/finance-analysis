@@ -421,7 +421,7 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                                         <span className="text-xs text-[var(--text-muted)] whitespace-nowrap" dir="ltr">
                                             {tx.date?.split("T")[0] || "—"}
                                         </span>
-                                        <span className={`text-sm font-mono font-semibold whitespace-nowrap ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`} dir="ltr">
+                                        <span className={`text-sm tabular-nums font-semibold whitespace-nowrap ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`} dir="ltr">
                                             {formatCurrency(tx.amount ?? 0, 2)}
                                         </span>
                                     </div>

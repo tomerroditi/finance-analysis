@@ -75,7 +75,7 @@ describe("Wealth", () => {
     expect(pension).not.toHaveTextContent("policies");
     expect(await within(screen.getByTestId("wealth-debt")).findByText(/250/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await within(pension).findByText(/1,000/)).toBeInTheDocument();
     expect(screen.queryByTestId("load-error")).not.toBeInTheDocument();

@@ -96,6 +96,6 @@ describe("AccountCard bank balance", () => {
   it("keeps the manual entry button for a scraped balance", () => {
     renderCard(balance());
 
-    expect(screen.getByRole("button", { name: "Set Balance" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Set balance" })).toBeEnabled();
   });
 });

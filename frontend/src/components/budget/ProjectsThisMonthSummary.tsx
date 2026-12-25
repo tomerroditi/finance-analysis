@@ -78,7 +78,7 @@ export const ProjectsThisMonthSummary: React.FC<ProjectsThisMonthSummaryProps> =
                   {project.category}
                 </span>
                 <span className="flex items-center gap-2 shrink-0">
-                  <span dir="ltr" className="font-mono text-xs tabular-nums">
+                  <span dir="ltr" className="text-xs tabular-nums">
                     {formatCurrency(Math.abs(project.spent))}
                   </span>
                   <span className="text-[var(--text-muted)]">
