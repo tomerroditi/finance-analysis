@@ -1,5 +1,5 @@
 import { test, expect, request } from "@playwright/test";
-import { API_BASE, chooseCardAction, enableDemoMode, navigateTo } from "./helpers";
+import { API_BASE, chooseCardAction, enableDemoMode, navigateTo, resetDemoData } from "./helpers";
 
 const PROCESS_ID = 4242;
 
@@ -53,18 +53,8 @@ async function setOneZeroCredential(create: boolean) {
 
 test.describe("OneZero resend-in-place 2FA", () => {
   test.beforeAll(async () => {
-    // Build the demo DB before writing the throwaway credential into it —
-    // this doesn't go through a `page`, so it carries the demo header
-    // itself rather than relying on `enableDemoMode`'s localStorage seeding
-    // (which needs a browser context).
-    const ctx = await request.newContext({
-      extraHTTPHeaders: { "X-FAD-Demo": "1" },
-    });
-    try {
-      await ctx.post(`${API_BASE}/testing/demo/reset`);
-    } finally {
-      await ctx.dispose();
-    }
+    // Build the demo DB before writing the throwaway credential into it.
+    await resetDemoData();
     await setOneZeroCredential(true);
   });
 

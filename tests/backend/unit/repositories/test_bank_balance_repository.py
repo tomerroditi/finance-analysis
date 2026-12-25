@@ -2,8 +2,10 @@
 Unit tests for BankBalanceRepository.
 """
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.models.bank_balance import BankBalance
 from backend.repositories.bank_balance_repository import BankBalanceRepository
 
 
@@ -82,24 +84,26 @@ class TestUpsertIsAtomicAndDuplicateTolerant:
         databases that a racing upsert had already duplicated, which no API
         path could repair.
         """
-        from backend.models.bank_balance import BankBalance
-
-        db_session.add(
-            BankBalance(
-                provider="leumi", account_name="Joint", balance=1.0,
-                prior_wealth_amount=0.0,
-            )
-        )
-        db_session.commit()
-        # Simulate a legacy duplicate written before the constraint existed.
+        # A copy made this way has the columns without the unique constraint,
+        # as the table was before that constraint existed.
+        for statement in (
+            "CREATE TABLE legacy_balances AS SELECT * FROM bank_balances",
+            "DROP TABLE bank_balances",
+            "ALTER TABLE legacy_balances RENAME TO bank_balances",
+        ):
+            db_session.execute(text(statement))
         db_session.execute(
-            BankBalance.__table__.insert().values(
-                provider="leumi", account_name="Joint", balance=2.0,
-                prior_wealth_amount=0.0,
-            ).prefix_with("OR IGNORE")
+            BankBalance.__table__.insert(),
+            [
+                {
+                    "id": row_id, "provider": "leumi", "account_name": "Joint",
+                    "balance": balance, "prior_wealth_amount": 0.0,
+                }
+                for row_id, balance in ((2, 200.0), (1, 100.0))
+            ],
         )
         db_session.commit()
 
-        assert BankBalanceRepository(db_session).get_by_account(
-            "leumi", "Joint"
-        ).balance == 1.0
+        found = BankBalanceRepository(db_session).get_by_account("leumi", "Joint")
+
+        assert found.balance == 100.0

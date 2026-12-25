@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { BudgetLongRule } from "../../../services/api";
-import { ruleColor, percentOf, rankRules } from "./ruleMath";
+import { ruleColor, ruleTextColor, percentOf, rankRules } from "./ruleMath";
 
 function rule(
   overrides: Partial<BudgetLongRule> = {},
@@ -74,15 +74,22 @@ describe("rankRules", () => {
 
 describe("ruleColor", () => {
   it("turns rose only past the budget", () => {
-    expect(ruleColor(101)).toBe("bg-rose-500");
-    expect(ruleColor(100)).not.toBe("bg-rose-500");
+    expect(ruleColor(rule({ spent: 1010 }))).toBe("bg-rose-500");
+    expect(ruleColor(rule({ spent: 1000 }))).not.toBe("bg-rose-500");
   });
 
   it("warns in amber above ninety percent", () => {
-    expect(ruleColor(95)).toBe("bg-amber-500");
+    expect(ruleColor(rule({ spent: 950 }))).toBe("bg-amber-500");
   });
 
   it("stays green below the warning threshold", () => {
-    expect(ruleColor(90)).toBe("bg-emerald-500");
+    expect(ruleColor(rule({ spent: 900 }))).toBe("bg-emerald-500");
+  });
+
+  it("is rose for a rule barely over, whose percent still rounds to 100", () => {
+    const over = rule({ spent: 1004 });
+    expect(percentOf(over)).toBe(100);
+    expect(ruleColor(over)).toBe("bg-rose-500");
+    expect(ruleTextColor(over)).toBe("text-rose-400");
   });
 });

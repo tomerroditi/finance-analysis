@@ -1,11 +1,9 @@
 """Tests for the Discount Bank provider's pure parsing helpers."""
 
-from scraper.models.result import LoginResult
 from scraper.models.transaction import TransactionStatus, TransactionType
 from scraper.providers.banks.discount import (
     _convert_transactions,
     _create_login_fields,
-    _get_possible_login_results,
 )
 
 
@@ -99,18 +97,6 @@ class TestDiscountConvertTransactions:
 
 class TestDiscountLoginConfig:
     """Tests for the Discount login detection rules and field builder."""
-
-    def test_login_results_cover_expected_outcomes(self):
-        """SUCCESS, INVALID_PASSWORD, and CHANGE_PASSWORD are all mapped."""
-        results = _get_possible_login_results()
-        assert set(results) == {
-            LoginResult.SUCCESS,
-            LoginResult.INVALID_PASSWORD,
-            LoginResult.CHANGE_PASSWORD,
-        }
-        assert any(
-            "MY_ACCOUNT_HOMEPAGE" in u for u in results[LoginResult.SUCCESS]
-        )
 
     def test_login_fields_map_credentials(self):
         """The three Discount credentials map to their form selectors."""

@@ -73,5 +73,5 @@ export function useCategoryTagCreate() {
     return formatted;
   };
 
-  return { createCategory, createTag };
+  return { createCategory, createTag, isCreating: mutation.isPending };
 }

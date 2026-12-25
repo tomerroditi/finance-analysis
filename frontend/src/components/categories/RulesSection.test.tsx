@@ -65,8 +65,40 @@ describe("RulesSection delete", () => {
   });
 });
 
+describe("RulesSection dialog", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("takes the focus, and closes on Escape but not under the rule editor", async () => {
+    await openManager();
+    const manager = screen.getByRole("dialog", { name: "Auto-tagging rules" });
+    expect(manager).toHaveFocus();
+
+    fireEvent.click(screen.getAllByTitle("Edit rule")[0]);
+    expect(await screen.findByRole("dialog", { name: "Edit rule" })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Edit rule" })).toBeNull();
+    expect(manager).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(manager).not.toBeInTheDocument();
+  });
+});
+
 describe("RulesSection apply", () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it("spins the applied rule's button alone, and sends the apply once", async () => {
+    const apply = vi.spyOn(taggingApi, "applyRule").mockReturnValue(new Promise(() => {}));
+    await openManager();
+    const [first, second] = screen.getAllByTitle("Apply rule");
+
+    fireEvent.click(first);
+    await waitFor(() => expect(first).toHaveAttribute("aria-busy", "true"));
+    fireEvent.click(first);
+
+    expect(second).toBeEnabled();
+    expect(apply).toHaveBeenCalledOnce();
+  });
 
   const failure = "Failed to apply rules";
 

@@ -94,6 +94,14 @@ const listeners = new Set<() => void>();
 // only on write (or first read), never per-render.
 let cache: DashboardLayout | null = null;
 
+// Another tab changed the layout: the next change here has to start from that
+// one, or it would write this tab's older copy back over it.
+window.addEventListener("storage", ({ key }) => {
+  if (key !== null && key !== STORAGE_KEY) return;
+  cache = null;
+  listeners.forEach((l) => l());
+});
+
 export function normalize(raw: StoredLayout): DashboardLayout {
   const version = typeof raw.v === "number" ? raw.v : 0;
   let rawHidden = Array.isArray(raw.hidden) ? [...raw.hidden] : [];

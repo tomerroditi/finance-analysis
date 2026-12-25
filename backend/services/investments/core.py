@@ -430,23 +430,16 @@ class InvestmentsService(SnapshotsMixin, ValuationMixin, InsuranceSyncMixin):
             return
         self.recalculate_prior_wealth(int(inv_df.iloc[0]["id"]))
 
-    def get_total_prior_wealth(self, include_closed: bool = True) -> float:
+    def get_total_prior_wealth(self) -> float:
         """
-        Sum prior_wealth_amount across investments.
-
-        Parameters
-        ----------
-        include_closed : bool, optional
-            When ``True`` (default), includes closed investments.
-            Use ``False`` for overview identity calculations where closed
-            investment capital is already reflected in bank balances.
+        Sum prior_wealth_amount across investments, closed ones included.
 
         Returns
         -------
         float
-            Total prior wealth across selected investments.
+            Total prior wealth across all investments.
         """
-        df = self.investments_repo.get_all_investments(include_closed=include_closed)
+        df = self.investments_repo.get_all_investments(include_closed=True)
         if df.empty:
             return 0.0
         return float(df["prior_wealth_amount"].sum())

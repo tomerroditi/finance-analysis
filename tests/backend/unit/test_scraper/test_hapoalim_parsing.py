@@ -2,21 +2,18 @@
 
 import asyncio
 import json
-import re
 from types import SimpleNamespace
 
 import pytest
 
 from scraper.base.base_scraper import ScraperOptions
 from scraper.exceptions import ScraperError
-from scraper.models.result import LoginResult
 from scraper.models.transaction import TransactionStatus, TransactionType
 from scraper.providers.banks.hapoalim import (
     HapoalimScraper,
     _account_log_id,
     _convert_transactions,
     _get_account_transactions,
-    _get_possible_login_results,
 )
 
 
@@ -167,7 +164,6 @@ class TestHapoalimTransactionsReply:
         """Read one account's transactions from a canned reply."""
         return asyncio.run(
             _get_account_transactions(
-                "https://bank.example.invalid",
                 "https://bank.example.invalid/api",
                 _BankPage(status, body),
                 "12-345-678",
@@ -197,36 +193,6 @@ class TestHapoalimTransactionsReply:
         """An error body under status 200 names the keys it did carry."""
         with pytest.raises(ScraperError, match="messageCode"):
             self._fetch(200, {"messageCode": 1})
-
-
-class TestHapoalimLoginResults:
-    """Tests for the login result detection table."""
-
-    def test_success_contains_homepage_urls(self):
-        """The SUCCESS entry lists the known Hapoalim homepage URLs."""
-        results = _get_possible_login_results()
-        success = results[LoginResult.SUCCESS]
-        assert any("HomePage" in str(u) for u in success)
-        assert any("homepage" in str(u) for u in success)
-
-    def test_change_password_matches_abouttoexpire_url(self):
-        """The ABOUTTOEXPIRE regex flags password-expiry redirects."""
-        results = _get_possible_login_results()
-        patterns = results[LoginResult.CHANGE_PASSWORD]
-        regexes = [p for p in patterns if isinstance(p, re.Pattern)]
-        assert any(
-            r.search("https://login.bankhapoalim.co.il/ABOUTTOEXPIRE/START")
-            for r in regexes
-        )
-
-    def test_all_keys_are_login_results(self):
-        """Every key in the mapping is a LoginResult member."""
-        results = _get_possible_login_results()
-        assert set(results) == {
-            LoginResult.SUCCESS,
-            LoginResult.INVALID_PASSWORD,
-            LoginResult.CHANGE_PASSWORD,
-        }
 
 
 class TestAccountLogId:

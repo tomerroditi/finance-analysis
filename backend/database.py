@@ -45,25 +45,20 @@ def get_database_url(db_path: str | None = None) -> str:
     return f"sqlite:///{db_path}"
 
 
-def create_db_engine(db_path: str | None = None, echo: bool = False) -> Engine:
+def create_db_engine(db_path: str) -> Engine:
     """
     Create a SQLAlchemy engine for the database.
 
     Parameters
     ----------
-    db_path : str, optional
-        Path to the SQLite database file. If None, uses path from AppConfig.
-    echo : bool
-        If True, log all SQL statements.
+    db_path : str
+        Path to the SQLite database file.
 
     Returns
     -------
     Engine
         SQLAlchemy engine instance.
     """
-    if db_path is None:
-        db_path = AppConfig().get_db_path()
-
     # Ensure the directory exists with owner-only permissions. The DB
     # holds financial data; other users on a shared host should not be
     # able to list backups or read the DB file. Windows ignores these mode
@@ -82,7 +77,6 @@ def create_db_engine(db_path: str | None = None, echo: bool = False) -> Engine:
 
     return create_engine(
         get_database_url(db_path),
-        echo=echo,
         connect_args={"check_same_thread": False},  # Required for SQLite with FastAPI
         poolclass=NullPool,  # Create fresh connections for thread safety
     )

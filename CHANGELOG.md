@@ -1,3 +1,46 @@
+## v2.33.4 (2026-12-25)
+
+### Refactor
+
+- **services**: remove unused methods and pass-through wrappers (#566)
+- **scraper**: remove options, helpers and aliases nothing uses (#569)
+- **services**: drop repeated blocks and unused parameters behind the figures (#570)
+- **repositories**: share the database code investments, loans and rules repeat (#565)
+
+## v2.33.3 (2026-12-25)
+
+### Fix
+
+- **dashboard**: keep quick legend clicks, long periods and old dates honest (#556)
+- **frontend**: say when a page's read failed instead of "nothing here" (#551)
+- **budget**: say when a budget read failed instead of showing no budget (#536)
+
+### Refactor
+
+- **backend**: remove constants and re-exports nothing uses (#564)
+
+## v2.33.2 (2026-12-25)
+
+### Fix
+
+- **budget**: make the overview, project and goal-link figures add up (#553)
+- **dashboard**: say when a card's read failed instead of showing nothing (#548)
+
+## v2.33.1 (2026-12-25)
+
+### Fix
+
+- **frontend**: correct provider names, rounded amounts, light-theme colours and a stale toast (#552)
+- **frontend**: say when a sync could not start or stop, and send a new category once (#550)
+- **frontend**: make the rule editor preview, new category and rule buttons behave (#549)
+- **frontend**: keep what was typed or ticked when a dialog answers late (#544)
+
+## v2.33.0 (2026-12-25)
+
+### Feat
+
+- **ui**: name the actions on investment, loan and account cards (#555)
+
 ## v2.32.8 (2026-12-25)
 
 ### Fix

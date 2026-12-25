@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from backend.config import AppConfig
-from backend.constants.providers import CredentialStorage, Services
+from backend.constants.providers import CredentialStorage
 from backend.database import get_db_context
 from backend.errors import EntityNotFoundException
 from backend.repositories.credentials_repository import CredentialsRepository
@@ -153,47 +153,6 @@ OtpRateLimitError = _import_scraper_module(
 _describe_exception = _import_scraper_module(
     "scraper.base.base_scraper"
 ).describe_exception
-
-
-def create_adapter(
-    service_name: str,
-    provider_name: str,
-    account_name: str,
-    credentials: dict[str, Any],
-    start_date: date,
-    process_id: int,
-    force_2fa: bool = False,
-    on_otp_requested: Callable[["ScraperAdapter"], None] | None = None,
-) -> "ScraperAdapter":
-    """Create the adapter for one scrape.
-
-    Parameters
-    ----------
-    service_name : str
-        Service type (``"banks"``, ``"credit_cards"``, ``"insurances"``).
-    provider_name, account_name, credentials, start_date, process_id
-        Forwarded to the adapter constructor.
-    force_2fa : bool, optional
-        When ``True``, the adapter persists a refreshed long-term token after
-        a successful run (see ``ScraperAdapter._persist_refreshed_otp_token``).
-    on_otp_requested : Callable[[ScraperAdapter], None], optional
-        Called once the scraper actually parks on its OTP prompt.
-
-    Returns
-    -------
-    ScraperAdapter
-        The adapter, its ingestion pipeline chosen by ``service_name``.
-    """
-    return ScraperAdapter(
-        service_name,
-        provider_name,
-        account_name,
-        credentials,
-        start_date,
-        process_id,
-        force_2fa=force_2fa,
-        on_otp_requested=on_otp_requested,
-    )
 
 
 class ScraperAdapter:
@@ -659,14 +618,9 @@ class ScraperAdapter:
 
         if AppConfig().is_demo_mode and "test_" not in self.provider_name:
             _dummy_mod = _import_scraper_module("scraper.providers.test.dummy_regular")
-            DummyCreditCardScraper = _dummy_mod.DummyCreditCardScraper
-            DummyRegularScraper = _dummy_mod.DummyRegularScraper
-
-            if self.service_name == Services.CREDIT_CARD.value:
-                return DummyCreditCardScraper(
-                    self.provider_name, self.credentials, options
-                )
-            return DummyRegularScraper(self.provider_name, self.credentials, options)
+            return _dummy_mod.DummyRegularScraper(
+                self.provider_name, self.credentials, options
+            )
 
         return create_scraper_fn(self.provider_name, self.credentials, options)
 

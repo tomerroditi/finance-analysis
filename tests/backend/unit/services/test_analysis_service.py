@@ -25,6 +25,19 @@ def _months_ago(n: int, day: int = 10) -> str:
     return d.strftime("%Y-%m-%d")
 
 
+def _seed_bank(db_session, rows):
+    """Insert ``(id, date, amount, category, tag)`` bank rows."""
+    db_session.add_all(
+        BankTransaction(
+            id=id_, date=day, provider="leumi", account_name="Checking",
+            description=id_, amount=amount, category=category, tag=tag,
+            source="bank_transactions",
+        )
+        for id_, day, amount, category, tag in rows
+    )
+    db_session.commit()
+
+
 class TestAnalysisServiceOverview:
     """Tests for AnalysisService financial overview."""
 
@@ -254,37 +267,6 @@ class TestAnalysisServiceNetWorthOverTime:
 class TestAnalysisServiceIncomeExpenses:
     """Tests for income/expense classification logic."""
 
-    def test_get_income_and_expenses(self, db_session, seed_base_transactions):
-        """Verify income vs expense totals on the bank view."""
-        totals = AnalysisService(db_session).views.bank().totals()
-        income, expenses = totals["income"], totals["expenses"]
-
-        # Income from bank+cash only (CC excluded): Salary 24700 + Other Income 3500
-        assert income == 28200.0
-
-        # Expenses from bank+cash only: Home/Rent 9000 + Coffee 45 + Parking 30
-        assert expenses == 9075.0
-
-    def test_income_includes_salary(self, db_session, seed_base_transactions):
-        """Verify Salary category counted as income by the bank view."""
-        income_rows = AnalysisService(db_session).views.bank().income
-
-        # Salary rows should be in income
-        salary_rows = income_rows[income_rows["category"] == "Salary"]
-        assert not salary_rows.empty
-        assert salary_rows["amount"].sum() == 24700.0  # 8000 + 8500 + 8200
-
-    def test_income_includes_other_income(
-        self, db_session, seed_base_transactions
-    ):
-        """Verify Other Income category counted as income by the bank view."""
-        income_rows = AnalysisService(db_session).views.bank().income
-
-        # Other Income rows should be in income
-        other_income_rows = income_rows[income_rows["category"] == "Other Income"]
-        assert not other_income_rows.empty
-        assert other_income_rows["amount"].sum() == 3500.0  # Freelance payment
-
     def test_income_liability_positive_is_income(self, db_session):
         """Verify positive Liabilities amounts (loans received) counted as income."""
         service = AnalysisService(db_session)
@@ -342,34 +324,12 @@ class TestAnalysisServiceIncomeBySource:
 
     def test_get_income_by_source_over_time_with_tags(self, db_session):
         """Verify category/tag combo labels when tags exist on income transactions."""
-        records = [
-            BankTransaction(
-                id="bank_tag_1", date="2024-04-01", provider="hapoalim",
-                account_name="Checking", description="Salary April",
-                amount=8000.0, category="Salary", tag=None,
-                source="bank_transactions", type="normal", status="completed",
-            ),
-            BankTransaction(
-                id="bank_tag_2", date="2024-04-10", provider="leumi",
-                account_name="Business", description="Freelance Project A",
-                amount=2000.0, category="Other Income", tag="Freelance",
-                source="bank_transactions", type="normal", status="completed",
-            ),
-            BankTransaction(
-                id="bank_tag_3", date="2024-04-15", provider="leumi",
-                account_name="Business", description="Dividend Payment",
-                amount=500.0, category="Other Income", tag="Dividends",
-                source="bank_transactions", type="normal", status="completed",
-            ),
-            BankTransaction(
-                id="bank_tag_4", date="2024-04-20", provider="leumi",
-                account_name="Business", description="Misc Income",
-                amount=300.0, category="Other Income", tag=None,
-                source="bank_transactions", type="normal", status="completed",
-            ),
-        ]
-        db_session.add_all(records)
-        db_session.commit()
+        _seed_bank(db_session, [
+            ("bank_tag_1", "2024-04-01", 8000.0, "Salary", None),
+            ("bank_tag_2", "2024-04-10", 2000.0, "Other Income", "Freelance"),
+            ("bank_tag_3", "2024-04-15", 500.0, "Other Income", "Dividends"),
+            ("bank_tag_4", "2024-04-20", 300.0, "Other Income", None),
+        ])
 
         service = AnalysisService(db_session)
         result = service.get_income_by_source_over_time()
@@ -387,22 +347,10 @@ class TestAnalysisServiceIncomeBySource:
 
     def test_get_income_by_source_over_time_includes_positive_liabilities(self, db_session):
         """Verify positive Liabilities (loans received) counted as income source."""
-        records = [
-            BankTransaction(
-                id="bank_loan_inc", date="2024-05-01", provider="hapoalim",
-                account_name="Checking", description="Loan Disbursement",
-                amount=50000.0, category="Liabilities", tag="Mortgage",
-                source="bank_transactions", type="normal", status="completed",
-            ),
-            BankTransaction(
-                id="bank_sal_inc", date="2024-05-01", provider="hapoalim",
-                account_name="Checking", description="Salary May",
-                amount=8000.0, category="Salary", tag=None,
-                source="bank_transactions", type="normal", status="completed",
-            ),
-        ]
-        db_session.add_all(records)
-        db_session.commit()
+        _seed_bank(db_session, [
+            ("bank_loan_inc", "2024-05-01", 50000.0, "Liabilities", "Mortgage"),
+            ("bank_sal_inc", "2024-05-01", 8000.0, "Salary", None),
+        ])
 
         service = AnalysisService(db_session)
         result = service.get_income_by_source_over_time()
@@ -431,41 +379,16 @@ class TestAnalysisServiceIncomeBySource:
         result = service.get_income_by_source_over_time()
         assert result == []
 
+
 class TestPositiveLiabilitiesAreIncome:
     """Tests for the views classifying positive liabilities (loan receipts) as income."""
 
     def test_mixed_liabilities_only_positive_is_income(self, db_session):
         """Verify only positive Liabilities rows are income when mixed with negative."""
-        records = [
-            BankTransaction(
-                id="bank_loan_mix_1",
-                date="2024-06-01",
-                provider="hapoalim",
-                account_name="Checking",
-                description="Loan Received",
-                amount=50000.0,
-                category="Liabilities",
-                tag="Personal Loan",
-                source="bank_transactions",
-                type="normal",
-                status="completed",
-            ),
-            BankTransaction(
-                id="bank_debt_mix_1",
-                date="2024-06-15",
-                provider="hapoalim",
-                account_name="Checking",
-                description="Loan Repayment",
-                amount=-3000.0,
-                category="Liabilities",
-                tag="Personal Loan",
-                source="bank_transactions",
-                type="normal",
-                status="completed",
-            ),
-        ]
-        db_session.add_all(records)
-        db_session.commit()
+        _seed_bank(db_session, [
+            ("bank_loan_mix_1", "2024-06-01", 50000.0, "Liabilities", "Personal Loan"),
+            ("bank_debt_mix_1", "2024-06-15", -3000.0, "Liabilities", "Personal Loan"),
+        ])
 
         income_rows = AnalysisService(db_session).views.bank().income
         assert len(income_rows) == 1
@@ -477,85 +400,21 @@ class TestInvestmentClassification:
 
     def test_non_investment_category_not_classified(self, db_session):
         """Verify non-investment categories are not investments on the bank view."""
-        records = [
-            BankTransaction(
-                id="bank_salary_mask",
-                date="2024-06-01",
-                provider="hapoalim",
-                account_name="Checking",
-                description="Salary",
-                amount=8000.0,
-                category="Salary",
-                tag=None,
-                source="bank_transactions",
-                type="normal",
-                status="completed",
-            ),
-            BankTransaction(
-                id="bank_food_mask",
-                date="2024-06-02",
-                provider="hapoalim",
-                account_name="Checking",
-                description="Grocery",
-                amount=-200.0,
-                category="Food",
-                tag="Groceries",
-                source="bank_transactions",
-                type="normal",
-                status="completed",
-            ),
-        ]
-        db_session.add_all(records)
-        db_session.commit()
+        _seed_bank(db_session, [
+            ("bank_salary_mask", "2024-06-01", 8000.0, "Salary", None),
+            ("bank_food_mask", "2024-06-02", -200.0, "Food", "Groceries"),
+        ])
 
         investment_rows = AnalysisService(db_session).views.bank().investments
         assert investment_rows.empty
 
     def test_investments_with_mixed_categories(self, db_session):
         """Verify only the Investments category is an investment in mixed data."""
-        records = [
-            BankTransaction(
-                id="bank_inv_mixed_1",
-                date="2024-06-01",
-                provider="hapoalim",
-                account_name="Checking",
-                description="Fund Deposit",
-                amount=-10000.0,
-                category="Investments",
-                tag="Stock Fund",
-                source="bank_transactions",
-                type="normal",
-                status="completed",
-            ),
-            BankTransaction(
-                id="bank_sal_mixed_1",
-                date="2024-06-01",
-                provider="hapoalim",
-                account_name="Checking",
-                description="Salary",
-                amount=8000.0,
-                category="Salary",
-                tag=None,
-                source="bank_transactions",
-                type="normal",
-                status="completed",
-            ),
-            BankTransaction(
-                id="bank_liab_mixed_1",
-                date="2024-06-01",
-                provider="hapoalim",
-                account_name="Checking",
-                description="Loan",
-                amount=20000.0,
-                category="Liabilities",
-                tag="Mortgage",
-                source="bank_transactions",
-                type="normal",
-                status="completed",
-            ),
-        ]
-        db_session.add_all(records)
-        db_session.commit()
+        _seed_bank(db_session, [
+            ("bank_inv_mixed_1", "2024-06-01", -10000.0, "Investments", "Stock Fund"),
+            ("bank_sal_mixed_1", "2024-06-01", 8000.0, "Salary", None),
+            ("bank_liab_mixed_1", "2024-06-01", 20000.0, "Liabilities", "Mortgage"),
+        ])
 
         investment_rows = AnalysisService(db_session).views.bank().investments
         assert len(investment_rows) == 1
@@ -590,21 +449,7 @@ class TestIncomeBySourceEarlyExits:
 
     def test_returns_empty_when_only_prior_wealth_income(self, db_session):
         """Verify early exit when all income after filtering is tagged Prior Wealth."""
-        pw_txn = BankTransaction(
-            id="bank_pw_only",
-            date="2024-06-01",
-            provider="hapoalim",
-            account_name="Checking",
-            description="Prior Wealth Entry",
-            amount=10000.0,
-            category="Other Income",
-            tag="Prior Wealth",
-            source="bank_transactions",
-            type="normal",
-            status="completed",
-        )
-        db_session.add(pw_txn)
-        db_session.commit()
+        _seed_bank(db_session, [("bank_pw_only", "2024-06-01", 10000.0, "Other Income", "Prior Wealth")])
 
         service = AnalysisService(db_session)
         result = service.get_income_by_source_over_time()
@@ -613,21 +458,7 @@ class TestIncomeBySourceEarlyExits:
 
     def test_returns_empty_when_only_expense_transactions(self, db_session):
         """Verify early exit when data exists but no income transactions after filtering."""
-        expense = BankTransaction(
-            id="bank_expense_only",
-            date="2024-06-01",
-            provider="hapoalim",
-            account_name="Checking",
-            description="Rent",
-            amount=-3000.0,
-            category="Home",
-            tag="Rent",
-            source="bank_transactions",
-            type="normal",
-            status="completed",
-        )
-        db_session.add(expense)
-        db_session.commit()
+        _seed_bank(db_session, [("bank_expense_only", "2024-06-01", -3000.0, "Home", "Rent")])
 
         service = AnalysisService(db_session)
         result = service.get_income_by_source_over_time()
@@ -689,24 +520,17 @@ class TestAnalysisServiceEmptyDatabaseSafety:
 class TestMonthlyExpenses:
     """Tests for get_monthly_expenses aggregation and rolling averages."""
 
-    def test_get_monthly_expenses_returns_months_and_averages(
+    def test_get_monthly_expenses_totals_each_month(
         self, db_session, seed_base_transactions
     ):
-        """Verify months come back chronologically with non-negative expenses and float averages."""
-        service = AnalysisService(db_session)
-        result = service.get_monthly_expenses()
+        """Bank, card and cash spend is summed per month, oldest first."""
+        result = AnalysisService(db_session).get_monthly_expenses()
 
-        assert "months" in result
-        assert "avg_3_months" in result
-        assert "avg_6_months" in result
-        assert "avg_12_months" in result
-        assert len(result["months"]) > 0
-        assert all(isinstance(result[k], float) for k in ("avg_3_months", "avg_6_months", "avg_12_months"))
-
-        months = [entry["month"] for entry in result["months"]]
-        assert months == sorted(months)
-        for entry in result["months"]:
-            assert entry["expenses"] >= 0
+        assert result["months"] == [
+            {"month": "2024-01", "expenses": 3605.0},
+            {"month": "2024-02", "expenses": 3430.0},
+            {"month": "2024-03", "expenses": 3420.0},
+        ]
 
     def test_get_monthly_expenses_empty_db(self, db_session):
         """Verify empty database returns zero averages."""
@@ -717,6 +541,7 @@ class TestMonthlyExpenses:
         assert result["avg_3_months"] == 0.0
         assert result["avg_6_months"] == 0.0
         assert result["avg_12_months"] == 0.0
+
 
 class TestCashFlowForecast:
     """Tests for AnalysisService.get_cash_flow_forecast."""
@@ -1029,6 +854,8 @@ class TestMonthlyExpenseAveragesExcludePartialMonth:
     def test_avg_3_months_ignores_running_month(self, db_session):
         """Three complete 3,000 months average to 3,000, not a diluted figure.
 
+        The longer averages spread the same 9,000 over 6 and 12 months.
+
         Including the running month divided a few days of spend by a full
         month, dragging the cash-flow forecast's expense baseline down while
         its income baseline already excluded that month.
@@ -1063,6 +890,8 @@ class TestMonthlyExpenseAveragesExcludePartialMonth:
 
         result = AnalysisService(db_session).get_monthly_expenses()
         assert result["avg_3_months"] == 3000.0
+        assert result["avg_6_months"] == 1500.0
+        assert result["avg_12_months"] == 750.0
 
 
 class TestDebtPaymentsOverTime:
@@ -1237,19 +1066,6 @@ class TestRefundNettingAcrossMonths:
     def _month(result, month):
         return next((r for r in result if r["month"] == month), None)
 
-    @staticmethod
-    def _seed(db_session, rows):
-        """Insert ``(id, date, amount, category, tag)`` bank rows."""
-        for id_, d, amount, category, tag in rows:
-            db_session.add(
-                BankTransaction(
-                    id=id_, date=d, provider="leumi", account_name="Checking",
-                    description=id_, amount=amount, category=category, tag=tag,
-                    source="bank_transactions",
-                )
-            )
-        db_session.commit()
-
     def _link(self, db_session, purchase_uid, refund_uid, expected, amount):
         """Mark ``purchase_uid`` as awaiting ``expected`` and match ``amount`` to ``refund_uid``."""
         service = PendingRefundsService(db_session)
@@ -1270,7 +1086,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_resolved_refund_removes_both_sides_in_their_own_months(self, db_session):
         """A January purchase repaid in March leaves neither month changed."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("rent", "2024-01-03", -3000.0, "Home", "Rent"),
             ("tv", "2024-01-10", -1000.0, "Electronics", None),
             ("tv-refund", "2024-03-14", 1000.0, "Electronics", None),
@@ -1288,7 +1104,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_partial_refund_leaves_only_the_unrecovered_part(self, db_session):
         """300 back on a 1,000 purchase nets 300, not the whole row."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("tv", "2024-01-10", -1000.0, "Electronics", None),
             ("part-refund", "2024-02-14", 300.0, "Electronics", None),
         ])
@@ -1308,7 +1124,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_open_expectation_follows_the_toggle(self, db_session):
         """An unmatched expectation is hidden only when pending refunds are excluded."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("loan-to-friend", "2024-01-10", -800.0, "Other", None),
         ])
         uids = self._uids(db_session)
@@ -1327,7 +1143,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_closed_remainder_stays_an_expense_either_way(self, db_session):
         """Money the user gave up recovering is spend, whatever the toggle says."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("deposit", "2024-01-10", -500.0, "Other", None),
         ])
         uids = self._uids(db_session)
@@ -1347,7 +1163,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_refund_nets_against_its_purchases_category_not_its_own(self, links_predating_tag_alignment, db_session):
         """The breakdown credits the category that was charged, not the refund's."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("tv", "2024-01-10", -1000.0, "Electronics", None),
             ("tv-refund", "2024-03-14", 1000.0, "Uncategorized Refunds", None),
         ])
@@ -1364,7 +1180,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_matched_refund_is_not_counted_as_income(self, links_predating_tag_alignment, db_session):
         """A repayment landing in an income category is money back, not earnings."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("salary", "2024-03-01", 8000.0, "Salary", None),
             ("work-expense", "2024-01-10", -600.0, "Other", None),
             ("reimbursement", "2024-03-05", 600.0, "Other Income", None),
@@ -1383,7 +1199,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_no_refund_handling_counts_both_sides_in_their_own_months(self, db_session):
         """``RefundMode.NONE`` leaves the purchase in January and the refund in March."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("tv", "2024-01-10", -1000.0, "Electronics", None),
             ("tv-refund", "2024-03-14", 1000.0, "Electronics", None),
         ])
@@ -1401,7 +1217,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_pending_mode_alone_drops_an_open_expectation(self, db_session):
         """Only ``RefundMode.PENDING`` takes a purchase awaiting its refund off."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("loan-to-friend", "2024-01-10", -800.0, "Other", None),
         ])
         uids = self._uids(db_session)
@@ -1421,7 +1237,7 @@ class TestRefundNettingAcrossMonths:
 
     def test_no_refund_handling_keeps_a_refund_tagged_as_income(self, links_predating_tag_alignment, db_session):
         """A linked refund sitting in an income category stays income only under ``NONE``."""
-        self._seed(db_session, [
+        _seed_bank(db_session, [
             ("tv", "2024-01-10", -1000.0, "Electronics", None),
             ("bit", "2024-01-14", 1000.0, "Other Income", "Bit"),
         ])

@@ -11,6 +11,7 @@ import {
 import { TrendingUp, Wallet, CalendarClock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { analyticsApi } from "../../services/api";
+import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { formatCurrency } from "../../utils/numberFormatting";
@@ -31,7 +32,7 @@ export function CashFlowForecastSection() {
   const { t, i18n } = useTranslation();
   const qk = useQueryKeys();
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.analytics.cashFlowForecast(),
     queryFn: async () => {
       const res = await analyticsApi.getCashFlowForecast();
@@ -41,6 +42,15 @@ export function CashFlowForecastSection() {
 
   if (isLoading) {
     return <Skeleton variant="card" className="h-48" />;
+  }
+
+  if (isLoadingError) {
+    return (
+      <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
+        <p className="type-card-title">{t("dashboard.forecast.title")}</p>
+        <LoadError onRetry={refetch} />
+      </div>
+    );
   }
 
   if (!data) return null;

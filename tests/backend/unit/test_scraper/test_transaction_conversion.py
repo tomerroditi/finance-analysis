@@ -274,20 +274,12 @@ class TestConvertCreditDebitRows:
         )
         assert result[0].status == TransactionStatus.COMPLETED
 
-    def test_unparseable_date_row_is_skipped(self):
-        """A date that doesn't match the format drops the row entirely.
+    def test_parseable_rows_survive_an_unparseable_neighbour(self):
+        """One malformed row is dropped without discarding the good rows.
 
         Passing the raw string through wrote non-ISO text straight into the
         DB date column, breaking every date filter and sort downstream.
         """
-        rows = [{"date": "not-a-date", "credit": "10", "debit": ""}]
-        result = convert_credit_debit_rows(
-            rows, date_format="%d/%m/%Y", parse_identifier=parse_int_identifier
-        )
-        assert result == []
-
-    def test_parseable_rows_survive_an_unparseable_neighbour(self):
-        """One malformed row is dropped without discarding the good rows."""
         rows = [
             {"date": "not-a-date", "credit": "10", "debit": ""},
             {"date": "01/01/2024", "credit": "10", "debit": ""},
@@ -325,23 +317,14 @@ class TestConvertCreditDebitRows:
         )
         assert result == []
 
-    def test_memo_empty_string_becomes_none(self):
-        """An empty memo string is normalized to None."""
-        rows = [{"date": "01/01/2024", "credit": "1", "debit": "", "memo": ""}]
+    @pytest.mark.parametrize(("memo", "expected"), [("", None), ("note", "note")])
+    def test_memo_is_kept_and_a_blank_one_becomes_none(self, memo, expected):
+        """A memo carries over; an empty string is stored as no memo."""
+        rows = [{"date": "01/01/2024", "credit": "1", "debit": "", "memo": memo}]
         result = convert_credit_debit_rows(
             rows, date_format="%d/%m/%Y", parse_identifier=parse_int_identifier
         )
-        assert result[0].memo is None
-
-    def test_memo_value_is_preserved(self):
-        """A non-empty memo string is preserved on the transaction."""
-        rows = [
-            {"date": "01/01/2024", "credit": "1", "debit": "", "memo": "note"}
-        ]
-        result = convert_credit_debit_rows(
-            rows, date_format="%d/%m/%Y", parse_identifier=parse_int_identifier
-        )
-        assert result[0].memo == "note"
+        assert result[0].memo == expected
 
     def test_strip_symbols_forwarded_to_amount_parsing(self):
         """Currency symbols in amount columns are stripped when configured."""
@@ -415,23 +398,6 @@ class TestFilterOldTransactions:
         result = filter_old_transactions([old, new], date(2024, 2, 1))
         assert result == [new]
 
-    def test_combine_installments_keeps_only_initial(self):
-        """With combine_installments, later installments are dropped entirely."""
-        later = _make_txn(
-            type=TransactionType.INSTALLMENTS,
-            date="2024-03-01",
-            installments=InstallmentInfo(number=2, total=3),
-        )
-        initial = _make_txn(
-            type=TransactionType.INSTALLMENTS,
-            date="2024-03-01",
-            installments=InstallmentInfo(number=1, total=3),
-        )
-        result = filter_old_transactions(
-            [later, initial], date(2024, 1, 1), combine_installments=True
-        )
-        assert result == [initial]
-
     def test_ambiguous_slash_date_is_read_day_first(self):
         """A DD/MM/YYYY date is not re-read month-first by the filter.
 
@@ -453,24 +419,24 @@ class TestWaitForFirst:
     """Tests for the first-completed awaitable race helper."""
 
     def test_returns_when_first_completes_and_cancels_rest(self):
-        """The helper returns after the fastest awaitable; slower ones cancel."""
+        """The helper returns after the fastest awaitable and cancels the others."""
 
         async def run():
-            state = {"slow_finished": False}
-
-            async def fast():
-                await asyncio.sleep(0.01)
+            cancelled = asyncio.Event()
 
             async def slow():
-                await asyncio.sleep(5)
-                state["slow_finished"] = True
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    raise
 
-            await wait_for_first(fast(), slow())
-            # Give cancelled tasks a tick to unwind.
-            await asyncio.sleep(0.01)
-            return state["slow_finished"]
+            await wait_for_first(asyncio.sleep(0.01), slow())
+            # The cancelled task unwinds on the loop's next pass.
+            await asyncio.sleep(0)
+            return cancelled.is_set()
 
-        assert asyncio.run(run()) is False
+        assert asyncio.run(run()) is True
 
     def test_cancelling_the_race_cancels_its_tasks(self):
         """A race stopped by its own timeout leaves no poller running."""

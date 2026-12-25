@@ -109,13 +109,9 @@ class TestInvestmentBalanceSnapshotErrors:
     """Tests for error paths on balance snapshot endpoints."""
 
     def test_get_snapshots_nonexistent_investment(self, test_client):
-        """GET /api/investments/99999/balances returns empty or 404.
-
-        Depending on implementation, querying snapshots for a non-existent
-        investment should either return an empty list or a 404.
-        """
+        """GET /api/investments/99999/balances returns 404."""
         response = test_client.get("/api/investments/99999/balances")
-        assert response.status_code in (200, 404)
+        assert response.status_code == 404
 
     @pytest.mark.parametrize(
         "payload",
@@ -223,15 +219,6 @@ class TestInvestmentDateValidation:
             test_client.get(f"/api/investments/{investment_id}/balances").status_code
             == 200
         )
-
-    def test_create_snapshot_accepts_iso_date(self, test_client, seed_investments):
-        """POST /api/investments/{id}/balances with a valid ISO date succeeds."""
-        investment_id = test_client.get("/api/investments/").json()[0]["id"]
-        response = test_client.post(
-            f"/api/investments/{investment_id}/balances",
-            json={"date": "2024-06-01", "balance": 100.0},
-        )
-        assert response.status_code == 200
 
     def test_update_snapshot_rejects_garbage_date(self, test_client):
         """PUT /api/investments/1/balances/1 with a non-ISO date returns 422."""

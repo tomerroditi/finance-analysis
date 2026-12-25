@@ -43,14 +43,7 @@ MAX_TERM_MONTHS = 1200
 
 def _optional_number(value: Any) -> float | None:
     """Normalize a possibly-NaN DataFrame value to ``float`` or ``None``."""
-    if value is None:
-        return None
-    try:
-        if pd.isna(value):
-            return None
-    except (TypeError, ValueError):
-        pass
-    return float(value)
+    return None if pd.isna(value) else float(value)
 
 
 def _months_between(start: str, end: str | None) -> int:

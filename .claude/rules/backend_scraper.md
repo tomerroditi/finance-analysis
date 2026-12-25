@@ -102,9 +102,8 @@ All inherit `ScraperError` and carry an `ErrorType` matching the upstream
 `israeli-bank-scrapers` vocabulary (`INVALID_PASSWORD`, `CHANGE_PASSWORD`,
 `ACCOUNT_BLOCKED`, `TWO_FACTOR_RETRIEVER_MISSING`, `INVALID_OTP`, `TIMEOUT`,
 `AUTOMATION_BLOCKED`, `GENERIC`, `GENERAL_ERROR`): `CredentialsError`,
-`PasswordChangeError`, `AccountBlockedError`, `TwoFactorError`,
 `InvalidOtpError` (the bank rejected the typed code), `TimeoutError`,
-`AutomationBlockedError`, `ConnectionError`.
+`AutomationBlockedError`, `BrowserNotFoundError`.
 
 ## 2FA / OTP
 

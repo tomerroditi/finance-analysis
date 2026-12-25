@@ -76,15 +76,6 @@ def mock_repo(monkeypatch):
 class TestCredentialsService:
     """Tests for CredentialsService functionality."""
 
-    def test_load_credentials(self, mock_repo):
-        """Verify credentials loaded from DB with keyring passwords."""
-        service = CredentialsService(MagicMock())
-
-        cc_password = service.credentials["credit_cards"]["isracard"]["Account 1"]["password"]
-        bank_password = service.credentials["banks"]["hapoalim"]["Main Account"]["password"]
-        assert cc_password == "secret123"
-        assert bank_password == "secret123"
-
     def test_get_safe_credentials_no_passwords(self, mock_repo):
         """Verify safe credentials contain no password fields."""
         service = CredentialsService(MagicMock())
@@ -170,10 +161,8 @@ class TestCredentialsService:
 
         assert account["needs_reentry"] is False
 
-    def test_get_available_providers(self, monkeypatch):
-        """Verify providers filtered by test mode (production excludes test_ prefixed)."""
-        monkeypatch.setattr("backend.config.AppConfig.is_demo_mode", False)
-
+    def test_get_available_providers(self):
+        """Real providers are listed and the test-only ones are left out."""
         providers = CredentialsService.get_available_providers()
 
         assert "banks" in providers
@@ -258,47 +247,6 @@ class TestSaveCredentialsTypeGuards:
         mock_repo.save_credentials.assert_called_once_with(
             "banks", "hapoalim", "Good", {"user": "x", "pass": "y"}, storage_mode=None
         )
-
-
-class TestGetScraperCredentials:
-    """Tests for get_scraper_credentials filtering."""
-
-    def test_filter_by_string_params(self, mock_repo):
-        """Verify filtering by single string service/provider/account."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials("banks", "hapoalim", "Main Account")
-
-        assert "banks" in result
-        assert "hapoalim" in result["banks"]
-        assert "Main Account" in result["banks"]["hapoalim"]
-
-    def test_filter_by_list_params(self, mock_repo):
-        """Verify filtering by list of services/providers/accounts."""
-        service = CredentialsService(MagicMock())
-        result = service.get_scraper_credentials(
-            ["banks", "credit_cards"],
-            ["hapoalim", "isracard"],
-            ["Main Account", "Account 1"],
-        )
-
-        assert "banks" in result
-        assert "credit_cards" in result
-
-    @pytest.mark.parametrize(
-        "service_name, provider, account, expected",
-        [
-            ("insurance", "provider", "acct", {}),
-            ("banks", "leumi", "Main Account", {"banks": {}}),
-            ("banks", "hapoalim", "Missing", {"banks": {"hapoalim": {}}}),
-        ],
-        ids=["unknown-service", "unknown-provider", "unknown-account"],
-    )
-    def test_unknown_target_returns_empty_nesting(
-        self, mock_repo, service_name, provider, account, expected
-    ):
-        """Verify an unknown level yields the known outer keys with an empty dict below."""
-        service = CredentialsService(MagicMock())
-        assert service.get_scraper_credentials(service_name, provider, account) == expected
 
 
 class TestSeedDemoCredentials:

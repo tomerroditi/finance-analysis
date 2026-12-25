@@ -48,35 +48,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def format_key_amount(amount: float | str | None) -> str:
-    """Render an amount for a dedup key at fixed 2-decimal precision.
-
-    A raw float repr is not a stable key: ``0.1 + 0.2`` renders as
-    ``0.30000000000000004`` while ``0.3`` renders as ``0.3``, so two runs
-    that reach the same amount by different arithmetic produce different
-    keys for the same transaction.
-
-    Parameters
-    ----------
-    amount : float or str
-        The transaction's charged amount.
-
-    Returns
-    -------
-    str
-        The amount at 2 decimal places, or its ``str`` form if it is not
-        numeric at all.
-    """
-    try:
-        return f"{float(amount):.2f}"
-    except (TypeError, ValueError):
-        return str(amount)
-
-
 def scraped_rows(
-    result: "ScrapingResult", provider_name: str
-) -> Iterator[tuple["AccountResult", "Transaction", str, str, str]]:
-    """Yield ``(account, txn, txn_date, row_id, unique_id)`` per scraped row.
+    result: "ScrapingResult",
+) -> Iterator[tuple["AccountResult", "Transaction", str, str]]:
+    """Yield ``(account, txn, txn_date, row_id)`` per scraped row.
 
     Centralises dedup-key construction so the base frame and the
     insurance memo map can never disagree about a row's ``id``.
@@ -107,27 +82,21 @@ def scraped_rows(
     The float repr is left alone in ``id`` on purpose. Reformatting it
     (e.g. to 2dp) would change the key of *every* identifier-less row
     ever stored, re-inserting each as a duplicate on the next
-    overlapping scrape. ``unique_id`` is not persisted (``unique_id`` is
-    an autoincrement PK on the DB side and is excluded from the insert
-    via ``TransactionBase.BASE_COLUMN_NAMES``), so it is free to use the
-    deterministic 2-decimal form.
+    overlapping scrape.
 
     Parameters
     ----------
     result : ScrapingResult
         The scraping result from the scraper framework.
-    provider_name : str
-        Provider identifier, the prefix of every ``unique_id``.
 
     Yields
     ------
     tuple
-        ``(account, txn, txn_date, row_id, unique_id)``.
+        ``(account, txn, txn_date, row_id)``.
     """
-    # Occurrence counters, per scrape. Keyed on the exact tuple whose
+    # Occurrence counter, per scrape. Keyed on the exact tuple whose
     # collisions we are disambiguating.
     fallback_counts: dict[tuple[str, str, str], int] = {}
-    unique_counts: dict[tuple[str, str, str, str], int] = {}
 
     for account in result.accounts:
         for txn in account.transactions:
@@ -135,24 +104,6 @@ def scraped_rows(
             txn_date = txn.date
             if "T" in txn_date:
                 txn_date = txn_date.split("T")[0]
-
-            identifier = txn.identifier or ""
-            key_amount = format_key_amount(txn.charged_amount)
-
-            unique_key = (
-                str(account.account_number),
-                txn_date,
-                key_amount,
-                identifier,
-            )
-            unique_n = unique_counts.get(unique_key, 0) + 1
-            unique_counts[unique_key] = unique_n
-            unique_id = (
-                f"{provider_name}_{account.account_number}"
-                f"_{txn_date}_{key_amount}_{identifier}"
-            )
-            if unique_n > 1:
-                unique_id = f"{unique_id}#{unique_n}"
 
             if txn.identifier:
                 row_id = txn.identifier
@@ -170,7 +121,7 @@ def scraped_rows(
                 if fallback_n > 1:
                     row_id = f"{row_id}#{fallback_n}"
 
-            yield account, txn, txn_date, row_id, unique_id
+            yield account, txn, txn_date, row_id
 
 
 def reported_bank_balance(result: "ScrapingResult") -> float | None:
@@ -318,9 +269,7 @@ class ScrapeIngestion:
             DataFrame with columns matching ``TransactionsTableFields``.
         """
         rows: list[dict[str, Any]] = []
-        for account, txn, txn_date, row_id, unique_id in scraped_rows(
-            result, self.provider_name
-        ):
+        for account, txn, txn_date, row_id in scraped_rows(result):
             rows.append(
                 {
                     TransactionsTableFields.ID.value: row_id,
@@ -335,7 +284,6 @@ class ScrapeIngestion:
                     TransactionsTableFields.CATEGORY.value: None,
                     TransactionsTableFields.TAG.value: None,
                     TransactionsTableFields.SOURCE.value: self._table_name,
-                    TransactionsTableFields.UNIQUE_ID.value: unique_id,
                     TransactionsTableFields.SPLIT_ID.value: None,
                 }
             )
@@ -437,9 +385,7 @@ class InsuranceIngestion(ScrapeIngestion):
         # same (discriminated) ids the frame's `id` column holds — building
         # the key a second time here is how the two drifted apart.
         memo_map: dict[str, str] = {}
-        for _account, txn, _txn_date, row_id, _unique_id in scraped_rows(
-            result, self.provider_name
-        ):
+        for _account, txn, _txn_date, row_id in scraped_rows(result):
             if txn.memo:
                 memo_map[row_id] = txn.memo
 

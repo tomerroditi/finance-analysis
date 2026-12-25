@@ -31,6 +31,7 @@ import {
 } from "./incomeExpensesScope";
 import { IncomeExpensesDonut } from "./IncomeExpensesDonut";
 import { IncomeExpensesFocus } from "./IncomeExpensesFocus";
+import { LoadError } from "../common/LoadError";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import {
   byOriginalTag,
@@ -123,10 +124,24 @@ const LEDGER_COLUMNS = "max-content 1fr 1fr max-content";
  * with per-year totals.
  */
 type KpiSummary = {
-  primary: number;
+  /** `null` while the figure is not known: its read is out, or failed. */
+  primary: number | null;
   primaryLabel: string;
-  stats: { label: string; value: number }[];
+  stats: { label: string; value: number | null }[];
 };
+
+/** The same card with every figure blanked: a read not in hand is not a zero. */
+function unread(summary: KpiSummary): KpiSummary {
+  return {
+    ...summary,
+    primary: null,
+    stats: summary.stats.map((stat) => ({ ...stat, value: null })),
+  };
+}
+
+function formatKpi(value: number | null): string {
+  return value === null ? "—" : formatCurrency(value);
+}
 
 /**
  * Every series name across a set of breakdown rows, in the order their
@@ -261,7 +276,12 @@ export function IncomeExpensesCard() {
   // different all-time totals on one screen, and left the projects chip
   // filtering a series whose credit-card rows have no category to filter on.
   // See `.claude/rules/kpi_calculations.md` → "The Income & Expenses card".
-  const { data: expensesByCategoryOverTime, isPending: isExpensesLoading } = useQuery({
+  const {
+    data: expensesByCategoryOverTime,
+    isPending: isExpensesLoading,
+    isLoadingError: expensesFailed,
+    refetch: refetchExpenses,
+  } = useQuery({
     queryKey: qk.analytics.expensesByCategoryOverTime(
       refundMode,
       excludeProjects,
@@ -282,7 +302,12 @@ export function IncomeExpensesCard() {
     // dropped — the reader loses their place for the length of a refetch.
     placeholderData: keepPreviousData,
   });
-  const { data: incomeBySourceData, isPending: isIncomeLoading } = useQuery({
+  const {
+    data: incomeBySourceData,
+    isPending: isIncomeLoading,
+    isLoadingError: incomeFailed,
+    refetch: refetchIncome,
+  } = useQuery({
     queryKey: qk.analytics.incomeBySourceOverTime(refundMode, excludeLoans),
     queryFn: async () =>
       (await analyticsApi.getIncomeBySourceOverTime(refundMode, excludeLoans)).data,
@@ -433,6 +458,11 @@ export function IncomeExpensesCard() {
     viewportRef.current?.scrollTo({ top: 0 });
   }, [focus, incomeView, scope, range]);
 
+  // The Totals view needs both reads; each breakdown needs its own.
+  const viewFailed =
+    (incomeView !== "by_category" && incomeFailed) ||
+    (incomeView !== "by_source" && expensesFailed);
+
   // The periods the pager walks, whichever tab is open.
   const activeRows =
     incomeView === "overview" ? ledgerRows : incomeView === "by_source" ? sourceRows : categoryRows;
@@ -497,7 +527,11 @@ export function IncomeExpensesCard() {
       </div>
       <div className="px-3 md:px-6 pb-4 md:pb-6 pt-4 min-h-[400px] md:h-[600px] overflow-y-auto flex flex-col">
         <div className="flex flex-col flex-1 min-h-0">
-          <KpiCards income={incomeSummary} expenses={expenseSummary} net={netSummary} />
+          <KpiCards
+            income={incomeBySourceData ? incomeSummary : unread(incomeSummary)}
+            expenses={expensesByCategoryOverTime ? expenseSummary : unread(expenseSummary)}
+            net={incomeBySourceData && expensesByCategoryOverTime ? netSummary : unread(netSummary)}
+          />
           <p data-testid="card-refund-note" className="text-xs text-[var(--text-muted)] -mt-1 mb-3">
             {t("dashboard.cardRefundNote")}
           </p>
@@ -589,6 +623,13 @@ export function IncomeExpensesCard() {
                 ? isExpensesLoading
                 : isIncomeLoading || isExpensesLoading) ? (
               <LoadingSpinner />
+            ) : viewFailed ? (
+              <LoadError
+                onRetry={() => {
+                  if (incomeFailed) void refetchIncome();
+                  if (expensesFailed) void refetchExpenses();
+                }}
+              />
             ) : (
               <>
             {incomeView === "overview" && (
@@ -616,13 +657,15 @@ export function IncomeExpensesCard() {
               )}
               </>
             )}
-            <PeriodPager
-              total={activeRows.length}
-              visible={Math.min(activeRows.length, visiblePeriods)}
-              scope={scope}
-              onShowMore={showMore}
-              onShowLess={showLess}
-            />
+            {!viewFailed && (
+              <PeriodPager
+                total={activeRows.length}
+                visible={Math.min(activeRows.length, visiblePeriods)}
+                scope={scope}
+                onShowMore={showMore}
+                onShowLess={showLess}
+              />
+            )}
           </div>
         </div>
       </div>
@@ -903,12 +946,12 @@ function KpiCard({
         data-testid="kpi-primary"
         className="type-stat md:type-figure tabular-nums leading-none"
       >
-        {kind === "net" ? (
+        {kind === "net" && data.primary !== null ? (
           <span className={data.primary < 0 ? "text-rose-400" : "text-emerald-400"}>
             {formatCurrency(data.primary)}
           </span>
         ) : (
-          formatCurrency(data.primary)
+          formatKpi(data.primary)
         )}
       </div>
       <div className="text-2xs text-slate-500 mt-1">{data.primaryLabel}</div>
@@ -917,7 +960,7 @@ function KpiCard({
           {data.stats.map((stat) => (
             <div key={stat.label} className="flex items-baseline gap-1.5">
               <span className="text-2xs text-slate-500 font-semibold">{stat.label}</span>
-              <span className="text-xs font-bold tabular-nums">{formatCurrency(stat.value)}</span>
+              <span className="text-xs font-bold tabular-nums">{formatKpi(stat.value)}</span>
             </div>
           ))}
         </div>

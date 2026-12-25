@@ -5,7 +5,6 @@ from datetime import datetime
 import pytest
 
 from backend.models.scraping import ScrapingHistory
-from backend.services import sync_schedule_service as sss
 from backend.services.credentials_service import CredentialsService
 from backend.services.sync_schedule_service import (
     DEFAULT_HOUR,
@@ -101,6 +100,8 @@ class TestSyncScheduleService:
         entry = service.update_schedule("banks", "hapoalim", "Main", 1, 20)
         assert entry["interval_days"] == 1 and entry["hour"] == 20
         assert entry["is_default"] is False
+        longest = service.update_schedule("banks", "hapoalim", "Main", 90, 9)
+        assert longest["interval_days"] == 90
         with pytest.raises(ValidationException):
             service.update_schedule("banks", "hapoalim", "Main", 91, 9)
         with pytest.raises(ValidationException):
@@ -143,4 +144,3 @@ class TestSyncScheduleService:
         service = SyncScheduleService(db_session)
         assert service.list_schedules(NOW) == []
         assert service.due_accounts(NOW) == []
-        assert sss.MAX_INTERVAL_DAYS == 90

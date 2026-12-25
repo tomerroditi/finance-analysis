@@ -9,7 +9,6 @@ under pandas 3.
 """
 
 import json
-import math
 
 import pytest
 
@@ -89,11 +88,6 @@ class TestSafeJSONResponse:
             parse_constant=lambda c: pytest.fail(f"non-strict JSON constant: {c}"),
         )
 
-    def test_default_starlette_behaviour_would_have_raised(self):
-        """Pin why this class exists: the stdlib default rejects NaN."""
-        with pytest.raises(ValueError):
-            json.dumps({"notes": float("nan")}, allow_nan=False)
-
     def test_ordinary_payloads_are_unaffected(self):
         """Verify a NaN-free payload round-trips identically."""
         payload = {"rows": [{"id": 1, "name": "x", "amount": -12.5}]}
@@ -111,12 +105,6 @@ class TestSafeJSONResponse:
         default = app.router.default_response_class
         resolved = getattr(default, "value", default)
         assert resolved is SafeJSONResponse
-
-    def test_math_isfinite_contract(self):
-        """Sanity-pin the predicate the scrubber relies on."""
-        assert math.isfinite(1.0)
-        assert not math.isfinite(float("nan"))
-
 
 
 class TestRecordsResponse:

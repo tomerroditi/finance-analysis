@@ -20,6 +20,7 @@ import { formatCurrency } from "../../utils/numberFormatting";
 import { formatMonthCompact } from "../../utils/dateFormatting";
 import { bucketByMonth, monthKeysOfYear } from "../../utils/budgetTrends";
 import { EmptyState } from "../common/EmptyState";
+import { LoadError } from "../common/LoadError";
 
 const MONTHS_IN_YEAR = 12;
 
@@ -60,7 +61,7 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
     setAlertDismissed(false);
   }, [year]);
 
-  const { data, isLoading } = useQuery({
+  const { data, isPending: isLoading, isLoadingError, refetch } = useQuery({
     queryKey: qk.budget.yearly(year),
     queryFn: () => budgetApi.getYearlyAnalysis(year).then((r) => r.data as YearlyAnalysis),
   });
@@ -265,6 +266,8 @@ export const YearlyBudgetView: React.FC<YearlyBudgetViewProps> = ({
 
       {isLoading ? (
         <p className="text-[var(--text-muted)] text-sm py-8 text-center">{t("common.loading")}</p>
+      ) : isLoadingError ? (
+        <LoadError onRetry={refetch} />
       ) : rules.length === 0 ? (
         <EmptyState
           title={t("budget.yearly.emptyTitle")}

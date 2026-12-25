@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, Trash2, PenSquare } from "lucide-react";
 import { budgetApi, type ProjectStatus } from "../../services/api";
 import { ProjectModal } from "../modals/ProjectModal";
@@ -15,6 +15,7 @@ import { RuleSparkline } from "./RuleSparkline";
 import { BudgetGoalLink } from "./BudgetGoalLink";
 import { SelectDropdown } from "../common/SelectDropdown";
 import { LoadingSpinner } from "../common/LoadingSpinner";
+import { LoadError } from "../common/LoadError";
 import { useEntryState } from "../../hooks/useEntryState";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { projectPlan } from "./budgetPlans";
@@ -82,7 +83,12 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
 
   // One read answers both "which projects" and "which are finished" — the
   // picker has to label the closed ones, so a plain name list is not enough.
-  const { data: projectsStatus = [], isPending: isProjectsLoading } = useQuery({
+  const {
+    data: projectsStatus = [],
+    isPending: isProjectsLoading,
+    isLoadingError: projectsFailed,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: qk.budget.projectsStatus(),
     queryFn: () => budgetApi.getProjectsStatus().then((res) => res.data),
   });
@@ -105,11 +111,23 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
     setSelectedProject((firstOpen ?? projectsStatus[0]).name);
   }, [projectsStatus, selectedProject, setSelectedProject]);
 
-  const { data: projectDetails, isPending: isDetailsLoading } = useQuery({
+  const {
+    data: projectDetails,
+    isPending: isDetailsLoading,
+    isLoadingError: detailsFailed,
+    refetch: refetchDetails,
+  } = useQuery({
     queryKey: qk.budget.projectDetails(selectedProject, includeSplitParents),
     queryFn: () =>
       budgetApi.getProjectDetails(selectedProject, includeSplitParents).then((res) => res.data),
     enabled: !!selectedProject,
+    // "Show split parents" is another read of the same project, so the page
+    // stays up while it loads; another project's figures never stand in.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryHash ===
+      hashKey(qk.budget.projectDetails(selectedProject, !includeSplitParents))
+        ? previous
+        : undefined,
   });
 
   // Every write refreshes along `projectPlan`: the project list and the
@@ -372,7 +390,7 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
               placeholder={
                 isProjectsLoading
                   ? t("common.loading")
-                  : projects.length === 0
+                  : projects.length === 0 && !projectsFailed
                     ? t("budget.noProjects")
                     : t("budget.selectProject")
               }
@@ -444,7 +462,16 @@ export const ProjectBudgetView: React.FC<ProjectBudgetViewProps> = ({
         <LoadingSpinner />
       )}
 
-      {!isProjectsLoading && !selectedProject && projects.length === 0 && (
+      {(projectsFailed || detailsFailed) && (
+        <LoadError
+          onRetry={() => {
+            if (projectsFailed) void refetchProjects();
+            if (detailsFailed) void refetchDetails();
+          }}
+        />
+      )}
+
+      {!isProjectsLoading && !projectsFailed && !selectedProject && projects.length === 0 && (
         <EmptyState
           title={t("budget.noProjectsFound")}
           description={t("budget.createProjectToStart")}

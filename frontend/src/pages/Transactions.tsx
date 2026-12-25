@@ -17,6 +17,7 @@ import { ScrollToTopButton } from "../components/common/ScrollToTopButton";
 import { RecentTransactionsFeed } from "../components/dashboard/RecentTransactionsSection";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { Skeleton } from "../components/common/Skeleton";
+import { LoadError } from "../components/common/LoadError";
 import { EmptyState } from "../components/common/EmptyState";
 import { DemoModeConfirmPopover } from "../components/common/DemoModeConfirmPopover";
 
@@ -52,7 +53,7 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
   const [newAccountName, setNewAccountName] = useState("");
   const [newBalance, setNewBalance] = useState("");
 
-  const { data: balances = [], isLoading } = useCashBalances();
+  const { data: balances = [], isPending, isLoadingError, refetch } = useCashBalances();
   const { isDemoMode } = useDemoMode();
 
   useEffect(() => {
@@ -137,8 +138,10 @@ function CashBalancesCard({ queryClient }: { queryClient: ReturnType<typeof useQ
         </button>
       </div>
 
-      {isLoading ? (
+      {isPending ? (
         <Skeleton variant="text" lines={3} className="py-2" />
+      ) : isLoadingError ? (
+        <LoadError size="inline" onRetry={refetch} />
       ) : balances.length === 0 ? (
         <div className="text-center py-8">
           <p className="text-[var(--text-muted)] text-sm">
@@ -332,7 +335,12 @@ export function Transactions() {
     (rows: Transaction[]) => rowsOfService(rows, selectedService),
     [selectedService],
   );
-  const { data: transactions, isLoading } = useQuery({
+  const {
+    data: transactions,
+    isPending,
+    isLoadingError,
+    refetch,
+  } = useQuery({
     queryKey: qk.transactions.list(undefined, includeSplitParents),
     queryFn: () =>
       transactionsApi.getAll(undefined, includeSplitParents).then((res) => res.data as Transaction[]),
@@ -420,11 +428,16 @@ export function Transactions() {
         >
           {selectedService === "refunds" ? (
             <RefundsView />
-          ) : isLoading ? (
+          ) : isPending ? (
             <div className="p-8 space-y-4">
               <Skeleton variant="text" lines={1} className="w-48" />
               <Skeleton variant="card" className="h-64" />
             </div>
+          ) : isLoadingError ? (
+            <>
+              {selectedService === "cash" && <CashBalancesCard queryClient={queryClient} />}
+              <LoadError onRetry={refetch} />
+            </>
           ) : selectedService === "all" && (transactions?.length ?? 0) === 0 ? (
             <EmptyState
               title={t("emptyStates.transactions.title")}

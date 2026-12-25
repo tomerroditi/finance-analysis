@@ -78,7 +78,7 @@ class TestTransactionsRepositoryFanOut:
             }
 
         # All five tables the repository knows about are represented.
-        assert set(tagging()) == set(repo.get_all_table_names())
+        assert set(tagging()) == set(repo.tables)
 
         repo.update_category_for_tag("Food", "Essentials", "Groceries")
         assert set(tagging().values()) == {("Essentials", "Groceries")}
@@ -124,9 +124,7 @@ class TestAddTransactionIdGeneration:
             amount=-30.0,
             provider="manual",
         )
-        result = repo.add_transaction(dto)
-
-        assert result is True
+        repo.add_transaction(dto)
 
         # New transaction should have id "13" (MAX(12) + 1)
         df = repo.get_table()
@@ -144,9 +142,7 @@ class TestAddTransactionIdGeneration:
             amount=-5.0,
             provider="manual",
         )
-        result = repo.add_transaction(dto)
-
-        assert result is True
+        repo.add_transaction(dto)
 
         df = repo.get_table()
         assert len(df) == 1
@@ -742,13 +738,18 @@ class TestGetTableSessionCache:
                 account_name="Wallet",
                 description="cache-buster",
                 amount=-10.0,
-                transaction_type="withdrawal",
                 provider="manual",
             ),
             service="cash",
         )
         after = len(repo.get_table())
         assert after == before + 1
+
+
+def _merged_uncategorized(repo: TransactionsRepository) -> int:
+    """Count the uncategorized rows of the merged view, insurance left out."""
+    category = repo.get_table(exclude_services=["insurances"])["category"]
+    return int((category.isna() | category.isin(["", "Uncategorized"])).sum())
 
 
 class TestCountUncategorized:
@@ -759,14 +760,7 @@ class TestCountUncategorized:
     ):
         """count_uncategorized equals a pandas count over the merged view."""
         repo = TransactionsRepository(db_session)
-        df = repo.get_table(exclude_services=["insurances"])
-        expected = int(
-            (
-                df["category"].isna()
-                | (df["category"] == "")
-                | (df["category"] == "Uncategorized")
-            ).sum()
-        )
+        expected = _merged_uncategorized(repo)
         assert expected > 0
         assert repo.count_uncategorized() == expected
 
@@ -775,89 +769,36 @@ class TestCountUncategorized:
         repo = TransactionsRepository(db_session)
         assert repo.count_uncategorized() == 0
 
-    def test_null_category_rows_are_counted(self, db_session):
-        """A NULL-category bank row increments the count."""
+    @pytest.mark.parametrize(
+        "model, category, row_type, expected",
+        [
+            pytest.param(BankTransaction, None, "normal", 1, id="null"),
+            pytest.param(CashTransaction, "", "normal", 1, id="empty-string"),
+            pytest.param(
+                CreditCardTransaction, "Uncategorized", "normal", 1, id="literal"
+            ),
+            pytest.param(
+                CreditCardTransaction, None, "split_parent", 0, id="split-parent"
+            ),
+        ],
+    )
+    def test_which_rows_count(self, db_session, model, category, row_type, expected):
+        """No category in any spelling counts; a split parent's row does not."""
         db_session.add(
-            BankTransaction(
+            model(
                 id="uncat-1",
                 date="2025-03-01",
-                provider="hapoalim",
+                provider="test",
                 account_name="main",
                 description="untagged",
                 amount=-50.0,
-                category=None,
-                tag=None,
-                source="bank_transactions",
-                type="normal",
-                status="completed",
+                category=category,
+                source=model.__tablename__,
+                type=row_type,
             )
         )
         db_session.commit()
-        repo = TransactionsRepository(db_session)
-        assert repo.count_uncategorized() == 1
-
-    def test_empty_string_category_is_counted(self, db_session):
-        """An empty-string category counts as uncategorized."""
-        db_session.add(
-            CashTransaction(
-                id="uncat-2",
-                date="2025-03-02",
-                provider="cash",
-                account_name="Wallet",
-                description="untagged cash",
-                amount=-20.0,
-                category="",
-                tag=None,
-                source="cash_transactions",
-                type="normal",
-                status="completed",
-            )
-        )
-        db_session.commit()
-        repo = TransactionsRepository(db_session)
-        assert repo.count_uncategorized() == 1
-
-    def test_literal_uncategorized_category_is_counted(self, db_session):
-        """A category literally set to 'Uncategorized' counts."""
-        db_session.add(
-            CreditCardTransaction(
-                id="uncat-3",
-                date="2025-03-03",
-                provider="isracard",
-                account_name="Main Card",
-                description="untagged cc",
-                amount=-30.0,
-                category="Uncategorized",
-                tag=None,
-                source="credit_card_transactions",
-                type="normal",
-                status="completed",
-            )
-        )
-        db_session.commit()
-        repo = TransactionsRepository(db_session)
-        assert repo.count_uncategorized() == 1
-
-    def test_split_parent_row_is_not_double_counted(self, db_session):
-        """A split-parent row in a source table is excluded from the count."""
-        db_session.add(
-            CreditCardTransaction(
-                id="split-parent-1",
-                date="2025-03-04",
-                provider="isracard",
-                account_name="Main Card",
-                description="split parent",
-                amount=-100.0,
-                category=None,
-                tag=None,
-                source="credit_card_transactions",
-                type="split_parent",
-                status="completed",
-            )
-        )
-        db_session.commit()
-        repo = TransactionsRepository(db_session)
-        assert repo.count_uncategorized() == 0
+        assert TransactionsRepository(db_session).count_uncategorized() == expected
 
     def test_split_child_uncategorized_is_counted(self, db_session):
         """An uncategorized split row counts when its parent row still exists."""
@@ -921,14 +862,7 @@ class TestCountUncategorized:
         )
         db_session.commit()
         repo = TransactionsRepository(db_session)
-        df = repo.get_table(exclude_services=["insurances"])
-        expected = int(
-            (
-                df["category"].isna()
-                | (df["category"] == "")
-                | (df["category"] == "Uncategorized")
-            ).sum()
-        )
+        expected = _merged_uncategorized(repo)
         assert expected > 0
         assert repo.count_uncategorized() == expected
 
@@ -955,14 +889,7 @@ class TestCountUncategorized:
             ],
         )
 
-        df = repo.get_table(exclude_services=["insurances"])
-        expected = int(
-            (
-                df["category"].isna()
-                | (df["category"] == "")
-                | (df["category"] == "Uncategorized")
-            ).sum()
-        )
+        expected = _merged_uncategorized(repo)
         assert expected > 0
         assert repo.count_uncategorized() == expected
 
