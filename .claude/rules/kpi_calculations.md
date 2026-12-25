@@ -432,6 +432,8 @@ Balance snapshots (`investment_balance_snapshots` table) store timestamped marke
 
 **The closing zero follows later transactions — for free.** Snapshots are carried forward over the transactions after them, so a zero stored on a fixed date let a withdrawal dated past it (a sale's settlement, a re-dated scraped row, a row tagged onto the fund after it closed) value the closed fund below zero, and every write path had to realign it. Because the zero is now computed from the transactions themselves, it always sits on the last one; no write path calls anything. Migration `b2d4f6a8c0e1` deleted the stored `closed` rows the old scheme wrote.
 
+**A sync closes an emptied study fund, and only ever undoes its own closing.** `InsuranceSyncMixin._follow_policy_balance` closes the investment when the clearing house explicitly reports the policy inactive and empty, dated by the first zero of the run its snapshots end on, so a fund already at zero but still open closes on its next sync with the right date. `investments.sync_closure` tells the closures apart: `closed` (the sync did it; a later report with money reopens it), `declined` (the user reopened it by hand; repeats of the empty report leave it open until the policy holds money again), `NULL` (everything else, a closure by hand included, which no sync touches). It writes no closing snapshot: the zero on the report's date is the provider's own balance, and the derived zero lands on the same date.
+
 ### Key Metrics (`calculate_profit_loss`)
 ```
 total_deposits    = abs(sum of negative amounts)
