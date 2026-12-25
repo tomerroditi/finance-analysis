@@ -76,4 +76,5 @@ class TestScrapingRoutes:
             account="Acc",
             scraping_period_days=None,
             force_2fa=True,
+            credentials=None,
         )

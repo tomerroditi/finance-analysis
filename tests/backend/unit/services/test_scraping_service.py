@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import backend.services.scraping_service as ss
-from backend.errors import EntityNotFoundException
+from backend.errors import EntityNotFoundException, ValidationException
 from backend.models.transaction import BankTransaction
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.scraper.adapter import ScraperAdapter, scraper_registry_key
@@ -218,6 +218,36 @@ class TestScrapingServiceStart:
         assert "otpLongTermToken" not in creds_arg
         assert creds_arg["email"] == "e"
         assert create_adapter.call_args.kwargs["force_2fa"] is True
+
+    def test_typed_password_reaches_the_scraper(
+        self, service, launch, history_repo, create_adapter, is_2fa_required
+    ):
+        """An account that does not save its password logs in with the typed one."""
+        service.credentials_repo.get_storage_mode.return_value = "no_password"
+        service.credentials_repo.get_credentials.return_value = {
+            "username": "u", "password": "",
+        }
+        history_repo.record_scrape_start.return_value = 7
+
+        service.start_scraping_single(
+            "banks", "leumi", "Acc", credentials={"password": "typed"}
+        )
+
+        assert create_adapter.call_args.args[3] == {"username": "u", "password": "typed"}
+        service.credentials_repo.save_credentials.assert_not_called()
+
+    def test_unsaved_password_not_typed_starts_nothing(
+        self, service, launch, history_repo, create_adapter, is_2fa_required
+    ):
+        """Without the typed password the sync is refused before it is recorded."""
+        service.credentials_repo.get_storage_mode.return_value = "no_password"
+        service.credentials_repo.get_credentials.return_value = {"username": "u"}
+
+        with pytest.raises(ValidationException):
+            service.start_scraping_single("banks", "leumi", "Acc")
+
+        history_repo.record_scrape_start.assert_not_called()
+        launch.assert_not_called()
 
     def test_notify_otp_hooks_the_push(
         self, service, launch, history_repo, create_adapter, is_2fa_required
