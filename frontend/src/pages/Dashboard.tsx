@@ -26,6 +26,7 @@ import { IncomeExpensesCard } from "../components/dashboard/IncomeExpensesCard";
 import { NetWorthCard } from "../components/dashboard/NetWorthCard";
 import { RefundsCard } from "../components/dashboard/RefundsCard";
 import { EarlyRetirementCard } from "../components/dashboard/EarlyRetirementCard";
+import { LoadError } from "../components/common/LoadError";
 import { Skeleton } from "../components/common/Skeleton";
 import { DeferUntilVisible } from "../components/common/DeferUntilVisible";
 import { EmptyState } from "../components/common/EmptyState";
@@ -212,7 +213,7 @@ function FinancialHealthHeader({
           .reverse()
       : [];
 
-  const totalCash = cashBalances?.reduce((sum, c) => sum + c.balance, 0) ?? 0;
+  const totalCash = cashBalances?.reduce((sum, c) => sum + c.balance, 0);
   const openInvestments = portfolioAllocation?.filter((i) => i.balance > 0);
 
   if (isLoading) {
@@ -322,8 +323,8 @@ function FinancialHealthHeader({
       <div data-testid="kpi-card" className="bg-[var(--surface)] rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 border border-[var(--surface-light)] overflow-hidden">
         <KpiHeader
           label={t("dashboard.cashBalance")}
-          value={formatCurrency(totalCash)}
-          mom={cashMom}
+          value={totalCash === undefined ? "--" : formatCurrency(totalCash)}
+          mom={totalCash === undefined ? null : cashMom}
         />
         {expanded && cashBalances && cashBalances.length > 0 && (
           <BreakdownList
@@ -376,7 +377,7 @@ export function Dashboard() {
     queryFn: () => cashBalancesApi.getAll().then((res) => res.data),
   });
 
-  const { data: netWorthData, isLoading: netWorthLoading } = useQuery({
+  const { data: netWorthData, isPending: netWorthLoading } = useQuery({
     queryKey: qk.analytics.netWorthOverTime(),
     queryFn: async () => {
       const res = await analyticsApi.getNetWorthOverTime();
@@ -386,7 +387,12 @@ export function Dashboard() {
 
   // The whole history, for the two cards that read it — downloaded only when
   // one of them is on the dashboard.
-  const { data: allTransactions, isLoading: transactionsLoading } = useQuery({
+  const {
+    data: allTransactions,
+    isPending: transactionsLoading,
+    isLoadingError: transactionsFailed,
+    refetch: refetchTransactions,
+  } = useQuery({
     queryKey: qk.transactions.list(undefined, false),
     queryFn: async () => {
       const res = await transactionsApi.getAll(undefined, false);
@@ -443,22 +449,39 @@ export function Dashboard() {
     );
   }
 
+  // Stands in for the two cards drawn from the transaction list when it did
+  // not load.
+  const transactionsError = (title: string) => (
+    <div className="bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] p-4 md:p-6">
+      <p className="type-card-title">{title}</p>
+      <LoadError onRetry={refetchTransactions} />
+    </div>
+  );
+
   // Each customizable card maps its id to a renderer. The page renders only the
   // cards in `layout.order` (hidden ones are excluded), in stored order.
   const cardRenderers: Record<DashboardCardId, () => ReactNode> = {
     forecast: () => <CashFlowForecastSection />,
     insights: () => <InsightsStrip />,
     budget: () => <BudgetSection categoryIcons={categoryIcons} />,
-    recent: () => (
-      <RecentTransactionsFeed
-        transactions={allTransactions}
-        categoryIcons={categoryIcons}
-        isLoading={transactionsLoading}
-      />
-    ),
+    recent: () =>
+      transactionsFailed ? (
+        transactionsError(t("dashboard.recentTransactions"))
+      ) : (
+        <RecentTransactionsFeed
+          transactions={allTransactions}
+          categoryIcons={categoryIcons}
+          isLoading={transactionsLoading}
+        />
+      ),
     recurring: () => <RecurringSection />,
     goals: () => <GoalsSection />,
-    heatmap: () => <SpendingHeatmap transactions={allTransactions} size={cardSize("heatmap")} />,
+    heatmap: () =>
+      transactionsFailed ? (
+        transactionsError(t("dashboard.heatmap.title"))
+      ) : (
+        <SpendingHeatmap transactions={allTransactions} size={cardSize("heatmap")} />
+      ),
     income_expenses: () => <IncomeExpensesCard />,
     net_worth: () => <NetWorthCard />,
     refunds: () => <RefundsCard />,
