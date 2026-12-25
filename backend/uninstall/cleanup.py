@@ -31,7 +31,7 @@ KEYRING_SERVICE_NAMES = (
     "finance-analysis-app-demo",
 )
 
-CREDENTIAL_FIELDS = ("password", "secret", "otp_key", "otpLongTermToken")
+CREDENTIAL_FIELDS = ("password", "secret", "otp_key", "otpLongTermToken", "idToken")
 
 # Machine-wide keyring entries that exist once per service (not per
 # credential). ``field-encryption-key`` is the Fernet key that encrypts the
@@ -132,7 +132,8 @@ def _delete_keyring_entries(
     Returns ``(deleted, attempted, errors)``. Treats both
     ``finance-analysis-app`` and the ``-demo`` namespace, and tries every
     sensitive field name that ``CredentialsRepository`` writes
-    (``password``, ``secret``, ``otp_key``, ``otpLongTermToken``).
+    (``password``, ``secret``, ``otp_key``, ``otpLongTermToken``,
+    ``idToken``).
 
     A non-existent entry is not an error — keyring's
     ``PasswordDeleteError`` is silently swallowed, matching the credential

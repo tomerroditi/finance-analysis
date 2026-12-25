@@ -117,13 +117,23 @@ The live-adapter registry looks redundant and isn't: it is keyed so a second
 launch for a 2FA provider doesn't fire a second `/otp/prepare` and a duplicate
 SMS.
 
-**OneZero asks for a code at every login, on purpose.** The token
-`/otp/verify` returns was once saved as a "long-term token" to skip the next
-SMS. It carries a one-hour expiry (measured 2026-12-25), was refused with HTTP
-500 `ErrorInvalidToken` even inside that hour, and never opened a later session
-in the logs, so nothing stores it. Before saving one again, check its `exp` and
-that a second login with it works. `CredentialsRepository` deletes a token an
-earlier version left when the account is saved or disconnected.
+**OneZero's login has three tokens; only the `idToken` is worth saving.**
+- `otpToken` (`/otp/verify`): one login, expires within the hour. It used to be
+  saved as `otpLongTermToken`, so every later sync failed with HTTP 500
+  `ErrorInvalidToken`. `CredentialsRepository` deletes any that are left.
+- `idToken` (`/getIdToken`): claims about ten years. With the password it opens
+  a session through `/sessions/token` alone, with no SMS. It lives in the
+  keyring as `idToken`, saved by `ScraperAdapter._save_id_token`.
+- `accessToken` (`/sessions/token`): one hour, held in memory only.
+
+Others report that the bank revokes the `idToken` when a new one is issued, and
+when the user logs in to the OneZero phone app
+(eshaham/israeli-bank-scrapers#1209, sergienko4/israeli-bank-scrapers#576 and
+#580). So a refused one (400/401/403, `ErrorIdTokenRevoke`,
+`ErrorInvalidToken`) falls back to the SMS once; a network failure, another
+server error or a bot-protection page fails the scrape without sending a code.
+The token is deleted when the account's login fields change, or it would go on
+opening the old login.
 
 ## Accounts that don't save their whole login
 
@@ -140,6 +150,8 @@ earlier mode is deleted. Any new write of a login detail goes through it.
   refuses a missing required one (400).
 - Typed values live in the adapter for that run and nowhere else. A 2FA resend
   relaunches with the adapter's own copy, since they can't be re-read.
+- OneZero's `idToken` is kept in `no_password` (it is useless without the
+  password) and never in `nothing`, which means an SMS every sync.
 - Such an account has no `next_run`: nobody is there to type.
 - In the frontend every sync goes through `useScraping.startScraper`, which
   reads the accounts list afresh and queues the account in

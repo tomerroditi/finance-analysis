@@ -28,6 +28,7 @@ import pandas as pd
 from backend.config import AppConfig
 from backend.database import get_db_context
 from backend.errors import EntityNotFoundException
+from backend.repositories.credentials_repository import CredentialsRepository
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.services.scrape_ingestion import ingestion_for
 from backend.utils.log_sanitize import scrub
@@ -375,6 +376,11 @@ class ScraperAdapter:
                     scrub(self._error),
                 )
             finally:
+                # However the scrape ended: the token was issued at login, and
+                # losing it to a later failure would cost another SMS.
+                if scraper is not None:
+                    self._save_id_token(scraper)
+
                 # Unregister FIRST: _record_scraping_attempt is a DB write that
                 # can raise, and a raise before unregistering would leave this
                 # adapter stuck in _active_scrapers — permanently blocking new
@@ -448,6 +454,41 @@ class ScraperAdapter:
             _tfa_scrapers_waiting.pop(key, None)
         if _active_scrapers.get(key) is self:
             _active_scrapers.pop(key, None)
+
+    def _save_id_token(self, scraper: "BaseScraper") -> None:
+        """Save the ID token an SMS login obtained, so the next one needs no code.
+
+        Saves nothing when the account was disconnected or moved to another
+        login while the scrape ran. A failure is logged and swallowed: it must
+        not fail the scrape.
+
+        Parameters
+        ----------
+        scraper : BaseScraper
+            The scraper that just ran; may expose ``refreshed_id_token``.
+        """
+        token = getattr(scraper, "refreshed_id_token", None)
+        if not token:
+            return
+        account = (self.service_name, self.provider_name, self.account_name)
+        try:
+            with get_db_context() as db:
+                saved = CredentialsRepository(db).save_id_token(
+                    *account, token, email=self.credentials.get("email")
+                )
+            if saved:
+                logger.info("%s: Saved a new ID token", scrub(self._log_id))
+        except EntityNotFoundException:
+            logger.info(
+                "%s: Account was disconnected; its ID token is not saved",
+                scrub(self._log_id),
+            )
+        except Exception as exc:
+            logger.warning(
+                "%s: Failed to save the ID token — %s",
+                scrub(self._log_id),
+                scrub(exc),
+            )
 
     def set_otp_code(self, code: str) -> None:
         """Set OTP code and signal the waiting coroutine.

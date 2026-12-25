@@ -27,60 +27,110 @@ from scraper.utils.otp_rate_limit import (
 pytestmark = pytest.mark.usefixtures("fresh_otp_rate_limiter")
 
 
-class TestLoginAsksForACode:
-    """Every login sends an SMS code and uses its token once."""
+def _http_error(status: int, error_type: str | None = None) -> httpx.HTTPStatusError:
+    """Build the error an HTTP reply raises, its body naming ``error_type``."""
+    body = {"errorResponse": {"correlationId": "c", "type": error_type}}
+    return httpx.HTTPStatusError(
+        f"HTTP {status}",
+        request=httpx.Request("POST", "https://identity.example.invalid"),
+        response=httpx.Response(status, json=body if error_type else None),
+    )
 
-    def _scraper(self) -> OneZeroScraper:
-        """Build a scraper whose user types a code."""
+
+class TestSavedIdToken:
+    """A saved ID token skips the SMS until the bank refuses it."""
+
+    def _login(self, refusal: Exception | None = None, **saved: str) -> tuple:
+        """Log in against a fake bank that answers the saved token with ``refusal``.
+
+        Returns the login result, the scraper, and the requests as
+        ``(endpoint, body)`` pairs.
+        """
         scraper = OneZeroScraper(
             provider="onezero",
             credentials={
-                "email": "e",
-                "password": "p",
-                "phoneNumber": "+15551234567",
-                "otpLongTermToken": "LEFTOVER",
+                "email": "e", "password": "p", "phoneNumber": "+15551234567", **saved,
             },
             options=ScraperOptions(),
         )
+        scraper.client = None
         scraper.on_otp_request = AsyncMock(return_value="123456")
-        return scraper
+        requests: list[tuple[str, dict]] = []
 
-    def _login(self, scraper: OneZeroScraper, open_session: AsyncMock) -> tuple:
-        """Log in with the network mocked; return the result and the SMS mock."""
-        trigger = AsyncMock(return_value={"success": True})
+        async def fake_post(url: str, body: dict, *_args, **_kwargs) -> dict:
+            """Record the request, then refuse the saved token or answer."""
+            requests.append((url.rsplit("/v1/", 1)[1], body))
+            if body.get("idToken") == "SAVED" and refusal is not None:
+                raise refusal
+            return _fake_fetch_by_url(url)
 
-        async def run():
-            with patch.object(scraper, "_open_session", new=open_session), patch.object(
-                scraper, "_trigger_two_factor_auth", new=trigger
-            ), patch.object(
-                scraper, "_verify_otp_code", new=AsyncMock(return_value="FRESH")
-            ):
+        async def run() -> LoginResult:
+            with patch.object(onezero, "fetch_post", new=fake_post):
                 return await scraper.login()
 
-        return asyncio.run(run()), trigger
+        return asyncio.run(run()), scraper, requests
 
-    def test_the_code_s_token_opens_the_session(self):
-        """A code is asked for even when the credentials carry an old token."""
-        open_session = AsyncMock()
-        result, trigger = self._login(self._scraper(), open_session)
+    def test_a_saved_token_opens_the_session_without_a_code(self):
+        """One request, carrying the token and the password, is the whole login."""
+        result, scraper, requests = self._login(idToken="SAVED")
 
         assert result == LoginResult.SUCCESS
-        trigger.assert_awaited_once_with("+15551234567")
-        open_session.assert_awaited_once_with("FRESH")
+        assert requests == [("sessions/token", {"idToken": "SAVED", "pass": "p"})]
+        scraper.on_otp_request.assert_not_awaited()
+        assert scraper.refreshed_id_token is None
 
-    def test_a_refused_login_sends_no_second_code(self):
-        """A login the bank refuses after the code fails, with one SMS sent."""
-        open_session = AsyncMock(side_effect=httpx.ConnectError("offline"))
-        result, trigger = self._login(self._scraper(), open_session)
+    @pytest.mark.parametrize(
+        "refusal",
+        [
+            _http_error(400),
+            _http_error(401, "ErrorIdTokenRevoke"),
+            _http_error(403),
+            _http_error(500, "ErrorIdTokenRevoke"),
+            _http_error(500, "ErrorInvalidToken"),
+            onezero.OneZeroReplyError("API error — no resultData in response"),
+        ],
+        ids=["400", "401", "403", "500-revoked", "500-invalid", "no-token-in-reply"],
+    )
+    def test_a_refused_token_asks_for_a_code_and_offers_the_new_one(self, refusal):
+        """One code is asked for, and the token it obtained is there to save."""
+        result, scraper, requests = self._login(refusal, idToken="SAVED")
+
+        assert result == LoginResult.SUCCESS
+        assert [endpoint for endpoint, _ in requests].count("otp/prepare") == 1
+        assert requests[-1] == ("sessions/token", {"idToken": "ID", "pass": "p"})
+        assert scraper.refreshed_id_token == "ID"
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            httpx.ConnectError("offline"),
+            httpx.ReadTimeout("slow"),
+            _http_error(500),
+            _http_error(500, "ErrorGeneral"),
+        ],
+        ids=["offline", "timeout", "500", "500-other-error"],
+    )
+    def test_a_failure_that_says_nothing_of_the_token_sends_no_sms(self, failure):
+        """The login fails after its one request and the token stays as it was."""
+        result, scraper, requests = self._login(failure, idToken="SAVED")
 
         assert result == LoginResult.UNKNOWN_ERROR
-        trigger.assert_awaited_once()
+        assert len(requests) == 1
+        assert scraper.refreshed_id_token is None
 
     def test_an_edge_block_keeps_its_own_error(self):
-        """A bot-protection block is recorded as one."""
-        open_session = AsyncMock(side_effect=AutomationBlockedError("blocked"))
+        """A bot-protection block is recorded as one and sends no SMS."""
         with pytest.raises(AutomationBlockedError):
-            self._login(self._scraper(), open_session)
+            self._login(AutomationBlockedError("blocked"), idToken="SAVED")
+
+    def test_the_old_one_login_token_is_ignored(self):
+        """A leftover otpLongTermToken does not stand in for a code."""
+        result, scraper, requests = self._login(otpLongTermToken="LEFTOVER")
+
+        assert result == LoginResult.SUCCESS
+        scraper.on_otp_request.assert_awaited_once()
+        assert "LEFTOVER" not in str(requests)
+        assert scraper.refreshed_id_token == "ID"
 
 
 def _make_scraper() -> OneZeroScraper:

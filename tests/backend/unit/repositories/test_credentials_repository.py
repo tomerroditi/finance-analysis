@@ -126,7 +126,45 @@ class TestCredentialsRepositoryKeyring:
             mk.errors = _real_keyring_errors
             yield CredentialsRepository(db_session)
 
-    def test_a_token_is_never_saved_or_read(self, repo):
+    def test_a_saved_id_token_is_read_back(self, repo):
+        """The next login finds the token beside the rest of the login."""
+        account = ("banks", "onezero", "Joint")
+        login = {"email": "a@b.c", "password": "pw"}
+        repo.save_credentials(*account, login)
+
+        assert repo.save_id_token(*account, "TOKEN", email="a@b.c") is True
+        assert repo.get_credentials(*account) == {**login, "idToken": "TOKEN"}
+
+        repo.save_credentials(*account, {"email": "a@b.c", "password": "new"})
+        assert repo.get_credentials(*account)["idToken"] == "TOKEN"
+
+    def test_another_login_drops_the_id_token(self, repo):
+        """A token must not go on opening the login the account had before."""
+        account = ("banks", "onezero", "Joint")
+        repo.save_credentials(*account, {"email": "a@b.c", "password": "pw"})
+        repo.save_id_token(*account, "TOKEN", email="a@b.c")
+
+        repo.save_credentials(*account, {"email": "other@b.c", "password": "pw"})
+
+        assert "idToken" not in repo.get_credentials(*account)
+        assert repo.save_id_token(*account, "LATE", email="a@b.c") is False
+        assert "idToken" not in repo.get_credentials(*account)
+
+    def test_the_storage_choice_covers_the_id_token(self, repo):
+        """Kept without the password, erased and refused when nothing is saved."""
+        account = ("banks", "onezero", "Joint")
+        login = {"email": "a@b.c"}
+        repo.save_credentials(*account, {**login, "password": "pw"})
+        repo.save_id_token(*account, "TOKEN", email="a@b.c")
+
+        repo.save_credentials(*account, login, storage_mode="no_password")
+        assert repo.get_credentials(*account)["idToken"] == "TOKEN"
+
+        repo.save_credentials(*account, login, storage_mode="nothing")
+        assert repo.save_id_token(*account, "TOKEN", email="a@b.c") is False
+        assert repo.get_credentials(*account) == {"password": ""}
+
+    def test_the_old_one_login_token_is_never_saved_or_read(self, repo):
         """One handed in is dropped, and one an earlier version left is deleted."""
         account = ("banks", "onezero", "Joint")
         service = keyring_store.active_credentials_service()
@@ -140,17 +178,21 @@ class TestCredentialsRepositoryKeyring:
         assert repo.get_credentials(*account) == {"email": "a@b.c", "password": "pw"}
         assert keyring_store.get_secret(service, name) is None
 
-    def test_disconnecting_deletes_a_token_an_earlier_version_left(self, repo):
-        """No secret of the account stays in the keyring."""
+    def test_disconnecting_deletes_every_token(self, repo):
+        """Neither the ID token nor an old one stays in the keyring."""
         account = ("banks", "onezero", "Joint")
         repo.save_credentials(*account, {"email": "a@b.c", "password": "pw"})
         service = keyring_store.active_credentials_service()
         name = keyring_store.credential_secret_name(*account, "otpLongTermToken")
         keyring_store.set_secret(service, name, "OLD")
 
+        id_name = keyring_store.credential_secret_name(*account, "idToken")
+        keyring_store.set_secret(service, id_name, "TOKEN")
+
         repo.delete_credentials(*account)
 
         assert keyring_store.get_secret(service, name) is None
+        assert keyring_store.get_secret(service, id_name) is None
 
     def test_no_password_mode_deletes_and_never_rewrites_the_password(self, repo):
         """Switching drops the saved password, keeps the rest, and stays so."""

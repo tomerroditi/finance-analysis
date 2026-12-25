@@ -135,7 +135,7 @@ class TestPickNext:
         assert sync_scheduler.pick_next([ONEZERO], ["waiting_for_2fa"]) is None
 
     def test_onezero_waits_behind_accounts_that_need_no_code(self):
-        """OneZero asks for a code at every login, so it never goes first."""
+        """OneZero may ask for a code at any login, so it never goes first."""
         assert sync_scheduler.pick_next([ONEZERO, LEUMI], []) == LEUMI
 
     def test_empty_queue(self):
