@@ -252,7 +252,7 @@ class LiabilitiesRepository:
     def get_liability_transactions(
         self, liability_id: int
     ) -> list[LiabilityTransaction]:
-        """Get all auto-generated transactions for a liability.
+        """Get the payments the user recorded on a liability.
 
         Parameters
         ----------
@@ -262,19 +262,19 @@ class LiabilitiesRepository:
         Returns
         -------
         list[LiabilityTransaction]
-            All generated transactions for this liability, ordered by date.
+            The recorded payments of this liability, ordered by date.
         """
         stmt = (
             select(LiabilityTransaction)
             .where(LiabilityTransaction.liability_id == liability_id)
-            .order_by(LiabilityTransaction.date)
+            .order_by(LiabilityTransaction.date, LiabilityTransaction.id)
         )
         return list(self.db.execute(stmt).scalars().all())
 
     def add_liability_transaction(self, **fields: Any) -> None:
-        """Stage an auto-generated liability transaction without committing.
+        """Stage a recorded payment without committing.
 
-        Callers add a whole schedule and then call :meth:`commit` once.
+        Callers add every payment and then call :meth:`commit` once.
 
         Parameters
         ----------
@@ -282,6 +282,81 @@ class LiabilitiesRepository:
             Fields for the LiabilityTransaction model.
         """
         self.db.add(LiabilityTransaction(**fields))
+
+    def get_liability_transaction(
+        self, liability_id: int, payment_id: int
+    ) -> LiabilityTransaction:
+        """Return one payment recorded on a liability.
+
+        Parameters
+        ----------
+        liability_id : int
+            FK of the owning liability.
+        payment_id : int
+            Primary key of the payment.
+
+        Returns
+        -------
+        LiabilityTransaction
+            The recorded payment.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the liability has no such payment.
+        """
+        stmt = select(LiabilityTransaction).where(
+            LiabilityTransaction.id == payment_id,
+            LiabilityTransaction.liability_id == liability_id,
+        )
+        payment = self.db.execute(stmt).scalars().first()
+        if payment is None:
+            raise EntityNotFoundException(
+                f"Liability {liability_id} has no recorded payment {payment_id}"
+            )
+        return payment
+
+    def update_liability_transaction(
+        self, liability_id: int, payment_id: int, **fields: Any
+    ) -> None:
+        """Change a payment recorded on a liability.
+
+        Parameters
+        ----------
+        liability_id : int
+            FK of the owning liability.
+        payment_id : int
+            Primary key of the payment.
+        **fields
+            New column values.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the liability has no such payment.
+        """
+        payment = self.get_liability_transaction(liability_id, payment_id)
+        for name, value in fields.items():
+            setattr(payment, name, value)
+        self.db.commit()
+
+    def delete_liability_transaction(self, liability_id: int, payment_id: int) -> None:
+        """Remove a payment recorded on a liability.
+
+        Parameters
+        ----------
+        liability_id : int
+            FK of the owning liability.
+        payment_id : int
+            Primary key of the payment.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the liability has no such payment.
+        """
+        self.db.delete(self.get_liability_transaction(liability_id, payment_id))
+        self.db.commit()
 
     def commit(self) -> None:
         """Commit the current transaction."""

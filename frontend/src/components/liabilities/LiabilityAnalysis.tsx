@@ -15,7 +15,7 @@ import { formatDate, formatMonthYearShort } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { ChartTooltip } from "../charts/ChartTooltip";
 import { AmortizationTable } from "./AmortizationTable";
-import { PaymentHistory } from "./PaymentHistory";
+import { PaymentHistory, type PaymentActions } from "./PaymentHistory";
 import { RateHistory } from "./RateHistory";
 import { paymentRows, rateHistory, type AnalysisData } from "./analysisView";
 import { isPrimeBased } from "./loanTypes";
@@ -32,15 +32,14 @@ const TAB_LABELS: Record<AnalysisTab, string> = {
 interface Props {
   liability: Liability;
   data: AnalysisData;
-  onGenerate: () => void;
-  isGenerating: boolean;
+  paymentActions: PaymentActions;
 }
 
 /**
  * One loan in depth: what is left and until when, where the money goes, the
  * planned balance, and then the detail — what was paid, or the full plan.
  */
-export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }: Props) {
+export function LiabilityAnalysis({ liability, data, paymentActions }: Props) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<AnalysisTab>("payments");
   const { schedule, summary } = data;
@@ -226,8 +225,9 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
               data.actual_vs_expected,
               isPaidOff ? liability.paid_off_date : null,
             )}
-            onGenerate={onGenerate}
-            isGenerating={isGenerating}
+            missing={data.missing_payments ?? []}
+            recorded={data.recorded_payments ?? []}
+            actions={paymentActions}
           />
         ) : tab === "schedule" ? (
           <AmortizationTable schedule={schedule} paymentsMade={summary.payments_made} />

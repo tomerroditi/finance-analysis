@@ -181,14 +181,56 @@ def reopen_liability(
     return {"status": "success"}
 
 
-@router.post("/{liability_id}/generate-transactions")
-def generate_missing_transactions(
-    liability_id: int, db: Session = Depends(get_database)
+class PaymentBody(ApiRequestModel):
+    """A payment made on a loan, as the user recorded it."""
+
+    date: IsoDateStr
+    amount: float
+
+
+class NewPayment(PaymentBody):
+    """A payment to record; one filled in from the plan names its number."""
+
+    payment_number: int | None = None
+
+
+class NewPayments(ApiRequestModel):
+    """Request body for recording payments on a loan."""
+
+    payments: list[NewPayment]
+
+
+@router.post("/{liability_id}/payments")
+def add_payments(
+    liability_id: int, body: NewPayments, db: Session = Depends(get_database)
 ) -> dict[str, Any]:
-    """Auto-generate missing payment transactions from amortization schedule."""
+    """Record payments the app has no transaction for, all or none of them."""
     service = LiabilitiesService(db)
-    created = service.generate_missing_transactions(liability_id)
-    return {"status": "success", "transactions_created": created}
+    added = service.add_payments(liability_id, [p.model_dump() for p in body.payments])
+    return {"status": "success", "payments_added": added}
+
+
+@router.put("/{liability_id}/payments/{payment_id}")
+def update_payment(
+    liability_id: int,
+    payment_id: int,
+    body: PaymentBody,
+    db: Session = Depends(get_database),
+) -> dict[str, str]:
+    """Change the date and amount of a recorded payment."""
+    LiabilitiesService(db).update_payment(
+        liability_id, payment_id, body.date, body.amount
+    )
+    return {"status": "success"}
+
+
+@router.delete("/{liability_id}/payments/{payment_id}")
+def delete_payment(
+    liability_id: int, payment_id: int, db: Session = Depends(get_database)
+) -> dict[str, str]:
+    """Remove a recorded payment."""
+    LiabilitiesService(db).delete_payment(liability_id, payment_id)
+    return {"status": "success"}
 
 
 @router.delete("/{liability_id}")
