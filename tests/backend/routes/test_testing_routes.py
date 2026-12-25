@@ -1,6 +1,7 @@
 """Tests for the /api/testing utility endpoints."""
 
 import pytest
+from sqlalchemy.orm import Session
 
 from backend.config import AppConfig
 from backend.database import get_engine
@@ -113,6 +114,52 @@ class TestDemoSchemaSync:
                     )
                 ).scalar_one()
             assert kept == 1
+        finally:
+            config.reset_demo_mode(token)
+
+
+    def test_rows_and_columns_from_before_a_feature_are_brought_forward(
+        self, tmp_path, monkeypatch
+    ):
+        """Old budget rules get a kind, and a retired column stops blocking goals."""
+        import sqlalchemy as sa
+
+        from backend.demo_setup import sync_demo_schema
+        from backend.services.savings_goals import SavingsGoalService
+
+        _isolate_demo_user_dir(tmp_path, monkeypatch)
+        config = AppConfig()
+        token = config.set_demo_mode(True)
+        try:
+            with get_engine().begin() as conn:
+                conn.execute(sa.text("ALTER TABLE budget_rules DROP COLUMN period_type"))
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO budget_rules (name, amount, category, tags, year, "
+                        "month, created_at, updated_at) VALUES ('Food', 100, 'Food', "
+                        "'all_tags', 2026, 9, '2026-09-01', '2026-09-01')"
+                    )
+                )
+                conn.execute(sa.text("DROP TABLE savings_goals"))
+                conn.execute(
+                    sa.text(
+                        "CREATE TABLE savings_goals (id INTEGER PRIMARY KEY, "
+                        "name TEXT NOT NULL, target_amount REAL NOT NULL, "
+                        "current_amount REAL NOT NULL, target_date TEXT, "
+                        "created_at DATETIME, updated_at DATETIME)"
+                    )
+                )
+
+            sync_demo_schema()
+
+            with get_engine().connect() as conn:
+                kind = conn.execute(
+                    sa.text("SELECT period_type FROM budget_rules")
+                ).scalar_one()
+            assert kind == "monthly"
+            with Session(get_engine()) as db:
+                goals = SavingsGoalService(db).create(name="Trip", target_amount=500)
+            assert [g["name"] for g in goals] == ["Trip"]
         finally:
             config.reset_demo_mode(token)
 
