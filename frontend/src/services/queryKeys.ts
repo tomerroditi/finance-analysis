@@ -53,6 +53,7 @@ export const qkPrefix = {
   // backup list is cheap to refetch and stale entries are misleading.
   backups: ["backups"] as const,
   credentialsAccounts: ["credentials-accounts"] as const,
+  importedAccounts: ["imported-accounts"] as const,
   providers: ["providers"] as const,
   fire: ["fire"] as const,
   // PWA note: excluded from IndexedDB persistence (queryClient.ts) and from
@@ -123,6 +124,9 @@ export function makeQueryKeys(demo: boolean) {
     },
     backups: {
       list: () => ["backups", demo] as const,
+    },
+    importedAccounts: {
+      list: () => ["imported-accounts", demo] as const,
     },
     credentials: {
       accounts: () => ["credentials-accounts", demo] as const,

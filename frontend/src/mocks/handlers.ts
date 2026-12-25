@@ -243,6 +243,25 @@ export const mockBudgetAnalysis = {
   total_spent: 1500,
 };
 
+export const mockImportedAccounts = [
+  {
+    id: 99,
+    service: "banks",
+    provider: "Revolut",
+    account_name: "Imported Checking",
+    mapping: {
+      skip_rows: 0,
+      date: { column: "date", format: "auto" },
+      description: { column: "description" },
+      amount: { mode: "single", column: "amount", sign_convention: "positive_is_income" },
+      category: { column: null },
+      tag: { column: null },
+      account_number: { column: null },
+    },
+    last_import_date: null,
+  },
+];
+
 export const mockCredentials = [
   {
     service: "banks",
@@ -582,6 +601,7 @@ export const handlers = [
     HttpResponse.json(mockBankBalances),
   ),
   http.get("/api/card-billing/", () => HttpResponse.json([])),
+  http.get("/api/imported-accounts/", () => HttpResponse.json([])),
   http.post("/api/bank-balances/", () =>
     HttpResponse.json(mockBankBalances[0]),
   ),

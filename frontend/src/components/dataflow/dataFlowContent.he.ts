@@ -100,7 +100,7 @@ const content: DataFlowContent = {
     manual: {
       title: "הזנה ידנית", tag: "טפסי UI",
       sections: [
-        { heading: "נקודות כניסה", items: ["POST /transactions/ — תנועות מזומן או השקעות", "POST /cash_balances/ — הגדרת יתרת מעטפת מזומן", "POST /bank_balances/ — הזנת יתרת בנק (מפעיל חישוב הון קודם)", "POST /investments/ — יצירת מטא-דאטה של השקעה", "POST /investments/{id}/snapshots — תמונת מצב יתרה ידנית"] },
+        { heading: "נקודות כניסה", items: ["POST /transactions/ — תנועות מזומן או השקעות", "POST /cash_balances/ — הגדרת יתרת מעטפת מזומן", "POST /bank_balances/ — הזנת יתרת בנק (מפעיל חישוב הון קודם)", "POST /investments/ — יצירת מטא-דאטה של השקעה", "POST /investments/{id}/snapshots — תמונת מצב יתרה ידנית", "POST /imported-accounts/{id}/upload — ייבוא קובץ CSV או XLSX של חשבון"] },
         { heading: "הגבלות", text: "הזנות ידניות ניתנות לעריכה/מחיקה מלאה. הזנות מסריקה מאפשרות שינוי קטגוריה/תגית בלבד." },
       ],
     },

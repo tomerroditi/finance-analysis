@@ -28,6 +28,9 @@ httpx = ">=0.28,<0.30"
 # Israeli bank holidays, which push a card's billing day to the next
 # business day (backend/services/card_billing.py).
 holidays = "==0.106"
+# Transaction files the user uploads: .xlsx workbooks and multipart forms.
+openpyxl = "==3.1.5"
+python-multipart = ">=0.0.37"
 curl-cffi = "^0.17.0"
 pywebpush = "^2.5.0"
 

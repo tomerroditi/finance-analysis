@@ -1,6 +1,13 @@
 import axios from "axios";
 import { readOrCreateDemoSessionId, readStoredDemoMode } from "./demoMode";
 import type { Transaction } from "../types/transaction";
+import type {
+  ColumnMapping,
+  ImportedAccount,
+  ImportPreview,
+  ImportService,
+  ImportSummary,
+} from "../types/importedAccount";
 import type { MoneyBasis } from "../hooks/useMoneyBasis";
 import { writableAddress, type RowIdentity } from "../utils/rowAddress";
 
@@ -515,6 +522,39 @@ export const credentialsApi = {
       `/credentials/${encodeURIComponent(service)}/${encodeURIComponent(provider)}/${encodeURIComponent(account_name)}`,
       { params: { delete_data: options?.deleteData ?? false } },
     ),
+};
+
+/** A file's form post: the browser writes its Content-Type, boundary included. */
+const FORM_POST = { headers: { "Content-Type": undefined } };
+
+// Accounts fed by CSV or XLSX files
+export const importedAccountsApi = {
+  getAll: () => api.get<ImportedAccount[]>("/imported-accounts/"),
+  create: (data: {
+    service: ImportService;
+    provider: string;
+    account_name: string;
+    mapping: ColumnMapping;
+  }) => api.post<ImportedAccount>("/imported-accounts/", data),
+  updateMapping: (id: number, mapping: ColumnMapping) =>
+    api.put<ImportedAccount>(`/imported-accounts/${id}`, { mapping }),
+  /** Removes the account with every transaction imported into it. */
+  delete: (id: number) =>
+    api.delete<{ transactions_deleted: number }>(`/imported-accounts/${id}`),
+  /** Adds the file's transactions that are not stored yet. */
+  upload: (id: number, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api.post<ImportSummary>(`/imported-accounts/${id}/upload`, form, FORM_POST);
+  },
+  /** Reads a file through a mapping, finished or not; stores nothing. */
+  preview: (file: File, mapping: ColumnMapping) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("mapping", JSON.stringify(mapping));
+    return api.post<ImportPreview>("/imported-accounts/preview", form, FORM_POST);
+  },
+  templateUrl: "/api/imported-accounts/template",
 };
 
 // Scraping API

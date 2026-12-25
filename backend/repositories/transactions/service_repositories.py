@@ -240,6 +240,34 @@ class ServiceRepository:
         )
         return [row[0] for row in self.db.execute(stmt).all()]
 
+    def get_ids_for_account(self, provider: str, account_name: str) -> set[str]:
+        """Return the source ids (not the unique_ids) an account's rows carry.
+
+        Parameters
+        ----------
+        provider : str
+            Provider identifier.
+        account_name : str
+            Account name as stored on the transactions.
+
+        Returns
+        -------
+        set[str]
+            The ``id`` of every row stored for that account.
+        """
+        stmt = select(self.model.id).where(
+            self.model.provider == provider,
+            self.model.account_name == account_name,
+        )
+        return set(self.db.execute(stmt).scalars())
+
+    def has_account(self, account_name: str) -> bool:
+        """Whether any row is stored under this account name."""
+        stmt = select(self.model.unique_id).where(
+            self.model.account_name == account_name
+        )
+        return self.db.execute(stmt.limit(1)).first() is not None
+
     def delete_transactions_for_account(self, provider: str, account_name: str) -> int:
         """Delete every transaction belonging to one account.
 

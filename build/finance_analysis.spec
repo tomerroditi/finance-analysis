@@ -101,6 +101,8 @@ hiddenimports = backend_modules + [
     # creation time. We only use sqlite, but PyInstaller can't see the
     # string-based import.
     "sqlalchemy.dialects.sqlite",
+    # pandas imports its workbook reader by name when a file is imported.
+    "openpyxl",
     # Playwright loads its driver via importlib at first use.
     "playwright._impl._driver",
     # FastAPI / Pydantic v2 sometimes pulls extra encoder modules

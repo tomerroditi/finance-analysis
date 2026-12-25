@@ -108,6 +108,7 @@ class Tables(Enum):
     APPLIED_DATA_FIXES = "applied_data_fixes"
     SYNC_SCHEDULES = "sync_schedules"
     PUSH_SUBSCRIPTIONS = "push_subscriptions"
+    IMPORTED_ACCOUNTS = "imported_accounts"
 
 
 # The five transaction tables, keyed by the service name the frontend and API

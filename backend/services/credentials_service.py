@@ -17,10 +17,17 @@ from backend.constants.providers import (
     cc_providers,
     insurance_providers,
 )
-from backend.errors import EntityNotFoundException, ValidationException
+from backend.errors import (
+    EntityAlreadyExistsException,
+    EntityNotFoundException,
+    ValidationException,
+)
 from backend.repositories.credentials_repository import (
     _SENSITIVE_FIELDS,
     CredentialsRepository,
+)
+from backend.repositories.imported_accounts_repository import (
+    ImportedAccountsRepository,
 )
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.repositories.sync_schedule_repository import SyncScheduleRepository
@@ -221,7 +228,11 @@ class CredentialsService:
         ValidationException
             If a provider that needs an international phone number was given
             one that is not an Israeli mobile number.
+        EntityAlreadyExistsException
+            If an account fed by files already goes by these names: the two
+            would share their transactions, and removing one the other's too.
         """
+        imported = ImportedAccountsRepository(self.db)
         saves_nothing = storage_mode == CredentialStorage.NOTHING.value
         for service, providers in credentials.items():
             if not isinstance(providers, dict):
@@ -250,6 +261,10 @@ class CredentialsService:
                         continue
                     if provider in _INTERNATIONAL_PHONE_PROVIDERS and not saves_nothing:
                         _require_israeli_mobile(cleaned)
+                    if imported.exists(service, provider, account_name):
+                        raise EntityAlreadyExistsException(
+                            f"An imported account named '{account_name}' already exists"
+                        )
                     self.repository.save_credentials(
                         service,
                         provider,

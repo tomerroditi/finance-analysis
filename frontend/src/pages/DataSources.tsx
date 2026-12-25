@@ -18,11 +18,13 @@ import {
   RefreshCw,
   ChevronDown,
   Shield,
+  FileSpreadsheet,
 } from "lucide-react";
 import {
   credentialsApi,
   bankBalancesApi,
   cardBillingApi,
+  importedAccountsApi,
   scrapingApi,
   syncSchedulesApi,
 } from "../services/api";
@@ -42,6 +44,9 @@ import { LoadError } from "../components/common/LoadError";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
 import { UpdateBankBalanceModal } from "../components/modals/UpdateBankBalanceModal";
 import { AccountCard } from "../components/dataSources/AccountCard";
+import { ImportAccountWizard } from "../components/dataSources/ImportAccountWizard";
+import { ImportedAccountCard } from "../components/dataSources/ImportedAccountCard";
+import type { ImportService } from "../types/importedAccount";
 import { CredentialField } from "../components/dataSources/CredentialField";
 import { StorageModeChoice } from "../components/dataSources/StorageModeChoice";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
@@ -97,6 +102,7 @@ export function DataSources() {
   const queryClient = useQueryClient();
   const notify = useNotify();
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [step, setStep] = useState(1);
   const [selectedService, setSelectedService] = useState<
     "banks" | "credit_cards" | "insurances" | ""
@@ -134,6 +140,17 @@ export function DataSources() {
   } = useQuery({
     queryKey: qk.credentials.accounts(),
     queryFn: () => credentialsApi.getAccounts().then((res) => res.data),
+  });
+
+  // Accounts fed by files: no login, no sync, no schedule.
+  const {
+    data: importedAccounts = [],
+    isPending: importedPending,
+    isLoadingError: importedFailed,
+    refetch: refetchImported,
+  } = useQuery({
+    queryKey: qk.importedAccounts.list(),
+    queryFn: () => importedAccountsApi.getAll().then((res) => res.data),
   });
 
   // Only the add-account wizard lists providers.
@@ -325,7 +342,8 @@ export function DataSources() {
   const [scheduleTarget, setScheduleTarget] = useState<SyncSchedule | null>(null);
 
   const [balanceModalAccount, setBalanceModalAccount] = useState<
-    { provider: string; account_name: string; balance: number | null } | null
+    | { provider: string; account_name: string; balance: number | null; imported?: boolean }
+    | null
   >(null);
 
   const getAccountBalance = (
@@ -443,7 +461,7 @@ export function DataSources() {
     );
   };
 
-  if (accountsPending)
+  if (accountsPending || importedPending)
     return (
       <div className="space-y-1.5">
         <Skeleton variant="text" lines={2} className="w-64" />
@@ -588,7 +606,7 @@ export function DataSources() {
           <div className="rounded-2xl border border-[var(--surface-light)] bg-[var(--surface)]">
             <LoadError onRetry={refetchAccounts} />
           </div>
-        ) : accounts?.length === 0 ? (
+        ) : accounts?.length === 0 && importedAccounts.length === 0 && !importedFailed ? (
           <div className="bg-[var(--surface)] rounded-2xl border border-dashed border-[var(--surface-light)] p-6 md:p-12 text-center">
             <div className="mx-auto w-16 h-16 bg-[var(--surface-light)] rounded-2xl flex items-center justify-center text-[var(--text-muted)] mb-4">
               <Globe size={32} />
@@ -602,6 +620,13 @@ export function DataSources() {
               className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--primary-solid)] text-white rounded-xl font-bold hover:bg-[var(--primary-solid-hover)] transition-colors"
             >
               <Plus size={18} /> {t("dataSources.connectFirstAccount")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsImportOpen(true)}
+              className="mx-auto mt-3 flex items-center gap-2 px-4 py-2 text-sm font-bold text-[var(--primary-text)] hover:text-[var(--primary-text-hover)] transition-colors"
+            >
+              <FileSpreadsheet size={16} /> {t("dataSources.import.option")}
             </button>
           </div>
         ) : (
@@ -689,22 +714,58 @@ export function DataSources() {
               );
             };
 
+            const importedInto = (service: ImportService) =>
+              importedAccounts.filter((account) => account.service === service);
+            const renderImported = (service: ImportService) =>
+              importedInto(service).map((account) => {
+                const balance =
+                  service === "banks"
+                    ? getAccountBalance(account.provider, account.account_name)
+                    : undefined;
+                return (
+                  <ImportedAccountCard
+                    key={account.id}
+                    account={account}
+                    balance={balance}
+                    onOpenBalanceModal={() =>
+                      setBalanceModalAccount({
+                        provider: account.provider,
+                        account_name: account.account_name,
+                        balance: balance?.balance ?? null,
+                        imported: true,
+                      })
+                    }
+                  />
+                );
+              });
+
             return (
               <div className="space-y-1.5">
-                {bankAccounts.length > 0 && (
+                {importedFailed && <LoadError size="inline" onRetry={refetchImported} />}
+                {bankAccounts.length + importedInto("banks").length > 0 && (
                   <>
                     <h3 className="type-label text-[var(--text-muted)] px-2 pt-3 mb-2">
                       {t("dataSources.bankAccounts")}
                     </h3>
                     {bankAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
+                    {renderImported("banks")}
                   </>
                 )}
-                {creditCardAccounts.length > 0 && (
+                {creditCardAccounts.length + importedInto("credit_cards").length > 0 && (
                   <>
                     <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.creditCards")}
                     </h3>
                     {creditCardAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
+                    {renderImported("credit_cards")}
+                  </>
+                )}
+                {importedInto("cash").length > 0 && (
+                  <>
+                    <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
+                      {t("dataSources.cash")}
+                    </h3>
+                    {renderImported("cash")}
                   </>
                 )}
                 {insuranceAccounts.length > 0 && (
@@ -829,6 +890,29 @@ export function DataSources() {
                       </p>
                       <p className="text-xs text-[var(--text-muted)]">
                         {t("dataSources.insuranceDesc")}
+                      </p>
+                    </div>
+                  </div>
+                  {isRtl ? <ChevronLeft className="text-[var(--text-muted)]" /> : <ChevronRight className="text-[var(--text-muted)]" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetForm();
+                    setIsImportOpen(true);
+                  }}
+                  className="w-full flex items-center justify-between p-4 md:p-6 rounded-2xl bg-[var(--surface-base)] border border-[var(--surface-light)] hover:border-[var(--primary)]/50 hover:bg-[var(--primary)]/5 transition-all group"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="p-3 rounded-xl bg-amber-500/10 text-amber-400 group-hover:scale-110 transition-transform">
+                      <FileSpreadsheet size={24} />
+                    </div>
+                    <div className="text-start">
+                      <p className="type-card-title text-white">
+                        {t("dataSources.import.option")}
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {t("dataSources.import.optionDesc")}
                       </p>
                     </div>
                   </div>
@@ -990,6 +1074,8 @@ export function DataSources() {
         </div>
       )}
 
+      {isImportOpen && <ImportAccountWizard onClose={() => setIsImportOpen(false)} />}
+
       {/* Keyed by target so the keep-vs-delete choice resets to the safe
           default every time the modal opens for a different account. */}
       <DisconnectAccountModal
@@ -1024,13 +1110,14 @@ export function DataSources() {
         accountName={balanceModalAccount?.account_name ?? ""}
         currentBalance={balanceModalAccount?.balance ?? null}
         isScrapedToday={
-          balanceModalAccount
-            ? isScrapedToday(
-                lastScrapes,
-                balanceModalAccount.provider,
-                balanceModalAccount.account_name,
-              )
-            : false
+          !!balanceModalAccount &&
+          // An imported account has no sync to wait for.
+          (!!balanceModalAccount.imported ||
+            isScrapedToday(
+              lastScrapes,
+              balanceModalAccount.provider,
+              balanceModalAccount.account_name,
+            ))
         }
       />
     </div>

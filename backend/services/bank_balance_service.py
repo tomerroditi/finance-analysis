@@ -17,6 +17,9 @@ from sqlalchemy.orm import Session
 from backend.constants.providers import Services
 from backend.errors import ValidationException
 from backend.repositories.bank_balance_repository import BankBalanceRepository
+from backend.repositories.imported_accounts_repository import (
+    ImportedAccountsRepository,
+)
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.repositories.transactions import TransactionsRepository
 
@@ -55,7 +58,8 @@ class BankBalanceService:
         """Set the current balance for a bank account.
 
         Calculates prior_wealth as: balance - sum(all scraped bank txns for this account).
-        Validates that the last successful scrape for this account is today.
+        Validates that the last successful scrape for this account is today; an
+        account fed by files has no scrape to wait for.
 
         Parameters
         ----------
@@ -76,7 +80,10 @@ class BankBalanceService:
         ValidationException
             If the last successful scrape is not today.
         """
-        self._validate_scrape_is_today(provider, account_name)
+        if not ImportedAccountsRepository(self.db).exists(
+            Services.BANK.value, provider, account_name
+        ):
+            self._validate_scrape_is_today(provider, account_name)
 
         txn_sum = self._get_account_transaction_sum(provider, account_name)
         prior_wealth = balance - txn_sum

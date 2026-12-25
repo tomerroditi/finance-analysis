@@ -74,6 +74,12 @@ ROUTERS: tuple[RouterMount, ...] = (
     RouterMount(
         "savings_goals", "/api/savings-goals", "Savings Goals", revalidates=True
     ),
+    RouterMount(
+        "imported_accounts",
+        "/api/imported-accounts",
+        "Imported Accounts",
+        revalidates=True,
+    ),
     RouterMount("onboarding", "/api/onboarding", "Onboarding"),
     RouterMount("version", "/api/version", "Version"),
     RouterMount("updates", "/api/updates", "Updates"),

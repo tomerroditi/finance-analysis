@@ -10,6 +10,7 @@ from backend.models.category import Category
 from backend.models.clearing_house_report import ClearingHouseReport
 from backend.models.credential import Credential
 from backend.models.fire_scenario import FireScenario
+from backend.models.imported_account import ImportedAccount
 from backend.models.insight_dismissal import InsightDismissal
 from backend.models.insurance_account import InsuranceAccount
 from backend.models.interest_rate import InterestRate
@@ -52,6 +53,7 @@ __all__ = [
     "Credential",
     "CreditCardTransaction",
     "FireScenario",
+    "ImportedAccount",
     "InsightDismissal",
     "InsuranceAccount",
     "InsuranceTransaction",

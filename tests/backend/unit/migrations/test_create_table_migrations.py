@@ -5,6 +5,7 @@ import sqlalchemy as sa
 
 from backend.models.applied_data_fix import AppliedDataFix
 from backend.models.fire_scenario import FireScenario
+from backend.models.imported_account import ImportedAccount
 from backend.models.insight_dismissal import InsightDismissal
 from backend.models.pending_refund import RefundLeftoverDismissal
 from backend.models.recurring_decision import RecurringDecision
@@ -43,6 +44,12 @@ _CASES = [
         RefundLeftoverDismissal,
         {"refund_source", "refund_transaction_id", "created_at", "updated_at"},
         id="refund_leftover_dismissals",
+    ),
+    pytest.param(
+        "a7c3e9f1b5d8_add_imported_accounts",
+        ImportedAccount,
+        {"service", "provider", "account_name", "mapping_json", "last_import_date"},
+        id="imported_accounts",
     ),
 ]
 

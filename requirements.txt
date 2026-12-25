@@ -23,3 +23,6 @@ pydantic>=2.14.4
 httpx>=0.28.0
 # Israeli bank holidays: the card billing schedule the analytics read.
 holidays==0.106
+# Transaction files the user uploads: .xlsx workbooks and multipart forms.
+openpyxl==3.1.5
+python-multipart>=0.0.37
