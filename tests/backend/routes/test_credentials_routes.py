@@ -126,8 +126,29 @@ class TestCredentialsRoutes:
                         "New Account": {"userCode": "mycode", "password": "secret"}
                     }
                 }
-            }
+            },
+            storage_mode=None,
         )
+
+    def test_create_forwards_what_to_save(self, test_client, monkeypatch):
+        """The chosen storage mode reaches the service; an unknown one is refused."""
+        service = MagicMock()
+        monkeypatch.setattr(
+            "backend.routes.credentials.CredentialsService", lambda *a, **k: service
+        )
+        payload = {
+            "service": "banks",
+            "provider": "hapoalim",
+            "account_name": "New Account",
+            "credentials": {"userCode": "mycode"},
+            "storage_mode": "no_password",
+        }
+        assert test_client.post("/api/credentials/", json=payload).status_code == 200
+        assert "no_password" in str(service.save_credentials.call_args)
+
+        payload["storage_mode"] = "some"
+        assert test_client.post("/api/credentials/", json=payload).status_code == 422
+        service.save_credentials.assert_called_once()
 
 
 class TestDeleteAccountDataChoice:

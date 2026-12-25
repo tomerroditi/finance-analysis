@@ -5,6 +5,7 @@ import logging
 import sys
 import threading
 from datetime import date, datetime, timedelta
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,7 @@ from backend.scraper.adapter import (
     _tfa_scrapers_waiting,
     scraper_registry_key,
 )
+from backend.services.credentials_service import add_typed_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -345,6 +347,7 @@ class ScrapingService:
         scraping_period_days: int | None = None,
         force_2fa: bool = False,
         notify_otp: bool = False,
+        credentials: dict[str, Any] | None = None,
     ) -> int:
         """Start the scraping process for a single account as an async task.
 
@@ -383,12 +386,21 @@ class ScrapingService:
             Push a notification to every subscribed browser when the provider
             asks for a one-time code. Set for automatic syncs, which nobody is
             watching; a sync the user started is answered on screen.
+        credentials : dict[str, Any], optional
+            Login details typed for this scrape, for the fields the account
+            does not save. Held in memory until the scrape ends.
 
         Returns
         -------
         int
             The ``process_id`` of the (possibly already-running) scraping
             history record.
+
+        Raises
+        ------
+        ValidationException
+            If the account does not save a detail its login needs and
+            ``credentials`` lacks it.
         """
         key = scraper_registry_key(AppConfig().is_demo_mode, service, provider, account)
         # Unlocked fast path: an obviously-running account costs no lock and no
@@ -401,7 +413,12 @@ class ScrapingService:
         start_date = self._get_scraper_start_date(
             service, provider, account, scraping_period_days
         )
-        creds = self.credentials_repo.get_credentials(service, provider, account)
+        creds = add_typed_credentials(
+            provider,
+            self.credentials_repo.get_storage_mode(service, provider, account),
+            self.credentials_repo.get_credentials(service, provider, account),
+            credentials,
+        )
         # A forced re-auth must ignore any stored OneZero long-term token so the
         # scraper falls into the interactive SMS flow; the adapter persists the
         # fresh token afterwards.
@@ -592,6 +609,8 @@ class ScrapingService:
                 provider,
                 account,
                 notify_otp=adapter.on_otp_requested is not None,
+                # What was typed for the aborted run; nothing else holds it.
+                credentials=adapter.credentials,
             )
             return {"status": "restarted", "process_id": new_id}
 

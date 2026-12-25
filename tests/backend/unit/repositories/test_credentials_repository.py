@@ -110,11 +110,18 @@ class TestCredentialsRepositoryLongTermToken:
     def repo(self, db_session):
         """A repository over a keyring that stores what it is given."""
         store: dict[tuple[str, str], str] = {}
+
+        def delete(svc: str, name: str) -> None:
+            """Delete an entry, refusing a missing one as real backends do."""
+            if store.pop((svc, name), None) is None:
+                raise _real_keyring_errors.PasswordDeleteError(name)
+
         with patch("backend.utils.keyring_store.keyring") as mk:
             mk.get_password.side_effect = lambda svc, name: store.get((svc, name))
             mk.set_password.side_effect = lambda svc, name, v: store.__setitem__(
                 (svc, name), v
             )
+            mk.delete_password.side_effect = delete
             mk.errors = _real_keyring_errors
             yield CredentialsRepository(db_session)
 
@@ -130,6 +137,36 @@ class TestCredentialsRepositoryLongTermToken:
         assert creds["otpLongTermToken"] == "TOKEN"
         assert creds["password"] == "pw"
         assert creds["email"] == "a@b.c"
+
+    def test_no_password_mode_deletes_and_never_rewrites_the_password(self, repo):
+        """Switching drops the saved password, keeps the rest, and stays so."""
+        account = ("banks", "onezero", "Joint")
+        login = {"email": "a@b.c", "password": "pw", "otpLongTermToken": "TOKEN"}
+        repo.save_credentials(*account, login)
+
+        repo.save_credentials(*account, {"email": "a@b.c"}, storage_mode="no_password")
+        assert repo.get_credentials(*account) == {
+            "email": "a@b.c", "password": "", "otpLongTermToken": "TOKEN",
+        }
+
+        repo.save_credentials(*account, login)
+        assert repo.get_storage_mode(*account) == "no_password"
+        assert repo.get_credentials(*account)["password"] == ""
+
+    def test_nothing_mode_erases_every_detail(self, repo, db_session):
+        """No field, password or token of the account is left anywhere."""
+        account = ("banks", "onezero", "Joint")
+        login = {"email": "a@b.c", "password": "pw", "otpLongTermToken": "TOKEN"}
+        repo.save_credentials(*account, login)
+
+        repo.save_credentials(*account, login, storage_mode="nothing")
+
+        row = db_session.execute(select(Credential)).scalar_one()
+        assert decrypt_fields(row.fields) == {}
+        assert repo.get_credentials(*account) == {"password": ""}
+        [status] = repo.list_account_statuses()
+        assert status["storage_mode"] == "nothing"
+        assert status["has_password"] is False
 
     def test_get_credentials_omits_an_absent_token(self, repo):
         """An account with no stored token gets no empty token key."""
