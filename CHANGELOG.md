@@ -1,3 +1,9 @@
+## v2.32.4 (2026-12-25)
+
+### Fix
+
+- **frontend**: line up table numbers, set Delete apart, give empty states a button (#525)
+
 ## v2.32.3 (2026-12-25)
 
 ### Fix
