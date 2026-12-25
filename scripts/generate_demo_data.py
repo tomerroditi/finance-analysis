@@ -141,10 +141,8 @@ TAGGING_RULES_DATA = [
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "UBER"},
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "GETT"},
     ]}, "Transportation", "Taxi"),
-    ("Streaming", {"type": "OR", "subconditions": [
-        {"type": "CONDITION", "field": "description", "operator": "contains", "value": "NETFLIX"},
-        {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SPOTIFY"},
-    ]}, "Subscriptions", "Netflix"),
+    ("Netflix", {"type": "CONDITION", "field": "description", "operator": "contains", "value": "NETFLIX"}, "Subscriptions", "Netflix"),
+    ("Spotify", {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SPOTIFY"}, "Subscriptions", "Spotify"),
     ("Gas Station", {"type": "OR", "subconditions": [
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "PAZ"},
         {"type": "CONDITION", "field": "description", "operator": "contains", "value": "SONOL"},
@@ -186,7 +184,7 @@ def create_categories(session):
 
 
 def create_tagging_rules(session):
-    """Insert 8 tagging rules."""
+    """Insert the demo tagging rules."""
     for name, conditions, category, tag in TAGGING_RULES_DATA:
         session.add(TaggingRule(
             name=name,

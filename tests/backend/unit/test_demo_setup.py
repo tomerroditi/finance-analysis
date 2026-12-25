@@ -506,6 +506,28 @@ class TestFrozenDemoSnapshotContents:
         assert ("credit_cards", "visa cal", "Online Shopping") in accounts
         assert ("insurance", "mislaka", "The Cohens") in accounts
 
+    @pytest.mark.parametrize("merchant", ["NETFLIX", "SPOTIFY"])
+    def test_a_subscription_rule_agrees_with_its_charges(self, merchant):
+        """Verify applying a demo rule gives a subscription the tag it already has."""
+        with self._snapshot().connect() as conn:
+            rules = conn.execute(
+                text(
+                    "SELECT category, tag FROM tagging_rules "
+                    "WHERE conditions LIKE :merchant"
+                ),
+                {"merchant": f"%{merchant}%"},
+            ).fetchall()
+            charges = conn.execute(
+                text(
+                    "SELECT DISTINCT category, tag FROM credit_card_transactions "
+                    "WHERE description LIKE :merchant AND tag IS NOT NULL"
+                ),
+                {"merchant": f"%{merchant}%"},
+            ).fetchall()
+
+        assert len(rules) == 1
+        assert rules == charges
+
     def test_every_seeded_account_can_resolve_a_scrape_watermark(self):
         """Account names must line up with the scrape history.
 
