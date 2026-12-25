@@ -79,7 +79,7 @@ import {
 import { isUncategorized } from "../../utils/uncategorized";
 import { Skeleton } from "../common/Skeleton";
 import { useTranslation } from "react-i18next";
-import { formatShortDate } from "../../utils/dateFormatting";
+import { formatRecentDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { isToday } from "date-fns/isToday";
 import { isYesterday } from "date-fns/isYesterday";
@@ -96,7 +96,7 @@ function formatTransactionDate(dateStr: string): string {
   const d = new Date(dateStr);
   if (isToday(d)) return i18n.t("common.today");
   if (isYesterday(d)) return i18n.t("common.yesterday");
-  return formatShortDate(d);
+  return formatRecentDate(d);
 }
 
 const TRANSACTIONS_PAGE_SIZE = 20;
@@ -514,15 +514,13 @@ export function RecentTransactionsFeed({
         : "text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-light)]"
     }`;
 
-  // Group by date label
+  // Group by calendar day: "20 Dec" alone would run two years together.
   const grouped = useMemo(() => {
-    const groups: { label: string; items: Transaction[] }[] = [];
-    let currentLabel = "";
+    const groups: { day: string; label: string; items: Transaction[] }[] = [];
     for (const tx of visible) {
-      const label = formatTransactionDate(tx.date);
-      if (label !== currentLabel) {
-        groups.push({ label, items: [] });
-        currentLabel = label;
+      const day = tx.date.slice(0, 10);
+      if (groups[groups.length - 1]?.day !== day) {
+        groups.push({ day, label: formatTransactionDate(tx.date), items: [] });
       }
       groups[groups.length - 1].items.push(tx);
     }
@@ -670,7 +668,7 @@ export function RecentTransactionsFeed({
             covered date showing through. `stickyDateHeader.test.ts` pins all
             three numbers together. */}
         {grouped.map((group, groupIndex) => (
-          <Fragment key={group.label}>
+          <Fragment key={group.day}>
             <p
               data-testid="recent-tx-date"
               className={`text-xs font-semibold text-[var(--text-muted)] pt-1 pb-2 ${

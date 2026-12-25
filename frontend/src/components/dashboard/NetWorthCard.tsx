@@ -336,7 +336,7 @@ export function NetWorthCard() {
                   const latest = netWorthData[netWorthData.length - 1];
                   const findMonthsAgo = (n: number) => {
                     const target = monthsAgoKey(n);
-                    return [...netWorthData].reverse().find((d) => d.month <= target) ?? netWorthData[0];
+                    return [...netWorthData].reverse().find((d) => d.month <= target);
                   };
                   const periods = [
                     { label: t("dashboard.change10Y"), months: 120 },
@@ -349,6 +349,10 @@ export function NetWorthCard() {
                   ];
                   return periods.map(({ label, months }) => {
                     const past = findMonthsAgo(months);
+                    // The history does not reach that far back: measured from
+                    // its first month, "10Y" would be the change of a shorter
+                    // time under the wrong name.
+                    if (!past) return null;
                     const delta = latest.net_worth - past.net_worth;
                     const pct = past.net_worth !== 0 ? (delta / Math.abs(past.net_worth)) * 100 : null;
                     const isPositive = delta >= 0;

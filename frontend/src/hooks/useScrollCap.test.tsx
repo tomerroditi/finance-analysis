@@ -18,6 +18,9 @@ function withContentHeight(height: number) {
   return () => {
     if (original) {
       Object.defineProperty(HTMLElement.prototype, "scrollHeight", original);
+    } else {
+      // Inherited from Element, so there is normally nothing of its own to put back.
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
     }
   };
 }

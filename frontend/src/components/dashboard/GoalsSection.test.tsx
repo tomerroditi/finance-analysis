@@ -892,6 +892,8 @@ describe("GoalsSection", () => {
       });
       return () => {
         if (original) Object.defineProperty(HTMLElement.prototype, "scrollHeight", original);
+        // Inherited from Element, so there is normally nothing of its own to put back.
+        else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
       };
     }
 
@@ -901,6 +903,12 @@ describe("GoalsSection", () => {
       makeGoal({ id: 3, name: "Three", priority: 2 }),
       makeGoal({ id: 4, name: "Four", priority: 3 }),
     ];
+
+    it("puts the measured height back after itself", () => {
+      const before = document.createElement("div").scrollHeight;
+      withContentHeight(900)();
+      expect(document.createElement("div").scrollHeight).toBe(before);
+    });
 
     it("scrolls the list in place once a cap would hide a row", async () => {
       const restore = withContentHeight(900);
