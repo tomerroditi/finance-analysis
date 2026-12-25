@@ -5,12 +5,16 @@ Covers reading categories/tags/icons, adding/deleting categories,
 and adding/deleting/reallocating tags.
 """
 
+from datetime import datetime
+
+import pandas as pd
 import pytest
 from sqlalchemy import func, select
 
 import backend.services.tagging_service as ts
-from backend.constants.categories import PROTECTED_CATEGORIES
+from backend.constants.categories import PROTECTED_CATEGORIES, UNUSED_CATEGORY_MONTHS
 from backend.errors import EntityNotFoundException, ValidationException
+from backend.models.category import Category
 from backend.models.transaction import BankTransaction, CreditCardTransaction
 from backend.repositories.investments_repository import InvestmentsRepository
 from backend.repositories.liabilities_repository import LiabilitiesRepository
@@ -35,11 +39,6 @@ def _tagged_count(db_session, category, tag=None) -> int:
     return total
 
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture(autouse=True)
 def reset_categories_cache():
     """Reset categories cache before each test."""
@@ -52,11 +51,6 @@ def reset_categories_cache():
 def categories_service(db_session, seed_categories):
     """Create CategoriesTagsService backed by seeded DB categories."""
     return CategoriesTagsService(db_session)
-
-
-# ---------------------------------------------------------------------------
-# Class 1: Read operations
-# ---------------------------------------------------------------------------
 
 
 class TestCategoriesTagsServiceRead:
@@ -86,9 +80,6 @@ class TestCategoriesTagsServiceRead:
 
     def test_get_categories_icons(self, db_session, seed_categories):
         """Verify icons are loaded via TaggingRepository.get_categories_icons."""
-        from backend.models.category import Category
-        from sqlalchemy import select
-
         # Set an icon on Food category
         food = db_session.execute(
             select(Category).where(Category.name == "Food")
@@ -101,11 +92,6 @@ class TestCategoriesTagsServiceRead:
         icons = service.get_categories_icons()
 
         assert icons["Food"] == "fork-and-knife"
-
-
-# ---------------------------------------------------------------------------
-# Class 2: Category management
-# ---------------------------------------------------------------------------
 
 
 class TestCategoriesTagsServiceCategories:
@@ -207,11 +193,6 @@ class TestCategoriesTagsServiceCategories:
             assert (
                 protected in categories_service.categories_and_tags
             ) == (expected is ValidationException)
-
-
-# ---------------------------------------------------------------------------
-# Class 3: Tag management
-# ---------------------------------------------------------------------------
 
 
 class TestCategoriesTagsServiceTags:
@@ -316,9 +297,6 @@ class TestCategoriesTagsServiceTags:
 
     def test_add_new_credit_card_tags(self, categories_service, db_session):
         """Verify CC account tags are added to the Credit Cards category."""
-        from backend.models.category import Category
-        from backend.models.transaction import CreditCardTransaction
-
         # Add "Credit Cards" category to DB
         db_session.add(Category(name="Credit Cards", tags=[]))
         db_session.commit()
@@ -541,21 +519,12 @@ class TestTagOpsKeepGoalRulesInStep:
         assert self._rule(repo, home) == ("Home", "Rental")
 
 
-# ---------------------------------------------------------------------------
-# Class N: Unused category detection
-# ---------------------------------------------------------------------------
-
-
 class TestGetCategoryUsage:
     """Tests for CategoriesTagsService.get_category_usage."""
 
     @staticmethod
     def _age_all_categories(db_session):
         """Backdate every category so the creation grace never applies."""
-        from datetime import datetime
-
-        from backend.models.category import Category
-
         old = datetime(2020, 1, 1)
         for cat in db_session.query(Category).all():
             cat.created_at = old
@@ -564,8 +533,6 @@ class TestGetCategoryUsage:
     @staticmethod
     def _add_bank_txn(db_session, category, date_str):
         """Insert one categorized bank transaction."""
-        from backend.models.transaction import BankTransaction
-
         db_session.add(
             BankTransaction(
                 id=f"txn-{category}-{date_str}",
@@ -586,8 +553,6 @@ class TestGetCategoryUsage:
     @staticmethod
     def _iso_months_ago(months):
         """Return an ISO date string that many months in the past."""
-        import pandas as pd
-
         return (
             pd.Timestamp.today().normalize() - pd.DateOffset(months=months)
         ).strftime("%Y-%m-%d")
@@ -639,10 +604,6 @@ class TestGetCategoryUsage:
     ):
         """A category created inside the window is exempt despite no usage."""
         self._age_all_categories(db_session)
-        from datetime import datetime
-
-        from backend.models.category import Category
-
         fresh = db_session.query(Category).filter_by(name="Food").one()
         fresh.created_at = datetime.now()
         db_session.commit()
@@ -654,8 +615,6 @@ class TestGetCategoryUsage:
     ):
         """A transaction dated exactly on the cutoff boundary is "recent"
         (``used_recently`` uses ``>=``), so the category stays active."""
-        from backend.constants.categories import UNUSED_CATEGORY_MONTHS
-
         self._age_all_categories(db_session)
         self._add_bank_txn(
             db_session, "Food", self._iso_months_ago(UNUSED_CATEGORY_MONTHS)
@@ -669,12 +628,6 @@ class TestGetCategoryUsage:
         """A category created exactly on the cutoff boundary is NOT considered
         "created before the cutoff" (``created_before_cutoff`` uses ``<``), so
         it keeps its creation grace despite having no transactions."""
-        import pandas as pd
-        from datetime import datetime
-
-        from backend.constants.categories import UNUSED_CATEGORY_MONTHS
-        from backend.models.category import Category
-
         self._age_all_categories(db_session)
         cutoff = (
             pd.Timestamp.today().normalize()

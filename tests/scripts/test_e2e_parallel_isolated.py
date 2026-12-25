@@ -15,6 +15,7 @@ covered by actually running the suite.
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import socket
 import sys
 from pathlib import Path
@@ -124,10 +125,24 @@ class TestPortAllocator:
             alloc.take(8100, 0)
 
 
+@pytest.fixture
+def make_pair():
+    """Build shard pairs whose temp user directories are removed afterwards."""
+    pairs = []
+
+    def _make(index: int):
+        pairs.append(runner.Pair(index))
+        return pairs[-1]
+
+    yield _make
+    for pair in pairs:
+        shutil.rmtree(pair.user_dir, ignore_errors=True)
+
+
 class TestPairPortPropagation:
     """Allocated ports must reach the URLs the shard is pinned to."""
 
-    def test_urls_follow_the_allocated_ports(self, monkeypatch):
+    def test_urls_follow_the_allocated_ports(self, monkeypatch, make_pair):
         """BASE_URL and E2E_API_BASE track allocation, not the preferred base.
 
         This is the actual regression: the old runner hard-coded the ports into
@@ -136,18 +151,13 @@ class TestPairPortPropagation:
         monkeypatch.setattr(runner, "port_is_free", lambda port: port not in (8100, 5273))
         monkeypatch.setattr(runner, "describe_port_holder", lambda port: "a test double")
         alloc = runner.PortAllocator(8100, 5273)
-        pair = runner.Pair(0)
-        try:
-            pair.assign_ports(alloc)
-            assert (pair.backend_port, pair.frontend_port) == (8101, 5274)
-            assert pair.base_url == "http://localhost:5274"
-            assert pair.api_base == "http://localhost:8101/api"
-        finally:
-            import shutil
+        pair = make_pair(0)
+        pair.assign_ports(alloc)
+        assert (pair.backend_port, pair.frontend_port) == (8101, 5274)
+        assert pair.base_url == "http://localhost:5274"
+        assert pair.api_base == "http://localhost:8101/api"
 
-            shutil.rmtree(pair.user_dir, ignore_errors=True)
-
-    def test_backend_trusts_its_own_frontend_origin(self, monkeypatch):
+    def test_backend_trusts_its_own_frontend_origin(self, monkeypatch, make_pair):
         """The shard's backend allowlists the port its page is served from.
 
         The CSRF guard refuses a browser write from an origin it does not
@@ -156,42 +166,32 @@ class TestPairPortPropagation:
         """
         monkeypatch.setattr(runner, "port_is_free", lambda port: True)
         alloc = runner.PortAllocator(8100, 5273)
-        pair = runner.Pair(1)
-        try:
-            pair.assign_ports(alloc)
-            assert pair.browser_origins.split(",") == [
-                "http://localhost:5274",
-                "http://127.0.0.1:5274",
-            ]
-            assert pair.base_url in pair.browser_origins.split(",")
-        finally:
-            import shutil
-
-            shutil.rmtree(pair.user_dir, ignore_errors=True)
+        pair = make_pair(1)
+        pair.assign_ports(alloc)
+        assert pair.browser_origins.split(",") == [
+            "http://localhost:5274",
+            "http://127.0.0.1:5274",
+        ]
+        assert pair.base_url in pair.browser_origins.split(",")
 
 
 class TestFrontendCommand:
     """The Vite flags a shard cannot run without."""
 
-    def test_vite_keeps_its_port_and_tolerates_sibling_shards(self, monkeypatch):
+    def test_vite_keeps_its_port_and_tolerates_sibling_shards(self, monkeypatch, make_pair):
         """Each dev server is pinned to its port and skips Vite's project lock.
 
         Vite 8.4 exits when another dev server runs in the same checkout, so
         without `--bypass-lock` every shard after the first failed to start.
         """
         monkeypatch.setattr(runner, "port_is_free", lambda port: True)
-        pair = runner.Pair(1)
+        pair = make_pair(1)
         commands: list[list[str]] = []
         monkeypatch.setattr(pair, "_spawn", lambda argv, *_: commands.append(argv))
         monkeypatch.setattr(pair, "_await", lambda *_: None)
         monkeypatch.setattr(pair, "_await_backend_identity", lambda *_: None)
-        try:
-            pair.assign_ports(runner.PortAllocator(8100, 5273))
-            pair.start(timeout=1)
-        finally:
-            import shutil
-
-            shutil.rmtree(pair.user_dir, ignore_errors=True)
+        pair.assign_ports(runner.PortAllocator(8100, 5273))
+        pair.start(timeout=1)
         assert commands[1][:3] == ["npm", "run", "dev"]
         assert {"--strictPort", "--bypass-lock"} <= set(commands[1])
 
