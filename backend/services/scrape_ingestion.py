@@ -596,6 +596,7 @@ class InsuranceIngestion(ScrapeIngestion):
                     account.custom_name or account.account_name,
                     details.get("manufacturer"),
                     details["loans"],
+                    details.get("source_date"),
                 )
             except Exception:
                 logger.exception(

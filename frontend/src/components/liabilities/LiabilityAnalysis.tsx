@@ -72,7 +72,8 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
     { date: liability.start_date, balance: liability.principal_amount },
     ...schedule.map((entry) => ({ date: entry.date, balance: entry.remaining_balance })),
   ];
-  const paidUpTo = balanceRows[Math.min(summary.payments_made, schedule.length)];
+  const position = summary.schedule_position ?? summary.payments_made;
+  const paidUpTo = balanceRows[Math.min(position, schedule.length)];
 
   return (
     <div className="space-y-5">
@@ -177,7 +178,7 @@ export function LiabilityAnalysis({ liability, data, onGenerate, isGenerating }:
                   fillOpacity={0.15}
                   isAnimationActive={false}
                 />
-                {!isPaidOff && summary.payments_made > 0 && (
+                {!isPaidOff && position > 0 && (
                   <ReferenceLine
                     x={paidUpTo.date}
                     stroke="var(--text-muted)"
