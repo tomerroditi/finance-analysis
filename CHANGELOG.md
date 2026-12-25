@@ -1,3 +1,9 @@
+## v2.38.0 (2026-12-25)
+
+### Feat
+
+- import transactions from CSV/XLSX files (#110)
+
 ## v2.37.0 (2026-12-25)
 
 ### Feat
