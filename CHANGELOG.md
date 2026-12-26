@@ -1,3 +1,9 @@
+## v2.51.0 (2026-12-26)
+
+### Feat
+
+- **budget**: let an edited future month follow the previous month again (#605)
+
 ## v2.50.0 (2026-12-26)
 
 ### Feat
