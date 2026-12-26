@@ -499,10 +499,9 @@ export function RecentTransactionsFeed({
         ? t("dashboard.noTransactionsWithoutRule")
         : t("dashboard.noUntaggedTransactions");
 
-  // The dashboard card's filters stay on one line, search box included, so a
-  // narrow card drops the chips' words; its width is the grid's, not the
-  // viewport's.
-  const filterLabelClass = embedded ? "hidden sm:inline" : "hidden @lg:inline";
+  // The filters share their line with the search box, so a narrow card drops
+  // the chips' words; its width is the grid's, not the viewport's.
+  const filterLabelClass = "hidden @lg:inline";
 
   const filterButtonClass = (active: boolean) =>
     `flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -549,7 +548,7 @@ export function RecentTransactionsFeed({
           their own beneath, starting from the reading edge. The card's width
           follows the dashboard grid, not the viewport, so a desktop column is
           too narrow for all three controls beside the title. */}
-      <div ref={headerRef} className={embedded ? "mb-3" : "@container mb-4 space-y-1"}>
+      <div ref={headerRef} className={`@container ${fullPage ? "mb-3" : embedded ? "mb-3 pe-2" : "mb-4 space-y-1"}`}>
         {!embedded && (
         <div className="flex items-center justify-between gap-2">
           <p className="type-card-title">
@@ -616,8 +615,8 @@ export function RecentTransactionsFeed({
             </div>
           )}
           {filterExtras}
-          {/* Embedded hosts bring their own search or list only a few rows. */}
-          {!embedded && <FeedSearchBox value={searchText} onChange={changeSearch} />}
+          {/* The full-page host brings its own search box. */}
+          {!fullPage && <FeedSearchBox value={searchText} onChange={changeSearch} />}
         </div>
       </div>
 

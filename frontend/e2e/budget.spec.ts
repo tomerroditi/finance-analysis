@@ -520,6 +520,27 @@ test.describe("Budget", () => {
     expect(listBox.x - cardBox.x).toBeGreaterThanOrEqual(8);
     expect(cardBox.x + cardBox.width - (listBox.x + listBox.width)).toBeLessThan(4);
 
+    // --- Its search rests as an icon beside the filters, clear of the card's
+    // edge, and spreads over them to filter the rule's rows ---
+    const searchBox = txList.getByTestId("recent-tx-search");
+    const searchInput = txList.getByRole("textbox", { name: "Search descriptions and notes..." });
+    const listRows = txList.getByTestId("recent-tx-row");
+    const restingBox = (await searchBox.boundingBox())!;
+    expect(restingBox.width).toBeLessThan(40);
+    expect(cardBox.x + cardBox.width - (restingBox.x + restingBox.width)).toBeGreaterThanOrEqual(6);
+    expect((await txList.getByTestId("recent-tx-filters").boundingBox())!.height).toBeLessThan(40);
+    const rowCount = await listRows.count();
+    expect(rowCount).toBeGreaterThan(0);
+    await searchBox.click();
+    await expect
+      .poll(async () => (await searchBox.boundingBox())!.width)
+      .toBeGreaterThan(cardBox.width * 0.8);
+    await searchInput.fill("zzz-no-such-merchant");
+    await expect(listRows).toHaveCount(0);
+    await expect(txList.getByText("No transactions match the selected filters")).toBeVisible();
+    await searchInput.press("Escape");
+    await expect(listRows).toHaveCount(rowCount);
+
     // --- The month stepper, freshness chip and Add Rule share one row: the
     // chip and the button shrink to their icons, keeping their names ---
     const addRule = page.getByRole("button", { name: "Add rule" });

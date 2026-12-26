@@ -59,7 +59,7 @@ export const TransactionCollapsibleList: React.FC<
                 }`}
               >
                 <Split size={13} className="shrink-0" />
-                <span className="hidden sm:inline">{t("transactions.filters.showSplitParents")}</span>
+                <span className="hidden @lg:inline">{t("transactions.filters.showSplitParents")}</span>
               </button>
             )
           }

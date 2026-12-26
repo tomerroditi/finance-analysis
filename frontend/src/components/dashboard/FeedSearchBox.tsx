@@ -8,13 +8,15 @@ interface FeedSearchBoxProps {
 }
 
 /**
- * The recent-transactions card's search: a small box at the end of the filters
- * row that spreads over the filters while the user is in it.
+ * The transactions feed's search (dashboard card and budget lists): a small box
+ * at the end of the filters row that spreads over the filters while the user is
+ * in it.
  *
  * It must be the last child of a `relative` row inside a `@container`. The slot
  * keeps the resting width in the row's flow, so nothing moves when the box,
- * positioned against the row, widens over its siblings. In a narrow card it
- * rests as only the icon, tinted when a search is on.
+ * positioned against the row, widens over its siblings (where the row wraps,
+ * over its last line). In a narrow card it rests as only the icon, tinted when
+ * a search is on.
  */
 export function FeedSearchBox({ value, onChange }: FeedSearchBoxProps) {
   const { t } = useTranslation();
