@@ -1,7 +1,7 @@
 """add canceled_cards table
 
 Revision ID: b9e1a3c5d7f0
-Revises: a7c3e9f1b5d8
+Revises: d2f4b6c8e0a3
 Create Date: 2026-12-26 10:00:00.000000
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "b9e1a3c5d7f0"
-down_revision: str | Sequence[str] | None = "a7c3e9f1b5d8"
+down_revision: str | Sequence[str] | None = "d2f4b6c8e0a3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
