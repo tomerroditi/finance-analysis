@@ -1,3 +1,9 @@
+## v2.39.0 (2026-12-26)
+
+### Feat
+
+- **tagging**: declutter the auto-tagging rules list and editor (#593)
+
 ## v2.38.1 (2026-12-25)
 
 ### Fix
