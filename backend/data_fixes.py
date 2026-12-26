@@ -49,11 +49,25 @@ def _apply_reported_loan_balances(db: Session) -> None:
     LiabilitiesService(db).apply_stored_loan_balances()
 
 
+def _link_past_card_bills(db: Session) -> None:
+    """Link past card purchases to the bank charges that paid them.
+
+    Rows stored before the card's billing date was kept have none to match
+    by, so they are matched once by dates and exact amounts.
+    """
+    from backend.services.card_bill_linking_service import CardBillLinkingService
+
+    linked = CardBillLinkingService(db).link_history()
+    if linked:
+        logger.info("Linked %d card purchases to the bank charges", linked)
+
+
 #: Every one-time fix, by the name recorded once it has run. Never rename an
 #: entry: the name is how a database knows the fix already ran.
 DATA_FIXES: dict[str, Callable[[Session], None]] = {
     "align_linked_refund_tags": _align_linked_refund_tags,
     "apply_reported_loan_balances": _apply_reported_loan_balances,
+    "link_past_card_bills": _link_past_card_bills,
 }
 
 

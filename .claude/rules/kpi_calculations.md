@@ -176,6 +176,18 @@ refund select on cash flow — every refund is income where it landed, so there 
 nothing to choose. The Data Sources page shows each card's billing day, next bill
 and paying account from the same schedule (`GET /card-billing/`).
 
+**Which bank charge paid a purchase** is stored on the card row
+(`credit_card_transactions.paid_by_bank_id`, a `bank_transactions.unique_id`;
+`CardBillLinkingService`, matching in `card_bill_links.py`). The rows linked to
+one bank row add up to it to the agora, always: a near miss, or a second possible
+answer, stays `NULL`. Every bank or card sync and every file import links rows
+whose card reported a `billing_date`; older rows were matched once, by cycle
+(`link_past_card_bills` in `data_fixes.py`, at most two purchases moved across a
+cutoff). Each run first drops any set that stopped adding up. Nothing reads the
+link yet: the cash-flow basis still dates by `billing_date` or the estimate.
+Don't loosen the match to raise coverage: rules allowing a conversion fee or any
+number of combined rows also "matched" a fifth of random amounts.
+
 **A category can come out negative.** An unmatched refund nets against the
 category it lands in, so a month can end in credit. Anything that draws a
 category (a bar segment, a pie slice) skips those; anything that totals a

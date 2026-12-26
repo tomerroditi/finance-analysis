@@ -34,6 +34,7 @@ from backend.constants.tables import SERVICE_TO_TABLE, TransactionsTableFields
 from backend.database import get_db_context
 from backend.repositories.transactions import TransactionsRepository
 from backend.services.bank_balance_service import BankBalanceService
+from backend.services.card_bill_linking_service import CardBillLinkingService
 from backend.services.tagging_rules_service import TaggingRulesService
 from backend.services.tagging_service import CategoriesTagsService
 from backend.utils.log_sanitize import scrub
@@ -261,6 +262,7 @@ class ScrapeIngestion:
             frame = frame.sort_values(by=["date"])
         self._save(frame, result)
         self._auto_tag()
+        self._link_card_bills()
         self._rebalance(reported_bank_balance(result))
         self.after_save(result)
         return frame
@@ -349,6 +351,25 @@ class ScrapeIngestion:
         except Exception as exc:
             logger.error(
                 "%s: Error auto-tagging — %s",
+                scrub(self._log_id),
+                scrub(exc),
+            )
+
+    def _link_card_bills(self) -> None:
+        """Link card purchases to the bank charges that paid them.
+
+        Either side can arrive first, so a bank sync links as well as a card
+        one. Runs after tagging, which is what marks a bank row as a card
+        charge.
+        """
+        if self.service_name not in (Services.BANK.value, Services.CREDIT_CARD.value):
+            return
+        try:
+            with get_db_context() as db:
+                CardBillLinkingService(db).link_new()
+        except Exception as exc:
+            logger.error(
+                "%s: Error linking card bills — %s",
                 scrub(self._log_id),
                 scrub(exc),
             )
