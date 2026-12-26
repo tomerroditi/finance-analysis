@@ -1,3 +1,9 @@
+## v2.40.0 (2026-12-26)
+
+### Feat
+
+- **settings**: organise the Settings page into tabs (#592)
+
 ## v2.39.1 (2026-12-26)
 
 ### Perf
