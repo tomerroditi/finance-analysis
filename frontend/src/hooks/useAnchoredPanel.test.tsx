@@ -128,6 +128,32 @@ describe("useAnchoredPanel", () => {
     expect(result.current.bottom).toBe(504);
   });
 
+  describe("when the page moves the trigger", () => {
+    /** Open at 300..340, then re-render with the trigger at `top`. */
+    function moveTo(top: number) {
+      const anchor = { current: anchorAt(300, 340).current };
+      const { result, rerender } = renderHook(() =>
+        useAnchoredPanel(anchor, true, { maxHeight: 208 }),
+      );
+      expect(result.current.top).toBe(344);
+      anchor.current!.getBoundingClientRect = anchorAt(top, top + 40).current!.getBoundingClientRect;
+      rerender();
+      return result.current;
+    }
+
+    it("follows it", () => {
+      expect(moveTo(200).top).toBe(244);
+    });
+
+    it("changes side when the trigger lands where there is no room", () => {
+      expect(moveTo(740)).toMatchObject({ bottom: 64, maxHeight: 208 });
+    });
+
+    it("stays on screen when the trigger is pushed off it", () => {
+      expect(moveTo(900).top).toBe(344);
+    });
+  });
+
   it("never shrinks below its minimum", () => {
     // 150px visible, with a trigger in the middle: 48px free above, 38 below.
     viewport.height = 150;
