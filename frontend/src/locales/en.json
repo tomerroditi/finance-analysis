@@ -396,13 +396,13 @@
         "confirmAll": "Confirm all",
         "confirm": "Confirm {{label}} as recurring",
         "dismiss": "Not a recurring charge: {{label}}",
-        "unconfirm": "Send {{label}} back to review",
+        "unconfirm": "Send back to review",
         "restore": "Restore",
         "showDismissed": "Show dismissed ({{count}})",
         "hideDismissed": "Hide dismissed",
         "confidence": "{{percent}}% match",
         "evidenceMetered": "{{cadence}} · {{count}} bills · ~{{amount}} typical",
-        "remove": "Remove {{label}} from recurring charges",
+        "remove": "Remove from recurring",
         "showEnded": "Show ended ({{count}})",
         "hideEnded": "Hide ended"
       }

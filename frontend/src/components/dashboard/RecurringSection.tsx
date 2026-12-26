@@ -12,6 +12,7 @@ import {
   Sparkles,
   TrendingDown,
   TrendingUp,
+  Undo2,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +31,7 @@ import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import type { RefreshPlan } from "../../queryInvalidation";
 import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
+import { RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
 import { ForwardArrow } from "../common/ForwardArrow";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
@@ -76,6 +78,27 @@ function StatusBadge({ item }: { item: RecurringItem }) {
       className={`shrink-0 inline-flex items-center justify-center size-4 md:size-5 rounded ${className}`}
     >
       <Icon size={11} aria-hidden />
+    </span>
+  );
+}
+
+/**
+ * Icon standing in for the worded {@link PaybackChip} on a confirmed row,
+ * whose single meta line has no room for the words on a phone — they ran the
+ * badge and the date over the amount.
+ */
+function PaybackBadge() {
+  const { t } = useTranslation();
+  const label = t("dashboard.recurring.payback");
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-testid="recurring-payback"
+      className="shrink-0 inline-flex items-center justify-center size-4 md:size-5 rounded bg-emerald-500/15 text-emerald-300"
+    >
+      <Undo2 size={11} aria-hidden />
     </span>
   );
 }
@@ -487,31 +510,32 @@ export function RecurringSection() {
                 <div
                   key={item.normalized}
                   data-testid="recurring-confirmed-item"
-                  className={`group flex items-center gap-2 py-2 px-2.5 rounded-lg hover:bg-[var(--surface-light)]/40 transition-colors ${
+                  className={`flex items-center gap-2 py-2 px-1 sm:px-2.5 rounded-lg hover:bg-[var(--surface-light)]/40 transition-colors ${
                     item.status === "ended" ? "opacity-60" : ""
                   }`}
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium truncate" dir="auto" title={item.label}>{item.label}</p>
-                    {/* One line, never wrapping: the label above it and
-                        this make the row's two lines, whatever the status. */}
-                    <div className="flex items-center gap-1.5 mt-0.5 min-w-0" data-testid="recurring-item-meta">
+                    {/* Icons rather than worded badges keep this to one line
+                        on an ordinary phone. Where it still cannot fit, the
+                        date wraps whole: never clipped, never over the amount. */}
+                    <div className="flex items-center flex-wrap gap-x-1.5 gap-y-1 mt-0.5 min-w-0" data-testid="recurring-item-meta">
                       <span
                         className="shrink-0 text-2xs px-1.5 py-0.5 rounded bg-[var(--surface-light)] text-[var(--text-muted)]"
                         title={t(`dashboard.recurring.cadence.${item.cadence}`)}
                       >
                         {t(`dashboard.recurring.cadenceShort.${item.cadence}`)}
                       </span>
-                      {item.is_payback && <PaybackChip />}
+                      {item.is_payback && <PaybackBadge />}
                       <StatusBadge item={item} />
                       {item.status !== "ended" && (
                         <span
-                          className="flex items-center gap-1 min-w-0 text-2xs text-[var(--text-muted)]"
+                          className="flex items-center gap-1 whitespace-nowrap text-2xs text-[var(--text-muted)]"
                           title={t("dashboard.recurring.next", { date: formatDate(item.next_expected_date) })}
                         >
                           <CalendarClock size={10} className="shrink-0" aria-hidden />
                           <span className="sr-only">{t("dashboard.recurring.nextLabel")}</span>
-                          <span className="truncate">{formatDate(item.next_expected_date)}</span>
+                          <span>{formatDate(item.next_expected_date)}</span>
                         </span>
                       )}
                     </div>
@@ -530,28 +554,32 @@ export function RecurringSection() {
                   </div>
                   {/* Two different retractions: send it back to review when
                       the verdict was premature, or drop it for good when it
-                      was never a subscription. Hidden until hover on a
-                      pointer device, always present on touch. */}
-                  <div className="flex items-center gap-1 shrink-0 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity">
-                    <button
-                      type="button"
-                      aria-label={t("dashboard.recurring.review.unconfirm", { label: item.label })}
-                      title={t("dashboard.recurring.review.unconfirm", { label: item.label })}
-                      onClick={() => decideOne(item, "pending")}
-                      className="p-2 rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-light)] transition-colors"
-                    >
-                      <RotateCcw size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="recurring-remove"
-                      aria-label={t("dashboard.recurring.review.remove", { label: item.label })}
-                      title={t("dashboard.recurring.review.remove", { label: item.label })}
-                      onClick={() => decideOne(item, "dismissed")}
-                      className="p-2 rounded-lg text-[var(--text-muted)] hover:bg-rose-500/15 hover:text-rose-300 transition-colors"
-                    >
-                      <X size={16} />
-                    </button>
+                      was never a subscription. Rarely needed, so they sit
+                      behind one button and leave the row to the charge. */}
+                  <div className="-me-1.5 shrink-0">
+                    <RowActionsMenu size="card">
+                      {(close) => (
+                        <>
+                          <RowMenuItem
+                            icon={<RotateCcw size={16} />}
+                            label={t("dashboard.recurring.review.unconfirm")}
+                            onClick={() => {
+                              close();
+                              decideOne(item, "pending");
+                            }}
+                          />
+                          <RowMenuItem
+                            destructive
+                            icon={<X size={16} />}
+                            label={t("dashboard.recurring.review.remove")}
+                            onClick={() => {
+                              close();
+                              decideOne(item, "dismissed");
+                            }}
+                          />
+                        </>
+                      )}
+                    </RowActionsMenu>
                   </div>
                 </div>
               ))}
