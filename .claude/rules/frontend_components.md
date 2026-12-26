@@ -277,7 +277,7 @@ Two components render transaction rows:
 - `dashboard/RecentTransactionsSection.tsx` → `RecentTransactionsFeed` — the dashboard card, and (with `embedded`) every budget pool's list via `budget/TransactionCollapsibleList.tsx`. Date-grouped rows that mount in batches as the list scrolls, so a long pool never renders all its rows up front. Moving a row to another budget month is offered only where the host passes `monthMoves` (the Monthly tab). The dashboard card and the budget lists have a search box (`dashboard/FeedSearchBox.tsx`; the `fullPage` feed leaves it to its host, the phone's Transactions page): it rests at the end of the filters row and spreads over the chips and the source picker while focused, matching through `utils/transactionSearch.ts` like the Transactions page.
 - Both fetch what decorates their rows themselves: refund state and its actions through `useRowRefunds()`, drawn by `transactions/refunds/RefundState.tsx`. A host never builds a refund map or passes one down.
 - A row's actions go through `utils/rowAddress.ts`, so a split part is written by its split id. A part offers "Edit split" and "Undo split", and no Delete (`split_transactions.md`).
-- A **closed** refund shows a plain, non-interactive mark: its record is settled, and removing it from a row would rewrite the budget. Any other can be dropped from the row, after a confirm.
+- A **closed** refund shows a plain, non-interactive mark: its record is settled, and removing it from a row would rewrite the budget (the Refunds view's History can still edit, reopen or remove it). Any other can be dropped from the row, after a confirm.
 
 ### SQLite Boolean Fields in JSX
 SQLite stores booleans as `0`/`1` integers. In JSX, `{0 && <Component />}` renders the string "0".

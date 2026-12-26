@@ -1080,6 +1080,8 @@ export interface PendingRefund {
   remaining?: number;
   links?: RefundLink[];
   // Enriched fields
+  /** What the purchase cost (positive): the most that can come back. */
+  source_amount?: number;
   date?: string;
   description?: string;
   account_name?: string;
@@ -1172,6 +1174,9 @@ export const pendingRefundsApi = {
   unlinkRefund: (linkId: number) =>
     api.delete(`/pending-refunds/links/${linkId}`),
   close: (id: number) => api.post(`/pending-refunds/${id}/close`),
+  reopen: (id: number) => api.post(`/pending-refunds/${id}/reopen`),
+  updateExpectedAmount: (id: number, expectedAmount: number) =>
+    api.put(`/pending-refunds/${id}/expected-amount`, { expected_amount: expectedAmount }),
   getRefundSources: () =>
     api.get<RefundSource[]>("/pending-refunds/refund-sources"),
   updateNotes: (id: number, notes: string) =>

@@ -333,6 +333,27 @@ class PendingRefundsRepository:
             pending.status = status
             self.db.commit()
 
+    def update_expected_amount(
+        self, pending_id: int, expected_amount: float, status: str
+    ) -> None:
+        """
+        Update what a pending refund expects back, and the status that follows.
+
+        Parameters
+        ----------
+        pending_id : int
+            ID of the pending refund.
+        expected_amount : float
+            Positive amount expected to be refunded.
+        status : str
+            Status under the new amount.
+        """
+        pending = self.db.get(PendingRefund, pending_id)
+        if pending:
+            pending.expected_amount = expected_amount
+            pending.status = status
+            self.db.commit()
+
     def delete_pending_refund(self, pending_id: int) -> None:
         """
         Delete a pending refund and all its links.
