@@ -35,7 +35,6 @@ const PAGES = [
   "/insurances",
   "/early-retirement",
   "/data-sources",
-  "/data-flow",
 ];
 
 const CELLS = [

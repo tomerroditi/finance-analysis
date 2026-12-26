@@ -244,7 +244,7 @@ scripts/generate_demo_data.py
 
 Regenerate and commit the `.db` along with script edits whenever you:
 - Add a new transaction pattern, story arc, or category that Demo Mode users should see
-- Find a missing use case while auditing the data flow page (e.g., a new KPI that needs seed data)
+- Find a missing use case while auditing the app (e.g., a new KPI that needs seed data)
 - Fix a realism bug (wrong percentages, wrong category names, etc.)
 - Add support for a new table (scaffold fixture rows alongside the schema change)
 - **Write or fix a UI/e2e test whose scenario the existing demo data can't

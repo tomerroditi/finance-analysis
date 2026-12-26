@@ -40,7 +40,6 @@ const PAGES = [
   ["insurances", "/insurances"],
   ["early-retirement", "/early-retirement"],
   ["data-sources", "/data-sources"],
-  ["data-flow", "/data-flow"],
   ["settings", "/settings"],
 ];
 

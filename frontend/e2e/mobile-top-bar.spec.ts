@@ -160,7 +160,7 @@ test.describe("mobile navigation", () => {
     await expect(page).toHaveURL(/\/data-sources$/);
     // The Setup tab's count is on the page it is about, from any page of the
     // section, and that page says what to do and which account it is.
-    await expect(sectionTabs.getByRole("link")).toHaveText(["Data sources1", "Data flow", "Settings"]);
+    await expect(sectionTabs.getByRole("link")).toHaveText(["Data sources1", "Settings"]);
     await expect(page.getByTestId("stale-sources-notice")).toContainText("1 account needs a sync");
     await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
     await sectionTabs.getByRole("link", { name: "Settings" }).click();
@@ -168,8 +168,6 @@ test.describe("mobile navigation", () => {
     await expect(
       sectionTabs.getByRole("link", { name: "Data sources" }).getByTestId("page-tab-badge"),
     ).toHaveText("1");
-    await sectionTabs.getByRole("link", { name: "Data flow" }).click();
-    await expect(page).toHaveURL(/\/data-flow$/);
 
     // The tab bar never covers the end of a page: the content clears it.
     const overlap = await page.evaluate(() => {
@@ -180,5 +178,10 @@ test.describe("mobile navigation", () => {
       return content.bottom - bar.top;
     });
     expect(overlap).toBeLessThanOrEqual(2);
+
+    // The removed Data flow page's old links land on Data sources, not a blank page.
+    await page.goto("/data-flow");
+    await expect(page).toHaveURL(/\/data-sources$/);
+    await expect(page.getByTestId("stale-sources-notice")).toBeVisible();
   });
 });

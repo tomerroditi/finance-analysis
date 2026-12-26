@@ -84,7 +84,6 @@ test.describe("Empty database smoke", () => {
     "/insurances",
     "/early-retirement",
     "/data-sources",
-    "/data-flow",
   ]) {
     test(`${route} renders against an empty database without errors`, async ({
       page,

@@ -122,8 +122,7 @@
     "liabilities": "Liabilities",
     "insurance": "Pension savings",
     "dataSources": "Data sources",
-    "earlyRetirement": "Early retirement",
-    "dataFlow": "Data flow"
+    "earlyRetirement": "Early retirement"
   },
   "basis": {
     "title": "How money is counted",
@@ -2005,12 +2004,6 @@
     "title": "Something went wrong",
     "message": "An unexpected error occurred. Please try reloading the page.",
     "tryAgain": "Try again"
-  },
-  "dataFlow": {
-    "platformFeatures": "Platform features",
-    "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out",
-    "fitToScreen": "Fit to screen"
   },
   "pwa": {
     "offlineReady": "App is ready to work offline.",
