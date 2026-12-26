@@ -133,7 +133,7 @@ test.describe("Automatic sync and the notification code prompt", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
     await expect(prompt).toBeHidden();
 
-    await navigateTo(page, "/settings");
+    await navigateTo(page, "/settings?tab=alerts");
     const section = page.getByTestId("settings-notifications");
     await expect(section).toBeVisible();
     await expect(section).toContainText("Notifications");

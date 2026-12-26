@@ -57,6 +57,8 @@ const PAGES: {
   view: ReactElement;
   /** The Transactions page's tab. */
   service?: "cash";
+  /** Where the page is opened, when the read is not on its first tab. */
+  route?: string;
   insteadOf: RegExp;
 }[] = [
   {
@@ -76,6 +78,7 @@ const PAGES: {
     name: "backups",
     path: "/api/backups/",
     view: <Settings />,
+    route: "/settings?tab=data",
     insteadOf: /No backups/i,
   },
   {
@@ -113,10 +116,10 @@ const PAGES: {
 describe("page reads that failed", () => {
   afterEach(() => useAppStore.getState().setSelectedService("all"));
 
-  it.each(PAGES)("$name says so, and recovers on Try again", async ({ path, view, service, insteadOf }) => {
+  it.each(PAGES)("$name says so, and recovers on Try again", async ({ path, view, service, route, insteadOf }) => {
     if (service) useAppStore.getState().setSelectedService(service);
     const fix = failUntilFixed(path);
-    renderWithProviders(view);
+    renderWithProviders(view, { route });
 
     const failure = await screen.findByTestId("load-error");
     expect(screen.queryByText(insteadOf)).not.toBeInTheDocument();

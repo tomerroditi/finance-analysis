@@ -162,8 +162,6 @@
     "backupRestored": "Backup restored successfully. Refreshing...",
     "backupFailed": "Backup failed",
     "restoreFailed": "Restore failed",
-    "tabDashboard": "Dashboard",
-    "dashboardLayoutHelp": "Choose which cards the dashboard shows, and drag them by the handle into the order you want.",
     "dashboardLayoutReset": "Reset layout",
     "dashboardVisibleCards": "Visible cards",
     "dashboardHiddenCards": "Hidden cards",
@@ -191,20 +189,25 @@
       "noWorker": "Notifications need the installed app (or a production build) — reload the page once it has finished installing.",
       "denied": "Notifications are blocked for this site. Allow them in the browser's site settings, then come back here."
     },
-    "groups": {
-      "general": "General",
-      "generalHelp": "How the app looks and how it counts your money. Saved in this browser only.",
-      "alerts": "Alerts",
-      "alertsHelp": "What the app tells you about, and when.",
-      "data": "Data",
-      "dataHelp": "Keep a copy of your data, or explore the app with sample data.",
-      "aboutHelp": "The version you are running and its updates."
-    },
     "languageHelp": "Hebrew also turns the layout right to left.",
     "themeHelp": "Dark or light, across the whole app.",
     "budgetAlertsHelp": "Warn me when a budget is nearly used up or overspent.",
     "backupHelp": "Restoring a backup replaces your current data. A safety backup of it is made first.",
-    "demoModeHelp": "Shows sample data instead of yours in this browser. Your own data is not touched."
+    "demoModeHelp": "Shows sample data instead of yours in this browser. Your own data is not touched.",
+    "tabs": {
+      "general": "General",
+      "alerts": "Alerts",
+      "dashboard": "Dashboard",
+      "data": "Data",
+      "about": "About"
+    },
+    "tabHelp": {
+      "general": "How the app looks and how it counts your money. Saved in this browser only.",
+      "alerts": "What the app tells you about, and when.",
+      "dashboard": "Choose which cards the dashboard shows, and drag them by the handle into the order you want.",
+      "data": "Keep a copy of your data, or explore the app with sample data.",
+      "about": "The version you are running and its updates."
+    }
   },
   "dashboard": {
     "needsYou": {
@@ -2000,7 +2003,6 @@
     "download": "Download",
     "later": "Later",
     "dismissAriaLabel": "Dismiss update notification",
-    "aboutTitle": "About",
     "currentVersion": "Current version",
     "latestVersion": "Latest version",
     "checkNow": "Check now",

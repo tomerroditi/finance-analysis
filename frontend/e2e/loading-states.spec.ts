@@ -116,7 +116,7 @@ test.describe("Loading states", () => {
     await expect(page.getByTestId("fire-plan-save")).toBeEnabled();
 
     // --- Settings: the backups are unknown, not none ---
-    await navigateTo(page, "/settings");
+    await navigateTo(page, "/settings?tab=data");
     await failed();
     await expect(page.getByText(/No backups/i)).toHaveCount(0);
 

@@ -34,6 +34,7 @@ test.describe("Dashboard early-retirement card", () => {
     await expect(page.locator('[data-card-id="retirement"]')).toHaveCount(0);
 
     await page.locator('aside a[href="/settings"]').click();
+    await page.getByRole("tab", { name: "Dashboard" }).click();
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // Early Retirement sits under Hidden cards, with no Beta pill (opt-in,

@@ -40,6 +40,7 @@ test.describe("Dashboard layout customization", () => {
     await expect(page.getByText(/Safe to spend/i)).toHaveCount(0);
 
     await page.locator('aside a[href="/settings"]').click();
+    await page.getByRole("tab", { name: "Dashboard" }).click();
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // The beta forecast card sits under Hidden cards with a Beta badge.
@@ -81,6 +82,7 @@ test.describe("Dashboard layout customization", () => {
 
     // --- Drag-reorder: back in Settings, drag the first row down ---
     await page.locator('aside a[href="/settings"]').click();
+    await page.getByRole("tab", { name: "Dashboard" }).click();
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // Visible order still starts with "Budget spending"; drag it down.
@@ -147,7 +149,7 @@ test.describe("Dashboard layout customization", () => {
     const calendarRow = page
       .getByText("Spending calendar", { exact: true })
       .locator("xpath=..");
-    await navigateTo(page, "/settings");
+    await navigateTo(page, "/settings?tab=dashboard");
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
     await calendarRow.getByRole("button", { name: /Hide card/i }).click();
     await expect(calendarRow.getByRole("button", { name: /Show card/i })).toBeVisible();
@@ -162,6 +164,7 @@ test.describe("Dashboard layout customization", () => {
 
     // Restore it from settings.
     await page.locator('aside a[href="/settings"]').click();
+    await page.getByRole("tab", { name: "Dashboard" }).click();
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
     await calendarRow.getByRole("button", { name: /Show card/i }).click();
     await page.locator('aside a[href="/"]').click();

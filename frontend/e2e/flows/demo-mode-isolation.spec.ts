@@ -102,8 +102,8 @@ test.describe("Demo Mode isolation", () => {
     // showing the old mode would file the other database's answers under it.
     const first = await context.newPage();
     const second = await context.newPage();
-    await navigateTo(first, "/settings");
-    await navigateTo(second, "/settings");
+    await navigateTo(first, "/settings?tab=data");
+    await navigateTo(second, "/settings?tab=data");
     const demoSwitch = (tab: typeof first) => tab.getByRole("switch", { name: "Demo Mode" });
     await expect(demoSwitch(first)).not.toBeChecked();
     await expect(demoSwitch(second)).not.toBeChecked();

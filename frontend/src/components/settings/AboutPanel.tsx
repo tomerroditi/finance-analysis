@@ -60,7 +60,7 @@ export function AboutPanel() {
 
   return (
     <SettingRow
-      data-testid="settings-about"
+      data-testid="settings-version"
       label={t("updates.currentVersion")}
       description={
         <>

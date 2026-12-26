@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 
 const BUTTON =
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50";
@@ -9,35 +10,115 @@ export const SETTINGS_BUTTON_PRIMARY = `${BUTTON} bg-[var(--primary-solid)] text
 /** Any other action in a settings row. */
 export const SETTINGS_BUTTON = `${BUTTON} bg-[var(--surface-light)] text-[var(--text)] hover:bg-[var(--surface-light)]/70`;
 
-interface SettingsGroupProps {
-  title: string;
-  description: string;
-  children: ReactNode;
-  "data-testid"?: string;
+interface SettingsTab<T extends string> {
+  id: T;
+  label: string;
+  icon: LucideIcon;
+}
+
+interface SettingsTabsProps<T extends string> {
+  /** Names the strip for assistive tech. */
+  label: string;
+  tabs: SettingsTab<T>[];
+  active: T;
+  onSelect: (tab: T) => void;
+  /** Shared with {@link SettingsPanel}, which the open tab names. */
+  baseId: string;
 }
 
 /**
- * Settings that belong together: the group's name and what it covers, beside
- * one card holding its rows on a wide screen and above it on a narrow one.
+ * The strip that switches between groups of settings. Only the open tab is in
+ * the Tab order; the arrow keys, Home and End move between them.
  */
-export function SettingsGroup({ title, description, children, ...rest }: SettingsGroupProps) {
-  const titleId = useId();
+export function SettingsTabs<T extends string>({
+  label,
+  tabs,
+  active,
+  onSelect,
+  baseId,
+}: SettingsTabsProps<T>) {
+  const stripRef = useRef<HTMLDivElement>(null);
+
+  // On a narrow phone the strip scrolls, and the open tab may be past its end.
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !tab) return;
+    const outer = strip.getBoundingClientRect();
+    const inner = tab.getBoundingClientRect();
+    if (inner.left < outer.left) strip.scrollLeft += inner.left - outer.left;
+    else if (inner.right > outer.right) strip.scrollLeft += inner.right - outer.right;
+  }, [active]);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const forward = document.documentElement.dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+    const current = tabs.findIndex((tab) => tab.id === active);
+    let next: number;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      next = (current + (event.key === forward ? 1 : -1) + tabs.length) % tabs.length;
+    else return;
+    event.preventDefault();
+    onSelect(tabs[next].id);
+    stripRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  };
+
   return (
-    <section
-      {...rest}
-      aria-labelledby={titleId}
-      className="grid grid-cols-1 gap-3 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8"
+    <div
+      ref={stripRef}
+      role="tablist"
+      aria-label={label}
+      onKeyDown={handleKeyDown}
+      className="scrollbar-auto-hide flex w-full gap-1 overflow-x-auto bg-[var(--surface)] p-1"
     >
-      <div className="self-start px-2 lg:sticky lg:top-4 lg:pt-4">
-        <h2 id={titleId} className="type-section-title">
-          {title}
-        </h2>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">{description}</p>
-      </div>
-      <div className="min-w-0 divide-y divide-[var(--surface-light)] rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]">
+      {tabs.map(({ id, label: name, icon: Icon }) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          id={`${baseId}-tab-${id}`}
+          aria-selected={active === id}
+          aria-controls={active === id ? `${baseId}-panel` : undefined}
+          tabIndex={active === id ? 0 : -1}
+          onClick={() => onSelect(id)}
+          className={`flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-bold transition-colors md:px-3.5 md:text-sm ${
+            active === id
+              ? "bg-[var(--primary-solid)] text-white shadow-sm"
+              : "text-[var(--text-muted)] hover:text-[var(--text)]"
+          }`}
+        >
+          <Icon size={16} className="max-sm:hidden" />
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface SettingsPanelProps {
+  /** The open tab's id, and the id its strip was given. */
+  tab: string;
+  baseId: string;
+  description: string;
+  children: ReactNode;
+}
+
+/** The open tab's settings: a line on what they cover, over one card of rows. */
+export function SettingsPanel({ tab, baseId, description, children }: SettingsPanelProps) {
+  return (
+    <div
+      role="tabpanel"
+      id={`${baseId}-panel`}
+      aria-labelledby={`${baseId}-tab-${tab}`}
+      data-testid={`settings-${tab}`}
+      className="space-y-3"
+    >
+      <p className="px-2 text-sm text-[var(--text-muted)]">{description}</p>
+      <div className="divide-y divide-[var(--surface-light)] rounded-xl border border-[var(--surface-light)] bg-[var(--surface)]">
         {children}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -57,7 +138,7 @@ export function SettingRow({ label, description, control, children, ...rest }: S
     <div {...rest} className="p-4 md:px-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
         <div className="min-w-0">
-          <h3 className="type-item-title">{label}</h3>
+          <h2 className="type-item-title">{label}</h2>
           {description && (
             <div className="mt-1 max-w-prose text-xs leading-relaxed text-[var(--text-muted)]">
               {description}

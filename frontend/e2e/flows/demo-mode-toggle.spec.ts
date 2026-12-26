@@ -41,7 +41,10 @@ test.describe("Demo Mode toggle flow", () => {
     await navigateTo(page, "/data-sources");
 
     // Settings is a page of the Setup section.
-    const openSettings = () => page.locator('aside a[href="/settings"]').click();
+    const openSettings = async () => {
+      await page.locator('aside a[href="/settings"]').click();
+      await page.getByRole("tab", { name: "Data" }).click();
+    };
 
     await openSettings();
 

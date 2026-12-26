@@ -50,6 +50,7 @@ test.describe("Dashboard per-chart cards", () => {
     await expect(netWorthChart.getByText("Outstanding debt").first()).toBeVisible();
 
     await page.locator('aside a[href="/settings"]').click();
+    await page.getByRole("tab", { name: "Dashboard" }).click();
     await expect(page.getByTestId("settings-dashboard")).toBeVisible();
 
     // A default-hidden card that is not beta (Early Retirement) carries no

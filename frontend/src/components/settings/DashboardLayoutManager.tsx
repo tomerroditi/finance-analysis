@@ -133,7 +133,7 @@ function SortableCardRow({
 }
 
 /**
- * Dashboard layout editor for the Settings page's Dashboard group.
+ * Dashboard layout editor for the Settings page's Dashboard tab.
  *
  * - Visible cards: a smooth, animated sortable list (@dnd-kit) whose order maps
  *   directly to the dashboard's top-to-bottom card order. Only the grip handle
@@ -171,7 +171,7 @@ export function DashboardLayoutManager() {
       {/* Visible / sortable */}
       <div className="min-w-0">
         <div className="mb-2 flex min-h-8 items-center justify-between gap-2">
-          <h3 className="type-item-title">{t("settings.dashboardVisibleCards")}</h3>
+          <h2 className="type-item-title">{t("settings.dashboardVisibleCards")}</h2>
           <button
             type="button"
             onClick={reset}
@@ -214,9 +214,9 @@ export function DashboardLayoutManager() {
       {/* Hidden */}
       {layout.hidden.length > 0 && (
         <div className="min-w-0">
-          <h3 className="type-item-title mb-2 flex min-h-8 items-center">
+          <h2 className="type-item-title mb-2 flex min-h-8 items-center">
             {t("settings.dashboardHiddenCards")}
-          </h3>
+          </h2>
           <div className="space-y-1.5">
             {layout.hidden.map((id) => (
               <div

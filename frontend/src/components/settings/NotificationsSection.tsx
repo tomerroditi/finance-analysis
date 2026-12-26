@@ -11,7 +11,6 @@ import {
   enablePush,
   readPushState,
   sendTestPush,
-  updatePushLanguage,
 } from "../../services/pushNotifications";
 import type { PushState } from "../../services/pushNotifications";
 
@@ -45,11 +44,6 @@ export function NotificationsSection() {
       cancelled = true;
     };
   }, []);
-
-  // Notifications are written in the UI's language; follow a switch.
-  useEffect(() => {
-    if (state === "on") void updatePushLanguage(i18n.language).catch(() => undefined);
-  }, [state, i18n.language]);
 
   const enable = useMutation({
     mutationFn: () => enablePush(i18n.language),

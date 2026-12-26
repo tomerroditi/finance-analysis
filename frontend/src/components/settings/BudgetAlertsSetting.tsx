@@ -46,7 +46,7 @@ export function BudgetAlertsSetting() {
   const { enabled, threshold, setEnabled, setThreshold } = useBudgetAlertSettings();
   return (
     <SettingSwitchRow
-      data-testid="settings-alerts"
+      data-testid="settings-budget-alerts"
       label={t("settings.budgetAlertsEnabled")}
       description={t("settings.budgetAlertsHelp")}
       checked={enabled}
