@@ -5,6 +5,7 @@ from backend.models.bank_balance import BankBalance
 from backend.models.base import Base, TimestampMixin
 from backend.models.budget import BudgetRule
 from backend.models.budget_month_override import BudgetMonthOverride
+from backend.models.canceled_card import CanceledCard
 from backend.models.cash_balance import CashBalance
 from backend.models.category import Category
 from backend.models.clearing_house_report import ClearingHouseReport
@@ -46,6 +47,7 @@ __all__ = [
     "Base",
     "BudgetMonthOverride",
     "BudgetRule",
+    "CanceledCard",
     "CashBalance",
     "CashTransaction",
     "Category",

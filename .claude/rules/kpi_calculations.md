@@ -174,7 +174,10 @@ a project's refunds from income too (`exclude_projects` on the income
 endpoint). Neither basis ever counts the bank-side bill. The card hides the
 refund select on cash flow — every refund is income where it landed, so there is
 nothing to choose. The Data Sources page shows each card's billing day, next bill
-and paying account from the same schedule (`GET /card-billing/`).
+and paying account from the same schedule (`GET /card-billing/`). A card the user
+marked canceled (`canceled_cards`, `PUT /card-billing/canceled`, the account's "…"
+menu) leaves that list, and the same menu restores it. The mark is never detected,
+and it is display only: the card's transactions and every figure stay as they are.
 
 **Which bank charge paid a purchase** is stored on the card row
 (`credit_card_transactions.paid_by_bank_id`, a `bank_transactions.unique_id`;

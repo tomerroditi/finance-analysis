@@ -95,3 +95,8 @@ export function humanizeProvider(provider: string): string {
   const labels = i18n.language === "he" ? PROVIDER_LABELS_HE : PROVIDER_LABELS;
   return labels[provider] ?? toTitleCase(provider);
 }
+
+/** Keep `text` reading left to right inside a Hebrew sentence (LRI … PDI). */
+export function isolateLtr(text: string): string {
+  return `\u2066${text}\u2069`;
+}

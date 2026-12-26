@@ -1020,6 +1020,8 @@ export interface CardBilling {
   changes: { day: number; from: string; to: string }[];
   /** The bank account whose card bills match this card's totals. */
   paid_from: { provider: string; account_name: string } | null;
+  /** The user marked it canceled; missing on a response cached before the mark existed. */
+  canceled?: boolean;
 }
 
 export interface CardBillingLogin {
@@ -1030,6 +1032,12 @@ export interface CardBillingLogin {
 
 export const cardBillingApi = {
   getAll: () => api.get<CardBillingLogin[]>("/card-billing/"),
+  setCanceled: (card: {
+    provider: string;
+    account_name: string;
+    account_number: string;
+    canceled: boolean;
+  }) => api.put("/card-billing/canceled", card),
 };
 
 export const bankBalancesApi = {

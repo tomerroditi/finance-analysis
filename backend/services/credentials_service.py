@@ -22,6 +22,7 @@ from backend.errors import (
     EntityNotFoundException,
     ValidationException,
 )
+from backend.repositories.canceled_cards_repository import CanceledCardsRepository
 from backend.repositories.credentials_repository import (
     _SENSITIVE_FIELDS,
     CredentialsRepository,
@@ -347,6 +348,8 @@ class CredentialsService:
             # dropped when the transactions it was derived from go too.
             if service == Services.BANK.value:
                 BankBalanceService(self.db).delete_for_account(provider, account)
+            if service == Services.CREDIT_CARD.value:
+                CanceledCardsRepository(self.db).delete_for_account(provider, account)
 
         self._invalidate_cache()
         return result

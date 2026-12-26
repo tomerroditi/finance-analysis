@@ -21,6 +21,37 @@ test.describe("DataSources", () => {
     await enableDemoMode(page);
   });
 
+  test("a card marked canceled leaves the list until it is restored from the same menu", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 900 });
+    await navigateTo(page, "/data-sources");
+    const row = sourceCard(page, "Family Card").getByTestId("card-billing-row");
+    await expect(row).toContainText(/Next bill /);
+
+    // The write is held, so what shows is the answer to the click itself.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/card-billing/canceled", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await chooseCardAction(page, sourceCard(page, "Family Card"), /as canceled$/);
+    await expect(row).toHaveCount(0);
+    const saved = page.waitForResponse("**/api/card-billing/canceled");
+    release();
+    expect((await saved).ok()).toBe(true);
+
+    const listed = page.waitForResponse("**/api/card-billing/");
+    await page.reload();
+    await listed;
+    await expect(sourceCard(page, "Family Card")).toBeVisible();
+    await expect(row).toHaveCount(0);
+
+    await chooseCardAction(page, sourceCard(page, "Family Card"), /^Restore canceled/);
+    await expect(row).toContainText(/Next bill /);
+  });
+
   // Read-only page smoke + provider logos + the Connect Account chooser, all
   // against one rendered page — a single navigation covers all of them.
   test("page, account-card logos, and the connect-account modal on one load", async ({

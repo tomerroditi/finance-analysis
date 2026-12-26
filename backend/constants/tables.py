@@ -71,6 +71,8 @@ class Tables(Enum):
         Name of the table storing each account's automatic-sync schedule.
     PUSH_SUBSCRIPTIONS : str
         Name of the table storing the browsers subscribed to push notifications.
+    CANCELED_CARDS : str
+        Name of the table storing the credit cards the user marked as canceled.
     """
 
     CREDIT_CARD = "credit_card_transactions"
@@ -109,6 +111,7 @@ class Tables(Enum):
     SYNC_SCHEDULES = "sync_schedules"
     PUSH_SUBSCRIPTIONS = "push_subscriptions"
     IMPORTED_ACCOUNTS = "imported_accounts"
+    CANCELED_CARDS = "canceled_cards"
 
 
 # The five transaction tables, keyed by the service name the frontend and API

@@ -37,6 +37,7 @@ import type {
 import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
 
 import { useScraping } from "../hooks/useScraping";
+import { useCardCanceled } from "../hooks/useCardCanceled";
 import { useStaleSources } from "../hooks/useStaleSources";
 import { ProviderLogo } from "../components/common/ProviderLogo";
 import { Skeleton } from "../components/common/Skeleton";
@@ -325,6 +326,7 @@ export function DataSources() {
     queryKey: qk.balances.cardBilling(),
     queryFn: () => cardBillingApi.getAll().then((res) => res.data),
   });
+  const setCardCanceled = useCardCanceled();
 
   const { data: lastScrapes } = useQuery({
     queryKey: qk.scraping.lastScrapes(),
@@ -655,6 +657,14 @@ export function DataSources() {
                           (c) => c.provider === acc.provider && c.account_name === acc.account_name,
                         )
                       : undefined
+                  }
+                  onSetCardCanceled={(card, canceled) =>
+                    setCardCanceled.mutate({
+                      provider: acc.provider,
+                      account_name: acc.account_name,
+                      account_number: card.account_number,
+                      canceled,
+                    })
                   }
                   scrapedToday={isScrapedToday(lastScrapes, acc.provider, acc.account_name)}
                   needsSync={needsSync(acc)}

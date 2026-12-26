@@ -6,6 +6,7 @@ import pytest
 from copy import deepcopy
 from unittest.mock import MagicMock
 from backend.models.transaction import BankTransaction
+from backend.repositories.canceled_cards_repository import CanceledCardsRepository
 from backend.repositories.bank_balance_repository import BankBalanceRepository
 from backend.repositories.scraping_history_repository import ScrapingHistoryRepository
 from backend.services.bank_balance_service import BankBalanceService
@@ -503,6 +504,19 @@ class TestRemoveData:
         svc, _ = _seed_account(db_session, monkeypatch)
         svc.delete_credential("banks", "hapoalim", "Main", delete_data=True)
         assert BankBalanceRepository(db_session).get_by_account("hapoalim", "Main") is None
+
+    def test_canceled_card_marks_go_with_the_data(self, db_session, monkeypatch):
+        """A card login's canceled marks last exactly as long as its data."""
+        svc, _ = _seed_account(db_session, monkeypatch)
+        repo = CanceledCardsRepository(db_session)
+        repo.add("hapoalim", "Main", "4126")
+        monkeypatch.setattr(svc.repository, "delete_credentials", lambda *a: None)
+
+        svc.delete_credential("credit_cards", "hapoalim", "Main")
+        assert repo.get_keys() == {("hapoalim", "Main", "4126")}
+
+        svc.delete_credential("credit_cards", "hapoalim", "Main", delete_data=True)
+        assert repo.get_keys() == set()
 
     def test_dependent_records_are_purged(self, db_session, monkeypatch):
         """A pending refund on a deleted transaction does not survive."""
