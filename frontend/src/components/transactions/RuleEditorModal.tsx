@@ -192,7 +192,6 @@ export function RuleEditorModal({ isOpen, onClose, editingRule, onSaved, prefill
 
     const ruleForm = (
         <RuleForm
-            name={name}
             category={category}
             setCategory={(c) => { setCategory(c); setTag(""); }}
             tag={tag}
@@ -371,6 +370,9 @@ interface PreviewTransaction {
     [key: string]: unknown;
 }
 
+const currentPair = ({ category, tag }: PreviewTransaction) =>
+    category ? [category, tag].filter(Boolean).join(" / ") : undefined;
+
 function TransactionPreview({ matches, loading, count, showHeader = true }: { matches: PreviewTransaction[]; loading: boolean; count: number; showHeader?: boolean }) {
     const { t } = useTranslation();
 
@@ -379,9 +381,9 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
             {showHeader && (
                 <div className="px-4 py-3 border-b border-[var(--surface-light)] flex items-center justify-between">
                     <h3 className="type-card-title text-[var(--text-muted)]">{t("transactions.autoTagging.matchingTransactions")}</h3>
-                    <span className="text-sm text-[var(--text-muted)]">
-                        {loading ? t("common.loading") : `${count} ${t("transactions.autoTagging.matches")}`}
-                    </span>
+                    {!loading && (
+                        <span data-testid="rule-match-count" className="text-sm tabular-nums text-[var(--text-muted)]">{count}</span>
+                    )}
                 </div>
             )}
 
@@ -393,8 +395,7 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                     </div>
                 ) : matches.length === 0 ? (
                     <div className="flex items-center justify-center h-full text-[var(--text-muted)] p-8 text-center">
-                        {t("transactions.autoTagging.noMatchesYet")}<br />
-                        {t("transactions.autoTagging.startTyping")}
+                        {t("transactions.autoTagging.noMatchesYet")}
                     </div>
                 ) : (
                     <>
@@ -407,21 +408,14 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                                             {tx.date?.split("T")[0] || "—"}
                                         </span>
                                         <span className={`text-sm tabular-nums font-semibold whitespace-nowrap ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`} dir="ltr">
-                                            {formatCurrency(tx.amount ?? 0, 2)}
+                                            {formatCurrency(tx.amount ?? 0, 2, 2)}
                                         </span>
                                     </div>
                                     <div className="text-sm break-words" title={tx.description}>
                                         {tx.description}
                                     </div>
-                                    <div className="mt-1.5">
-                                        {tx.category ? (
-                                            <span className="inline-flex flex-wrap gap-1 text-xs">
-                                                <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400">{tx.category}</span>
-                                                {tx.tag && <span className="px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400">{tx.tag}</span>}
-                                            </span>
-                                        ) : (
-                                            <span className="text-[var(--text-muted)] text-xs">{t("transactions.autoTagging.untagged")}</span>
-                                        )}
+                                    <div className="mt-1 text-xs text-[var(--text-muted)]">
+                                        <bdi>{currentPair(tx) ?? t("transactions.autoTagging.untagged")}</bdi>
                                     </div>
                                 </li>
                             ))}
@@ -447,17 +441,10 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
                                             {tx.description}
                                         </td>
                                         <td className={`px-4 py-2 text-right whitespace-nowrap tabular-nums ${(tx.amount ?? 0) < 0 ? "text-red-400" : "text-green-400"}`}>
-                                            <span dir="ltr">{formatCurrency(tx.amount ?? 0, 2)}</span>
+                                            <span dir="ltr">{formatCurrency(tx.amount ?? 0, 2, 2)}</span>
                                         </td>
-                                        <td className="px-4 py-2">
-                                            {tx.category ? (
-                                                <span className="inline-flex gap-1 text-xs">
-                                                    <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400">{tx.category}</span>
-                                                    {tx.tag && <span className="px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400">{tx.tag}</span>}
-                                                </span>
-                                            ) : (
-                                                <span className="text-[var(--text-muted)] text-xs">{t("transactions.autoTagging.untagged")}</span>
-                                            )}
+                                        <td className="px-4 py-2 text-[var(--text-muted)]">
+                                            <bdi>{currentPair(tx) ?? t("transactions.autoTagging.untagged")}</bdi>
                                         </td>
                                     </tr>
                                 ))}
@@ -472,7 +459,6 @@ function TransactionPreview({ matches, loading, count, showHeader = true }: { ma
 
 // Rule Form Component
 function RuleForm({
-    name,
     category, setCategory,
     tag, setTag,
     conditions, setConditions,
@@ -481,7 +467,6 @@ function RuleForm({
     availableCategories, availableTags,
     onCreateCategory, onCreateTag,
 }: {
-    name: string;
     category: string; setCategory: (v: string) => void;
     tag: string; setTag: (v: string) => void;
     conditions: ConditionNode; setConditions: (v: ConditionNode) => void;
@@ -496,44 +481,34 @@ function RuleForm({
     const fieldId = useId();
     return (
         <div className="space-y-6">
-            {/* Basic Info */}
-            <div className="space-y-4 p-4 bg-[var(--surface)] rounded-xl border border-[var(--surface-light)]">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-                    <h4 className="type-label text-[var(--text-muted)]">{t("transactions.autoTagging.ruleDetails")}</h4>
-                    {name && (
-                        <span className="text-xs text-[var(--text-muted)] font-mono break-all">{name}</span>
-                    )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                        <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)]">{t("common.category")}</label>
-                        <div className="mt-1">
-                        <SelectDropdown
-                            id={`${fieldId}-category`}
-                            options={availableCategories.map((c) => ({ label: c, value: c }))}
-                            value={category}
-                            onChange={(val) => setCategory(val)}
-                            placeholder={t("common.select")}
-                            size="sm"
-                            onCreateNew={onCreateCategory}
-                        />
-                        </div>
+            <div className="grid grid-cols-2 gap-4">
+                <div>
+                    <label id={`${fieldId}-category-label`} htmlFor={`${fieldId}-category`} className="type-label text-[var(--text-muted)]">{t("common.category")}</label>
+                    <div className="mt-1">
+                    <SelectDropdown
+                        id={`${fieldId}-category`}
+                        options={availableCategories.map((c) => ({ label: c, value: c }))}
+                        value={category}
+                        onChange={(val) => setCategory(val)}
+                        placeholder={t("common.select")}
+                        size="sm"
+                        onCreateNew={onCreateCategory}
+                    />
                     </div>
-                    <div>
-                        <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)]">{t("common.tag")}</label>
-                        <div className="mt-1">
-                        <SelectDropdown
-                            id={`${fieldId}-tag`}
-                            options={availableTags.map((tagName: string) => ({ label: tagName, value: tagName }))}
-                            value={tag}
-                            onChange={(val) => setTag(val)}
-                            placeholder={t("common.select")}
-                            disabled={!category}
-                            size="sm"
-                            onCreateNew={onCreateTag}
-                        />
-                        </div>
+                </div>
+                <div>
+                    <label id={`${fieldId}-tag-label`} htmlFor={`${fieldId}-tag`} className="type-label text-[var(--text-muted)]">{t("common.tag")}</label>
+                    <div className="mt-1">
+                    <SelectDropdown
+                        id={`${fieldId}-tag`}
+                        options={availableTags.map((tagName: string) => ({ label: tagName, value: tagName }))}
+                        value={tag}
+                        onChange={(val) => setTag(val)}
+                        placeholder={t("common.select")}
+                        disabled={!category}
+                        size="sm"
+                        onCreateNew={onCreateTag}
+                    />
                     </div>
                 </div>
             </div>
@@ -552,9 +527,7 @@ function RuleForm({
                         </span>
                     </div>
                 )}
-                <div className="p-4 bg-[var(--surface)] rounded-xl border border-[var(--surface-light)]">
-                    <RuleBuilder value={conditions} onChange={setConditions} highlighted={highlightedConditions} />
-                </div>
+                <RuleBuilder value={conditions} onChange={setConditions} highlighted={highlightedConditions} />
             </div>
         </div>
     );

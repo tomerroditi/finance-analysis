@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { taggingApi } from "../../services/api";
-import type { TaggingRule } from "../../services/api";
+import type { ConditionNode, TaggingRule } from "../../services/api";
 import { RuleEditorModal } from "../transactions/RuleEditorModal";
 import { useTaggingRules } from "../../hooks/useTaggingRules";
 import { useConfirm } from "../../context/DialogContext";
@@ -27,36 +27,46 @@ import { qkPrefix } from "../../services/queryKeys";
 import { serverMessage } from "../../utils/serverMessage";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import { PendingButton } from "../common/PendingButton";
-import { ActionDivider } from "../common/ActionDivider";
+import { LoadingSpinner } from "../common/LoadingSpinner";
+import { EmptyState } from "../common/EmptyState";
+import { RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
+import { useCategoryIcons } from "../../hooks/useCategories";
+import { RuleConditionSummary } from "./RuleConditionSummary";
+
+/** Every value a rule's conditions test, for the search box. */
+function conditionTexts(node: ConditionNode): string[] {
+    if (node.type !== "CONDITION") return (node.subconditions ?? []).flatMap(conditionTexts);
+    return [node.value].flat().map((value) => String(value ?? ""));
+}
 
 /**
  * Categories-page entry point for auto-tagging rules: a launcher card that opens
- * a full-screen {@link RulesManagerModal}. The full list / search / actions live
- * in the modal so they get room to breathe instead of a cramped inline section.
+ * the {@link RulesManagerModal}, which holds the list, the search and the actions.
  */
 export function RulesSection() {
     const { t, i18n } = useTranslation();
     const isRtl = i18n.language === "he";
     const [isOpen, setIsOpen] = useState(false);
     const { data: rules } = useTaggingRules();
-    const count = rules?.length ?? 0;
 
     return (
         <>
             <button
                 onClick={() => setIsOpen(true)}
-                className="w-full flex items-center gap-3 p-4 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] hover:border-[var(--primary)]/50 hover:bg-[var(--surface-light)]/30 transition-all text-start"
+                className="w-full flex items-center gap-3 px-4 py-3 bg-[var(--surface)] rounded-2xl border border-[var(--surface-light)] hover:border-[var(--primary)]/50 hover:bg-[var(--surface-light)]/30 transition-all text-start"
             >
-                <div className="w-11 h-11 flex items-center justify-center rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 shrink-0">
-                    <ShieldCheck className="text-[var(--primary-text)]" size={22} />
-                </div>
+                <ShieldCheck className="text-[var(--primary-text)] shrink-0" size={20} />
                 <div className="min-w-0 flex-1">
                     <h2 className="type-card-title truncate">{t("categories.rules.title")}</h2>
-                    <p className="text-xs text-[var(--text-muted)] truncate">{t("categories.rules.subtitle")}</p>
+                    {rules?.length === 0 && (
+                        <p className="text-xs text-[var(--text-muted)]">{t("categories.rules.subtitle")}</p>
+                    )}
                 </div>
-                <span className="text-xs text-[var(--text-muted)] shrink-0" dir="ltr">
-                    {t("categories.rules.count", { count })}
-                </span>
+                {!!rules?.length && (
+                    <span className="text-xs text-[var(--text-muted)] shrink-0">
+                        {t("categories.rules.count", { count: rules.length })}
+                    </span>
+                )}
                 {isRtl ? (
                     <ChevronLeft size={18} className="text-[var(--text-muted)] shrink-0" />
                 ) : (
@@ -70,8 +80,9 @@ export function RulesSection() {
 }
 
 /**
- * Full-screen modal that lists every auto-tagging rule, sorted by name, with per-rule apply /
- * edit / delete actions, a search box, and "New Rule" / "Apply Rules" controls.
+ * Every auto-tagging rule, under its category: a row is the tag and what the rule
+ * matches. Clicking a row edits it; apply and delete sit in its menu. A rule's
+ * stored name is not shown — it is the category and tag again — but is searched.
  * Rule creation / editing reuses {@link RuleEditorModal} on top.
  */
 function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
@@ -98,6 +109,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     const [editingRule, setEditingRule] = useState<TaggingRule | null>(null);
 
     const { data: rules, isLoading: rulesLoading } = useTaggingRules();
+    const { data: icons } = useCategoryIcons();
 
     const flash = (msg: string) => {
         setSuccess(msg);
@@ -125,9 +137,7 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     const askDeleteRule = async (rule: TaggingRule) => {
         const ok = await confirm({
             title: t("common.deleteTitle"),
-            message: rule.name
-                ? t("transactions.autoTagging.confirmDeleteNamedRule", { name: rule.name })
-                : t("transactions.autoTagging.confirmDeleteRule"),
+            message: t("transactions.autoTagging.confirmDeleteNamedRule", { name: `${rule.category} / ${rule.tag}` }),
             confirmLabel: t("common.delete"),
             isDestructive: true,
         });
@@ -163,17 +173,21 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
         onSettled: (_data, _error, { id }) => applyingRules.end(id),
     });
 
-    const filteredRules = rules
-        ?.filter((rule) => {
-            if (!searchQuery) return true;
-            const q = searchQuery.toLowerCase();
-            return (
-                rule.name.toLowerCase().includes(q) ||
-                rule.category.toLowerCase().includes(q) ||
-                (rule.tag && rule.tag.toLowerCase().includes(q))
-            );
-        })
-        .sort((a, b) => a.name.localeCompare(b.name, i18n.language, { sensitivity: "base", numeric: true }));
+    const byLabel = (a: string, b: string) =>
+        a.localeCompare(b, i18n.language, { sensitivity: "base", numeric: true });
+    const query = searchQuery.trim().toLowerCase();
+    const groups = new Map<string, TaggingRule[]>();
+    for (const rule of rules ?? []) {
+        const texts = [rule.name, rule.category, rule.tag, ...conditionTexts(rule.conditions)];
+        if (query && !texts.some((text) => text?.toLowerCase().includes(query))) continue;
+        groups.set(rule.category, [...(groups.get(rule.category) ?? []), rule]);
+    }
+    const sortedGroups = [...groups]
+        .sort(([a], [b]) => byLabel(a, b))
+        .map(([category, list]) => ({
+            category,
+            rules: list.sort((a, b) => byLabel(a.tag ?? "", b.tag ?? "")),
+        }));
 
     const openCreate = () => {
         setEditingRule(null);
@@ -199,144 +213,147 @@ function RulesManagerModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
                 aria-modal="true"
                 aria-labelledby="rules-manager-title"
                 tabIndex={-1}
-                className="outline-none relative w-full h-dvh sm:w-[95vw] sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden"
+                className="outline-none relative w-full h-dvh sm:w-[95vw] sm:max-w-5xl sm:h-[90vh] bg-[var(--surface-base)] sm:rounded-2xl shadow-2xl sm:border sm:border-[var(--surface-light)] flex flex-col overflow-hidden"
             >
-                {/* Header */}
-                <div className="flex items-center justify-between gap-3 px-4 md:px-6 py-3 md:py-4 border-b border-[var(--surface-light)] bg-[var(--surface)]">
-                    <div className="flex items-center gap-2 min-w-0">
-                        <ShieldCheck className="text-[var(--primary-text)] shrink-0" size={20} />
-                        <h2 id="rules-manager-title" className="type-section-title truncate">
-                            {t("categories.rules.title")}
-                        </h2>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                        <button
-                            onClick={openCreate}
-                            className="px-3 py-2 flex items-center justify-center gap-2 bg-[var(--primary)]/10 text-[var(--primary-text)] rounded-xl border border-[var(--primary)]/20 hover:bg-[var(--primary)]/20 font-bold transition-all text-sm"
-                        >
-                            <Plus size={16} /> <span className="hidden sm:inline">{t("transactions.autoTagging.newRule")}</span>
-                        </button>
+                <div className="flex items-center justify-between gap-3 px-4 md:px-6 pt-3 md:pt-4">
+                    <h2 id="rules-manager-title" className="type-section-title truncate">
+                        {t("categories.rules.title")}
+                    </h2>
+                    <button
+                        onClick={close}
+                        aria-label={t("common.close")}
+                        className="p-2 -me-2 hover:bg-[var(--surface-light)] rounded-lg transition-colors shrink-0"
+                    >
+                        <X size={20} />
+                    </button>
+                </div>
+
+                {/* Outside the scrolling list, so the search and actions stay put */}
+                <div className="px-4 md:px-6 py-3 space-y-3 border-b border-[var(--surface-light)]">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative w-full sm:w-auto sm:flex-1">
+                            <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                            <input
+                                inputMode="search"
+                                enterKeyHint="search"
+                                autoComplete="off"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder={t("transactions.autoTagging.searchRules")}
+                                aria-label={t("transactions.autoTagging.searchRules")}
+                                className="w-full bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl py-2 ps-9 pe-4 text-sm outline-none focus:border-[var(--primary)] transition-colors placeholder:text-[var(--text-muted)]"
+                            />
+                        </div>
                         <PendingButton
                             pending={applyMutation.isPending}
                             onClick={() => applyMutation.mutate()}
-                            className="px-3 py-2 flex items-center justify-center gap-2 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20 hover:bg-emerald-500/20 font-bold transition-all disabled:opacity-50 text-sm"
+                            className="flex-1 sm:flex-initial px-4 py-2 inline-flex items-center justify-center rounded-xl border border-[var(--surface-light)] hover:bg-[var(--surface-light)] font-medium transition-colors disabled:opacity-50 text-sm whitespace-nowrap"
                             icon={<Play size={16} />}
                             spinnerSize={16}
                         >
-                            <span className="hidden sm:inline">{t("transactions.autoTagging.applyRules")}</span>
+                            {t("transactions.autoTagging.applyRules")}
                         </PendingButton>
                         <button
-                            onClick={close}
-                            aria-label={t("common.close")}
-                            className="p-2 hover:bg-[var(--surface-light)] rounded-lg transition-colors"
+                            onClick={openCreate}
+                            className="flex-1 sm:flex-initial px-4 py-2 inline-flex items-center justify-center gap-1.5 border border-transparent bg-[var(--primary-solid)] text-white rounded-xl hover:bg-[var(--primary-solid-hover)] font-medium transition-colors text-sm whitespace-nowrap"
                         >
-                            <X size={20} />
+                            <Plus size={16} /> {t("transactions.autoTagging.newRule")}
                         </button>
                     </div>
-                </div>
-
-                {/* Body */}
-                <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
-                    {/* Search */}
-                    <div className="relative">
-                        <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-                        <input
-                            inputMode="search"
-                            enterKeyHint="search"
-                            autoComplete="off"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder={t("transactions.autoTagging.searchRules")}
-                            className="w-full bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl py-2 ps-9 pe-4 text-sm outline-none focus:border-[var(--primary)] transition-colors placeholder:text-[var(--text-muted)]"
-                        />
-                    </div>
-
-                    {/* Messages */}
                     {error && (
-                        <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl flex items-start gap-3 text-red-400 text-xs">
+                        <p role="alert" className="flex items-start gap-2 text-red-400 text-sm">
                             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                             <span>{error}</span>
-                        </div>
+                        </p>
                     )}
                     {success && (
-                        <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400 text-xs font-bold text-center">
+                        <p role="status" className="text-emerald-400 text-sm">
                             {success}
-                        </div>
+                        </p>
                     )}
+                </div>
 
-                    {/* Rules list */}
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 md:px-6">
                     {rulesLoading ? (
-                        <div className="text-center text-[var(--text-muted)] py-8">{t("transactions.autoTagging.loadingRules")}</div>
-                    ) : filteredRules?.length === 0 ? (
-                        <div className="text-center p-8 border border-dashed border-[var(--surface-light)] rounded-xl text-[var(--text-muted)]">
-                            <p>
-                                {searchQuery ? t("transactions.autoTagging.noMatchingRules") : t("transactions.autoTagging.noRules")}
-                            </p>
-                            {searchQuery ? (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQuery("")}
-                                    className="mt-2 rounded-lg px-3 py-1.5 text-sm font-medium text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/10"
-                                >
-                                    {t("common.clearSearch")}
-                                </button>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={openCreate}
-                                    className="mt-3 rounded-lg bg-[var(--primary-solid)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--primary-solid-hover)]"
-                                >
-                                    {t("transactions.autoTagging.newRule")}
-                                </button>
-                            )}
-                        </div>
+                        <LoadingSpinner />
+                    ) : sortedGroups.length === 0 ? (
+                        <EmptyState
+                            size="inline"
+                            className="my-4"
+                            title={t(query ? "transactions.autoTagging.noMatchingRules" : "transactions.autoTagging.noRules")}
+                            cta={
+                                query
+                                    ? { label: t("common.clearSearch"), onClick: () => setSearchQuery("") }
+                                    : { label: t("transactions.autoTagging.newRule"), onClick: openCreate }
+                            }
+                        />
                     ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-                            {filteredRules?.map((rule) => (
-                                <div
-                                    key={rule.id}
-                                    data-testid="rule-card"
-                                    className="group p-3 bg-[var(--surface)] rounded-xl border border-[var(--surface-light)] hover:border-[var(--primary)]/30 transition-all"
+                        <div className="divide-y divide-[var(--surface-light)]">
+                            {sortedGroups.map((group) => (
+                                <section
+                                    key={group.category}
+                                    data-testid="rule-group"
+                                    className="py-3 md:py-2 md:grid md:grid-cols-[12rem_minmax(0,1fr)] md:gap-x-4"
                                 >
-                                    <div className="flex justify-between items-start gap-2 mb-2">
-                                        <h4 className="type-item-title truncate" dir="auto">{rule.name}</h4>
-                                        <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:has-[[data-pending]]:opacity-100 transition-opacity shrink-0">
-                                            <PendingButton
-                                                pending={applyingRules.isPending(rule.id)}
-                                                onClick={() => applySingleMutation.mutate({ id: rule.id, overwrite: false })}
-                                                className="p-2 hover:bg-emerald-500/10 text-emerald-400 rounded"
-                                                title={t("transactions.autoTagging.applyRuleTitle")}
-                                                icon={<Play size={16} />}
-                                                spinnerSize={16}
-                                            />
-                                            <button
-                                                onClick={() => openEdit(rule)}
-                                                className="p-2 hover:bg-blue-500/10 text-blue-400 rounded"
-                                                title={t("transactions.autoTagging.editRule")}
+                                    <h3 className="type-item-title flex items-baseline gap-2 min-w-0 md:py-2.5">
+                                        {icons?.[group.category] && <span aria-hidden="true">{icons[group.category]}</span>}
+                                        <span className="truncate"><bdi>{group.category}</bdi></span>
+                                    </h3>
+                                    <ul>
+                                        {group.rules.map((rule) => (
+                                            <li
+                                                key={rule.id}
+                                                data-testid="rule-card"
+                                                className="flex items-center gap-1 -mx-2 rounded-lg hover:bg-[var(--surface-light)]/40 transition-colors"
                                             >
-                                                <Edit2 size={16} />
-                                            </button>
-                                            <ActionDivider />
-                                            <button
-                                                onClick={() => askDeleteRule(rule)}
-                                                className="p-2 hover:bg-red-500/10 text-red-400 rounded"
-                                                title={t("common.delete")}
-                                            >
-                                                <Trash2 size={16} />
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-2 text-xs flex-wrap">
-                                        <span className="px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-medium" dir="auto">
-                                            {rule.category}
-                                        </span>
-                                        {rule.tag && (
-                                            <span className="px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 font-medium" dir="auto">
-                                                {rule.tag}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
+                                                <button
+                                                    type="button"
+                                                    data-testid="rule-open"
+                                                    onClick={() => openEdit(rule)}
+                                                    className="flex-1 min-w-0 px-2 py-2.5 rounded-lg text-start text-sm md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-x-4"
+                                                >
+                                                    <span className="block truncate font-medium" data-testid="rule-tag">
+                                                        <bdi>{rule.tag}</bdi>
+                                                    </span>
+                                                    <span className="line-clamp-2 text-[var(--text-muted)]" data-testid="rule-summary">
+                                                        <RuleConditionSummary node={rule.conditions} />
+                                                    </span>
+                                                </button>
+                                                <RowActionsMenu size="card" busy={applyingRules.isPending(rule.id)}>
+                                                    {(closeMenu) => (
+                                                        <>
+                                                            <RowMenuItem
+                                                                icon={<Edit2 size={16} />}
+                                                                label={t("transactions.autoTagging.editRule")}
+                                                                onClick={() => {
+                                                                    closeMenu();
+                                                                    openEdit(rule);
+                                                                }}
+                                                            />
+                                                            <RowMenuItem
+                                                                icon={<Play size={16} />}
+                                                                label={t("transactions.autoTagging.applyRuleTitle")}
+                                                                onClick={() => {
+                                                                    closeMenu();
+                                                                    applySingleMutation.mutate({ id: rule.id, overwrite: false });
+                                                                }}
+                                                            />
+                                                            <RowMenuItem
+                                                                icon={<Trash2 size={16} />}
+                                                                label={t("common.delete")}
+                                                                destructive
+                                                                onClick={() => {
+                                                                    closeMenu();
+                                                                    void askDeleteRule(rule);
+                                                                }}
+                                                            />
+                                                        </>
+                                                    )}
+                                                </RowActionsMenu>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </section>
                             ))}
                         </div>
                     )}

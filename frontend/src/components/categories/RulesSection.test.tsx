@@ -19,8 +19,8 @@ const rule = (id: number, name: string): TaggingRule => ({
   id,
   name,
   category: "Food",
-  tag: "Groceries",
-  conditions: { type: "AND", subconditions: [] } as unknown as TaggingRule["conditions"],
+  tag: name,
+  conditions: { type: "CONDITION", field: "description", operator: "contains", value: `${name} LTD` },
 });
 
 async function openManager() {
@@ -41,6 +41,26 @@ async function openManager() {
   await screen.findByText("Bakery");
 }
 
+/** Pick an entry from the "More actions" menu of the nth rule (Bakery first). */
+function chooseAction(index: number, name: string) {
+  fireEvent.click(screen.getAllByRole("button", { name: "More actions" })[index]);
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
+describe("RulesSection list", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("names a category once, and finds a rule by what it matches", async () => {
+    await openManager();
+    expect(screen.getAllByText("Food")).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText("Search rules"), { target: { value: "bakery ltd" } });
+
+    expect(screen.getByText("Bakery")).toBeInTheDocument();
+    expect(screen.queryByText("Supermarket")).toBeNull();
+  });
+});
+
 describe("RulesSection delete", () => {
   beforeEach(() => vi.restoreAllMocks());
 
@@ -48,7 +68,7 @@ describe("RulesSection delete", () => {
     vi.spyOn(taggingApi, "deleteRule").mockReturnValue(new Promise(() => {}));
     await openManager();
 
-    fireEvent.click(screen.getAllByTitle("Delete")[0]);
+    chooseAction(0, "Delete");
 
     await waitFor(() => expect(screen.queryByText("Bakery")).toBeNull());
     expect(screen.getByText("Supermarket")).toBeInTheDocument();
@@ -58,7 +78,7 @@ describe("RulesSection delete", () => {
     vi.spyOn(taggingApi, "deleteRule").mockRejectedValue(new Error("boom"));
     await openManager();
 
-    fireEvent.click(screen.getAllByTitle("Delete")[0]);
+    chooseAction(0, "Delete");
 
     await waitFor(() => expect(taggingApi.deleteRule).toHaveBeenCalledWith(2));
     expect(await screen.findByText("Bakery")).toBeInTheDocument();
@@ -73,7 +93,7 @@ describe("RulesSection dialog", () => {
     const manager = screen.getByRole("dialog", { name: "Auto-tagging rules" });
     expect(manager).toHaveFocus();
 
-    fireEvent.click(screen.getAllByTitle("Edit rule")[0]);
+    fireEvent.click(screen.getAllByTestId("rule-open")[0]);
     expect(await screen.findByRole("dialog", { name: "Edit rule" })).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Edit rule" })).toBeNull();
@@ -87,12 +107,12 @@ describe("RulesSection dialog", () => {
 describe("RulesSection apply", () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it("spins the applied rule's button alone, and sends the apply once", async () => {
+  it("spins the applied rule's menu alone, and sends the apply once", async () => {
     const apply = vi.spyOn(taggingApi, "applyRule").mockReturnValue(new Promise(() => {}));
     await openManager();
-    const [first, second] = screen.getAllByTitle("Apply rule");
+    const [first, second] = screen.getAllByRole("button", { name: "More actions" });
 
-    fireEvent.click(first);
+    chooseAction(0, "Apply rule");
     await waitFor(() => expect(first).toHaveAttribute("aria-busy", "true"));
     fireEvent.click(first);
 

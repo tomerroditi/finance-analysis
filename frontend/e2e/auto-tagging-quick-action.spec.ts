@@ -92,6 +92,6 @@ test.describe("Auto-tagging quick action", () => {
 
     // And the OR rule actually matches transactions (description is trivially a
     // substring of itself) — the live preview must be non-zero.
-    await expect(modal.getByText(/^[1-9]\d*\s*matches/).first()).toBeVisible();
+    await expect(modal.getByTestId("rule-match-count")).toHaveText(/^[1-9]\d*$/);
   });
 });
