@@ -1,3 +1,9 @@
+## v2.42.0 (2026-12-26)
+
+### Feat
+
+- **data-sources**: let a credit card be marked as canceled (#594)
+
 ## v2.41.1 (2026-12-26)
 
 ### Perf
