@@ -1,3 +1,9 @@
+## v2.43.0 (2026-12-26)
+
+### Feat
+
+- **budget**: search the transactions listed in a budget card (#597)
+
 ## v2.42.0 (2026-12-26)
 
 ### Feat
