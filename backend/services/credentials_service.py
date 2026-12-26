@@ -305,7 +305,7 @@ class CredentialsService:
             re-adding the account resumes where it left off. When ``True`` the
             account's transactions and everything referencing them are deleted
             as well — plus a bank account's balance row and the scrape
-            history — and the next connection starts with a fresh one-year
+            history — and the next connection starts with a fresh two-year
             backfill.
 
         Returns
@@ -340,7 +340,7 @@ class CredentialsService:
         if delete_data:
             # Only wipe the watermark when the history it refers to is gone.
             # Deleting it while keeping the transactions would force a
-            # redundant one-year re-scrape of data already stored.
+            # redundant two-year re-scrape of data already stored.
             ScrapingHistoryRepository(self.db).delete_for_account(
                 service, provider, account
             )

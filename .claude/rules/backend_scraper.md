@@ -203,9 +203,12 @@ re-scrape an account as often as they like (the OTP prepare limiter is the
 only throttle). History in `scraping_history` (`success` / `failed` /
 `canceled`); the latest `success` row is the watermark the next window
 starts 7 days before, reaching further back to the account's oldest pending
-charge (90 days at most). A period the user picks can only widen that window:
-a narrower one would succeed, move the watermark, and leave the days before it
-unfetched for good. For an account never scraped before it is used as chosen.
+charge (90 days at most). There is no period to pick: an account never scraped
+before asks for two years (`FIRST_SCRAPE_REACH_BACK`), or one year once two such
+scrapes failed for a reason other than the login. Most providers clamp that to
+the history their site serves: Leumi, Max and OneZero allow the full two years,
+Visa Cal 18 months, Yahav 3 months, most others one year. Behatsdaa passes the
+request through unclamped.
 (`ScrapingService._get_scraper_start_date` holds all of it.)
 
 ## CLI

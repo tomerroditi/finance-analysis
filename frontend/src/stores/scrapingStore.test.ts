@@ -51,7 +51,7 @@ describe("scrapingStore — state survives the component that created it", () =>
     });
     const first = renderHook(() => useScraping(), { wrapper });
     await act(async () => {
-      await first.result.current.startScraper(acc, 30);
+      await first.result.current.startScraper(acc);
     });
     first.unmount();
 
@@ -136,7 +136,7 @@ describe("scrapingStore — one store, many consumers", () => {
     expect(banner.result.current).toBe(false);
 
     await act(async () => {
-      await page.result.current.startScraper(acc, 30);
+      await page.result.current.startScraper(acc);
     });
 
     expect(banner.result.current).toBe(true);
@@ -179,8 +179,8 @@ describe("scrapingStore — parallel accounts", () => {
     const { result } = renderHook(() => useScraping(), { wrapper });
 
     await act(async () => {
-      await result.current.startScraper(acc, 30);
-      await result.current.startScraper(other, 30);
+      await result.current.startScraper(acc);
+      await result.current.startScraper(other);
     });
 
     expect(result.current.getScraperForAccount(acc)?.process_id).toBe(101);
@@ -218,7 +218,7 @@ describe("scrapingStore — parallel accounts", () => {
     });
 
     await act(async () => {
-      result.current.scrapeAll([acc, other], 30);
+      result.current.scrapeAll([acc, other]);
     });
 
     expect(scrapingApi.start).toHaveBeenCalledTimes(1);
@@ -237,8 +237,8 @@ describe("scrapingStore — parallel accounts", () => {
     const { result } = renderHook(() => useScraping(), { wrapper });
 
     await act(async () => {
-      await result.current.startScraper(acc, 30);
-      result.current.scrapeAll([acc], 30);
+      await result.current.startScraper(acc);
+      result.current.scrapeAll([acc]);
     });
 
     expect(scrapingApi.start).toHaveBeenCalledTimes(1);

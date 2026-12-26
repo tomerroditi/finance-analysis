@@ -32,6 +32,29 @@ class TestSyncScheduleRoutes:
         bad = test_client.put("/api/sync-schedules/", json={**body, "interval_days": 7, "hour": 30})
         assert bad.status_code == 422
 
+    def test_default_and_override_reset(self, test_client, one_account):
+        """The default is read and changed; DELETE puts an account back on it."""
+        url = "/api/sync-schedules/"
+        assert test_client.get(f"{url}default").json() == {"interval_days": 7, "hour": 9}
+        account = {"service": "banks", "provider": "onezero", "account_name": "Main"}
+        test_client.put(url, json={**account, "interval_days": 1, "hour": 7})
+        res = test_client.put(f"{url}default", json={"interval_days": 14, "hour": 13})
+        assert res.json() == {"interval_days": 14, "hour": 13}
+        assert test_client.get(url).json()[0]["interval_days"] == 1
+
+        reset = test_client.delete(url, params=account).json()
+        assert reset["is_default"] is True and reset["interval_days"] == 14
+
+        test_client.put(url, json={**account, "interval_days": 1, "hour": 7})
+        test_client.put(
+            f"{url}default", json={"interval_days": 3, "hour": 8, "clear_overrides": True}
+        )
+        assert test_client.get(url).json()[0]["interval_days"] == 3
+        bad = test_client.put(f"{url}default", json={"interval_days": 7, "hour": 24})
+        assert bad.status_code == 422
+        missing = test_client.delete(url, params={**account, "account_name": "x"})
+        assert missing.status_code == 404
+
     def test_unknown_account_is_404(self, test_client, one_account):
         """Updating an account that is not connected answers 404."""
         res = test_client.put(

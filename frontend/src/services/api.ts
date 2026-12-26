@@ -510,7 +510,7 @@ export const credentialsApi = {
    * prior wealth derived from it) and scrape history survive and a
    * reconnection resumes where it left off. Pass `true` to additionally wipe
    * the account's transactions and everything referencing them — that is
-   * irreversible and makes a reconnection start a fresh one-year backfill.
+   * irreversible and makes a reconnection start a fresh two-year backfill.
    */
   delete: (
     service: string,
@@ -565,7 +565,6 @@ export const scrapingApi = {
     service: string;
     provider: string;
     account: string;
-    scraping_period_days?: number;
     /** Details the account does not save, for this scrape alone. */
     credentials?: Record<string, string>;
   }) => {
@@ -609,6 +608,7 @@ export const scrapingApi = {
         account_name: string;
         last_scrape_date: string | null;
         last_failed_date?: string | null;
+        sync_interval_days?: number;
       }[]
     >("/scraping/last-scrapes"),
 };
@@ -1520,6 +1520,9 @@ export interface OnboardingStatus {
   is_first_run: boolean;
 }
 
+/** The schedule accounts without one of their own follow. */
+export type SyncScheduleDefault = Pick<SyncSchedule, "interval_days" | "hour">;
+
 /** One connected account's automatic-sync schedule (`GET /sync-schedules/`). */
 export interface SyncSchedule {
   service: string;
@@ -1529,6 +1532,7 @@ export interface SyncSchedule {
   interval_days: number;
   /** Earliest local hour (0-23) an automatic sync may start. */
   hour: number;
+  /** It follows the default schedule rather than one of its own. */
   is_default: boolean;
   needs_reentry: boolean;
   /** Local ISO time of the next automatic sync, or null when none is planned. */
@@ -1544,6 +1548,12 @@ export const syncSchedulesApi = {
     interval_days: number;
     hour: number;
   }) => api.put<SyncSchedule>("/sync-schedules/", payload),
+  /** Drop an account's own schedule, so it follows the default again. */
+  reset: (account: { service: string; provider: string; account_name: string }) =>
+    api.delete<SyncSchedule>("/sync-schedules/", { params: account }),
+  getDefault: () => api.get<SyncScheduleDefault>("/sync-schedules/default"),
+  updateDefault: (payload: SyncScheduleDefault & { clear_overrides: boolean }) =>
+    api.put<SyncScheduleDefault>("/sync-schedules/default", payload),
 };
 
 /** Web Push: the server key, and this browser's subscription. */

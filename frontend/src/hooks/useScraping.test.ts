@@ -78,7 +78,7 @@ describe("useScraping when the server refuses", () => {
   it("says a sync did not start", async () => {
     vi.mocked(scrapingApi.start).mockRejectedValueOnce(refusal);
     const { result } = renderScraping();
-    await act(() => result.current.startScraper(acc, null));
+    await act(() => result.current.startScraper(acc));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
@@ -91,7 +91,6 @@ describe("useScraping when the server refuses", () => {
     act(() =>
       result.current.scrapeAll(
         ["First", "Second", "Third"].map((account_name) => ({ ...acc, account_name })),
-        null,
       ),
     );
     await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
@@ -101,7 +100,7 @@ describe("useScraping when the server refuses", () => {
     vi.mocked(scrapingApi.start).mockResolvedValueOnce({ data: 9 } as never);
     vi.mocked(scrapingApi.abort).mockRejectedValueOnce(refusal);
     const { result } = renderScraping();
-    await act(() => result.current.startScraper(acc, null));
+    await act(() => result.current.startScraper(acc));
     const running = result.current.getScraperForAccount(acc)!;
     await act(() => result.current.abortScraper(running));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
@@ -111,7 +110,7 @@ describe("useScraping when the server refuses", () => {
   it("leaves a server it could not reach to the app-wide notice", async () => {
     vi.mocked(scrapingApi.start).mockRejectedValueOnce(new Error("Network Error"));
     const { result } = renderScraping();
-    await act(() => result.current.startScraper(acc, null));
+    await act(() => result.current.startScraper(acc));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
@@ -162,7 +161,7 @@ describe("useScraping hydration from the backend", () => {
 
     const { result } = renderScraping();
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
 
     await act(async () => {
@@ -223,7 +222,7 @@ describe("useScraping.scrapeAll", () => {
     // Seed runningAcc into runningScrapers as "in_progress" — startScraper's
     // normal, only outcome.
     await act(async () => {
-      await result.current.startScraper(runningAcc, null);
+      await result.current.startScraper(runningAcc);
     });
 
     // Drive waiting2faAcc into a genuine "waiting_for_2fa" state through the
@@ -234,7 +233,7 @@ describe("useScraping.scrapeAll", () => {
     // waiting_for_2fa. This proves the dedupe against real hook state
     // instead of a hand-constructed fixture.
     await act(async () => {
-      await result.current.startScraper(waiting2faAcc, null);
+      await result.current.startScraper(waiting2faAcc);
     });
     (scrapingApi.resend2fa as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       data: { status: "restarted", process_id: 999 },
@@ -251,7 +250,7 @@ describe("useScraping.scrapeAll", () => {
     (scrapingApi.start as ReturnType<typeof vi.fn>).mockClear();
 
     await act(async () => {
-      result.current.scrapeAll([idleAcc, runningAcc, waiting2faAcc], null);
+      result.current.scrapeAll([idleAcc, runningAcc, waiting2faAcc]);
     });
 
     await waitFor(() => expect(scrapingApi.start).toHaveBeenCalledTimes(1));
@@ -268,7 +267,7 @@ describe("useScraping.scrapeAll", () => {
     const { result } = renderScraping();
 
     await act(async () => {
-      result.current.scrapeAll([idleAcc, runningAcc], null);
+      result.current.scrapeAll([idleAcc, runningAcc]);
     });
 
     await waitFor(() => expect(scrapingApi.start).toHaveBeenCalledTimes(2));
@@ -350,7 +349,7 @@ describe("useScraping.resendTfa", () => {
     // Seed runningScrapers with the waiting scraper the way startScraper
     // would, so resendTfa has an existing entry to preserve.
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
     (scrapingApi.start as ReturnType<typeof vi.fn>).mockClear();
 
@@ -369,7 +368,7 @@ describe("useScraping.resendTfa", () => {
     const { result } = renderScraping();
 
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
 
     await act(async () => {
@@ -481,7 +480,7 @@ describe("useScraping.resendTfa restarted — stale process cleanup (regression)
     // actually gets there (start -> poll), instead of hand-constructing
     // runningScrapers.
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
@@ -554,7 +553,7 @@ describe("useScraping — cache invalidation on scrape completion", () => {
 
     const { result } = renderScraping(localWrapper);
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
     invalidate.mockClear();
 
@@ -601,7 +600,7 @@ describe("useScraping — cache invalidation on scrape completion", () => {
 
     const { result } = renderScraping(localWrapper);
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
     invalidate.mockClear();
 
@@ -690,7 +689,7 @@ describe("useScraping — initial 2FA cooldown", () => {
 
     const { result } = renderScraping();
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
@@ -749,7 +748,7 @@ describe("useScraping — initial 2FA cooldown", () => {
 
     const { result } = renderScraping();
     await act(async () => {
-      await result.current.startScraper(acc, 30);
+      await result.current.startScraper(acc);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
@@ -781,7 +780,7 @@ describe("useScraping.abortScraper", () => {
     // A user abort is a choice, not a failure — it gets its own badge.
     const { result } = renderScraping();
     await act(async () => {
-      await result.current.startScraper(acc, null);
+      await result.current.startScraper(acc);
     });
     const running = result.current.getScraperForAccount(acc)!;
 
@@ -807,7 +806,7 @@ describe("useScraping.abortScraper", () => {
   ),
     );
     await act(async () => {
-      await result.current.startScraper(acc, null);
+      await result.current.startScraper(acc);
     });
 
     await act(async () => {

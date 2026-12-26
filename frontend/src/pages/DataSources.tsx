@@ -16,7 +16,7 @@ import {
   X,
   AlertCircle,
   RefreshCw,
-  ChevronDown,
+  CalendarClock,
   Shield,
   FileSpreadsheet,
 } from "lucide-react";
@@ -34,7 +34,11 @@ import type {
   CredentialStorageMode,
   SyncSchedule,
 } from "../services/api";
-import { SyncScheduleModal } from "../components/dataSources/AutoSyncSchedule";
+import {
+  DefaultScheduleModal,
+  SyncScheduleModal,
+} from "../components/dataSources/AutoSyncSchedule";
+import { syncIntervalLabel } from "../components/dataSources/syncScheduleLabels";
 
 import { useScraping } from "../hooks/useScraping";
 import { useCardCanceled } from "../hooks/useCardCanceled";
@@ -53,7 +57,7 @@ import { StorageModeChoice } from "../components/dataSources/StorageModeChoice";
 import { DisconnectAccountModal } from "../components/dataSources/DisconnectAccountModal";
 import { useNotify } from "../context/DialogContext";
 import { humanizeProvider } from "../utils/textFormatting";
-import { isScrapedToday, isStaleScrape } from "../utils/lastScrapes";
+import { isScrapedToday, isStaleScrape, overdueDetailKey } from "../utils/lastScrapes";
 import { useLatestRequest } from "../hooks/useLatestRequest";
 import { useQueryKeys } from "../hooks/useQueryKeys";
 import { qkPrefix } from "../services/queryKeys";
@@ -63,16 +67,6 @@ import {
   toInternationalMobile,
 } from "../utils/phoneNumbers";
 import { PendingButton } from "../components/common/PendingButton";
-
-const SCRAPING_PERIODS = [
-  { key: "auto", days: null },
-  { key: "weeks2", days: 14 },
-  { key: "month1", days: 30 },
-  { key: "months2", days: 60 },
-  { key: "months3", days: 90 },
-  { key: "months6", days: 180 },
-  { key: "months12", days: 365 },
-] as const;
 
 /**
  * Reads a disconnect that keeps the account's data cannot change: no
@@ -125,7 +119,6 @@ export function DataSources() {
     resendCooldownRemaining, resendErrors,
   } = useScraping();
 
-  const [scrapingPeriodDays, setScrapingPeriodDays] = useState<number | null>(null);
   const [tfaCodes, setTfaCodes] = useState<Record<string, string>>({});
   // Sources explicitly picked for the next scrape. Kept as keys rather than
   // account objects so a refetched accounts list (new object identities)
@@ -340,6 +333,12 @@ export function DataSources() {
     queryKey: qk.scraping.syncSchedules(),
     queryFn: () => syncSchedulesApi.list().then((res) => res.data),
   });
+  // What every account without a schedule of its own follows.
+  const { data: defaultSchedule } = useQuery({
+    queryKey: qk.scraping.syncScheduleDefault(),
+    queryFn: () => syncSchedulesApi.getDefault().then((res) => res.data),
+  });
+  const [isDefaultScheduleOpen, setIsDefaultScheduleOpen] = useState(false);
   const { waiting: waitingScrapes, dismissAll: dismissStaleNotice } = useStaleSources();
   const [scheduleTarget, setScheduleTarget] = useState<SyncSchedule | null>(null);
 
@@ -426,7 +425,7 @@ export function DataSources() {
   // Marks the account's card, whether or not its reminder was dismissed.
   const needsSync = (acc: CredentialAccount) => {
     const last = lastScrapeOf(acc);
-    return !!last && isStaleScrape(last.last_scrape_date);
+    return !!last && isStaleScrape(last);
   };
   // The accounts behind the count on the navigation's Data Sources entry.
   const staleAccounts = (accounts ?? []).filter((acc) =>
@@ -448,7 +447,7 @@ export function DataSources() {
       // An explicit pick overrides the synced-today skip below: the user
       // named these sources, so re-fetching one is what they asked for.
       // scrapeAll() still refuses to relaunch an account already running.
-      scrapeAll(selectedAccounts, scrapingPeriodDays);
+      scrapeAll(selectedAccounts);
       return;
     }
     scrapeAll(
@@ -459,7 +458,6 @@ export function DataSources() {
           !isScrapedToday(lastScrapes, acc.provider, acc.account_name) &&
           currentScraper(acc)?.status !== "success",
       ),
-      scrapingPeriodDays,
     );
   };
 
@@ -477,30 +475,33 @@ export function DataSources() {
   return (
     <div className="space-y-1.5">
       {/* One row at every width: the controls shrink instead of wrapping, so
-          the period, the scrape trigger and Connect Account stay side by side
+          the default schedule, the scrape trigger and Connect Account stay side by side
           on a phone. */}
       <div className="flex items-center justify-end gap-1.5 md:gap-3">
-          <span className="hidden shrink-0 text-xs font-medium text-[var(--text-muted)] md:inline">
-            {t("dataSources.scrapePeriodLabel")}
-          </span>
-          <div className="relative shrink-0">
-            <select
-              value={scrapingPeriodDays ?? "auto"}
-              onChange={(e) =>
-                setScrapingPeriodDays(e.target.value === "auto" ? null : Number(e.target.value))
-              }
-              aria-label={t("dataSources.scrapePeriodLabel")}
-              // A <select> is as wide as its widest option ("12 Months"),
-              // which is what pushed this row past a phone's width. Capped
-              // here; the longest label still clears the padding.
-              className="appearance-none w-[104px] md:w-auto bg-[var(--surface)] border border-[var(--surface-light)] rounded-xl px-2.5 pe-6 md:px-3 md:pe-7 py-2.5 text-xs font-bold text-white outline-none focus:border-[var(--primary)]/50 transition-colors disabled:opacity-50 cursor-pointer"
+          {defaultSchedule && (
+            <button
+              type="button"
+              onClick={() => setIsDefaultScheduleOpen(true)}
+              data-testid="default-schedule"
+              aria-label={t("dataSources.autoSync.defaultButton", {
+                interval: syncIntervalLabel(t, defaultSchedule.interval_days),
+              })}
+              title={t("dataSources.autoSync.defaultHint")}
+              className="flex items-center gap-2 min-w-0 px-3 md:px-5 py-2.5 bg-[var(--surface)] border border-[var(--surface-light)] text-[var(--text)] rounded-xl text-xs md:text-sm font-bold hover:border-[var(--primary)]/50 hover:bg-[var(--primary)]/5 transition-all whitespace-nowrap"
             >
-              {SCRAPING_PERIODS.map((p) => (
-                <option key={p.key} value={p.days ?? "auto"}>{t(`dataSources.scrapePeriod.${p.key}`)}</option>
-              ))}
-            </select>
-            <ChevronDown size={12} className="absolute end-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
-          </div>
+              <CalendarClock size={16} className="shrink-0" />
+              <span className="truncate sm:hidden">
+                {defaultSchedule.interval_days === 0
+                  ? t("dataSources.autoSync.offLong")
+                  : syncIntervalLabel(t, defaultSchedule.interval_days)}
+              </span>
+              <span className="hidden sm:inline">
+                {t("dataSources.autoSync.defaultButton", {
+                  interval: syncIntervalLabel(t, defaultSchedule.interval_days),
+                })}
+              </span>
+            </button>
+          )}
           <button
             onClick={handleScrape}
             title={
@@ -554,14 +555,14 @@ export function DataSources() {
               ))}
             </p>
             <p className="text-xs text-[var(--text-muted)]">
-              {t("dataSources.staleNoticeDetail")}
+              {t(overdueDetailKey(staleAccounts))}
             </p>
           </div>
           <PendingButton
             pending={staleAccounts.every(isSyncing)}
             icon={<RefreshCw size={14} />}
             spinnerSize={14}
-            onClick={() => scrapeAll(staleAccounts, scrapingPeriodDays)}
+            onClick={() => scrapeAll(staleAccounts)}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black transition-colors hover:bg-amber-400 disabled:opacity-50"
           >
             {t("dataSources.syncStale")}
@@ -688,7 +689,7 @@ export function DataSources() {
                   resendErrorInfo={
                     scraper ? resendErrors[scraper.process_id] : undefined
                   }
-                  onStartScrape={() => startScraper(acc, scrapingPeriodDays)}
+                  onStartScrape={() => startScraper(acc)}
                   onAbortScrape={() => abortScraper(scraper!)}
                   onOpenBalanceModal={() =>
                     setBalanceModalAccount({
@@ -1112,8 +1113,16 @@ export function DataSources() {
             : "no-schedule-target"
         }
         schedule={scheduleTarget}
+        defaultSchedule={defaultSchedule}
         onClose={() => setScheduleTarget(null)}
       />
+      {isDefaultScheduleOpen && defaultSchedule && (
+        <DefaultScheduleModal
+          defaultSchedule={defaultSchedule}
+          overrides={(syncSchedules ?? []).filter((s) => !s.is_default)}
+          onClose={() => setIsDefaultScheduleOpen(false)}
+        />
+      )}
 
       <UpdateBankBalanceModal
         isOpen={balanceModalAccount !== null}

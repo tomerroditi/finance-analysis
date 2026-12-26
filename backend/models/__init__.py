@@ -29,7 +29,7 @@ from backend.models.savings_goal import (
     YearlySavingsTarget,
 )
 from backend.models.scraping import ScrapingHistory
-from backend.models.sync_schedule import SyncSchedule
+from backend.models.sync_schedule import SyncSchedule, SyncScheduleDefault
 from backend.models.tagging_rules import TaggingRule
 from backend.models.transaction import (
     BankTransaction,
@@ -76,6 +76,7 @@ __all__ = [
     "ScrapingHistory",
     "SplitTransaction",
     "SyncSchedule",
+    "SyncScheduleDefault",
     "TaggingRule",
     "TimestampMixin",
     "YearlySavingsTarget",

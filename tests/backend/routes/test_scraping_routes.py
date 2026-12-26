@@ -73,6 +73,5 @@ class TestScrapingRoutes:
             service="banks",
             provider="onezero",
             account="Acc",
-            scraping_period_days=None,
             credentials=None,
         )

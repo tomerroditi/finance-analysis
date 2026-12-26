@@ -155,7 +155,7 @@ def delete_credential(
     - ``delete_data=true`` — additionally delete the account's transactions
       along with their splits, pending refunds, refund links and budget
       month overrides, plus the bank balance and scrape history.
-      Reconnecting then starts with a fresh one-year backfill.
+      Reconnecting then starts with a fresh two-year backfill.
 
     Previously the balance row was dropped unconditionally while the
     transactions were kept, which destroyed the account's prior wealth and

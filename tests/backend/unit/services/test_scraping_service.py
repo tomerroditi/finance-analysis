@@ -37,6 +37,7 @@ def service():
     ) as MockCredsRepo:
         svc = ScrapingService(MagicMock())
         svc.scraping_history_repo = MockHistoryRepo.return_value
+        svc.scraping_history_repo.count_failures_reaching_back.return_value = 0
         svc.credentials_repo = MockCredsRepo.return_value
         svc.db.execute.return_value.scalar.return_value = None
     return svc
@@ -169,7 +170,7 @@ class TestScrapingServiceStart:
         process_id = service.start_scraping_single("credit_cards", "isracard", "Acc1")
 
         assert process_id == 7
-        expected_start = date.today() - timedelta(days=365)
+        expected_start = date.today() - timedelta(days=730)
         history_repo.record_scrape_start.assert_called_once_with(
             "credit_cards", "isracard", "Acc1", expected_start, "in_progress"
         )
@@ -442,48 +443,6 @@ class TestScrapingServiceAbort:
         history_repo.record_scrape_end.assert_not_called()
 
 
-class TestScrapingServiceCustomPeriod:
-    """Tests for custom scraping period date calculation."""
-
-    @pytest.mark.parametrize(
-        "period_days, expected_days",
-        [(3, 7), (30, 30)],
-        ids=["shorter-than-automatic", "longer-than-automatic"],
-    )
-    def test_period_only_reaches_further_back_than_the_last_success(
-        self, service, period_days, expected_days
-    ):
-        """A period shorter than the automatic window does not narrow it.
-
-        Its success would move the date the next automatic scrape starts from,
-        leaving the days before it unfetched for good.
-        """
-        service.scraping_history_repo.get_last_successful_scrape_date.return_value = (
-            datetime.now().isoformat()
-        )
-
-        start = service._get_scraper_start_date(
-            "banks", "hapoalim", "Main", period_days
-        )
-
-        assert (date.today() - start).days == expected_days
-
-    def test_start_scraping_single_with_custom_period(
-        self, service, launch, history_repo, create_adapter, is_2fa_required
-    ):
-        """An account never scraped before starts exactly where the user chose."""
-        service.credentials_repo.get_credentials.return_value = {"user": "test"}
-        service.scraping_history_repo.get_last_successful_scrape_date.return_value = None
-        history_repo.record_scrape_start.return_value = 42
-
-        service.start_scraping_single(
-            "banks", "hapoalim", "Main", scraping_period_days=30
-        )
-
-        expected_start = date.today() - timedelta(days=30)
-        assert history_repo.record_scrape_start.call_args.args[3] == expected_start
-
-
 class TestScrapingServiceStartDate:
     """Tests for _get_scraper_start_date logic."""
 
@@ -499,17 +458,47 @@ class TestScrapingServiceStartDate:
         assert result == expected
 
     @pytest.mark.parametrize("last_scrape", ["not-a-date", None], ids=["invalid-date", "never-scraped"])
-    def test_get_scraper_start_date_falls_back_to_a_year(self, service, last_scrape):
-        """Verify an unparseable or missing last scrape falls back to 365 days ago."""
+    def test_get_scraper_start_date_falls_back_to_two_years(self, service, last_scrape):
+        """Verify an unparseable or missing last scrape falls back to two years ago."""
         service.scraping_history_repo.get_last_successful_scrape_date.return_value = last_scrape
 
         result = service._get_scraper_start_date("banks", "hapoalim", "Main")
 
-        assert result == date.today() - timedelta(days=365)
+        assert result == date.today() - timedelta(days=730)
 
-    def test_erased_history_yields_a_fresh_year_backfill(self, db_session):
+    @pytest.mark.parametrize(
+        "error_types, expected",
+        [
+            (["TIMEOUT"], 730),
+            (["TIMEOUT", "GENERAL_ERROR"], 365),
+            (["INVALID_PASSWORD", "INVALID_PASSWORD"], 730),
+        ],
+        ids=["once", "twice", "login-problem"],
+    )
+    def test_a_first_scrape_that_keeps_failing_asks_for_a_year(
+        self, db_session, error_types, expected
+    ):
+        """Two failures of the full reach shorten it, and it stays shortened."""
+        history = ScrapingHistoryRepository(db_session)
+        for error_type in error_types:
+            scrape_id = history.record_scrape_start(
+                "banks", "hapoalim", "Main", date.today() - timedelta(days=730)
+            )
+            history.record_scrape_end(
+                scrape_id, history.FAILED, error_type=error_type
+            )
+        real_service = ScrapingService(db_session)
+        for _ in range(2):
+            start = real_service._get_scraper_start_date("banks", "hapoalim", "Main")
+            assert (date.today() - start).days == expected
+            scrape_id = history.record_scrape_start("banks", "hapoalim", "Main", start)
+            history.record_scrape_end(
+                scrape_id, history.FAILED, error_type="INVALID_PASSWORD"
+            )
+
+    def test_erased_history_yields_a_fresh_backfill(self, db_session):
         """Once an account's history rows are deleted (``delete_data=True``
-        disconnect), the next start date is the fresh-account one-year window
+        disconnect), the next start date is the fresh-account two-year window
         rather than the old watermark minus seven days."""
         history = ScrapingHistoryRepository(db_session)
         scrape_id = history.record_scrape_start(
@@ -524,7 +513,7 @@ class TestScrapingServiceStartDate:
         history.delete_for_account("banks", "hapoalim", "Main")
 
         start = real_service._get_scraper_start_date("banks", "hapoalim", "Main")
-        assert (date.today() - start).days == 365
+        assert (date.today() - start).days == 730
 
     @pytest.mark.parametrize(
         "status, days_ago, account, expected",

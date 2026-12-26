@@ -12,6 +12,7 @@ interface AccountScrape {
   last_scrape_date: string | null;
   /** Absent from a response cached before the field existed. */
   last_failed_date?: string | null;
+  sync_interval_days?: number;
 }
 
 const STORAGE_KEY_BASE = "fad_stale_sources_dismissed";
@@ -57,8 +58,8 @@ function parseKeys(raw: string | null): Set<string> {
 }
 
 /**
- * The connected accounts that have not synced in over a week (or ever) and
- * whose reminder was not dismissed in this browser. Shared by the navigation
+ * The connected accounts due a sync (`isStaleScrape`) whose reminder was not
+ * dismissed in this browser. Shared by the navigation
  * badge, the dashboard's "Needs you" list and the Data Sources notice, so a
  * dismissal quiets all three at once and they never count differently.
  */
@@ -75,7 +76,7 @@ export function useStaleSources() {
   });
 
   const stale = useMemo(
-    () => lastScrapes?.filter((s) => isStaleScrape(s.last_scrape_date)) ?? [],
+    () => lastScrapes?.filter((s) => isStaleScrape(s)) ?? [],
     [lastScrapes],
   );
   const waiting = useMemo(() => {

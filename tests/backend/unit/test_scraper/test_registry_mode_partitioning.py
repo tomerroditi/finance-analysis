@@ -165,6 +165,7 @@ class TestSingleFlightCheckIsModeScoped:
         mock_is_2fa.return_value = False
         service.credentials_repo.get_credentials.return_value = {"user": "test"}
         service.scraping_history_repo.get_last_successful_scrape_date.return_value = None
+        service.scraping_history_repo.count_failures_reaching_back.return_value = 0
 
         mock_history_repo = MagicMock()
         mock_history_repo.IN_PROGRESS = "in_progress"

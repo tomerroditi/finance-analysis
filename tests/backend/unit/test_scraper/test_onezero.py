@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -600,6 +600,44 @@ class TestMovementDateBasis:
         )
         assert [t.date for t in result.transactions] == [
             "2024-03-15", "2024-03-20"
+        ]
+
+
+class TestHistoryReach:
+    """How far back a first sync reaches."""
+
+    def test_two_years_of_movements_are_kept(self):
+        """A movement 700 days old is kept, one past two years is not."""
+        scraper = _make_scraper()
+        scraper._access_token = "token"
+        scraper.client = None
+        scraper.options.start_date = date.today() - timedelta(days=1000)
+
+        def aged(movement_id: str, days: int) -> dict:
+            stamp = f"{date.today() - timedelta(days=days)}T09:00:00Z"
+            return _movement(
+                movementId=movement_id, movementTimestamp=stamp, valueDate=stamp
+            )
+
+        customer = {
+            "customer": {
+                "portfolios": [
+                    {
+                        "portfolioId": "p1",
+                        "portfolioNum": "1",
+                        "accounts": [{"accountId": "a1"}],
+                    }
+                ]
+            }
+        }
+        page = _movements_response([aged("kept", 700), aged("dropped", 760)])
+        with patch.object(
+            onezero, "fetch_graphql", new=AsyncMock(side_effect=[customer, page])
+        ):
+            [account] = asyncio.run(scraper.fetch_data())
+
+        assert [t.date for t in account.transactions] == [
+            (date.today() - timedelta(days=700)).isoformat()
         ]
 
 

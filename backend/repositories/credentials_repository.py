@@ -393,7 +393,8 @@ class CredentialsRepository:
         -------
         list[dict[str, str]]
             List of dicts, one per stored credential row, each containing the
-            keys: service, provider, and account_name.
+            keys: service, provider, account_name and storage_mode (a
+            ``CredentialStorage`` value).
         """
         rows = self.db.execute(select(Credential)).scalars().all()
         return [
@@ -401,6 +402,7 @@ class CredentialsRepository:
                 "service": row.service,
                 "provider": row.provider,
                 "account_name": row.account_name,
+                "storage_mode": self._mode_of(row),
             }
             for row in rows
         ]
