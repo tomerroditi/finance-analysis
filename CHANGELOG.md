@@ -1,3 +1,9 @@
+## v2.50.0 (2026-12-26)
+
+### Feat
+
+- **navigation**: remove the data flow page from Setup (#603)
+
 ## v2.49.0 (2026-12-26)
 
 ### Feat
