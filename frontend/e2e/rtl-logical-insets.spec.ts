@@ -109,6 +109,7 @@ test.describe("logical inset utilities", () => {
     expect(ltrWidths!.footer).toBeGreaterThan(ltrWidths!.aside - 4);
 
     await page.locator('aside a[href="/settings"]').click();
+    await page.getByRole("tab", { name: "Alerts" }).click();
     await expect(page.getByTestId("settings-alerts")).toBeVisible();
 
     // --- Toggle knob travels between states (LTR) ---
@@ -132,9 +133,12 @@ test.describe("logical inset utilities", () => {
     expect(ltrOn!).toBeGreaterThan(ltrOff!);
 
     // --- Flip to Hebrew and re-check, mirrored ---
+    await page.getByRole("tab", { name: "General" }).click();
     await page.getByRole("button", { name: "עברית", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
 
+    await page.getByRole("tab", { name: "התראות" }).click();
+    await expect(page.getByRole("switch", { name: "התראות תקציב" })).toBeVisible();
     const rtlOff = await settledKnobOffset(page, "התראות תקציב");
     await page.getByRole("switch", { name: "התראות תקציב" }).click();
     await expect.poll(() => knobIsOn(page, "התראות תקציב")).toBe(true);

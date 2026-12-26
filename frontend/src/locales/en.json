@@ -151,8 +151,7 @@
     "resetDemoDataSuccess": "Demo data reset successfully",
     "resetDemoDataFailed": "Failed to reset demo data",
     "budgetAlertsEnabled": "Budget alerts",
-    "budgetAlertsThreshold": "Alert threshold",
-    "budgetAlertsThresholdHelp": "Alert when spending reaches this % of a budget.",
+    "budgetAlertsThreshold": "Alert when this much of a budget is spent",
     "backup": "Database backup",
     "createBackup": "Create backup",
     "restoreBackup": "Restore",
@@ -163,9 +162,7 @@
     "backupRestored": "Backup restored successfully. Refreshing...",
     "backupFailed": "Backup failed",
     "restoreFailed": "Restore failed",
-    "tabDashboard": "Dashboard",
-    "dashboardLayoutHelp": "Drag the ⋮⋮ handle to reorder cards. Hidden cards are removed from the dashboard.",
-    "dashboardLayoutReset": "Reset",
+    "dashboardLayoutReset": "Reset layout",
     "dashboardVisibleCards": "Visible cards",
     "dashboardHiddenCards": "Hidden cards",
     "dashboardNoVisibleCards": "All cards are hidden",
@@ -191,6 +188,25 @@
       "needsInstall": "On iPhone and iPad, add the app to your Home Screen first (Share → Add to Home Screen), then open it from there to turn notifications on.",
       "noWorker": "Notifications need the installed app (or a production build) — reload the page once it has finished installing.",
       "denied": "Notifications are blocked for this site. Allow them in the browser's site settings, then come back here."
+    },
+    "languageHelp": "Hebrew also turns the layout right to left.",
+    "themeHelp": "Dark or light, across the whole app.",
+    "budgetAlertsHelp": "Warn me when a budget is nearly used up or overspent.",
+    "backupHelp": "Restoring a backup replaces your current data. A safety backup of it is made first.",
+    "demoModeHelp": "Shows sample data instead of yours in this browser. Your own data is not touched.",
+    "tabs": {
+      "general": "General",
+      "alerts": "Alerts",
+      "dashboard": "Dashboard",
+      "data": "Data",
+      "about": "About"
+    },
+    "tabHelp": {
+      "general": "How the app looks and how it counts your money. Saved in this browser only.",
+      "alerts": "What the app tells you about, and when.",
+      "dashboard": "Choose which cards the dashboard shows, and drag them by the handle into the order you want.",
+      "data": "Keep a copy of your data, or explore the app with sample data.",
+      "about": "The version you are running and its updates."
     }
   },
   "dashboard": {
@@ -1986,7 +2002,6 @@
     "download": "Download",
     "later": "Later",
     "dismissAriaLabel": "Dismiss update notification",
-    "aboutTitle": "About",
     "currentVersion": "Current version",
     "latestVersion": "Latest version",
     "checkNow": "Check now",

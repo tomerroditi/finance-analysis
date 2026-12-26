@@ -620,6 +620,7 @@ test.describe("Budget", () => {
     await expect(bell).toBeVisible();
 
     await page.locator('aside a[href="/settings"]').click();
+    await page.getByRole("tab", { name: "Alerts" }).click();
     const toggle = page.getByRole("switch", { name: "Budget alerts" });
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await toggle.click();

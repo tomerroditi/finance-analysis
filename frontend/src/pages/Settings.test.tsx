@@ -15,9 +15,10 @@ describe("Settings", () => {
 
   it("offers Demo Mode and Budget Alerts as switches the keyboard can work", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<Settings />);
-
+    renderWithProviders(<Settings />, { route: "/settings?tab=data" });
     expect(screen.getByRole("switch", { name: "Demo Mode" })).not.toBeChecked();
+
+    await user.click(screen.getByRole("tab", { name: "Alerts" }));
     const alerts = screen.getByRole("switch", { name: "Budget alerts" });
     expect(alerts).toBeChecked();
 
@@ -25,7 +26,25 @@ describe("Settings", () => {
     await user.keyboard(" ");
 
     expect(alerts).not.toBeChecked();
-    expect(screen.queryByLabelText(/alert threshold/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/alert when this much/i)).not.toBeInTheDocument();
+  });
+
+  it("opens on General, also for a tab it does not know, and moves with the arrow keys", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Settings />, { route: "/settings?tab=nope" });
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    expect(tab("General")).toHaveAttribute("aria-selected", "true");
+
+    tab("General").focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tab("Alerts")).toHaveFocus();
+    expect(tab("Alerts")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "Alerts" })).toBeInTheDocument();
+
+    await user.keyboard("{End}");
+    expect(tab("About")).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(tab("General")).toHaveFocus();
   });
 
   it("switches how money is counted and says what the choice means", async () => {
@@ -58,8 +77,8 @@ describe("Settings", () => {
     // 8% of its budget raised an alert until the second digit landed.
     const user = userEvent.setup();
     const stored = () => window.localStorage.getItem("fa.budgetAlerts.threshold");
-    renderWithProviders(<Settings />);
-    const box = screen.getByLabelText(/alert threshold/i);
+    renderWithProviders(<Settings />, { route: "/settings?tab=alerts" });
+    const box = screen.getByLabelText(/alert when this much/i);
     expect(box).toHaveValue(80);
 
     await user.clear(box);
