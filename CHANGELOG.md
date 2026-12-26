@@ -1,3 +1,9 @@
+## v2.41.0 (2026-12-26)
+
+### Feat
+
+- **cards**: link each card purchase to the bank charge that paid it (#590)
+
 ## v2.40.0 (2026-12-26)
 
 ### Feat
