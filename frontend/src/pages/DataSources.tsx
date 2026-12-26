@@ -637,14 +637,16 @@ export function DataSources() {
             const creditCardAccounts = accounts?.filter((a: CredentialAccount) => a.service === "credit_cards") ?? [];
             const insuranceAccounts = accounts?.filter((a: CredentialAccount) => a.service === "insurances") ?? [];
 
-            const renderAccountCard = (acc: CredentialAccount, idx: number) => {
+            const renderAccountCard = (acc: CredentialAccount) => {
               const scraper = currentScraper(acc);
               const tfaKey = `${acc.service}_${acc.provider}_${acc.account_name}`;
               const bal = getAccountBalance(acc.provider, acc.account_name);
 
               return (
                 <AccountCard
-                  key={`${acc.service}-${acc.provider}-${acc.account_name}-${idx}`}
+                  // No list position in it: disconnecting an account would then
+                  // remount every card below, closing a menu open on one.
+                  key={`${acc.service}-${acc.provider}-${acc.account_name}`}
                   acc={acc}
                   scraper={scraper}
                   lastScrapeDate={lastScrapeOf(acc)?.last_scrape_date}
@@ -757,7 +759,7 @@ export function DataSources() {
                     <h3 className="type-label text-[var(--text-muted)] px-2 pt-3 mb-2">
                       {t("dataSources.bankAccounts")}
                     </h3>
-                    {bankAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
+                    {bankAccounts.map((acc: CredentialAccount) => renderAccountCard(acc))}
                     {renderImported("banks")}
                   </>
                 )}
@@ -766,7 +768,7 @@ export function DataSources() {
                     <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.creditCards")}
                     </h3>
-                    {creditCardAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
+                    {creditCardAccounts.map((acc: CredentialAccount) => renderAccountCard(acc))}
                     {renderImported("credit_cards")}
                   </>
                 )}
@@ -783,7 +785,7 @@ export function DataSources() {
                     <h3 className="type-label text-[var(--text-muted)] px-2 mt-6 mb-2">
                       {t("dataSources.insurance")}
                     </h3>
-                    {insuranceAccounts.map((acc: CredentialAccount, idx: number) => renderAccountCard(acc, idx))}
+                    {insuranceAccounts.map((acc: CredentialAccount) => renderAccountCard(acc))}
                   </>
                 )}
               </div>

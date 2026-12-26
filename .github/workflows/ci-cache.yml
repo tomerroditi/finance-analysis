@@ -1,0 +1,38 @@
+name: CI cache
+
+# Fills the caches `.github/actions/setup` reads. A cache saved by a PR is
+# visible to that PR alone, while one saved on main is visible to all of them,
+# so without this every PR's first run installed everything in every job.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "poetry.lock"
+      - "frontend/package-lock.json"
+      - ".github/actions/setup/**"
+      - ".github/workflows/ci-cache.yml"
+  schedule:
+    # GitHub drops a cache nobody read for 7 days, and the runner image moves
+    # to a new Python or Node patch release (part of the keys) without a push.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cache
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    name: Warm caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          python: "true"
+          node: "true"
+          browser: "true"

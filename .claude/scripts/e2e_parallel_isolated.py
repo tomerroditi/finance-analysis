@@ -19,9 +19,14 @@ This orchestrator removes the shared state entirely: it starts **N independent
 helpers.ts). With no shared DB, every shard runs concurrently with zero
 cross-shard races, and the only ceiling is real CPU cores.
 
-This is an **opt-in local tool** (``npm run test:e2e:isolated``). CI keeps its
-4-job matrix (one backend per job) but packs those jobs with the same
-``pack_shards`` via ``e2e_shard_files.py``.
+It is both the local tool (``npm run test:e2e:isolated``) and what CI runs:
+each CI job passes ``--job i/N`` to take its part of the suite and fans that
+part out over its own pairs.
+
+The app under test is a production build, made once per run into this run's
+own directory (never ``frontend/dist``, which a prod server on the same
+checkout may be serving). ``--dev-server`` serves the source through Vite
+instead, for stack traces that name real lines.
 
 Server ownership
 ----------------
@@ -56,6 +61,7 @@ Usage
     python .claude/scripts/e2e_parallel_isolated.py --frontend-port-base 5400
     python .claude/scripts/e2e_parallel_isolated.py --reclaim-ports
     python .claude/scripts/e2e_parallel_isolated.py --shards 3 -- --grep @smoke
+    python .claude/scripts/e2e_parallel_isolated.py --job 2/8    # CI: job 2 of 8
 
 Anything after ``--`` is forwarded verbatim to every ``playwright test`` shard.
 """
@@ -70,7 +76,9 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -82,6 +90,9 @@ FRONTEND_DIR = REPO_ROOT / "frontend"
 # *other* checkout's numbers into this repo's committed timings file.
 _ROOT_KEY = hashlib.sha256(str(REPO_ROOT).encode()).hexdigest()[:8]
 LOG_DIR = Path(tempfile.gettempdir()) / f"e2e-isolated-{REPO_ROOT.name}-{_ROOT_KEY}"
+BUILD_DIR = LOG_DIR / "dist"
+VITE = str(FRONTEND_DIR / "node_modules" / ".bin" / "vite")
+PLAYWRIGHT = str(FRONTEND_DIR / "node_modules" / ".bin" / "playwright")
 
 # Preferred bases, chosen to avoid the default dev ports (8000 / 5173) and the
 # per-worktree ports. They are only a *starting point*: `PortAllocator` walks
@@ -159,7 +170,9 @@ def collect_timings(report_paths: list[Path]) -> dict[str, float]:
                 continue
             key = path if path.startswith("e2e/") else f"e2e/{path}"
             for test in spec.get("tests", []):
-                for result in test.get("results", []):
+                # The last attempt only: one that failed first may have run into
+                # a two-minute timeout, which says nothing about the spec.
+                for result in test.get("results", [])[-1:]:
                     totals[key] = totals.get(key, 0.0) + result.get("duration", 0) / 1000
         for child in suite.get("suites", []):
             walk(child, current)
@@ -294,22 +307,26 @@ class PortAllocator:
         self.frontend_base = frontend_base
         self.span = span
         self.taken: set[int] = set()
+        # Pairs start side by side, each on its own thread.
+        self._lock = threading.Lock()
 
     def take(self, base: int, index: int) -> int:
         preferred = base + index
-        for port in range(preferred, preferred + self.span):
-            if port in self.taken or not port_is_free(port):
-                continue
-            self.taken.add(port)
-            return port
+        with self._lock:
+            for port in range(preferred, preferred + self.span):
+                if port in self.taken or not port_is_free(port):
+                    continue
+                self.taken.add(port)
+                return port
         raise RuntimeError(
             f"no free port in {preferred}-{preferred + self.span - 1}; "
             f"pass --backend-port-base / --frontend-port-base to move elsewhere"
         )
 
     def release(self, *ports: int) -> None:
-        for port in ports:
-            self.taken.discard(port)
+        with self._lock:
+            for port in ports:
+                self.taken.discard(port)
 
 
 def listening_pids(port: int) -> list[int]:
@@ -374,9 +391,63 @@ def uvicorn_argv(port: int) -> list[str]:
 
 
 def default_shard_count() -> int:
-    """~1 shard per 3 cores (each shard drives a CPU-heavy Chromium), clamped 2..6."""
+    """Three shards per 4 cores, clamped 2..8.
+
+    A shard waits (page loads, polling) more than it computes: on 4 cores, going
+    from two shards to four doubled the work done for a third more time.
+    """
     cores = os.cpu_count() or 4
-    return max(2, min(6, cores // 3))
+    return max(2, min(8, cores * 3 // 4))
+
+
+def build_frontend() -> None:
+    """Build the app under test into ``BUILD_DIR``. No type-check: CI has a job for it."""
+    completed = subprocess.run(
+        [VITE, "build", "--outDir", str(BUILD_DIR), "--emptyOutDir", "--logLevel", "warn"],
+        cwd=str(FRONTEND_DIR),
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(f"frontend build failed\n{completed.stdout}{completed.stderr}")
+
+
+def frontend_argv(port: int, dev_server: bool) -> list[str]:
+    """Command serving the app on ``port``.
+
+    ``--strictPort``: without it Vite quietly falls forward to the next free
+    port when its assigned one is taken, and this run would then pin its shard
+    to a server it neither started nor can kill. ``--bypass-lock``: Vite (8.4+)
+    allows one dev server per project and exits when it finds another, but N of
+    them is the point here; each already owns its port and backend.
+    """
+    flags = ["--port", str(port), "--strictPort", "--bypass-lock"]
+    if dev_server:
+        return [VITE, *flags]
+    return [VITE, "preview", "--outDir", str(BUILD_DIR), *flags]
+
+
+def parse_job(raw: str) -> tuple[int, int]:
+    """Parse ``i/N`` (1-based) into ``(i, N)``."""
+    try:
+        index, total = (int(part) for part in raw.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{raw!r} is not of the form i/N") from None
+    if not 1 <= index <= total:
+        raise argparse.ArgumentTypeError(f"job {index} is outside 1..{total}")
+    return index, total
+
+
+def job_buckets(
+    files: list[str], timings: dict[str, float], shards: int, job: tuple[int, int]
+) -> list[list[str]]:
+    """The spec lists of one job's shards, out of ``shards`` in each of ``N`` jobs.
+
+    The whole suite is packed into every job's shards at once, so the jobs are
+    balanced against each other and not only within themselves.
+    """
+    index, total = job
+    return pack_shards(files, timings, shards * total)[index - 1 :: total]
 
 
 def terminate_group(proc: subprocess.Popen) -> None:
@@ -410,8 +481,9 @@ def terminate_group(proc: subprocess.Popen) -> None:
 class Pair:
     """One isolated (backend + frontend) pair for a single shard."""
 
-    def __init__(self, index: int):
+    def __init__(self, index: int, dev_server: bool = False):
         self.index = index
+        self.dev_server = dev_server
         self.backend_port: int | None = None
         self.frontend_port: int | None = None
         self.user_dir = tempfile.mkdtemp(prefix=f"e2e-isolated-{index}-")
@@ -507,13 +579,7 @@ class Pair:
         )
 
         self.frontend = self._spawn(
-            # `--strictPort`: without it Vite quietly falls forward to the next
-            # free port when its assigned one is taken, and this run would then
-            # pin its shard to a server it neither started nor can kill.
-            # `--bypass-lock`: Vite (8.4+) allows one dev server per project
-            # and exits when it finds another, but N of them is the point here;
-            # each already owns its port and backend.
-            ["npm", "run", "dev", "--", "--strictPort", "--bypass-lock"],
+            frontend_argv(self.frontend_port, self.dev_server),
             FRONTEND_DIR,
             {
                 **os.environ,
@@ -683,6 +749,18 @@ def main() -> int:
         "just skipped; only use this when you know the holder is your own orphan and "
         "not a neighbouring worktree's live run",
     )
+    parser.add_argument(
+        "--job",
+        type=parse_job,
+        default=(1, 1),
+        metavar="i/N",
+        help="run only part i of N of the suite (CI splits it across N machines)",
+    )
+    parser.add_argument(
+        "--dev-server",
+        action="store_true",
+        help="serve the source through Vite's dev server instead of a production build",
+    )
     parser.add_argument("playwright_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
 
@@ -698,7 +776,9 @@ def main() -> int:
     # lists, so hand those runs back to Playwright's count-based sharding.
     forwards_paths = any(not a.startswith("-") for a in extra)
     timings = {} if forwards_paths else load_timings()
-    buckets = None if forwards_paths else pack_shards(spec_files(), timings, n)
+    if forwards_paths and args.job != (1, 1):
+        parser.error("--job splits the whole suite; it cannot be combined with a spec filter")
+    buckets = None if forwards_paths else job_buckets(spec_files(), timings, n, args.job)
 
     print(f"Isolated parallel e2e: {n} shards on {os.cpu_count()} cores")
     if buckets is None:
@@ -717,7 +797,7 @@ def main() -> int:
         reclaim_preferred_ports(args.backend_port_base, args.frontend_port_base, n)
 
     allocator = PortAllocator(args.backend_port_base, args.frontend_port_base)
-    pairs: list[Pair] = [Pair(i) for i in range(n)]
+    pairs: list[Pair] = [Pair(i, args.dev_server) for i in range(n)]
     shard_procs: list[subprocess.Popen] = []
     logs: list[Path] = []
     reports: list[Path] = []
@@ -727,9 +807,12 @@ def main() -> int:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
 
     try:
+        if not args.dev_server:
+            build_frontend()
+            print(f"Built the frontend in {time.time() - started:.0f}s")
         print("Starting isolated backend+frontend pairs...")
-        for pair in pairs:
-            pair.launch(allocator, args.timeout)
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            list(pool.map(lambda pair: pair.launch(allocator, args.timeout), pairs))
         print(f"\nAll {n} pairs ready in {time.time() - started:.0f}s. Launching shards...\n")
 
         for pair in pairs:
@@ -742,6 +825,8 @@ def main() -> int:
                 "BASE_URL": pair.base_url,
                 "E2E_API_BASE": pair.api_base,
                 "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report_path),
+                "PLAYWRIGHT_HTML_OUTPUT_DIR": f"playwright-report/shard-{pair.index}",
+                "PLAYWRIGHT_HTML_OPEN": "never",
             }
             # --retries=1 matches CI (playwright.config sets retries:1 under CI).
             # Running N heavy Chromium+Plotly shards saturates the CPU, and
@@ -756,13 +841,15 @@ def main() -> int:
                 else [*LIFECYCLE_SPECS, *buckets[pair.index]]
             )
             cmd = [
-                "npx",
-                "playwright",
+                PLAYWRIGHT,
                 "test",
                 # `json` alongside `list` so the run records its own per-spec
                 # durations for the next run's packing.
-                "--reporter=list,json",
+                "--reporter=list,json,html",
                 "--retries=1",
+                # Playwright empties its output directory when it starts, so
+                # shards sharing one would delete each other's traces.
+                f"--output=test-results/shard-{pair.index}",
                 *split,
                 *extra,
             ]
@@ -795,6 +882,11 @@ def main() -> int:
             tail = [ln for ln in read_log(log_path).splitlines() if "passed" in ln or "failed" in ln]
             summary = tail[-1].strip() if tail else ""
         print(f"  shard {i + 1}/{n}: {status}  {summary}    (log: {log_path})")
+
+    # A CI job's log is all that outlives the machine, so put everything in it.
+    if os.environ.get("CI"):
+        for i, log_path in enumerate(logs):
+            print(f"::group::shard {i + 1}/{n}\n{read_log(log_path)}\n::endgroup::")
 
     # Record durations even on failure — a red spec still timed itself, and the
     # next run's packing should not regress just because something broke. Only

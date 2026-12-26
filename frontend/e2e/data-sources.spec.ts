@@ -428,6 +428,14 @@ test.describe("DataSources", () => {
       // The irreversible-action warning belongs to the destructive branch only.
       await expect(dialog.getByRole("alert")).toHaveCount(0);
 
+      // Hold back the refreshed list, so the next menu opens before it lands.
+      let releaseList = () => {};
+      const listHeld = new Promise<void>((resolve) => (releaseList = resolve));
+      await page.route("**/api/credentials/accounts*", async (route) => {
+        await listHeld;
+        await route.continue();
+      });
+
       const [keepReq] = await Promise.all([
         page.waitForRequest(
           (r) =>
@@ -440,6 +448,30 @@ test.describe("DataSources", () => {
         "false",
       );
       await expect(dialog).toBeHidden();
+
+      // A menu open on a card below the disconnected one stays open when the
+      // list refreshes, and follows its button up the page.
+      const moreButton = sourceCard(page, wipeAccount).getByRole("button", {
+        name: "More actions",
+      });
+      await moreButton.click();
+      const menu = page.getByRole("menu");
+      await expect(menu).toBeVisible();
+      releaseList();
+      await expect(page.getByRole("heading", { name: keepAccount })).toHaveCount(0);
+      await expect(menu).toBeVisible();
+      await expect
+        .poll(async () => {
+          const button = (await moreButton.boundingBox())!;
+          const panel = (await menu.boundingBox())!;
+          const below = panel.y - (button.y + button.height);
+          const above = button.y - (panel.y + panel.height);
+          return Math.round(Math.max(below, above));
+        })
+        .toBe(4);
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await page.unroute("**/api/credentials/accounts*");
 
       // ---- Branch 2: opting in flips the copy and the wire contract ----
       // Driven at phone height on purpose: the warning is revealed *below* the

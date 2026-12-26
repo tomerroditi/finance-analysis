@@ -158,6 +158,14 @@ test.describe("Investments — Keren Hishtalmut", () => {
     );
     expect(scraped).toBeTruthy();
 
+    // The summary above the cards lands after the menu opens and pushes the
+    // card down: the menu must stay within reach.
+    let releaseSummary = () => {};
+    const summaryHeld = new Promise<void>((resolve) => (releaseSummary = resolve));
+    await page.route("**/api/investments/analysis/portfolio*", async (route) => {
+      await summaryHeld;
+      await route.continue();
+    });
     await navigateTo(page, "/investments");
     const card = page
       .locator("div.group", {
@@ -166,7 +174,14 @@ test.describe("Investments — Keren Hishtalmut", () => {
       .first();
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    await chooseCardAction(page, card, "Edit");
+    await card.getByRole("button", { name: "More actions" }).click();
+    const edit = page.getByRole("menuitem", { name: "Edit" });
+    await expect(edit).toBeVisible();
+    const cardTop = (await card.boundingBox())!.y;
+    releaseSummary();
+    await expect.poll(async () => (await card.boundingBox())!.y).toBeGreaterThan(cardTop);
+    await expect(edit).toBeInViewport({ ratio: 1 });
+    await edit.click();
 
     const modal = page.getByRole("dialog");
     const typeButton = modal.getByRole("button", { name: "Keren Hishtalmut" });

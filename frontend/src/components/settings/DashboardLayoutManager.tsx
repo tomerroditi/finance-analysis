@@ -54,7 +54,8 @@ function SizeBadge({ size }: { size: DashboardCardSize }) {
       className="shrink-0 inline-flex items-center gap-1 rounded-md bg-[var(--surface)] px-1.5 py-0.5 text-2xs font-medium text-[var(--text-muted)]"
     >
       <Icon size={12} />
-      {label}
+      {/* On a phone the words leave no room for the card's own name. */}
+      <span className="max-sm:sr-only">{label}</span>
     </span>
   );
 }
@@ -91,7 +92,7 @@ function SortableCardRow({
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 bg-[var(--surface-light)] ${
+      className={`flex items-center gap-2 rounded-lg border px-3 py-2 bg-[var(--surface-light)] ${
         isDragging
           ? "border-[var(--primary)] shadow-lg z-10 relative opacity-95"
           : "border-[var(--surface-light)]"
@@ -125,14 +126,14 @@ function SortableCardRow({
         aria-label={hideLabel}
         className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-default)] hover:bg-[var(--surface)] transition-colors"
       >
-        <Eye size={15} />
+        <EyeOff size={16} />
       </button>
     </div>
   );
 }
 
 /**
- * Dashboard layout editor for the Settings "Dashboard" tab.
+ * Dashboard layout editor for the Settings page's Dashboard tab.
  *
  * - Visible cards: a smooth, animated sortable list (@dnd-kit) whose order maps
  *   directly to the dashboard's top-to-bottom card order. Only the grip handle
@@ -166,25 +167,20 @@ export function DashboardLayoutManager() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-2xs text-[var(--text-muted)]">
-          {t("settings.dashboardLayoutHelp")}
-        </p>
-        <button
-          onClick={reset}
-          className="shrink-0 flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-default)] transition-colors"
-        >
-          <RotateCcw size={13} />
-          {t("settings.dashboardLayoutReset")}
-        </button>
-      </div>
-
+    <div className="grid grid-cols-1 gap-6 p-4 md:px-5 xl:grid-cols-2">
       {/* Visible / sortable */}
-      <div>
-        <p className="type-label text-[var(--text-muted)] mb-2">
-          {t("settings.dashboardVisibleCards")}
-        </p>
+      <div className="min-w-0">
+        <div className="mb-2 flex min-h-8 items-center justify-between gap-2">
+          <h2 className="type-item-title">{t("settings.dashboardVisibleCards")}</h2>
+          <button
+            type="button"
+            onClick={reset}
+            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-light)] hover:text-[var(--text)]"
+          >
+            <RotateCcw size={14} />
+            {t("settings.dashboardLayoutReset")}
+          </button>
+        </div>
         {layout.order.length === 0 ? (
           <p className="text-xs text-[var(--text-muted)] text-center py-3">
             {t("settings.dashboardNoVisibleCards")}
@@ -217,17 +213,16 @@ export function DashboardLayoutManager() {
 
       {/* Hidden */}
       {layout.hidden.length > 0 && (
-        <div>
-          <p className="type-label text-[var(--text-muted)] mb-2">
+        <div className="min-w-0">
+          <h2 className="type-item-title mb-2 flex min-h-8 items-center">
             {t("settings.dashboardHiddenCards")}
-          </p>
+          </h2>
           <div className="space-y-1.5">
             {layout.hidden.map((id) => (
               <div
                 key={id}
-                className="flex items-center gap-2 rounded-lg border border-dashed border-[var(--surface-light)] px-3 py-2.5 opacity-70"
+                className="flex items-center gap-2 rounded-lg border border-dashed border-[var(--surface-light)] px-3 py-2"
               >
-                <EyeOff size={16} className="text-[var(--text-muted)] shrink-0" />
                 <span className="min-w-0 flex-1 text-sm text-[var(--text-muted)] truncate" dir="auto">
                   {t(LABEL_KEYS[id])}
                 </span>
@@ -239,7 +234,7 @@ export function DashboardLayoutManager() {
                   aria-label={t("settings.dashboardShowCard")}
                   className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--primary-text)] hover:bg-[var(--surface)] transition-colors"
                 >
-                  <Eye size={15} />
+                  <Eye size={16} />
                 </button>
               </div>
             ))}

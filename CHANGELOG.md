@@ -1,3 +1,33 @@
+## v2.41.1 (2026-12-26)
+
+### Perf
+
+- **ci**: halve the PR gate and keep open menus beside their button (#591)
+
+## v2.41.0 (2026-12-26)
+
+### Feat
+
+- **cards**: link each card purchase to the bank charge that paid it (#590)
+
+## v2.40.0 (2026-12-26)
+
+### Feat
+
+- **settings**: organise the Settings page into tabs (#592)
+
+## v2.39.1 (2026-12-26)
+
+### Perf
+
+- **demo**: deploy the demo at most once a day (#595)
+
+## v2.39.0 (2026-12-26)
+
+### Feat
+
+- **tagging**: declutter the auto-tagging rules list and editor (#593)
+
 ## v2.38.1 (2026-12-25)
 
 ### Fix

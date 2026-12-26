@@ -8,6 +8,7 @@ pick the same retirement month.
 from __future__ import annotations
 
 from datetime import date
+from functools import lru_cache
 
 import pytest
 
@@ -35,17 +36,26 @@ from backend.services.fire.solver import (
 RECORDED_IN = date(2026, 9, 1)
 
 
-def _asap_cases() -> list[str]:
+def _asap_cases() -> list:
     """Every `retire_asap` run with a date, answered under the present tax rule.
 
     A search weighs every later month's tax, so an answer from before the
     reference settled tax yearly (notes/19) can name another month.
     """
     described = parity.index()
-    return [name for name in parity.corpus(charted=True)
+    return [pytest.param(name, marks=pytest.mark.xdist_group(f"solve_{name}"))
+            for name in parity.corpus(charted=True)
             if described[name]["base_problem"] == "retire_asap"
             and described[name]["printed"]
             and described[name]["settled_yearly"]]
+
+
+@lru_cache(maxsize=None)
+def _asap_month(name: str) -> int | None:
+    """The month our search picks for a fixture. Cached: a solve takes seconds."""
+    fixture = parity.load(name)
+    plan = plan_from_reference(fixture["overrides"])
+    return solve_retire_asap(plan, parity.recorded_in(fixture)).retire_index
 
 
 class TestRetireAsapParity:
@@ -54,10 +64,7 @@ class TestRetireAsapParity:
     @pytest.mark.parametrize("name", _asap_cases())
     def test_finds_the_same_retirement_month(self, name):
         """The earliest feasible month agrees with what the reference published."""
-        fixture = parity.load(name)
-        plan = plan_from_reference(fixture["overrides"])
-        assert (solve_retire_asap(plan, parity.recorded_in(fixture)).retire_index
-                == parity.printed_retire_index(fixture))
+        assert _asap_month(name) == parity.printed_retire_index(parity.load(name))
 
     def test_search_bound_matches_the_reference(self):
         """The reference quotes its own search space; ours must equal it."""
@@ -85,15 +92,14 @@ class TestRetireAsapParity:
         plan.person.date_of_birth = date(1930, 1, 1)
         assert solve(plan, RECORDED_IN).simulation is None
 
+    @pytest.mark.xdist_group("solve_cx2_018")
     def test_goal_portfolios_must_reach_their_targets_while_working(self):
         """`cx2_018` retires the month after its P2 first reaches 500,000.
 
         Retiring at month 1 would let P2 reach its target years later, which
         the reference does not count: a goal is met only before retirement.
         """
-        fixture = parity.load("cx2_018")
-        plan = plan_from_reference(fixture["overrides"])
-        assert solve_retire_asap(plan, parity.recorded_in(fixture)).retire_index == 135
+        assert _asap_month("cx2_018") == 135
 
     def test_a_pinned_age_already_behind_today_still_gets_a_plan(self):
         """`cx2_016`: 63 asking to retire at 60 retired in month -38.

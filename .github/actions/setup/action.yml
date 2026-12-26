@@ -1,0 +1,103 @@
+name: Set up toolchain
+description: >
+  Restore the Python venv, node_modules and the Playwright browser from cache,
+  installing only what is missing. Every CI job runs this, so its hit path is
+  the floor under the whole gate: on a hit nothing is installed, not even
+  Poetry. `ci-cache.yml` keeps the caches filled on main, where every PR can
+  read them — a cache saved by one PR is invisible to the next.
+
+inputs:
+  python:
+    description: Set up Python and the project's .venv
+    default: "false"
+  node:
+    description: Set up Node and frontend/node_modules
+    default: "false"
+  browser:
+    description: Set up Playwright's headless chromium (needs node)
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python 3.12
+      id: python
+      if: inputs.python == 'true'
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    # The key names the exact interpreter: a venv points at the one it was
+    # made with. No restore-keys — a venv for another lockfile is not a hit.
+    - name: Cache .venv
+      id: venv
+      if: inputs.python == 'true'
+      uses: actions/cache@v6
+      with:
+        path: .venv
+        key: venv-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('poetry.lock', '.github/actions/setup/action.yml') }}
+
+    # `--compile` puts the bytecode in the cache with the packages. Without it
+    # every job's workers compile pandas and SQLAlchemy again on first import,
+    # which was a third of a backend shard.
+    - name: Install Python dependencies
+      if: inputs.python == 'true' && steps.venv.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        POETRY_VIRTUALENVS_IN_PROJECT: "true"
+      run: |
+        pip install poetry
+        poetry install --no-root --compile
+
+    - name: Put .venv on PATH
+      if: inputs.python == 'true'
+      shell: bash
+      run: |
+        echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+        echo "VIRTUAL_ENV=$GITHUB_WORKSPACE/.venv" >> "$GITHUB_ENV"
+
+    - name: Set up Node 24
+      id: node
+      if: inputs.node == 'true'
+      uses: actions/setup-node@v7
+      with:
+        node-version: "24"
+        # node_modules is cached whole below; npm's download cache is not needed.
+        package-manager-cache: false
+
+    - name: Cache node_modules
+      id: modules
+      if: inputs.node == 'true'
+      uses: actions/cache@v6
+      with:
+        path: frontend/node_modules
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('frontend/package-lock.json') }}
+
+    - name: Install frontend dependencies
+      if: inputs.node == 'true' && steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: frontend
+      run: npm ci --no-audit --no-fund
+
+    - name: Read the Playwright version
+      id: playwright
+      if: inputs.browser == 'true'
+      shell: bash
+      working-directory: frontend
+      run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright browser
+      id: browser
+      if: inputs.browser == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+    # Headless runs only ever launch chromium-headless-shell, so skip the full
+    # Chrome build. No `--with-deps`: the runner image has its libraries.
+    - name: Install Playwright browser
+      if: inputs.browser == 'true' && steps.browser.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: frontend
+      run: npx playwright install --only-shell chromium

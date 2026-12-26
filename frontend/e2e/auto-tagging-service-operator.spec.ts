@@ -68,7 +68,7 @@ test.describe("Auto-tagging rules manager + editor", () => {
 
     // The matches count and the rendered row count should both exceed 50,
     // proving the previous 50-row cap is gone.
-    const matchesLabel = modal.getByText(/\d+\s*matches/).first();
+    const matchesLabel = modal.getByTestId("rule-match-count");
     const readMatchCount = async () =>
       parseInt((await matchesLabel.textContent())?.match(/(\d+)/)?.[1] ?? "0", 10);
     await expect.poll(readMatchCount).toBeGreaterThan(50);
@@ -187,8 +187,12 @@ test.describe("Auto-tagging rules manager + editor", () => {
       await held;
       await route.continue();
     });
-    const applyOne = manager.getByTestId("rule-card").first().getByTitle("Apply rule");
+    const applyOne = manager
+      .getByTestId("rule-card")
+      .first()
+      .getByRole("button", { name: "More actions" });
     await applyOne.click();
+    await page.getByRole("menuitem", { name: "Apply rule" }).click();
     await expect(applyOne).toHaveAttribute("aria-busy", "true");
     await expect(applyOne).toBeDisabled();
     answer();

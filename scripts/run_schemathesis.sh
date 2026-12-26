@@ -37,7 +37,10 @@ echo "Fuzzing ${SCHEMA_URL} (max examples per endpoint: ${MAX_EXAMPLES})"
 # Schemathesis 4 CLI: OpenAPI 3.1 is native (no --experimental), the
 # hypothesis-prefixed flags lost their prefix, and --request-timeout /
 # --max-response-time are in seconds rather than milliseconds.
-poetry run schemathesis run "${SCHEMA_URL}" \
+# CI puts the venv on PATH and has no Poetry; a shell without it goes through Poetry.
+RUN=()
+command -v schemathesis > /dev/null || RUN=(poetry run)
+"${RUN[@]}" schemathesis run "${SCHEMA_URL}" \
   --url "${BASE_URL}" \
   --include-method=GET \
   --exclude-path-regex='^/api/(testing|scraping|credentials|backups|updates)' \

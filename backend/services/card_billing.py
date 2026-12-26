@@ -469,13 +469,15 @@ class BillingSchedule:
             str(bank_row["account_name"]),
             issuer_key(bank_row["description"]),
         )
+        return self.is_billing_day(stream, bank_row["_day"].date())
+
+    def is_billing_day(self, stream: StreamKey, charged: date) -> bool:
+        """Whether ``charged`` is when the stream's monthly bill lands."""
         day = self.stream_days.get(stream)
         if day is None:
             return True
-        month = bank_row["_day"].to_period("M")
-        nominal = date(month.year, month.month, min(day, month.days_in_month))
-        late = (bank_row["_day"].date() - nominal).days
-        return 0 <= late <= _REGULAR_BILL_SLACK_DAYS
+        nominal = charged.replace(day=min(day, pd.Period(charged, "M").days_in_month))
+        return 0 <= (charged - nominal).days <= _REGULAR_BILL_SLACK_DAYS
 
     def _match_streams(self, cards: pd.DataFrame, bills: pd.DataFrame) -> None:
         """Pair each card with the bill stream its monthly totals follow."""

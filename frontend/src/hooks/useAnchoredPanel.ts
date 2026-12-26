@@ -65,11 +65,13 @@ export function useAnchoredPanel(
 ): CSSProperties {
   const [style, setStyle] = useState<CSSProperties>({});
   const direction = useRef<"up" | "down" | null>(null);
+  const measuredTop = useRef<number | null>(null);
 
   const update = useCallback(() => {
     const anchor = anchorRef.current;
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
+    measuredTop.current = rect.top;
     const viewport = window.visualViewport;
     const visibleTop = viewport ? viewport.offsetTop : 0;
     const visibleBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
@@ -133,6 +135,23 @@ export function useAnchoredPanel(
       viewport?.removeEventListener("scroll", schedule);
     };
   }, [open, update]);
+
+  // The trigger also moves when the page around it changes (a row above it
+  // goes away), which fires no event, so look again after every render. The
+  // panel follows it, on the other side if this one has no room left. When
+  // the trigger was pushed out of sight the panel stays put: following it
+  // would take the open menu off the screen.
+  useLayoutEffect(() => {
+    const rect = open ? anchorRef.current?.getBoundingClientRect() : undefined;
+    if (!rect || rect.top === measuredTop.current) return;
+    const viewport = window.visualViewport;
+    const visibleTop = viewport ? viewport.offsetTop : 0;
+    const visibleBottom = visibleTop + (viewport ? viewport.height : window.innerHeight);
+    if (rect.top < visibleTop || rect.bottom > visibleBottom) return;
+    const room = direction.current === "up" ? rect.top - visibleTop : visibleBottom - rect.bottom;
+    if (room - gap - margin < minHeight) direction.current = null;
+    update();
+  });
 
   return style;
 }
