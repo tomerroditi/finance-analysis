@@ -123,10 +123,12 @@ class YearlyBudgetService(BudgetService):
             If ``id_`` is not a yearly rule.
         """
         self.rules.update(id_, PERIOD_YEARLY, **fields)
+        self.sync_future_months()
 
     def delete_rule(self, id_: int) -> None:
         """Delete a yearly rule; a monthly/project id is not found here."""
         self.rules.delete(id_, PERIOD_YEARLY)
+        self.sync_future_months()
 
     def get_yearly_budget_view(
         self, year: int, include_split_parents: bool = False

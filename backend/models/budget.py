@@ -37,6 +37,11 @@ class BudgetRule(Base, TimestampMixin):
         it is still running. Only project and yearly rules ever carry it — a
         closed one keeps its rules and history but drops out of the budget
         Overview.
+    is_inherited : int, optional
+        ``1`` on the rules of a month that was filled from the month before it
+        and never edited since. While such a month is still in the future it
+        follows that month; editing any of its rules sets the whole month to
+        ``0``. Only monthly rules ever carry it.
     """
 
     __tablename__ = Tables.BUDGET_RULES.value
@@ -50,3 +55,4 @@ class BudgetRule(Base, TimestampMixin):
     month = Column(Integer, nullable=True)
     period_type = Column(String, nullable=True)
     is_closed = Column(Integer, default=0)
+    is_inherited = Column(Integer, default=0)
