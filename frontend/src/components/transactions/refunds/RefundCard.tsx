@@ -423,17 +423,15 @@ export function RefundCard({
           {!open && (
             <div className="flex flex-wrap items-center gap-2">
               {refund.status === "closed" && (
-                <>
-                  <button type="button" onClick={onReopen} className={CARD_ACTION}>
-                    <RotateCcw size={13} />
-                    {t("transactions.refunds.reopen")}
-                  </button>
-                  <button type="button" onClick={onEditAmount} className={CARD_ACTION}>
-                    <Pencil size={13} />
-                    {t("transactions.refunds.menu.editAmount")}
-                  </button>
-                </>
+                <button type="button" onClick={onReopen} className={CARD_ACTION}>
+                  <RotateCcw size={13} />
+                  {t("transactions.refunds.reopen")}
+                </button>
               )}
+              <button type="button" onClick={onEditAmount} className={CARD_ACTION}>
+                <Pencil size={13} />
+                {t("transactions.refunds.menu.editAmount")}
+              </button>
               <button
                 type="button"
                 onClick={onCancel}

@@ -451,7 +451,9 @@ test.describe("Refunds view", () => {
     const dialog = page.getByRole("dialog", { name: "Edit amount" });
     const amount = dialog.getByLabel("Amount you expect back");
     await amount.fill(String(cost + 1));
-    await expect(dialog.getByRole("alert")).toContainText("more than");
+    await expect(dialog.getByRole("alert")).toContainText(
+      cost.toLocaleString("en-US", { maximumFractionDigits: 2 }),
+    );
     await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await amount.fill("11");
     await dialog.getByRole("button", { name: "Save" }).click();

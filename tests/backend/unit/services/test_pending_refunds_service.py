@@ -420,6 +420,17 @@ class TestUpdateExpectedAmount:
         assert result["status"] == "resolved"
         assert result["remaining"] == 0.0
 
+    def test_resolved_refund_expecting_more_is_owed_again(
+        self, db_session, seed_refund_sources
+    ):
+        """Raising a fully refunded amount leaves the difference owed."""
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund("transaction", 1, "banks", 50.0)
+        service.link_refund(pending["id"], 99, "banks", 50.0)
+        result = service.update_expected_amount(pending["id"], 80.0)
+        assert result["status"] == "partial"
+        assert result["remaining"] == 30.0
+
     @pytest.mark.parametrize("amount", [0.0, -5.0, 49.0, 1_000_000.0])
     def test_impossible_amount_rejected(self, db_session, seed_refund_sources, amount):
         """Not positive, under what came back, or over the purchase is refused."""

@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Pencil } from "lucide-react";
 import { pendingRefundsApi, type PendingRefund } from "../../../services/api";
 import { formatCurrency } from "../../../utils/numberFormatting";
-import { serverMessage } from "../../../utils/serverMessage";
 import { REFUND_WRITE_PLAN } from "../../../writePlans";
 import { Modal } from "../../common/Modal";
 import { NumberInput } from "../../common/NumberInput";
@@ -26,19 +25,14 @@ export function EditRefundAmountModal({ refund, onClose }: EditRefundAmountModal
   const save = useMutation({
     mutationFn: () => pendingRefundsApi.updateExpectedAmount(refund.id, amount),
     onMutate: () => ({ refresh: REFUND_WRITE_PLAN }),
-    onSuccess: onClose,
-    // The dialog shows the failure itself.
-    onError: () => {},
   });
 
   const problem =
     cost !== undefined && amount > cost + EPS
-      ? t("transactions.refunds.editAmount.tooHigh", { amount: formatCurrency(cost) })
+      ? t("transactions.refunds.editAmount.tooHigh", { amount: formatCurrency(cost, 2) })
       : amount > 0 && amount < refunded - EPS
-        ? t("transactions.refunds.editAmount.tooLow", { amount: formatCurrency(refunded) })
-        : save.isError
-          ? (serverMessage(save.error) ?? t("transactions.refunds.editAmount.failed"))
-          : null;
+        ? t("transactions.refunds.editAmount.tooLow", { amount: formatCurrency(refunded, 2) })
+        : null;
   const canSave =
     amount > 0 &&
     amount !== refund.expected_amount &&
@@ -57,7 +51,7 @@ export function EditRefundAmountModal({ refund, onClose }: EditRefundAmountModal
         className="space-y-4 p-4 md:p-6"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSave && !save.isPending) save.mutate();
+          if (canSave && !save.isPending) save.mutate(undefined, { onSuccess: onClose });
         }}
       >
         <p dir="auto" className="break-words text-sm font-medium text-[var(--text-default)]">
@@ -82,7 +76,7 @@ export function EditRefundAmountModal({ refund, onClose }: EditRefundAmountModal
           />
           {cost !== undefined && (
             <p className="mt-1.5 text-xs text-[var(--text-muted)]">
-              {t("transactions.refunds.editAmount.cost", { amount: formatCurrency(cost) })}
+              {t("transactions.refunds.editAmount.cost", { amount: formatCurrency(cost, 2) })}
             </p>
           )}
           {problem && (

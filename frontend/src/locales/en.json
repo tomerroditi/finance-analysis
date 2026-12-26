@@ -856,8 +856,7 @@
         "label": "Amount you expect back",
         "cost": "The purchase was {{amount}}",
         "tooHigh": "You can't get back more than the {{amount}} you paid",
-        "tooLow": "{{amount}} already came back — expect at least that much",
-        "failed": "Saving failed. Please try again."
+        "tooLow": "{{amount}} already came back — expect at least that much"
       }
     },
     "goalLink": {
