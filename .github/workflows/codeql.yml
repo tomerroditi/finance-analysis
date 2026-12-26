@@ -52,11 +52,17 @@ jobs:
           # top of the default set; worth the extra minutes on a codebase
           # that handles credentials and financial records.
           queries: security-extended
-
-      # No build step: both languages analyze fine in CodeQL's autobuild-free
-      # mode, and the frontend's real build already runs in ci.yml.
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
+          # Neither language needs building, and the frontend's real build
+          # already runs in ci.yml.
+          build-mode: none
+          config: |
+            # Test code is ~45% of the lines here and never ships, so it is
+            # not worth the time every PR would wait for it.
+            paths-ignore:
+              - tests
+              - frontend/e2e
+              - "**/*.test.ts"
+              - "**/*.test.tsx"
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4

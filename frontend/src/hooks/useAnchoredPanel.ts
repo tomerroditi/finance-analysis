@@ -134,6 +134,13 @@ export function useAnchoredPanel(
     };
   }, [open, update]);
 
+  // The trigger also moves when the page around it changes (a row above it
+  // goes away), which fires no event: measure again after every render. An
+  // unmoved panel keeps its style object, so this does not loop.
+  useLayoutEffect(() => {
+    if (open) update();
+  });
+
   return style;
 }
 
