@@ -84,8 +84,8 @@ class TestDesktopAuditPages:
         audit = (SCRIPTS / "desktop_audit.cjs").read_text(encoding="utf-8")
         inside_layout = app.split('<Route path="/" element={<Layout />}>')[1]
         routes = set(re.findall(r'path="([a-z-]+)"', inside_layout))
-        # Redirects to /early-retirement.
-        routes -= {"fire-calculator"}
+        # Redirects to /early-retirement and /data-sources.
+        routes -= {"fire-calculator", "data-flow"}
 
         assert "wealth" in routes
         assert {r for r in routes if f'"/{r}"' not in audit} == set()
