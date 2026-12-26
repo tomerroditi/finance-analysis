@@ -197,7 +197,14 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
 
     // A confirmed charge can be dropped outright rather than only sent back
     // to review — it joins the dismissed list, not the pending one.
-    await page.getByTestId("recurring-remove").first().click();
+    // Both ways of taking it back sit in the row's menu, not on the row.
+    const confirmedRow = page.getByTestId("recurring-confirmed-item").first();
+    await expect(confirmedRow.getByRole("button")).toHaveCount(1);
+    await confirmedRow.getByRole("button", { name: /More actions/i }).click();
+    await expect(
+      page.getByRole("menuitem", { name: /Send back to review/i }),
+    ).toBeVisible();
+    await page.getByRole("menuitem", { name: /Remove from recurring/i }).click();
     await expect(page.getByTestId("recurring-confirmed-item")).toHaveCount(0);
     await expect(dismissedRows).toHaveCount(2);
     await expect(pending).toHaveCount(pendingBefore - 2);
@@ -238,6 +245,15 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
       );
     expect(metaHeights.length).toBeGreaterThan(0);
     for (const height of metaHeights) expect(height).toBeLessThan(24);
+    // Nothing in a row is clipped or runs over the amount, even at 320px.
+    await page.setViewportSize({ width: 320, height: 800 });
+    const spills = await page
+      .getByTestId("recurring-item-meta")
+      .evaluateAll((lines) =>
+        lines.filter((line) => line.scrollWidth > line.clientWidth).length,
+      );
+    expect(spills).toBe(0);
+    await page.setViewportSize({ width: 360, height: 800 });
 
     // --- A changed price asks on its first bill ---
     // The demo's arnona went up on its latest bill. "Needs you" counts it, and

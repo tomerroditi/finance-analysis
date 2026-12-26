@@ -396,10 +396,28 @@ describe("RecurringSection", () => {
   });
 
   describe("taking a confirmed charge back", () => {
+    it("sends it back to review from the row's menu", async () => {
+      await renderCard([makeItem({ confirmation: "confirmed" })]);
+
+      const row = await screen.findByTestId("recurring-confirmed-item");
+      expect(within(row).getAllByRole("button")).toHaveLength(1);
+      fireEvent.click(within(row).getByRole("button", { name: /More actions/i }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Send back to review/i }));
+
+      expect(screen.queryByRole("menu")).toBeNull();
+      await waitFor(() => {
+        expect(analyticsApi.setRecurringDecisions).toHaveBeenCalledWith([
+          expect.objectContaining({ normalized: "netflix com", decision: "pending" }),
+        ]);
+      });
+    });
+
     it("removes it outright, without a trip through review", async () => {
       await renderCard([makeItem({ confirmation: "confirmed" })]);
 
-      fireEvent.click(await screen.findByTestId("recurring-remove"));
+      const row = await screen.findByTestId("recurring-confirmed-item");
+      fireEvent.click(within(row).getByRole("button", { name: /More actions/i }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Remove from recurring/i }));
 
       await waitFor(() => {
         expect(analyticsApi.setRecurringDecisions).toHaveBeenCalledWith([
