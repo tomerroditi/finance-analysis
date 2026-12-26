@@ -49,9 +49,9 @@ export const NAV_SECTIONS: NavSection[] = [
     id: "spending",
     icon: Receipt,
     items: [
-      { path: "/transactions", icon: Receipt, key: "transactions" },
-      { path: "/refunds", icon: Undo2, key: "refunds" },
       { path: "/budget", icon: Wallet, key: "budget" },
+      { path: "/refunds", icon: Undo2, key: "refunds" },
+      { path: "/transactions", icon: Receipt, key: "transactions" },
       { path: "/categories", icon: Tags, key: "categories" },
     ],
   },
