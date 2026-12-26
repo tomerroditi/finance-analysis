@@ -174,6 +174,9 @@ export const budgetApi = {
   updateRule: (id: number, rule: object) =>
     api.put(`/budget/rules/${id}`, rule),
   deleteRule: (id: number) => api.delete(`/budget/rules/${id}`),
+  /** Replace a month's rules with the previous month's; a future month then follows it. */
+  copyPreviousMonth: (year: number, month: number) =>
+    api.post(`/budget/rules/${year}/${month}/copy`),
   getAnalysis: (year: number, month: number, includeSplitParents = false) =>
     api.get(`/budget/analysis/${year}/${month}`, {
       params: { include_split_parents: includeSplitParents },

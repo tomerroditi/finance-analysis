@@ -15,6 +15,7 @@ import { useConfirm } from "../../context/DialogContext";
 import { BAR_CONTROL, BudgetCommandBar, PeriodNav } from "./BudgetCommandBar";
 import { BudgetStatusBand } from "./BudgetStatusBand";
 import { BudgetNoticeLine } from "./BudgetNoticeLine";
+import { OwnBudgetNotice } from "./OwnBudgetNotice";
 import { useRulesCopiedToast } from "./useRulesCopiedToast";
 import { BudgetLedgerRow, LedgerRowAction } from "./BudgetLedgerRow";
 import {
@@ -431,6 +432,10 @@ export const MonthlyBudgetView: React.FC<MonthlyBudgetViewProps> = ({
       {commandBar}
 
       <BudgetNoticeLine />
+
+      {analysis?.has_own_budget && !isPlaceholderData && (
+        <OwnBudgetNotice year={year} month={month} />
+      )}
 
       {totalItem && (
         <BudgetStatusBand

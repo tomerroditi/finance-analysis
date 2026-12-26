@@ -965,6 +965,12 @@
     "deleteRule": "מחק כלל",
     "currentMonth": "חודש נוכחי",
     "rulesCopiedFrom": "לא הוגדרו כללי תקציב לחודש זה — הועתקו מ-{{month}}.",
+    "ownBudget": {
+      "notice": "לחודש זה יש תקציב משלו. שינויים ב{{month}} לא משפיעים עליו.",
+      "follow": "התאם ל{{month}}",
+      "confirm": "כללי התקציב של חודש זה יוחלפו בכללים של {{month}}, ויתעדכנו יחד איתם עד שתערוך שוב את החודש הזה.",
+      "confirmLabel": "החלף כללים"
+    },
     "onTrackLabel": "בתקציב",
     "overBudgetLabel": "חריגה מתקציב",
     "daysLeft_zero": "היום האחרון בחודש",

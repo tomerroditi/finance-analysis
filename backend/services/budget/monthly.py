@@ -10,6 +10,7 @@ from backend.constants.budget import (
     AMOUNT,
     CATEGORY,
     ID,
+    IS_INHERITED,
     MONTH,
     NAME,
     PERIOD_MONTHLY,
@@ -21,7 +22,7 @@ from backend.constants.budget import (
 )
 from backend.constants.tables import TransactionsTableFields
 from backend.services.budget import ledger
-from backend.services.budget.core import BudgetService, _auto_fill_lock
+from backend.services.budget.core import BudgetService, _auto_fill_lock, _today
 
 # Auto-fill copies the newest month's rules into every empty month up to the
 # one being viewed. Past this many months of gap the target is almost
@@ -524,6 +525,9 @@ class MonthlyBudgetService(BudgetService):
             - ``uncategorized_count`` / ``uncategorized_amount`` – how many
               rows of the month's monthly pool carry no category, and their
               gross absolute total (``0`` without a Total Budget rule).
+            - ``has_own_budget`` – whether this is a future month that was
+              edited and so no longer follows the month before it (see
+              :meth:`has_own_budget`).
 
             The Total Budget entry's ``data`` is empty whenever another entry
             exists: every pool row is already listed under the rule that
@@ -573,7 +577,37 @@ class MonthlyBudgetService(BudgetService):
             "skipped_yearly_conflicts": skipped_yearly,
             "uncategorized_count": uncategorized_count,
             "uncategorized_amount": uncategorized_amount,
+            "has_own_budget": self.has_own_budget(year, month),
         }
+
+    def has_own_budget(self, year: int, month: int) -> bool:
+        """Whether a future month stopped following a month it could follow again.
+
+        Parameters
+        ----------
+        year : int
+            Calendar year.
+        month : int
+            Calendar month (1–12).
+
+        Returns
+        -------
+        bool
+            ``True`` for a month after the running one whose rules are its
+            own, when the month before it has rules that
+            :meth:`copy_last_month_rules` could bring back.
+        """
+        today = _today()
+        if (year, month) <= (today.year, today.month):
+            return False
+        budget_rules = self.get_all_rules()
+        if budget_rules.empty:
+            return False
+        rules = self.get_month_rules(year, month, budget_rules)
+        if rules.empty or (rules[IS_INHERITED] == 1).all():
+            return False
+        previous = (year, month - 1) if month > 1 else (year - 1, 12)
+        return not self.get_month_rules(*previous, budget_rules).empty
 
     def get_monthly_budget_view(
         self, year: int, month: int, include_split_parents: bool = False
