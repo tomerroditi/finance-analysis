@@ -13,6 +13,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+
+from backend.main import app
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "research" / "zeke_retire_calc"))
 import parity
@@ -74,6 +77,16 @@ def _calculate(client, fields, **extra):
     return response.json()
 
 
+@pytest.fixture(scope="module")
+def everything_body() -> dict:
+    """The answer to `EVERYTHING`, whose solve is the slowest here: asked once.
+
+    The endpoint reads nothing from the database, so it needs no session. Tests
+    reading it share an xdist group, or each worker would solve it again.
+    """
+    return _calculate(TestClient(app), EVERYTHING)
+
+
 class TestFireCalculate:
     """POST /api/fire/calculate."""
 
@@ -86,20 +99,20 @@ class TestFireCalculate:
         assert body["retire_age"] is not None
         assert any(g["key"] == "living_expenses" for g in body["goals"])
 
-    def test_the_monthly_rows_carry_the_whole_decomposition(self, test_client):
+    @pytest.mark.xdist_group("fire_everything")
+    def test_the_monthly_rows_carry_the_whole_decomposition(self, everything_body):
         """Every month's income and expense rows balance, over the wire."""
-        body = _calculate(test_client, EVERYTHING)
-        for row in body["months"]:
+        for row in everything_body["months"]:
             assert sum(row["incomes"].values()) == pytest.approx(
                 sum(row["expenses"].values()), abs=1e-6)
             assert row["net_worth"] == pytest.approx(
                 sum(row["assets"].values()) - row["liabilities"])
 
-    def test_every_instrument_shows_up_in_the_response(self, test_client):
+    @pytest.mark.xdist_group("fire_everything")
+    def test_every_instrument_shows_up_in_the_response(self, everything_body):
         """A scenario using everything must return rows for everything."""
-        body = _calculate(test_client, EVERYTHING)
         keys = set()
-        for row in body["months"]:
+        for row in everything_body["months"]:
             keys.update(k for k, v in row["incomes"].items() if v)
             keys.update(k for k, v in row["expenses"].items() if v)
             keys.update(k for k, v in row["assets"].items() if v)

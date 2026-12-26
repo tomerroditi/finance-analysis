@@ -22,9 +22,11 @@ import gzip
 import json
 import re
 import sys
+import zlib
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -87,6 +89,7 @@ def save(name: str, fixture: dict) -> None:
     # fixture never shows up as modified.
     _path(name).write_bytes(gzip.compress(body.encode("utf-8"), 9, mtime=0))
     (FIXTURES / f"{name}.json").unlink(missing_ok=True)
+    index.cache_clear()
 
 
 def recorded_in(fixture: dict) -> date:
@@ -403,9 +406,11 @@ def _safe_diff(name: str) -> Report:
         return Report(name, 0, 0.0, error=f"{type(exc).__name__}: {exc}")
 
 
-INDEX_PATH = HERE / ".index_cache.json"
+INDEX_PATH = HERE / "fixtures_index.json"
 """What every fixture is, without opening it: tests select by these fields, and
-decompressing ~2,000 fixtures at every collection cost half a minute."""
+parsing ~2,000 fixtures at every collection cost each CI worker several seconds.
+Committed, and checked against each fixture's own bytes: a checkout gives every
+file a new mtime, so an index trusting that was rebuilt on every CI run."""
 
 
 INDEX_VERSION = 2
@@ -422,27 +427,29 @@ def _describe(fixture: dict) -> dict:
     }
 
 
+@lru_cache(maxsize=1)
 def index() -> dict[str, dict]:
-    """`{name: description}` for every fixture, cached by file size and mtime."""
+    """`{name: description}` for every fixture; rewrites the file when it is stale."""
     try:
-        cached = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+        recorded = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        cached = {}
-    out, changed = {}, False
+        recorded = {}
+    out = {}
     for path in sorted(FIXTURES.iterdir()):
         if not path.name.endswith((".json", ".json.gz")):
             continue
         name = path.name.split(".json")[0]
-        stat = path.stat()
-        stamp = [INDEX_VERSION, stat.st_size, stat.st_mtime_ns]
-        entry = cached.get(name)
+        stamp = f"{INDEX_VERSION}-{zlib.crc32(path.read_bytes()):08x}"
+        entry = recorded.get(name)
         if entry is None or entry.get("stamp") != stamp:
             entry = {**_describe(load(name)), "stamp": stamp}
-            changed = True
         out[name] = entry
-    if changed or len(out) != len(cached):
+    if out != recorded:
+        # One fixture a line, so a diff names the fixtures that changed.
+        lines = ",\n".join(f"{json.dumps(name)}: {json.dumps(entry)}"
+                           for name, entry in out.items())
         try:
-            INDEX_PATH.write_text(json.dumps(out), encoding="utf-8")
+            INDEX_PATH.write_text(f"{{\n{lines}\n}}\n", encoding="utf-8")
         except OSError:
             pass
     return out
