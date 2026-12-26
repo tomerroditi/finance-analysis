@@ -28,7 +28,6 @@
   "e2e/dashboard-mobile-kpis.spec.ts": 2.53,
   "e2e/dashboard-retirement-card.spec.ts": 2.6,
   "e2e/dashboard.spec.ts": 7.88,
-  "e2e/data-flow.spec.ts": 5.36,
   "e2e/data-sources.spec.ts": 13.07,
   "e2e/demo-sandbox-notice.spec.ts": 1.52,
   "e2e/early-retirement.spec.ts": 13.6,

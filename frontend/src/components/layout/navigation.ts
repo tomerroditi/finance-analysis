@@ -9,7 +9,6 @@ import {
   PiggyBank,
   Landmark,
   Sunset,
-  Workflow,
   Scale,
   Settings,
   Sun,
@@ -71,7 +70,6 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: SlidersHorizontal,
     items: [
       { path: "/data-sources", icon: Database, key: "dataSources" },
-      { path: "/data-flow", icon: Workflow, key: "dataFlow" },
       { path: "/settings", icon: Settings, key: "settings" },
     ],
   },

@@ -8,8 +8,8 @@ import { describe, it, expect } from "vitest";
  * which mirrors itself under RTL.
  *
  * Comments are stripped first: they are full of `a → b` prose. Translated
- * strings (locale JSON, `dataFlowContent.*.ts`) are not scanned — each
- * language picks its own arrow there.
+ * strings (locale JSON) are not scanned — each language picks its own arrow
+ * there.
  *
  * Source is read through `import.meta.glob` rather than `node:fs` because
  * `tsconfig.app.json` is browser-only.

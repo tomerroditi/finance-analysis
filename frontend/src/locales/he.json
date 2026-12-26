@@ -130,8 +130,7 @@
     "liabilities": "התחייבויות",
     "insurance": "חיסכון פנסיוני",
     "dataSources": "מקורות מידע",
-    "earlyRetirement": "פרישה מוקדמת",
-    "dataFlow": "זרימת מידע"
+    "earlyRetirement": "פרישה מוקדמת"
   },
   "basis": {
     "title": "איך הכסף נספר",
@@ -2084,12 +2083,6 @@
     "title": "משהו השתבש",
     "message": "אירעה שגיאה בלתי צפויה. נסו לטעון מחדש את הדף.",
     "tryAgain": "נסו שוב"
-  },
-  "dataFlow": {
-    "platformFeatures": "יכולות פלטפורמה",
-    "zoomIn": "התקרב",
-    "zoomOut": "התרחק",
-    "fitToScreen": "התאם למסך"
   },
   "pwa": {
     "offlineReady": "האפליקציה זמינה לשימוש גם במצב לא מקוון.",

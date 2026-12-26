@@ -55,7 +55,6 @@ const SCROLL_LOCKED = [
   "/components/common/Modal", // the dialog shell itself
   "/components/categories/", // detail panel's relocate dialog
   "/components/layout/Sidebar", // fixed rail + mobile drawer
-  "/components/dataflow/DataFlowDiagram", // bottom sheet
   "/pages/DataSources", // the connection wizard's provider grid (a modal)
 ];
 

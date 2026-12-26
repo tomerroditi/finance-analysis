@@ -22,7 +22,6 @@ Pages are top-level views mapped to routes. They orchestrate layout, compose fea
 | `Liabilities.tsx` | `/liabilities` | Loan/debt tracking |
 | `Insurances.tsx` | `/insurances` | Pension savings: one headline card, then funds and topics that open on tap (`components/insurance/`) |
 | `EarlyRetirement.tsx` | `/early-retirement` | The user's early-retirement plan, filled from tracked data (`/fire-calculator` redirects here) |
-| `DataFlow.tsx` | `/data-flow` | Visual map of how data moves through the system (`components/dataflow/dataFlowData.ts`) |
 | `Onboarding.tsx` | `/onboarding` | First-run setup — the one page **outside** `Layout` |
 
 Pages are registered in `App.tsx` with `react-router-dom`. All except
