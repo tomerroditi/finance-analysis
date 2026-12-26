@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,9 @@ SCRIPT = PROJECT_ROOT / "scripts" / "vercel_ignore_build.sh"
 SKIP = 0
 BUILD = 1
 
+LONG_AGO = 72
+JUST_NOW = 1
+
 pytestmark = pytest.mark.skipif(
     os.name == "nt" or not all(map(shutil.which, ("bash", "git", "node"))),
     reason="the filter runs on Vercel's Linux image (bash, git, node)",
@@ -29,15 +33,17 @@ pytestmark = pytest.mark.skipif(
 class Repo:
     """A throwaway git repository shaped like this project."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, deployed_hours_ago: int = LONG_AGO) -> None:
         self.path = path
+        path.mkdir(parents=True, exist_ok=True)
         self.git("init", "-q", "-b", "main")
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true")
         self.write("backend/app.py", "one")
         self.write("frontend/src/App.tsx", "one")
         self.write_version("1.0.0")
-        self.base = self.commit("feat: start")
+        self.base = self.commit("feat: start", hours_ago=deployed_hours_ago)
 
-    def git(self, *args: str) -> str:
+    def git(self, *args: str, env: dict[str, str] | None = None) -> str:
         """Run git in the repository and return its trimmed output."""
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
         return subprocess.run(
@@ -46,6 +52,7 @@ class Repo:
             check=True,
             capture_output=True,
             text=True,
+            env={**os.environ, **(env or {})},
         ).stdout.strip()
 
     def write(self, name: str, text: str) -> None:
@@ -74,11 +81,24 @@ class Repo:
             ),
         )
 
-    def commit(self, message: str) -> str:
-        """Commit everything and return the new SHA."""
+    def commit(self, message: str, hours_ago: int = 0) -> str:
+        """Commit everything, dated ``hours_ago``, and return the new SHA."""
+        when = f"{int(time.time()) - hours_ago * 3600} +0000"
         self.git("add", "-A")
-        self.git("commit", "-q", "-m", message)
+        self.git("commit", "-q", "-m", message, env={"GIT_COMMITTER_DATE": when})
         return self.git("rev-parse", "HEAD")
+
+    def shallow_clone(self, path: Path) -> "Repo":
+        """Return a clone holding only HEAD, as Vercel's holds only the newest."""
+        subprocess.run(
+            ["git", "clone", "-q", "--depth=1", self.path.as_uri(), str(path)],
+            check=True,
+            capture_output=True,
+        )
+        clone = object.__new__(Repo)
+        clone.path = path
+        clone.base = self.base
+        return clone
 
     def decide(self, previous: str = "", env: str = "production") -> int:
         """Run the filter for HEAD and return its exit code."""
@@ -158,6 +178,76 @@ class TestProduction:
     def test_unknown_previous_deployment_builds(self, repo, previous):
         """Verify the filter deploys when it has nothing to compare with."""
         assert repo.decide(previous) == BUILD
+
+
+class TestOncePerDay:
+    """Tests for the cap on how often ``main`` deploys."""
+
+    @pytest.fixture
+    def repo(self, tmp_path: Path) -> Repo:
+        """Return a repository whose only commit deployed an hour ago."""
+        return Repo(tmp_path, deployed_hours_ago=JUST_NOW)
+
+    @pytest.mark.parametrize("change", ["code", "dependency"])
+    def test_demo_change_waits_when_the_demo_just_deployed(self, repo, change):
+        """Verify a second demo change the same day costs no deployment."""
+        if change == "code":
+            repo.write("backend/app.py", "two")
+        else:
+            repo.write_version("1.0.0", dependency="2.0.0")
+        repo.commit("feat: change")
+        assert repo.decide(repo.base) == SKIP
+
+    def test_waiting_change_deploys_with_the_first_push_after_the_wait(
+        self, tmp_path
+    ):
+        """Verify a change that waited is not lost: a later bump carries it."""
+        repo = Repo(tmp_path, deployed_hours_ago=25)
+        repo.write("backend/app.py", "two")
+        repo.commit("feat: waited", hours_ago=20)
+        repo.write_version("1.0.1")
+        repo.commit("bump: version 1.0.0 → 1.0.1 [skip ci]")
+        assert repo.decide(repo.base) == BUILD
+
+    def test_wait_is_measured_from_the_last_deployment(self, tmp_path):
+        """Verify the wait runs from the deployed commit, not the one before HEAD."""
+        repo = Repo(tmp_path, deployed_hours_ago=23)
+        repo.write("backend/app.py", "two")
+        repo.commit("feat: change", hours_ago=22)
+        repo.write("backend/app.py", "three")
+        repo.commit("feat: change again")
+        assert repo.decide(repo.base) == SKIP
+
+
+class TestShallowClone:
+    """Tests for a last deployment older than the commits Vercel clones."""
+
+    @pytest.fixture
+    def origin(self, tmp_path: Path) -> Repo:
+        """Return the repository Vercel clones from, deployed an hour ago."""
+        return Repo(tmp_path / "origin", deployed_hours_ago=JUST_NOW)
+
+    def test_missing_commit_is_fetched_for_the_comparison(self, origin, tmp_path):
+        """Verify a docs-only push skips even when the clone lacks the last deployment."""
+        origin.write("README.md", "two")
+        origin.commit("docs: change")
+        clone = origin.shallow_clone(tmp_path / "clone")
+        assert clone.decide(origin.base) == SKIP
+
+    def test_missing_commit_still_counts_towards_the_wait(self, origin, tmp_path):
+        """Verify a busy day cannot push the last deployment out of sight."""
+        origin.write("backend/app.py", "two")
+        origin.commit("feat: change")
+        clone = origin.shallow_clone(tmp_path / "clone")
+        assert clone.decide(origin.base) == SKIP
+
+    def test_unreachable_commit_builds(self, origin, tmp_path):
+        """Verify the filter deploys when the last deployment cannot be fetched."""
+        origin.write("README.md", "two")
+        origin.commit("docs: change")
+        clone = origin.shallow_clone(tmp_path / "clone")
+        clone.git("remote", "remove", "origin")
+        assert clone.decide(origin.base) == BUILD
 
 
 class TestPreview:
