@@ -6,6 +6,7 @@ import {
   closePendingRefund,
   markPendingRefund,
   patchRefundLink,
+  reopenPendingRefund,
   splitInTransactionLists,
   patchTransactionLists,
   patchTransactionNote,
@@ -370,6 +371,25 @@ describe("refund patches", () => {
     expect(client.getQueryData<PendingRefund[]>(LIST)![0].status).toBe("closed");
     expect(shopping(client).current_amount).toBe(150);
     expect(client.getQueryData<MonthlyAnalysis>(MONTH)!.pending_refunds!.total_expected).toBe(0);
+  });
+
+  it("reopens a closed refund at once: the purchase drops by all it expects back again", () => {
+    const client = new QueryClient();
+    const closed = { ...open, status: "closed" as const };
+    client.setQueryData(LIST, [closed]);
+    client.setQueryData(MONTH, analysis(-150, [], 0));
+
+    const restore = reopenPendingRefund(client, LIST, 3);
+
+    const [reopened] = client.getQueryData<PendingRefund[]>(LIST)!;
+    expect(reopened.status).toBe(open.status);
+    expect(shopping(client).current_amount).toBeCloseTo(200 - open.expected_amount);
+    const section = client.getQueryData<MonthlyAnalysis>(MONTH)!.pending_refunds!;
+    expect(section.items).toEqual([expect.objectContaining({ id: 3 })]);
+
+    restore();
+    expect(client.getQueryData(LIST)).toEqual([closed]);
+    expect(shopping(client).current_amount).toBe(150);
   });
 
   it("keeps a partly returned refund in the awaiting section, at what is still owed", () => {

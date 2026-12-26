@@ -17,7 +17,7 @@ everything else:
 
 | | **Answers on click** | **Waits for the server** |
 |---|---|---|
-| When | The result is predictable from what the cache already holds: a retag, a split, a refund mark/cancel/close/link, a month move, a delete, a toggle, a rename, a reorder | Only the server knows the answer: a create that needs a server id, a calculation, a backup, a scrape, a write whose effect the client can't place (a new date or amount) |
+| When | The result is predictable from what the cache already holds: a retag, a split, a refund mark/cancel/close/reopen/link, a month move, a delete, a toggle, a rename, a reorder | Only the server knows the answer: a create that needs a server id, a calculation, a backup, a scrape, a write whose effect the client can't place (a new date or amount) |
 | On click | The screen changes before the request goes out | The control that fired it spins (`PendingButton`) and stays disabled; a dialog stays open |
 | On success | The refetch confirms (or corrects) the patch | The new state lands; the dialog closes in `onSuccess` |
 | On failure | The patch is put back **and** a toast says so | The control stops spinning **and** a message says so |

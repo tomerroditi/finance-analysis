@@ -4,7 +4,7 @@ import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData } from "./
 /**
  * The Refunds view — a to-do list of the money still owed back.
  *
- * Two journeys:
+ * Three journeys:
  * 1. A waiting refund carries the incoming transaction that looks like its
  *    money ("This may be your refund") and links it in one click — asking
  *    first when the link would move the refund under the purchase's tag, and
@@ -19,6 +19,8 @@ import { API_BASE, demoApi, enableDemoMode, navigateTo, resetDemoData } from "./
  *    transfers away and keeps the amount beside its button, and closing a
  *    refund lives in the card's labelled menu — after which the purchase's
  *    own row says it is closed, with nothing left to cancel there.
+ * 3. A closed refund in History is not final: its amount can be edited, it
+ *    can be reopened, and it can be removed.
  *
  * Mutating spec: seeds its own pending refunds via the API in beforeAll, on a
  * freshly reset demo database.
@@ -40,6 +42,7 @@ const descOf = (t: ApiTxn) => t.description ?? t.desc ?? "";
 test.describe("Refunds view", () => {
   let expense1: ApiTxn;
   let expense2: ApiTxn;
+  let expense3: ApiTxn;
   let income1: ApiTxn; // shared source funding p1, with leftover
   let income2: ApiTxn; // untouched txn whose amount exactly matches p2
   let p1Id: number;
@@ -120,6 +123,9 @@ test.describe("Refunds view", () => {
         Math.abs(t.amount) >= income2.amount &&
         // Tagged apart from income2, so linking them asks to retag.
         t.category !== income2.category,
+    )!;
+    expense3 = expenses.find(
+      (t) => ![descOf(expense1), descOf(expense2)].includes(descOf(t)),
     )!;
     expect(
       expense1,
@@ -414,5 +420,76 @@ test.describe("Refunds view", () => {
     );
     await expect(purchase.getByTestId("refund-closed")).toBeVisible();
     await expect(purchase.getByTitle("Cancel pending refund request")).toHaveCount(0);
+  });
+
+  test("a refund closed as not refunded can be edited, reopened and removed", async ({ page }) => {
+    const cost = Math.abs(expense3.amount);
+    const api = await demoApi();
+    const created = await api.post(`${API_BASE}/pending-refunds/`, {
+      data: {
+        source_type: "transaction",
+        source_id: expense3.unique_id,
+        source_table: expense3.source,
+        expected_amount: cost,
+      },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { id } = (await created.json()) as { id: number };
+    expect((await api.post(`${API_BASE}/pending-refunds/${id}/close`)).ok()).toBeTruthy();
+    await api.dispose();
+
+    await navigateTo(page, "/refunds");
+    const waitingTab = page.getByRole("button", { name: /^Waiting/ });
+    const historyTab = page.getByRole("button", { name: /^History/ });
+    await historyTab.click();
+    await page.getByPlaceholder(/Search refunds/).fill(descOf(expense3));
+    const row = page.getByTestId("refund-row").filter({ hasText: "not refunded" }).first();
+    await row.getByRole("button").first().click();
+
+    // --- the amount: capped at the purchase, saved without reopening it ---
+    await row.getByRole("button", { name: "Edit amount" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit amount" });
+    const amount = dialog.getByLabel("Amount you expect back");
+    await amount.fill(String(cost + 1));
+    await expect(dialog.getByRole("alert")).toContainText("more than");
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await amount.fill("11");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row.getByTestId("remaining-cell")).toContainText(/11\D*never came/);
+
+    // --- reopening answers before the server does (the write is held) ---
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/pending-refunds/${id}/reopen`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await row.getByRole("button", { name: "Reopen" }).click();
+    await expect(page.getByTestId("refund-row")).toHaveCount(0);
+    release();
+    await expect(page.getByText(/is waiting for its refund again/)).toBeVisible();
+    await waitingTab.click();
+    const waiting = page.getByTestId("refund-row").first();
+    await expect(waiting.getByTestId("remaining-cell")).toContainText(/11\D*still owed/);
+
+    // --- closed again, then removed for good ---
+    await waiting.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: /Close refund/ }).click();
+    const confirm = page.getByRole("alertdialog");
+    await confirm.getByRole("button", { name: "Close refund" }).click();
+    await historyTab.click();
+    await row.getByRole("button").first().click();
+    await row.getByRole("button", { name: "Stop tracking" }).click();
+    await expect(confirm).toContainText("removes the refund from your history");
+    const [removed] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith(`/pending-refunds/${id}`) && r.request().method() === "DELETE",
+      ),
+      confirm.getByRole("button", { name: "Stop tracking" }).click(),
+    ]);
+    expect(removed.ok()).toBeTruthy();
+    await expect(page.getByTestId("refund-row")).toHaveCount(0);
   });
 });

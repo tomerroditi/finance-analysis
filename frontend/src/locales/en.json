@@ -819,7 +819,8 @@
         "close": "Close refund",
         "closeHint": "No more is coming — count the missing {{amount}} as spent",
         "cancel": "Stop tracking",
-        "cancelHint": "I'm not expecting a refund after all"
+        "cancelHint": "I'm not expecting a refund after all",
+        "editAmount": "Edit amount"
       },
       "leftover": {
         "title": "Refund money not matched to a purchase",
@@ -847,6 +848,16 @@
         "fixed_other": "{{count}} refunds moved under their purchase's tag",
         "failed": "Fixing failed. Please try again.",
         "review": "Review"
+      },
+      "confirmCancelNotRefunded": "This removes the refund from your history. The purchase keeps counting in full.",
+      "reopen": "Reopen",
+      "reopened": "{{name}} is waiting for its refund again",
+      "editAmount": {
+        "label": "Amount you expect back",
+        "cost": "The purchase was {{amount}}",
+        "tooHigh": "You can't get back more than the {{amount}} you paid",
+        "tooLow": "{{amount}} already came back — expect at least that much",
+        "failed": "Saving failed. Please try again."
       }
     },
     "goalLink": {

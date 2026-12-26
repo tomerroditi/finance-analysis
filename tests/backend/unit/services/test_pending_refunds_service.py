@@ -356,6 +356,85 @@ class TestClosePendingRefund:
             service.close_pending_refund(9999)
 
 
+class TestReopenPendingRefund:
+    """Tests for reopening a closed refund."""
+
+    def test_reopen_unrefunded(self, db_session, seed_refund_sources):
+        """A closed refund with nothing back waits for all of it again."""
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund("transaction", 1, "banks", 100.0)
+        service.close_pending_refund(pending["id"])
+        result = service.reopen_pending_refund(pending["id"])
+        assert result["status"] == "pending"
+        assert result["remaining"] == 100.0
+        assert service.get_budget_adjustment(2024, 1) == 100.0
+
+    def test_reopen_keeps_links(self, db_session, seed_refund_sources):
+        """A partly refunded one reopens as partial, its money still linked."""
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund("transaction", 1, "banks", 100.0)
+        service.link_refund(pending["id"], 99, "banks", 50.0)
+        service.close_pending_refund(pending["id"])
+        result = service.reopen_pending_refund(pending["id"])
+        assert result["status"] == "partial"
+        assert result["total_refunded"] == 50.0
+
+    def test_reopen_open_refund_rejected(self, db_session, seed_refund_sources):
+        """Only a closed refund can be reopened."""
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund("transaction", 1, "banks", 100.0)
+        with pytest.raises(ValidationException):
+            service.reopen_pending_refund(pending["id"])
+
+    def test_reopen_not_found(self, db_session):
+        """Error when pending refund not found."""
+        with pytest.raises(EntityNotFoundException):
+            PendingRefundsService(db_session).reopen_pending_refund(9999)
+
+
+class TestUpdateExpectedAmount:
+    """Tests for changing how much a refund expects back."""
+
+    def test_closed_refund_stays_closed(self, db_session, seed_refund_sources):
+        """Editing a closed refund changes its amount, not that it is closed."""
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund("transaction", 1, "banks", 100.0)
+        service.close_pending_refund(pending["id"])
+        result = service.update_expected_amount(pending["id"], 60.0)
+        assert result["status"] == "closed"
+        stored = service.get_pending_by_id(pending["id"])
+        assert stored["expected_amount"] == 60.0
+        assert stored["status"] == "closed"
+
+    @pytest.mark.parametrize("closed", [True, False])
+    def test_amount_that_came_back_resolves(
+        self, db_session, seed_refund_sources, closed
+    ):
+        """Expecting exactly what came back makes it refunded in full."""
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund("transaction", 1, "banks", 100.0)
+        service.link_refund(pending["id"], 99, "banks", 50.0)
+        if closed:
+            service.close_pending_refund(pending["id"])
+        result = service.update_expected_amount(pending["id"], 50.0)
+        assert result["status"] == "resolved"
+        assert result["remaining"] == 0.0
+
+    @pytest.mark.parametrize("amount", [0.0, -5.0, 49.0, 1_000_000.0])
+    def test_impossible_amount_rejected(self, db_session, seed_refund_sources, amount):
+        """Not positive, under what came back, or over the purchase is refused."""
+        service = PendingRefundsService(db_session)
+        pending = service.mark_as_pending_refund("transaction", 1, "banks", 100.0)
+        service.link_refund(pending["id"], 99, "banks", 50.0)
+        with pytest.raises(ValidationException):
+            service.update_expected_amount(pending["id"], amount)
+
+    def test_not_found(self, db_session):
+        """Error when pending refund not found."""
+        with pytest.raises(EntityNotFoundException):
+            PendingRefundsService(db_session).update_expected_amount(9999, 10.0)
+
+
 class TestGetAllPendingEnrichment:
     """Tests for get_all_pending enrichment with real transaction data."""
 

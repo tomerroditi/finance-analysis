@@ -162,6 +162,34 @@ class TestCloseRefundRoute:
         assert response.status_code == 404
 
 
+class TestEditClosedRefundRoutes:
+    """Tests for editing, reopening and removing a closed refund."""
+
+    def test_edit_reopen_and_cancel(self, test_client, seed_base_transactions):
+        """A closed refund takes a new amount, reopens, and can be removed."""
+        pending_id = _mark_bank_expense(test_client).json()["id"]
+        url = f"/api/pending-refunds/{pending_id}"
+        test_client.post(f"{url}/close")
+        cost = test_client.get("/api/pending-refunds/").json()[0]["source_amount"]
+
+        edited = test_client.put(
+            f"{url}/expected-amount", json={"expected_amount": cost / 2}
+        )
+        assert edited.status_code == 200
+        assert edited.json()["status"] == "closed"
+        too_much = test_client.put(
+            f"{url}/expected-amount", json={"expected_amount": cost + 1}
+        )
+        assert too_much.status_code == 400
+
+        assert test_client.post(f"{url}/reopen").json()["status"] == "pending"
+        assert test_client.post(f"{url}/reopen").status_code == 400
+
+        test_client.post(f"{url}/close")
+        assert test_client.delete(url).status_code == 200
+        assert test_client.get(url).status_code == 404
+
+
 class TestUnlinkRefundRoute:
     """Tests for DELETE /pending-refunds/links/{id} endpoint."""
 

@@ -9,6 +9,8 @@ import {
   CornerDownLeft,
   Link2,
   Lock,
+  Pencil,
+  RotateCcw,
   Sparkles,
   X,
 } from "lucide-react";
@@ -17,7 +19,7 @@ import type { PendingRefund, RefundLink, RefundSource } from "../../../services/
 import { daysSince, formatRecentDate } from "../../../utils/dateFormatting";
 import { formatCurrency } from "../../../utils/numberFormatting";
 import { humanizeProvider, humanizeService } from "../../../utils/textFormatting";
-import { RowActionsMenu, ROW_MENU_ITEM } from "../RowActionsMenu";
+import { CARD_ACTION, RowActionsMenu, ROW_MENU_ITEM, RowMenuItem } from "../RowActionsMenu";
 import { InlineNote } from "../InlineNote";
 import { NOTE_MAX_LENGTH } from "../../../utils/transactionNote";
 import { isOpenRefund, remainingOf, sourceKey, type RefundMatch } from "./refundMatching";
@@ -35,6 +37,8 @@ interface RefundCardProps {
   onLinkMatch: (match: RefundMatch) => void;
   onDismissMatch: (match: RefundMatch) => void;
   onClose: () => void;
+  onReopen: () => void;
+  onEditAmount: () => void;
   onCancel: () => void;
   onUnlink: (link: RefundLink) => void;
   onSaveNote: (note: string) => void;
@@ -55,6 +59,8 @@ export function RefundCard({
   onLinkMatch,
   onDismissMatch,
   onClose,
+  onReopen,
+  onEditAmount,
   onCancel,
   onUnlink,
   onSaveNote,
@@ -364,6 +370,14 @@ export function RefundCard({
               <RowActionsMenu size="card">
                 {(closeMenu) => (
                   <>
+                    <RowMenuItem
+                      icon={<Pencil size={15} />}
+                      label={t("transactions.refunds.menu.editAmount")}
+                      onClick={() => {
+                        closeMenu();
+                        onEditAmount();
+                      }}
+                    />
                     <button
                       type="button"
                       role="menuitem"
@@ -406,12 +420,24 @@ export function RefundCard({
             </div>
           )}
 
-          {refund.status === "resolved" && (
-            <div className="flex justify-end">
+          {!open && (
+            <div className="flex flex-wrap items-center gap-2">
+              {refund.status === "closed" && (
+                <>
+                  <button type="button" onClick={onReopen} className={CARD_ACTION}>
+                    <RotateCcw size={13} />
+                    {t("transactions.refunds.reopen")}
+                  </button>
+                  <button type="button" onClick={onEditAmount} className={CARD_ACTION}>
+                    <Pencil size={13} />
+                    {t("transactions.refunds.menu.editAmount")}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={onCancel}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-[var(--text-muted)] transition-colors hover:bg-red-500/10 hover:text-red-400"
+                className="ms-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-[var(--text-muted)] transition-colors hover:bg-red-500/10 hover:text-red-400"
               >
                 <Ban size={13} />
                 {t("transactions.refunds.menu.cancel")}
