@@ -67,7 +67,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     await expect(modal.getByRole("heading", { name: "Edit rule" })).toBeVisible();
     // The modal renders its form twice (a mobile tab and a desktop pane), so
     // scope these to the copy this viewport actually shows.
-    const form = modal.getByText("Rule details").filter({ visible: true })
+    const form = modal.getByText("Conditions", { exact: true }).filter({ visible: true })
       .locator("xpath=ancestor::div[contains(@class,'space-y-6')][1]");
     await expect(form.getByRole("button", { name: "Transportation" })).toBeVisible();
     await expect(form.getByRole("button", { name: "Taxi" })).toBeVisible();
@@ -226,7 +226,7 @@ test.describe("Auto-tagging quick action — extend an existing rule", () => {
     const notice = modal.getByTestId("gated-description-notice").filter({ visible: true });
     await expect(notice).toBeVisible();
     await expect(notice).toContainText(RIDE_REFUND);
-    await expect(notice).toContainText("amount range");
+    await expect(notice).toContainText("limited by its other conditions");
 
     const marked = modal.locator("[data-new-condition]:visible");
     await expect(marked).toHaveCount(1);

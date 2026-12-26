@@ -55,10 +55,10 @@ test.describe("Categories", () => {
       searchBoxBox!.height,
     );
 
-    // --- Auto-tagging rules modal lists rules alphabetically by name ---
+    // --- Auto-tagging rules modal groups rules by category, both alphabetical ---
     await rulesCard.click();
     const rulesDialog = page.getByRole("dialog", { name: /Auto-Tagging Rules/i });
-    const ruleNames = rulesDialog.getByTestId("rule-card").locator("h4");
+    const ruleNames = rulesDialog.getByTestId("rule-group").locator("h3 bdi");
     await expect(ruleNames.first()).toBeVisible({ timeout: 10_000 });
     const names = await ruleNames.allTextContents();
     expect(names.length).toBeGreaterThan(1);
@@ -67,8 +67,17 @@ test.describe("Categories", () => {
         a.localeCompare(b, "en", { sensitivity: "base", numeric: true }),
       ),
     );
-    // The dialog has the keyboard: focus moved into it, and Escape closes it.
+    // Each row says what its rule matches, and the search reads it too.
+    const rows = rulesDialog.getByTestId("rule-card");
+    await expect(rows.filter({ hasText: "Groceries" }).getByTestId("rule-summary")).toHaveText(
+      "SHUFERSAL or RAMI LEVY",
+    );
     await expect(rulesDialog).toBeFocused();
+    const rulesSearch = rulesDialog.getByLabel("Search rules");
+    await rulesSearch.fill("rami levy");
+    await expect(rows).toHaveCount(1);
+    await rulesSearch.fill("");
+    // The dialog has the keyboard: focus moved into it (above), and Escape closes it.
     await page.keyboard.press("Escape");
     await expect(rulesDialog).toBeHidden({ timeout: 3_000 });
 

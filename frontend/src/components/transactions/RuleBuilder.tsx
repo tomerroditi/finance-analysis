@@ -1,9 +1,6 @@
 import {
     Plus,
-    Trash2,
-    CornerDownRight,
-    Layers,
-    FileText
+    Trash2
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ConditionNode, ConditionType, Operator } from "../../services/api";
@@ -168,16 +165,9 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
 
     if (isGroup) {
         return (
-            <div className={`
-              rounded-xl border border-[var(--surface-light)] 
-              ${depth === 0 ? 'bg-[var(--surface-base)]' : 'bg-[var(--surface)] mt-2'}
-              overflow-hidden transition-all
-          `}>
-                {/* Group Header */}
-                <div className="flex flex-wrap items-center gap-2 p-2 bg-[var(--surface-light)]/20 border-b border-[var(--surface-light)]">
-                    <div className="flex items-center gap-1 flex-1 min-w-0">
-                        <Layers size={14} className="text-[var(--primary-text)] shrink-0" />
-                        <div className="flex-1 min-w-0 max-w-[180px]">
+            <div className={depth === 0 ? "space-y-3" : "space-y-3 rounded-xl border border-[var(--surface-light)] p-3"}>
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex-1 min-w-0 max-w-[180px]">
                         <SelectDropdown
                             options={[
                                 { label: t("ruleBuilder.andAllMatch"), value: "AND" },
@@ -187,21 +177,20 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                             onChange={(val) => onChange({ ...value, type: val as "AND" | "OR" })}
                             size="sm"
                         />
-                        </div>
                     </div>
 
-                    <div className="flex gap-1 shrink-0">
+                    <div className="flex gap-1 shrink-0 ms-auto">
                         <button
                             onClick={() => addSubCondition("CONDITION")}
-                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-2xs font-bold border border-[var(--surface-light)]"
+                            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-[var(--primary-text)] hover:bg-[var(--primary)]/10 transition-colors"
                         >
-                            <Plus size={10} /> {t("ruleBuilder.condition")}
+                            <Plus size={12} /> {t("ruleBuilder.condition")}
                         </button>
                         <button
                             onClick={() => addSubCondition("OR")}
-                            className="flex items-center gap-1 px-2 py-1.5 rounded bg-[var(--surface)] hover:bg-[var(--surface-light)] text-2xs font-bold border border-[var(--surface-light)]"
+                            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium text-[var(--primary-text)] hover:bg-[var(--primary)]/10 transition-colors"
                         >
-                            <Plus size={10} /> {t("ruleBuilder.group")}
+                            <Plus size={12} /> {t("ruleBuilder.group")}
                         </button>
                         {depth > 0 && onRemove && (
                             <button
@@ -216,31 +205,21 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                     </div>
                 </div>
 
-                {/* Group Content */}
-                <div className="p-3 ps-2 space-y-2">
+                <div className="space-y-2">
                     {(!value.subconditions || value.subconditions.length === 0) && (
-                        <div className="text-center py-4 text-xs text-[var(--text-muted)] italic border border-dashed border-[var(--surface-light)] rounded-lg">
+                        <div className="text-center py-4 text-xs text-[var(--text-muted)] border border-dashed border-[var(--surface-light)] rounded-lg">
                             {t("ruleBuilder.emptyGroup")}
                         </div>
                     )}
                     {value.subconditions?.map((sub, idx) => (
-                        <div key={idx} className="flex gap-2">
-                            <div className="flex flex-col items-center pt-2">
-                                <CornerDownRight size={14} className="text-[var(--text-muted)] rtl:-scale-x-100" />
-                                {idx < (value.subconditions?.length || 0) - 1 && (
-                                    <div className="w-px h-full bg-[var(--surface-light)] my-1" />
-                                )}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <RuleBuilder
-                                    value={sub}
-                                    onChange={(newSub) => updateSubCondition(idx, newSub)}
-                                    depth={depth + 1}
-                                    onRemove={() => removeSubCondition(idx)}
-                                    highlighted={highlighted}
-                                />
-                            </div>
-                        </div>
+                        <RuleBuilder
+                            key={idx}
+                            value={sub}
+                            onChange={(newSub) => updateSubCondition(idx, newSub)}
+                            depth={depth + 1}
+                            onRemove={() => removeSubCondition(idx)}
+                            highlighted={highlighted}
+                        />
                     ))}
                 </div>
             </div>
@@ -260,10 +239,10 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
         <div className="@container">
             <div
                 data-new-condition={isHighlighted || undefined}
-                className={`relative grid grid-cols-[auto_1fr_auto] @min-[28rem]:flex @min-[28rem]:items-center gap-2 p-2 rounded-lg border transition-all ${
+                className={`relative grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center @min-[28rem]:flex gap-2 rounded-lg transition-all ${
                     isHighlighted
-                        ? "bg-[var(--primary)]/10 border-[var(--primary)] ring-1 ring-[var(--primary)]/40"
-                        : "bg-[var(--surface-base)] border-[var(--surface-light)] hover:border-[var(--primary)]/30"
+                        ? "p-2 bg-[var(--primary)]/10 border border-[var(--primary)] ring-1 ring-[var(--primary)]/40"
+                        : "@max-[28rem]:pb-3"
                 }`}
             >
                 {isHighlighted && (
@@ -274,12 +253,6 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                         {t("ruleBuilder.newCondition")}
                     </span>
                 )}
-                <div className={`p-1.5 rounded self-start @min-[28rem]:self-auto ${
-                    isHighlighted ? "bg-[var(--primary)]/20 text-[var(--primary-text)]" : "bg-[var(--surface)] text-[var(--text-muted)]"
-                }`}>
-                    <FileText size={14} />
-                </div>
-
                 <div className="min-w-0 @min-[28rem]:w-32">
                 <SelectDropdown
                     options={FIELDS.map(f => ({ label: t(`ruleBuilder.${f.labelKey}`), value: f.value }))}
@@ -289,7 +262,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                 />
                 </div>
 
-                <div className="row-start-2 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 @min-[28rem]:w-32">
+                <div className="min-w-0 @min-[28rem]:w-32">
                 <SelectDropdown
                     options={operators.map(op => ({ label: t(`ruleBuilder.${op.labelKey}`), value: op.value }))}
                     value={value.operator || "contains"}
@@ -299,7 +272,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                 </div>
 
                 {value.operator === "between" ? (
-                    <div className="row-start-3 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 flex items-center gap-1 @min-[28rem]:flex-1">
+                    <div className="row-start-2 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 flex items-center gap-1 @min-[28rem]:flex-1">
                         <SignedNumberInput
                             placeholder={t("ruleBuilder.min")}
                             value={Array.isArray(value.value) ? value.value[0] : ""}
@@ -325,7 +298,7 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                         placeholder={t("ruleBuilder.value")}
                         value={typeof value.value === "string" || typeof value.value === "number" ? value.value : ""}
                         onChange={(next) => onChange({ ...value, value: next })}
-                        className="row-start-3 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 @min-[28rem]:flex-1 @min-[28rem]:min-w-20"
+                        className="row-start-2 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 @min-[28rem]:flex-1 @min-[28rem]:min-w-20"
                     />
                 ) : (
                     <input
@@ -333,14 +306,14 @@ export function RuleBuilder({ value, onChange, depth = 0, onRemove, highlighted 
                         placeholder={t("ruleBuilder.value")}
                         value={value.value != null && typeof value.value !== "boolean" && !Array.isArray(value.value) ? value.value : ""}
                         onChange={(e) => onChange({ ...value, value: e.target.value })}
-                        className="row-start-3 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 @min-[28rem]:flex-1 @min-[28rem]:min-w-20 bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1.5 text-sm @min-[28rem]:text-xs outline-none focus:border-[var(--primary)]"
+                        className="row-start-2 col-span-3 @min-[28rem]:row-auto @min-[28rem]:col-span-1 @min-[28rem]:flex-1 @min-[28rem]:min-w-20 bg-[var(--surface)] border border-[var(--surface-light)] rounded px-2 py-1.5 text-sm @min-[28rem]:text-xs outline-none focus:border-[var(--primary)]"
                     />
                 )}
 
                 {onRemove && (
                     <button
                         onClick={onRemove}
-                        className="row-start-1 col-start-3 @min-[28rem]:row-auto @min-[28rem]:col-start-auto p-1.5 rounded hover:bg-red-500/10 text-red-400 transition-colors self-start @min-[28rem]:self-auto justify-self-end"
+                        className="row-start-1 col-start-3 @min-[28rem]:row-auto @min-[28rem]:col-start-auto p-1.5 rounded hover:bg-red-500/10 text-red-400 transition-colors justify-self-end"
                         aria-label={t("common.delete")}
                     >
                         <Trash2 size={14} />
