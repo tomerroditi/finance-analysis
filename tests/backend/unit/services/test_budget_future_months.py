@@ -77,6 +77,22 @@ class TestFutureMonthsFollow:
         edit(_rule_id(service, 2026, 11, "Food"), amount=1800.0)
         assert _amounts(service, 2027, 2)["Food"] == 1800.0
 
+    def test_has_own_budget_only_for_an_edited_future_month(self, db_session, service):
+        """Following again is offered on an edited future month, nowhere else."""
+        assert not service.has_own_budget(2026, 11)
+        assert not service.has_own_budget(2027, 1)
+
+        BudgetService(db_session).update_rule(
+            _rule_id(service, 2027, 1, "Food"), amount=900.0
+        )
+        assert service.has_own_budget(2027, 1)
+        assert not service.has_own_budget(2027, 2)
+        assert service.get_monthly_analysis(2027, 1)["has_own_budget"] is True
+
+        service.copy_last_month_rules(2027, 1)
+        assert not service.has_own_budget(2027, 1)
+        assert _amounts(service, 2027, 1)["Food"] == 1500.0
+
     def test_running_month_is_never_rewritten(self, db_session, service, monkeypatch):
         """Editing a month that has ended leaves the running month alone."""
         monkeypatch.setattr(core, "_today", lambda: date(2026, 12, 1))

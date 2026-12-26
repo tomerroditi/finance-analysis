@@ -923,6 +923,12 @@
     "deleteRule": "Delete rule",
     "currentMonth": "Current month",
     "rulesCopiedFrom": "No budget rules were set for this month — copied them from {{month}}.",
+    "ownBudget": {
+      "notice": "This month has its own budget. Changes to {{month}} don't reach it.",
+      "follow": "Follow {{month}}",
+      "confirm": "This month's rules will be replaced with the ones from {{month}}, and will keep up with its changes until you edit this month again.",
+      "confirmLabel": "Replace rules"
+    },
     "onTrackLabel": "on track",
     "overBudgetLabel": "over budget",
     "daysLeft_zero": "Last day of the month",
