@@ -1,3 +1,9 @@
+## v2.48.0 (2026-12-26)
+
+### Feat
+
+- **recurring**: find missing charges, follow price changes and track paybacks (#601)
+
 ## v2.47.0 (2026-12-26)
 
 ### Feat
