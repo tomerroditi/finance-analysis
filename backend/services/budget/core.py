@@ -17,9 +17,15 @@ from sqlalchemy.orm import Session
 from backend.constants.budget import (
     AMOUNT,
     CATEGORY,
+    IS_INHERITED,
+    MONTH,
     NAME,
+    PERIOD_MONTHLY,
+    PERIOD_TYPE,
+    PERIOD_YEARLY,
     TAGS,
     TOTAL_BUDGET,
+    YEAR,
 )
 from backend.constants.tables import TransactionsTableFields
 from backend.repositories.budget_repository import BudgetRepository
@@ -109,6 +115,7 @@ class BudgetService:
             If no rule with ``id_`` exists.
         """
         self.rules.update(id_, **fields)
+        self._after_rule_edit(self.rules.get(id_))
 
     def delete_rule(self, id_: int) -> None:
         """
@@ -121,7 +128,72 @@ class BudgetService:
         EntityNotFoundException
             If no rule with ``id_`` exists.
         """
+        rule = self.rules.get(id_)
         self.rules.delete(id_)
+        self._after_rule_edit(rule)
+
+    def _after_rule_edit(self, rule: pd.Series) -> None:
+        """Make an edited month the user's own and update the months following it.
+
+        Parameters
+        ----------
+        rule : pd.Series
+            The rule that was edited or deleted. Only a monthly one matters.
+        """
+        if rule[PERIOD_TYPE] == PERIOD_MONTHLY:
+            self._own_month(int(rule[YEAR]), int(rule[MONTH]))
+
+    def _own_month(self, year: int, month: int) -> None:
+        """Stop a month following the one before it, then sync those after it."""
+        self.budget_repository.mark_month_own(year, month)
+        self.sync_future_months()
+
+    def sync_future_months(self) -> None:
+        """Bring every future month that was never edited in line with the one before.
+
+        A future month filled from its predecessor follows it until the user
+        edits it (``is_inherited``). The running month and past months are
+        never touched, so a month keeps the budget it started with. Writes
+        nothing when every month is already in line.
+        """
+        if not self._outdated_future_months():
+            return
+        with _auto_fill_lock:
+            # Re-read committed state: another request may have synced already.
+            self.db.rollback()
+            for year, month, rules in self._outdated_future_months():
+                self.budget_repository.replace_inherited_month(year, month, rules)
+
+    def _outdated_future_months(self) -> list[tuple[int, int, list[dict[str, Any]]]]:
+        """Return ``(year, month, rules it should have)`` for each outdated month."""
+        rules = self.rules.of_kind(PERIOD_MONTHLY)
+        if rules.empty:
+            return []
+        today = _today()
+        outdated = []
+        source: pd.DataFrame | None = None
+        for (year, month), month_rules in rules.groupby([YEAR, MONTH]):
+            year, month = int(year), int(month)
+            follows = (year, month) > (today.year, today.month) and (
+                month_rules[IS_INHERITED] == 1
+            ).all()
+            if source is None or not follows:
+                source = month_rules
+                continue
+            expected, _ = self._prepare_copies(
+                source,
+                conflict_period_type=PERIOD_YEARLY,
+                target_year=year,
+                total_budget_passthrough=True,
+            )
+            current = [
+                (r[NAME], r[AMOUNT], r[CATEGORY], ";".join(r[TAGS]))
+                for _, r in month_rules.iterrows()
+            ]
+            wanted = [(r[NAME], r[AMOUNT], r[CATEGORY], r[TAGS]) for r in expected]
+            if sorted(current, key=str) != sorted(wanted, key=str):
+                outdated.append((year, month, expected))
+        return outdated
 
     def _copy_rules(
         self,
@@ -132,6 +204,7 @@ class BudgetService:
         target_month: int | None = None,
         kind: str,
         total_budget_passthrough: bool = False,
+        inherited: bool = False,
     ) -> list[str]:
         """Copy ``source_rules`` into a target period, stripping conflicting tags.
 
@@ -162,6 +235,8 @@ class BudgetService:
             tags but lost them all are skipped. When ``False`` (yearly-copy
             semantics), every rule is conflict-checked and any rule with no
             kept tags is skipped.
+        inherited : bool, optional
+            Mark the copies as following the month before.
 
         Returns
         -------
@@ -169,6 +244,37 @@ class BudgetService:
             Tag names dropped because of conflicts, in encounter order
             (may contain duplicates — callers dedupe as needed).
         """
+        copies, skipped = self._prepare_copies(
+            source_rules,
+            conflict_period_type=conflict_period_type,
+            target_year=target_year,
+            total_budget_passthrough=total_budget_passthrough,
+        )
+        for copy in copies:
+            self.rules.insert(
+                **copy,
+                month=target_month,
+                year=target_year,
+                kind=kind,
+                inherited=inherited,
+            )
+        return skipped
+
+    def _prepare_copies(
+        self,
+        source_rules: pd.DataFrame,
+        *,
+        conflict_period_type: str,
+        target_year: int,
+        total_budget_passthrough: bool,
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Return the rules :meth:`_copy_rules` would write, and the tags dropped.
+
+        Takes the parameters of :meth:`_copy_rules` and writes nothing. Each
+        rule is a dict of ``name``, ``amount``, ``category`` and ``tags``
+        (semicolon-separated).
+        """
+        copies: list[dict[str, Any]] = []
         skipped: list[str] = []
         for _, rule in source_rules.iterrows():
             tags = rule[TAGS]
@@ -186,16 +292,15 @@ class BudgetService:
                     continue
             elif not kept:
                 continue
-            self.rules.insert(
-                rule[NAME],
-                rule[AMOUNT],
-                rule[CATEGORY],
-                kept,
-                target_month,
-                target_year,
-                kind=kind,
+            copies.append(
+                {
+                    NAME: rule[NAME],
+                    AMOUNT: rule[AMOUNT],
+                    CATEGORY: rule[CATEGORY],
+                    TAGS: ";".join(kept),
+                }
             )
-        return skipped
+        return copies, skipped
 
     @staticmethod
     def _expense_rows(all_data: pd.DataFrame) -> pd.DataFrame:
