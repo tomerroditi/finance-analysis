@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { AccountCard } from "./AccountCard";
 import type { BankBalance, CardBilling } from "../../services/api";
 
@@ -18,7 +18,11 @@ function balance(overrides: Partial<BankBalance> = {}): BankBalance {
   };
 }
 
-function renderCard(bal: BankBalance | undefined, cards?: CardBilling[]) {
+function renderCard(
+  bal: BankBalance | undefined,
+  cards?: CardBilling[],
+  onSetCardCanceled = vi.fn(),
+) {
   return render(
     <AccountCard
       acc={
@@ -32,6 +36,7 @@ function renderCard(bal: BankBalance | undefined, cards?: CardBilling[]) {
       cardBilling={
         cards ? { provider: "isracard", account_name: "Tomer", cards } : undefined
       }
+      onSetCardCanceled={onSetCardCanceled}
       scrapedToday
       needsSync={false}
       selected={false}
@@ -150,6 +155,31 @@ describe("AccountCard card billing", () => {
     expect(screen.getByTestId("card-billing-day").getAttribute("title")).toMatch(
       /Day 10: .*\nDay 2: /,
     );
+  });
+
+  it("leaves a canceled card out of the list", () => {
+    renderCard(undefined, [
+      card({ account_number: "0710", canceled: true }),
+      card({ account_number: "1560" }),
+    ]);
+
+    expect(screen.getByTestId("card-billing-row").textContent).toMatch(/1560/);
+  });
+
+  it("marks one card canceled, or restores one, from the account's menu", () => {
+    const active = card({ account_number: "1560" });
+    const canceled = card({ account_number: "0710", canceled: true });
+    const onSetCardCanceled = vi.fn();
+    renderCard(undefined, [active, canceled], onSetCardCanceled);
+
+    const choose = (name: RegExp) => {
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+      fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name }));
+    };
+    choose(/1560.* as canceled/);
+    expect(onSetCardCanceled).toHaveBeenLastCalledWith(active, true);
+    choose(/Restore canceled.*0710/);
+    expect(onSetCardCanceled).toHaveBeenLastCalledWith(canceled, false);
   });
 
   it("shows nothing for a bank account", () => {

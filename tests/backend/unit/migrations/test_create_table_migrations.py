@@ -4,6 +4,7 @@ import pytest
 import sqlalchemy as sa
 
 from backend.models.applied_data_fix import AppliedDataFix
+from backend.models.canceled_card import CanceledCard
 from backend.models.fire_scenario import FireScenario
 from backend.models.imported_account import ImportedAccount
 from backend.models.insight_dismissal import InsightDismissal
@@ -50,6 +51,12 @@ _CASES = [
         ImportedAccount,
         {"service", "provider", "account_name", "mapping_json", "last_import_date"},
         id="imported_accounts",
+    ),
+    pytest.param(
+        "b9e1a3c5d7f0_add_canceled_cards",
+        CanceledCard,
+        {"provider", "account_name", "account_number", "created_at", "updated_at"},
+        id="canceled_cards",
     ),
 ]
 

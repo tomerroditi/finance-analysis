@@ -312,3 +312,12 @@ class TestCardBillingRoute:
 
         assert response.status_code == 200
         assert response.json() == []
+
+    def test_marking_an_unknown_card_is_a_404(self, test_client):
+        """A card the list does not hold cannot be marked canceled."""
+        response = test_client.put("/api/card-billing/canceled", json={
+            "provider": "max", "account_name": "Visa", "account_number": "1",
+            "canceled": True,
+        })
+
+        assert response.status_code == 404

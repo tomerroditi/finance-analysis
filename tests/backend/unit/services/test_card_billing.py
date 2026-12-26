@@ -3,8 +3,11 @@
 from datetime import date
 
 import pandas as pd
+import pytest
 
+from backend.errors import EntityNotFoundException
 from backend.models.transaction import BankTransaction, CreditCardTransaction
+from backend.repositories.canceled_cards_repository import CanceledCardsRepository
 from backend.services.card_billing import (
     BillingSchedule,
     billing_months,
@@ -192,6 +195,7 @@ class TestCardBillingService:
                 "next_billing_date": "2026-07-02",
                 "changes": [{"day": 2, "from": "2026-05", "to": "2026-05"}],
                 "paid_from": {"provider": "leumi", "account_name": "Checking"},
+                "canceled": False,
             }],
         }]
 
@@ -204,6 +208,54 @@ class TestCardBillingService:
         db_session.commit()
 
         assert CardBillingService(db_session).get_all(today=date(2026, 6, 20)) == []
+
+    @staticmethod
+    def _add_cards(db_session, *numbers: str) -> None:
+        """Put one purchase made today on each card of one login."""
+        for number in numbers:
+            db_session.add(CreditCardTransaction(
+                id=number, date=date.today().isoformat(), provider="isracard",
+                account_name="Home", account_number=number, amount=-5.0,
+                source="credit_card_transactions",
+            ))
+        db_session.commit()
+
+    @staticmethod
+    def _canceled(service: CardBillingService) -> dict[str, bool]:
+        """Map each listed card number to its canceled mark."""
+        return {
+            card["account_number"]: card["canceled"]
+            for login in service.get_all() for card in login["cards"]
+        }
+
+    def test_canceling_marks_only_that_card_and_can_be_undone(self, db_session):
+        """The login's other cards keep their state; marking twice is harmless."""
+        self._add_cards(db_session, "0710", "4126")
+        service = CardBillingService(db_session)
+
+        service.set_canceled("isracard", "Home", "4126", True)
+        service.set_canceled("isracard", "Home", "4126", True)
+        assert self._canceled(service) == {"0710": False, "4126": True}
+
+        service.set_canceled("isracard", "Home", "4126", False)
+        assert self._canceled(service) == {"0710": False, "4126": False}
+
+    def test_canceling_an_unknown_card_is_refused(self, db_session):
+        """Only a card the page lists can be marked."""
+        self._add_cards(db_session, "0710")
+
+        with pytest.raises(EntityNotFoundException):
+            CardBillingService(db_session).set_canceled("isracard", "Home", "9", True)
+
+    def test_deleting_the_logins_data_forgets_its_marks(self, db_session):
+        """A login connected afresh does not start with canceled cards."""
+        repo = CanceledCardsRepository(db_session)
+        repo.add("isracard", "Home", "4126")
+        repo.add("isracard", "Other", "4126")
+
+        repo.delete_for_account("isracard", "Home")
+
+        assert repo.get_keys() == {("isracard", "Other", "4126")}
 
 
 def _refund_frame(credit_amount: float, credit_account: str = "Main") -> pd.DataFrame:

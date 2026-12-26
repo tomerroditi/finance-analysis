@@ -10,6 +10,7 @@ import {
   XCircle,
   CheckCircle2,
   Clock,
+  CreditCard,
   KeyRound,
   AlertTriangle,
   CalendarClock,
@@ -27,7 +28,7 @@ import { TfaCodeEntry } from "./TfaCodeEntry";
 import type { ResendError, ScraperState } from "../../hooks/useScraping";
 import { ProviderLogo } from "../common/ProviderLogo";
 import { ScrapeErrorTooltip } from "../common/ScrapeErrorTooltip";
-import { humanizeProvider } from "../../utils/textFormatting";
+import { humanizeProvider, isolateLtr } from "../../utils/textFormatting";
 import { formatDate, formatMonthYear, formatRelativeDate } from "../../utils/dateFormatting";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { CARD_ACTION, RowActionsMenu, RowMenuItem } from "../transactions/RowActionsMenu";
@@ -39,6 +40,7 @@ interface AccountCardProps {
   balance: BankBalance | undefined;
   /** A card login's cards: when each bills and which bank account pays it. */
   cardBilling?: CardBillingLogin;
+  onSetCardCanceled: (card: CardBilling, canceled: boolean) => void;
   /** Whether this account was scraped today (gates balance entry + badge). */
   scrapedToday: boolean;
   /** Whether this account has gone over a week without a successful sync. */
@@ -75,6 +77,7 @@ export function AccountCard({
   lastScrapeDate,
   balance,
   cardBilling,
+  onSetCardCanceled,
   scrapedToday,
   needsSync,
   selected,
@@ -99,6 +102,11 @@ export function AccountCard({
   const { t } = useTranslation();
   const isActive =
     scraper && (scraper.status === "in_progress" || scraper.status === "waiting_for_2fa");
+
+  const cards = acc.service === "credit_cards" ? (cardBilling?.cards ?? []) : [];
+  // A canceled card leaves the list; only the menu still names it, to restore it.
+  const cardsInUse = cards.filter((card) => !card.canceled);
+  const canceledCards = cards.filter((card) => card.canceled);
 
   return (
     <div
@@ -340,6 +348,24 @@ export function AccountCard({
                     onEdit();
                   }}
                 />
+                {[...cardsInUse, ...canceledCards].map((card) => (
+                  <RowMenuItem
+                    key={card.account_number}
+                    icon={card.canceled ? <CreditCard size={15} /> : <Ban size={15} />}
+                    label={t(
+                      card.canceled ? "dataSources.restoreCard" : "dataSources.markCardCanceled",
+                      {
+                        card: card.account_number
+                          ? isolateLtr(`•••• ${card.account_number}`)
+                          : t("dataSources.unnumberedCard"),
+                      },
+                    )}
+                    onClick={() => {
+                      closeMenu();
+                      onSetCardCanceled(card, !card.canceled);
+                    }}
+                  />
+                ))}
                 <RowMenuItem
                   destructive
                   icon={<Trash2 size={15} />}
@@ -379,9 +405,9 @@ export function AccountCard({
           </p>
         )}
 
-      {acc.service === "credit_cards" && !!cardBilling?.cards.length && (
+      {cardsInUse.length > 0 && (
         <ul className="mt-2 space-y-1" data-testid="card-billing">
-          {cardBilling.cards.map((card) => (
+          {cardsInUse.map((card) => (
             <CardBillingRow key={card.account_number} card={card} />
           ))}
         </ul>
