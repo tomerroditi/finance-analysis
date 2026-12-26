@@ -1,7 +1,7 @@
 """add price rulings to recurring_decisions
 
 Revision ID: c3e5a7b9d1f4
-Revises: a7c9e1b3d5f8
+Revises: b6d8f0a2c4e7
 Create Date: 2026-12-26 20:00:00.000000
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "c3e5a7b9d1f4"
-down_revision: str | Sequence[str] | None = "a7c9e1b3d5f8"
+down_revision: str | Sequence[str] | None = "b6d8f0a2c4e7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
