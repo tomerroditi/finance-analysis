@@ -1,3 +1,9 @@
+## v2.49.0 (2026-12-26)
+
+### Feat
+
+- **recurring**: move row actions into a menu and stop rows overflowing (#604)
+
 ## v2.48.0 (2026-12-26)
 
 ### Feat

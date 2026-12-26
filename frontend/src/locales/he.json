@@ -405,13 +405,13 @@
         "confirmAll": "אשרו הכל",
         "confirm": "אישור {{label}} כחיוב חוזר",
         "dismiss": "לא חיוב חוזר: {{label}}",
-        "unconfirm": "החזרת {{label}} לבדיקה",
+        "unconfirm": "החזרה לבדיקה",
         "restore": "שחזור",
         "showDismissed": "הצגת נדחים ({{count}})",
         "hideDismissed": "הסתרת נדחים",
         "confidence": "התאמה {{percent}}%",
         "evidenceMetered": "{{cadence}} · {{count}} חיובים · {{amount}} בממוצע",
-        "remove": "הסרת {{label}} מהחיובים החוזרים",
+        "remove": "הסרה מהחיובים החוזרים",
         "showEnded": "הצגת שהסתיימו ({{count}})",
         "hideEnded": "הסתרת שהסתיימו"
       }

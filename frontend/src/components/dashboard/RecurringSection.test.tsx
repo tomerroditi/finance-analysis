@@ -396,10 +396,28 @@ describe("RecurringSection", () => {
   });
 
   describe("taking a confirmed charge back", () => {
+    it("sends it back to review from the row's menu", async () => {
+      await renderCard([makeItem({ confirmation: "confirmed" })]);
+
+      const row = await screen.findByTestId("recurring-confirmed-item");
+      expect(within(row).getAllByRole("button")).toHaveLength(1);
+      fireEvent.click(within(row).getByRole("button", { name: /More actions/i }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Send back to review/i }));
+
+      expect(screen.queryByRole("menu")).toBeNull();
+      await waitFor(() => {
+        expect(analyticsApi.setRecurringDecisions).toHaveBeenCalledWith([
+          expect.objectContaining({ normalized: "netflix com", decision: "pending" }),
+        ]);
+      });
+    });
+
     it("removes it outright, without a trip through review", async () => {
       await renderCard([makeItem({ confirmation: "confirmed" })]);
 
-      fireEvent.click(await screen.findByTestId("recurring-remove"));
+      const row = await screen.findByTestId("recurring-confirmed-item");
+      fireEvent.click(within(row).getByRole("button", { name: /More actions/i }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Remove from recurring/i }));
 
       await waitFor(() => {
         expect(analyticsApi.setRecurringDecisions).toHaveBeenCalledWith([
@@ -442,7 +460,7 @@ describe("RecurringSection", () => {
       expect(screen.queryByText("Price changed")).toBeNull();
     });
 
-    it("keeps the cadence, status and next date on one unwrapped line", async () => {
+    it("wraps the next date whole rather than cutting it short", async () => {
       await renderCard([
         makeItem({
           confirmation: "confirmed",
@@ -452,9 +470,11 @@ describe("RecurringSection", () => {
       ]);
 
       const meta = await screen.findByTestId("recurring-item-meta");
-      expect(meta.className).not.toMatch(/flex-wrap/);
+      expect(meta.className).toMatch(/flex-wrap/);
+      const date = within(meta).getByText("01/10/2026");
+      expect(date.className).not.toMatch(/truncate/);
+      expect(date.parentElement?.className).toMatch(/whitespace-nowrap/);
       expect(meta.textContent).toContain("Biannual");
-      expect(meta.textContent).toContain("01/10/2026");
       expect(screen.getByRole("img", { name: "New" })).toBeTruthy();
     });
   });
