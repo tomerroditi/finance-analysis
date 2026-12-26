@@ -65,7 +65,7 @@ test.describe("Automatic sync and the notification code prompt", () => {
 
     // --- or every account at once, from the default's ---
     await chips.first().click();
-    await dialog.getByRole("button", { name: /^Default|Sync this account/ }).click();
+    await dialog.getByRole("button", { name: /Default \(Every 2 weeks, from 09:00\)/ }).click();
     await page.getByRole("option", { name: "Monthly" }).click();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(chips.first()).toContainText("Monthly");
