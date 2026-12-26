@@ -29,8 +29,8 @@ failing only when run after its siblings). A rebuild is ~22 ms — under a
 second across the whole project. Finally,
 `demo-teardown` rebuilds the demo DB from its frozen snapshot at the end
 (`POST /api/testing/demo/reset`) so it's pristine for the next run. read-only
-and mutating are both plain, shardable projects (CI runs one 4-way split of
-the spec files — see below); each spec self-heals its own browser's Demo Mode flag in its
+and mutating are both plain, shardable projects (CI splits the spec files over
+its lanes — see below); each spec self-heals its own browser's Demo Mode flag in its
 own `beforeAll`, so any order or per-shard interleaving is safe.
 
 **`playwright.config.ts` is serial (`workers: 1`, `fullyParallel: false`)** —
@@ -57,21 +57,28 @@ change.
 **True parallel speedup on multi-core dev boxes: `npm run test:e2e:isolated`**
 (`.claude/scripts/e2e_parallel_isolated.py`). It starts N isolated
 (backend + frontend) pairs — each its own port + `FAD_USER_DIR` demo DB — and
-runs `--shard=i/N` once per pair, pinned via `BASE_URL` + `E2E_API_BASE`. No
+runs its own list of spec files on each pair, pinned via `BASE_URL` + `E2E_API_BASE`. No
 shared DB → no cross-shard races → every shard runs concurrently.
 
 **Measured 2026-09-05 on a 12-core M-series Mac (8P+4E): 72 s for 4 shards vs
-~240 s serial — 3.3×.** This is the local default in the checklist above; CI
-keeps its single-backend-per-job shard matrix, but packs its shards the same
-way (below) and serves the production build rather than the dev server.
+~240 s serial — 3.3×.** It is the local default in the checklist above and what
+CI runs: job `i` of 8 passes `--job i/8 --shards 3`, and the suite is packed over
+all 24 lanes at once. A lane waits more than it computes, so the default is three
+per 4 cores: on 4 cores, four lanes did twice the work of two in 1.3× the time.
+
+**It tests a production build**, made once per run into its own log directory —
+never `frontend/dist`, which a prod server on the same checkout may be serving.
+Each test's fresh browser context re-fetches hundreds of modules from a dev
+server (~16 % slower per test). `--dev-server` serves the source through Vite
+when you want readable stack traces.
 
 **The runner only ever drives servers it started.** A shard pinned to a
 leftover server from a previous run silently tests *that* checkout's source —
 specs fail here and pass in isolation, which is exactly how a stale frontend on
 :5273 once broke a `toHaveCount(0)` assertion for a DOM node the current source
 no longer renders. Four guards keep ownership honest: children run in their own
-process group (`start_new_session`) and are torn down with `killpg`, so
-`npm run dev`'s `vite` child cannot survive its npm parent; **ports are
+process group (`start_new_session`) and are torn down with `killpg`, so no
+child outlives its parent; **ports are
 allocated, not assumed** — 8100/5273 are only where the search starts
 (`--backend-port-base` / `--frontend-port-base`, or `E2E_BACKEND_PORT_BASE` /
 `E2E_FRONTEND_PORT_BASE`), and the allocator walks up to the first port it can
@@ -79,7 +86,7 @@ allocated, not assumed** — 8100/5273 are only where the search starts
 suite at once**; Vite is launched with `--strictPort`, so a taken port is a
 hard exit rather than a silent fall-forward to 5277+, and a server that loses
 the probe-to-bind race is retried on fresh ports (`--bypass-lock` is
-there because Vite 8.4+ otherwise refuses a second dev server per checkout); and readiness means *our*
+there because Vite 8.4+ otherwise refuses a second server per checkout); and readiness means *our*
 server answered — the backend must have created `data.db` inside that shard's
 `FAD_USER_DIR`, which a squatter cannot fake. Server stdout/stderr go to
 `$TMPDIR/e2e-isolated-<worktree>-<hash>/{backend,frontend}-N.log`, never
@@ -103,14 +110,10 @@ measured ≥80 % of the suite, so a `--grep` cannot shrink the table; forwarding
 a positional filter falls back to `--shard`. Because each shard is given
 explicit files, `demo.setup.ts` and `demo.teardown.ts` must be in every
 shard's list — their projects match nothing otherwise and Demo Mode is never
-enabled. CI uses the same packing: each matrix job runs
-`playwright test $(python3 ../.claude/scripts/e2e_shard_files.py N <total>)` —
-count-based `--shard=N/4` had left one job at 2.5 min of tests beside another
-at 1 min. CI also runs against `vite build` + `vite preview` instead of
-`npm run dev` (each test's fresh browser context otherwise re-fetches hundreds
-of unbundled dev modules; ~16 % faster per test), which is why the config sets
-`serviceWorkers: "block"` — the production build's PWA worker would otherwise
-serve `/api` reads from its cache. Every direct-to-backend
+enabled. A lane can be no shorter than its longest spec file, so split a file
+that grows past ~15 s. The config sets `serviceWorkers: "block"` because the
+production build's PWA worker would otherwise serve `/api` reads from its
+cache. Every direct-to-backend
 API call in a spec must go through the env-driven `API_BASE` exported from
 `frontend/e2e/helpers.ts` (never hardcode `http://localhost:8000`) or that call
 will hit the wrong shard's backend.
