@@ -1,5 +1,6 @@
 import type {
   RecurringDecisionInput,
+  RecurringPriceDecisionInput,
   RecurringSummary,
 } from "../../services/api";
 
@@ -62,4 +63,37 @@ export function applyDecisions(
       .length,
     dismissed_count: Math.max(0, summary.dismissed_count + dismissedDelta),
   };
+}
+
+/**
+ * Re-derive a recurring summary as if a price answer had been stored: the
+ * charge settles on its latest amount (a new price) or goes back to the one
+ * before it (a one-off), and the totals follow. Mirrors
+ * ``recurring_detection.apply_price_ruling``.
+ *
+ * @param summary - The cached summary to re-derive.
+ * @param answer - The answer being stored.
+ * @param includeDismissed - Whether this summary lists dismissed candidates.
+ * @returns A new summary; the input is left untouched.
+ */
+export function applyPriceDecision(
+  summary: RecurringSummary,
+  answer: RecurringPriceDecisionInput,
+  includeDismissed: boolean,
+): RecurringSummary {
+  const items = summary.items.map((item) => {
+    if (item.normalized !== answer.normalized) return item;
+    const amount =
+      answer.decision === "new_price" ? item.last_amount : item.previous_amount;
+    return {
+      ...item,
+      amount,
+      monthly_equivalent:
+        ((item.is_payback ? -1 : 1) * Math.round(((amount * 30) / item.period_days) * 100)) / 100,
+      price_change: 0,
+      status: "active" as const,
+      needs_price_answer: false,
+    };
+  });
+  return applyDecisions({ ...summary, items }, [], includeDismissed);
 }

@@ -32,6 +32,10 @@ import pandas as pd
 OUTFLOW = "outflow"
 INFLOW = "inflow"
 
+#: The user's two answers to a changed price, for :func:`apply_price_ruling`.
+NEW_PRICE = "new_price"
+ONE_OFF = "one_off"
+
 # Cadences we recognise, as ``(name, period_days, tolerance)``. Tolerance is
 # per-cadence and tight enough that the bands never touch: a gap that falls
 # between two cadences (45 days, say) is not a cadence at all and is
@@ -116,7 +120,7 @@ EXPECTED_AMOUNT_WINDOW = 6
 INTERVAL_SHAPE_REFERENCE = 0.60
 # How many of the latest charges say what a stream costs *now*. The median of
 # the whole history lags a price rise by as long as the old price ran — a
-# charge that went from 239 to 323 a year ago was still reported at 239.
+# charge that went from 200 to 280 a year ago was still reported at 200.
 RECENT_AMOUNT_WINDOW = 6
 # The latest few charges, for an amount that is moving: enough to smooth one
 # odd bill, few enough that a new price shows after its second charge.
@@ -130,6 +134,13 @@ SPLIT_MAX_INTERVAL_MAD_CV = VARIABLE_MAX_INTERVAL_MAD_CV
 SPLIT_MIN_ANCHOR = 0.75
 SPLIT_MIN_COVERAGE = 0.75
 SPLIT_MIN_SHARE = 0.75
+# Two charges are enough to *suggest* a monthly one when they are the same
+# amount on the same day of the month and all the merchant ever charged: a new
+# rent should not wait for its third month. The score stays low, because two
+# sightings are still thin evidence.
+PAIR_OCCURRENCES = 2
+PAIR_AMOUNT_BAND = 0.02
+PAIR_CONFIDENCE = 0.6
 # How the confidence score weighs the five kinds of evidence. Sums to 1.
 CONFIDENCE_WEIGHTS: dict[str, float] = {
     "regularity": 0.25,
@@ -423,6 +434,64 @@ def current_amount(amounts: pd.Series) -> float:
     return float(amounts.tail(LATEST_AMOUNT_WINDOW).median())
 
 
+def apply_price_ruling(
+    stream: dict[str, Any], decision: str, charge_date: str, amount: float
+) -> dict[str, Any]:
+    """Read a stream in the light of what the user said about its price.
+
+    ``ONE_OFF`` is about one charge: while that charge is the latest, the
+    stream keeps its previous price. ``NEW_PRICE`` stands for the charges after
+    it too: they are compared with the accepted price until the recent charges
+    carry it by themselves, so the same rise is not asked about twice and a
+    fall back to the old price is.
+
+    Parameters
+    ----------
+    stream : dict
+        A stream from :func:`detect_streams`. Not modified.
+    decision : str
+        ``NEW_PRICE`` or ``ONE_OFF``.
+    charge_date : str
+        Date (YYYY-MM-DD) of the charge that was ruled on.
+    amount : float
+        Amount of that charge.
+
+    Returns
+    -------
+    dict
+        The stream with ``amount``, ``monthly_equivalent``,
+        ``previous_amount``, ``price_change`` and ``status`` settled.
+    """
+    since = (pd.Timestamp(stream["last_date"]) - pd.Timestamp(charge_date)).days
+    last = stream["last_amount"]
+    running = stream["status"] in ("active", "price_changed")
+    sign = -1 if stream.get("is_payback") else 1
+
+    def settled(price: float) -> dict[str, Any]:
+        """Return the stream at a price that is no longer in question."""
+        return {
+            **stream,
+            "amount": price,
+            "monthly_equivalent": round(sign * price * 30.0 / stream["period_days"], 2),
+            "price_change": 0.0,
+            "status": "active" if running else stream["status"],
+        }
+
+    if decision == ONE_OFF:
+        return settled(stream["previous_amount"]) if since == 0 else stream
+
+    if not 0 <= since <= stream["period_days"] * (LATEST_AMOUNT_WINDOW + 0.5):
+        return stream
+    if abs(last - amount) <= amount * PRICE_CHANGE_THRESHOLD:
+        return settled(last)
+    return {
+        **stream,
+        "previous_amount": amount,
+        "price_change": round(last - amount, 2),
+        "status": "price_changed" if running else stream["status"],
+    }
+
+
 def charge_matcher(
     items: Iterable[dict[str, Any]],
 ) -> Callable[[object, object], str | None]:
@@ -430,7 +499,9 @@ def charge_matcher(
 
     Most items own every charge of their merchant. One split off by price
     (``amount_range`` set) owns only the charges in its range, so a one-off
-    app purchase is not taken for the subscription beside it.
+    app purchase is not taken for the subscription beside it. A payback owns
+    only money coming in, and is asked before the charge it may share a
+    merchant with.
 
     Parameters
     ----------
@@ -441,22 +512,25 @@ def charge_matcher(
     -------
     callable
         ``(description, amount) -> normalized`` of the matching item, or None.
-        The amount's sign is ignored.
+        The amount is signed as transactions are: negative is money out.
     """
-    by_merchant: dict[str, list[tuple[str, list[float] | None]]] = {}
-    for item in items:
+    by_merchant: dict[str, list[tuple[str, list[float] | None, bool]]] = {}
+    for item in sorted(items, key=lambda i: not i.get("is_payback")):
         key = item.get("normalized")
         if key:
             by_merchant.setdefault(item.get("merchant") or key, []).append(
-                (key, item.get("amount_range"))
+                (key, item.get("amount_range"), bool(item.get("is_payback")))
             )
 
     def match(description: object, amount: object) -> str | None:
         """Return the key of the item a transaction belongs to, if any."""
-        for key, bounds in by_merchant.get(normalize(description), ()):
+        value = float(amount or 0.0)
+        for key, bounds, payback in by_merchant.get(normalize(description), ()):
+            if payback and value <= 0:
+                continue
             if bounds is None:
                 return key
-            size = round(abs(float(amount or 0.0)), 2)
+            size = round(abs(value), 2)
             if bounds[0] <= size <= bounds[1]:
                 return key
         return None
@@ -575,9 +649,21 @@ def detect_streams(
     rows_by_norm = df.groupby("norm").indices
 
     for start, end in zip(starts, ends, strict=True):
-        if end - start < MIN_OCCURRENCES:
+        if end - start < PAIR_OCCURRENCES:
             continue
         norm = norms[norm_codes[start]]
+        if end - start < MIN_OCCURRENCES:
+            # Income is acted on without a verdict, so it needs the evidence.
+            pair = (
+                None
+                if inflow
+                else _read_pair(
+                    days[start:end], day_numbers[start:end], net[start:end], today
+                )
+            )
+            if pair is not None:
+                streams.append({**_describe(df.take(rows_by_norm[norm]), norm), **pair})
+            continue
         stream = _read_stream(
             days[start:end], day_numbers[start:end], net[start:end], today, direction
         )
@@ -588,6 +674,73 @@ def detect_streams(
 
     streams.sort(key=lambda i: i["monthly_equivalent"], reverse=True)
     return streams
+
+
+def detect_paybacks(df: pd.DataFrame, today: pd.Timestamp) -> list[dict[str, Any]]:
+    """Find money that comes back on a schedule against an expense.
+
+    A flatmate's half of the rent is tagged as rent, so it is a refund inside
+    the expenses rather than income. It is found exactly as a charge is, and
+    only at a steady amount.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The expense rows :func:`detect_streams` reads for ``OUTFLOW``.
+    today : pd.Timestamp
+        Normalized reference day.
+
+    Returns
+    -------
+    list[dict]
+        Stream dicts with ``is_payback`` set, a key of their own (the same
+        merchant may also charge) and a negative ``monthly_equivalent``, so
+        that summing items nets them out.
+    """
+    flipped = df.assign(amount=-df["amount"])
+    return [
+        {
+            **stream,
+            "normalized": f"{stream['normalized']} @back",
+            "is_payback": True,
+            "monthly_equivalent": -stream["monthly_equivalent"],
+        }
+        for stream in detect_streams(flipped, today, OUTFLOW)
+        if stream["amount_kind"] == "fixed" and stream["amount_range"] is None
+    ]
+
+
+def _read_pair(
+    days: np.ndarray, day_numbers: np.ndarray, net: np.ndarray, today: pd.Timestamp
+) -> dict[str, Any] | None:
+    """Read a merchant's only two charges as a monthly one, if they look it.
+
+    Parameters
+    ----------
+    days : np.ndarray
+        The two days, ascending.
+    day_numbers : np.ndarray
+        The same days as integers.
+    net : np.ndarray
+        The two net magnitudes (positive).
+    today : pd.Timestamp
+        Normalized reference day.
+
+    Returns
+    -------
+    dict or None
+        The stream, or None unless they are a month apart, on the same day of
+        the month and for the same amount.
+    """
+    cadence = match_cadence(float(day_numbers[1] - day_numbers[0]))
+    if cadence is None or cadence[0] != "monthly":
+        return None
+    if abs(net[1] - net[0]) > net[0] * PAIR_AMOUNT_BAND:
+        return None
+    if anchor_score(pd.Series(days)) < 1.0:
+        return None
+    stream = _read_stream(days, day_numbers, net, today, OUTFLOW)
+    return None if stream is None else {**stream, "confidence": PAIR_CONFIDENCE}
 
 
 def _describe(rows: pd.DataFrame, norm: str) -> dict[str, Any]:
@@ -604,7 +757,8 @@ def _describe(rows: pd.DataFrame, norm: str) -> dict[str, Any]:
     -------
     dict
         ``label``, ``normalized``, ``merchant``, ``amount_range`` (None: the
-        stream owns every charge of its merchant) and ``category``.
+        stream owns every charge of its merchant), ``is_payback`` (False; see
+        :func:`detect_paybacks`) and ``category``.
     """
     labels = rows["description"].mode()
     categories = rows["category"].dropna().mode()
@@ -613,6 +767,7 @@ def _describe(rows: pd.DataFrame, norm: str) -> dict[str, Any]:
         "normalized": norm,
         "merchant": norm,
         "amount_range": None,
+        "is_payback": False,
         "category": categories.iloc[0] if not categories.empty else None,
     }
 
@@ -805,6 +960,7 @@ def _read_stream(
             expected_amount(amounts, median_amount, amount_kind), 2
         ),
         "last_amount": round(last_amount, 2),
+        "previous_amount": round(prior, 2),
         "cadence": cadence_name,
         "period_days": period_days,
         "monthly_equivalent": round(amount * 30.0 / period_days, 2),

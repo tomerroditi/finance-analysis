@@ -194,7 +194,8 @@ class RunningMonth:
         Returns
         -------
         list[dict]
-            ``{label, amount, expected_date}`` per charge, soonest first.
+            ``{label, amount, expected_date}`` per charge, soonest first. A
+            recurring payback is listed with a negative amount.
         """
         due = []
         for item in confirmed:
@@ -203,10 +204,11 @@ class RunningMonth:
                 continue
             if not self.is_due(pd.Timestamp(expected)):
                 continue
+            sign = -1 if item.get("is_payback") else 1
             due.append(
                 {
                     "label": item.get("label") or item.get("normalized") or "",
-                    "amount": round(float(item.get("amount") or 0.0), 2),
+                    "amount": round(sign * float(item.get("amount") or 0.0), 2),
                     "expected_date": str(expected),
                 }
             )

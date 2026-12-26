@@ -69,7 +69,7 @@ def insights(ctx: InsightContext) -> list[Card]:
         category = row.get("category")
         if row["_key"] in ctx.envelope_rows:
             continue
-        if ctx.is_confirmed_recurring(row.get("description"), amount):
+        if ctx.is_confirmed_recurring(row.get("description"), -amount):
             continue
         peers = history.loc[history["category"] == category, "amount_abs"]
         if not peers.empty and amount <= float(peers.max()):

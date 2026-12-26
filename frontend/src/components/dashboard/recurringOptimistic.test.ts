@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyDecisions } from "./recurringOptimistic";
+import { applyDecisions, applyPriceDecision } from "./recurringOptimistic";
 import type { RecurringItem, RecurringSummary } from "../../services/api";
 import { makeRecurringItem } from "../../mocks/fixtures";
 
@@ -143,5 +143,43 @@ describe("applyDecisions", () => {
     expect(after.items).toHaveLength(1);
     expect(after.items[0].confirmation).toBe("pending");
     expect(after.dismissed_count).toBe(0);
+  });
+});
+
+describe("applyPriceDecision", () => {
+  const repriced = item({
+    confirmation: "confirmed",
+    status: "price_changed",
+    amount: 40,
+    monthly_equivalent: 40,
+    previous_amount: 40,
+    last_amount: 70,
+    price_change: 30,
+    needs_price_answer: true,
+  });
+  const answer = { normalized: "netflix", charge_date: "2026-09-01", amount: 70 };
+
+  it("moves the charge and the total to an accepted price", () => {
+    const after = applyPriceDecision(
+      summary([repriced]),
+      { ...answer, decision: "new_price" },
+      false,
+    );
+    expect(after.items[0]).toMatchObject({
+      amount: 70,
+      status: "active",
+      needs_price_answer: false,
+    });
+    expect(after.total_monthly).toBe(70);
+  });
+
+  it("keeps the previous price for a one-off", () => {
+    const after = applyPriceDecision(
+      summary([{ ...repriced, amount: 70, monthly_equivalent: 70 }]),
+      { ...answer, decision: "one_off" },
+      false,
+    );
+    expect(after.items[0].amount).toBe(40);
+    expect(after.total_monthly).toBe(40);
   });
 });

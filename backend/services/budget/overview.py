@@ -151,7 +151,11 @@ class BudgetOverviewService(BudgetService):
             if is_current
             else []
         )
-        committed_remaining = float(sum(charge["amount"] for charge in charges_due))
+        # A payback offsets the bills it is due beside; on its own it is money
+        # that has not arrived, never extra to spend.
+        committed_remaining = max(
+            0.0, float(sum(charge["amount"] for charge in charges_due))
+        )
 
         variable_per_day = variable_spent / days_elapsed if days_elapsed else 0.0
 
@@ -236,7 +240,7 @@ class BudgetOverviewService(BudgetService):
         fixed_count = 0
         for txn in month_data:
             value = float(txn.get(amount) or 0.0) * -1
-            if match(txn.get(description), value) is not None:
+            if match(txn.get(description), txn.get(amount)) is not None:
                 fixed += value
                 fixed_count += 1
             else:

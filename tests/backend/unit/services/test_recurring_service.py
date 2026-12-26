@@ -1160,11 +1160,11 @@ class TestCurrentAmount:
         return items[0]
 
     def test_an_old_price_does_not_outvote_the_current_one(self, db_session):
-        """Two years at 239 then half a year at 323 reads as 323, and is no news."""
-        self._seed(db_session, [239.0] * 24 + [323.0] * 6)
+        """Two years at 200 then half a year at 280 reads as 280, and is no news."""
+        self._seed(db_session, [200.0] * 24 + [280.0] * 6)
         item = self._item(db_session)
-        assert item["amount"] == 323.0
-        assert item["monthly_equivalent"] == 323.0
+        assert item["amount"] == 280.0
+        assert item["monthly_equivalent"] == 280.0
         assert item["status"] == "active"
         assert item["price_change"] == 0.0
 
@@ -1277,3 +1277,165 @@ class TestSeveralSubscriptionsUnderOneMerchant:
         match = recurring_detection.charge_matcher([{"normalized": "gym club"}])
         assert match("GYM CLUB 12", -30.0) == "gym club"
         assert match("GYM CLUB 12", -300.0) == "gym club"
+
+
+class TestPriceDecisions:
+    """The user says whether a changed price is there to stay."""
+
+    KEY = "phone plan"
+
+    def _seed(self, db_session, amounts):
+        """Charge a confirmed plan monthly on the 5th from January 2026."""
+        for month, amount in enumerate(amounts, start=1):
+            _add_charge(db_session, "PHONE PLAN", -amount, f"2026-{month:02d}-05")
+        db_session.commit()
+        RecurringService(db_session).set_decisions(
+            [{"normalized": self.KEY, "decision": "confirmed"}]
+        )
+
+    def _item(self, db_session, month):
+        """Return the item as it reads on the 6th of a month."""
+        summary = RecurringService(db_session).get_recurring(
+            today=pd.Timestamp(f"2026-{month:02d}-06")
+        )
+        return summary["items"][0]
+
+    def _answer(self, db_session, item, decision):
+        """Answer the question an item is asking."""
+        RecurringService(db_session).set_price_decision(
+            item["normalized"],
+            decision,
+            pd.Timestamp(item["last_date"]).date(),
+            item["last_amount"],
+        )
+
+    def test_the_first_changed_bill_asks(self, db_session):
+        """One bill at a new price is enough to raise the question."""
+        self._seed(db_session, [40.0] * 7 + [70.0])
+        item = self._item(db_session, 8)
+        assert item["needs_price_answer"] is True
+        assert (item["previous_amount"], item["last_amount"]) == (40.0, 70.0)
+
+    def test_an_unconfirmed_charge_never_asks(self, db_session):
+        """A candidate still in review has a different question open."""
+        self._seed(db_session, [40.0] * 7 + [70.0])
+        RecurringService(db_session).set_decisions(
+            [{"normalized": self.KEY, "decision": "pending"}]
+        )
+        assert self._item(db_session, 8)["needs_price_answer"] is False
+
+    def test_a_new_price_applies_at_once_and_is_asked_once(self, db_session):
+        """Accepting moves the amount now, and the next bill at it is no news."""
+        self._seed(db_session, [40.0] * 7 + [70.0])
+        self._answer(db_session, self._item(db_session, 8), "new_price")
+        item = self._item(db_session, 8)
+        assert item["amount"] == item["monthly_equivalent"] == 70.0
+        assert item["needs_price_answer"] is False
+
+        _add_charge(db_session, "PHONE PLAN", -70.0, "2026-09-05")
+        db_session.commit()
+        item = self._item(db_session, 9)
+        assert item["amount"] == 70.0
+        assert item["needs_price_answer"] is False
+
+    def test_falling_back_from_an_accepted_price_asks_again(self, db_session):
+        """An accepted price is what later bills are compared with."""
+        self._seed(db_session, [40.0] * 7 + [70.0])
+        self._answer(db_session, self._item(db_session, 8), "new_price")
+        _add_charge(db_session, "PHONE PLAN", -40.0, "2026-09-05")
+        db_session.commit()
+        item = self._item(db_session, 9)
+        assert item["needs_price_answer"] is True
+        assert item["previous_amount"] == 70.0
+
+    def test_a_one_off_keeps_the_previous_price(self, db_session):
+        """A one-time amount changes nothing, and a second one asks again."""
+        self._seed(db_session, [40.0] * 7 + [50.0])
+        self._answer(db_session, self._item(db_session, 8), "one_off")
+        item = self._item(db_session, 8)
+        assert item["amount"] == 40.0
+        assert item["needs_price_answer"] is False
+
+        _add_charge(db_session, "PHONE PLAN", -50.0, "2026-09-05")
+        db_session.commit()
+        assert self._item(db_session, 9)["needs_price_answer"] is True
+
+    def test_a_bad_answer_is_refused(self, db_session):
+        """An unknown answer is a validation error."""
+        self._seed(db_session, [40.0] * 7 + [70.0])
+        with pytest.raises(ValidationException):
+            self._answer(db_session, self._item(db_session, 8), "maybe")
+
+
+class TestTwoInARow:
+    """Two matching charges a month apart are suggested, not waited out."""
+
+    TODAY = pd.Timestamp("2026-12-26")
+
+    def _items(self, db_session, today=TODAY):
+        """Return the detected items."""
+        return RecurringService(db_session).get_recurring(today=today)["items"]
+
+    def test_a_new_rent_is_suggested_on_its_second_month(self, db_session):
+        """Same amount and day, two months running, is up for review."""
+        _add_charge(db_session, "NEW LANDLORD", -5000.0, "2026-11-05")
+        _add_charge(db_session, "NEW LANDLORD", -5000.0, "2026-12-05")
+        db_session.commit()
+        (item,) = self._items(db_session)
+        assert item["confirmation"] == "pending"
+        assert (item["amount"], item["cadence"]) == (5000.0, "monthly")
+        assert item["confidence"] == recurring_detection.PAIR_CONFIDENCE
+
+    @pytest.mark.parametrize(
+        ("amount", "date"),
+        [(-4700.0, "2026-12-05"), (-5000.0, "2026-12-10"), (-5000.0, "2026-11-25")],
+    )
+    def test_a_loose_match_is_not_suggested(self, db_session, amount, date):
+        """Another amount or another day of the month is no evidence."""
+        _add_charge(db_session, "NEW LANDLORD", -5000.0, "2026-11-05")
+        _add_charge(db_session, "NEW LANDLORD", amount, date)
+        db_session.commit()
+        assert self._items(db_session) == []
+
+    def test_a_pair_that_never_came_again_is_dropped(self, db_session):
+        """An old coincidence is not listed as a charge that ended."""
+        _add_charge(db_session, "SHOP", -100.0, "2026-05-10")
+        _add_charge(db_session, "SHOP", -100.0, "2026-06-10")
+        db_session.commit()
+        assert self._items(db_session) == []
+
+
+class TestPaybacks:
+    """Money that comes back every month against an expense."""
+
+    TODAY = pd.Timestamp("2026-12-26")
+
+    def _seed(self, db_session):
+        """Seed two months of rent and the flatmate's half of it."""
+        for day in ("2026-11-05", "2026-12-05"):
+            _add_charge(db_session, "LANDLORD", -5000.0, day, category="Household")
+            _add_charge(db_session, "FLATMATE", 2000.0, day, category="Household")
+        db_session.commit()
+
+    def test_a_payback_is_an_item_that_nets_the_total(self, db_session):
+        """Confirming both leaves only the user's own share as monthly cost."""
+        self._seed(db_session)
+        service = RecurringService(db_session)
+        items = service.get_recurring(today=self.TODAY)["items"]
+        assert {i["label"]: i["is_payback"] for i in items} == {
+            "LANDLORD": False,
+            "FLATMATE": True,
+        }
+        service.set_decisions(
+            [{"normalized": i["normalized"], "decision": "confirmed"} for i in items]
+        )
+        assert service.get_recurring(today=self.TODAY)["total_monthly"] == 3000.0
+
+    def test_matcher_reads_the_sign(self, db_session):
+        """A payback owns money in, and leaves money out alone."""
+        self._seed(db_session)
+        items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
+        match = recurring_detection.charge_matcher(items)
+        assert match("FLATMATE", 2000.0) == "flatmate @back"
+        assert match("FLATMATE", -50.0) is None
+        assert match("LANDLORD", -5000.0) == "landlord"

@@ -196,8 +196,11 @@ class ForecastMixin:
             for item in confirmed
             if item["status"] != "ended"
         )
-        committed_remaining = float(
-            sum(charge["amount"] for charge in running.charges_due(confirmed))
+        # Paybacks offset the bills still due, and never go past them: money
+        # that has not arrived is not extra to spend.
+        committed_remaining = max(
+            0.0,
+            float(sum(charge["amount"] for charge in running.charges_due(confirmed))),
         )
 
         # --- Expense projection: trend for the unscheduled part only ---

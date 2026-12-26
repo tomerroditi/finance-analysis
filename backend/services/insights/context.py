@@ -233,7 +233,7 @@ class InsightContext:
         description : object
             The transaction's description.
         amount : object
-            Its amount, either sign.
+            Its amount, negative for money out.
 
         Returns
         -------

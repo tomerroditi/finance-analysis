@@ -321,3 +321,33 @@ class TestCardBillingRoute:
         })
 
         assert response.status_code == 404
+
+
+class TestRecurringPriceDecisionRoute:
+    """Tests for POST /api/analytics/recurring/price-decisions."""
+
+    BODY = {
+        "normalized": "phone plan",
+        "decision": "new_price",
+        "charge_date": "2026-08-05",
+        "amount": 70.0,
+    }
+
+    def test_stores_the_answer_for_a_confirmed_charge(self, test_client):
+        """An answer about a confirmed charge is accepted."""
+        test_client.post(
+            "/api/analytics/recurring/decisions",
+            json={"decisions": [{"normalized": "phone plan", "decision": "confirmed"}]},
+        )
+        response = test_client.post(
+            "/api/analytics/recurring/price-decisions", json=self.BODY
+        )
+        assert response.status_code == 200
+        assert response.json() == {"normalized": "phone plan", "decision": "new_price"}
+
+    def test_unknown_charge_is_404(self, test_client):
+        """A charge nobody confirmed has no price to rule on."""
+        response = test_client.post(
+            "/api/analytics/recurring/price-decisions", json=self.BODY
+        )
+        assert response.status_code == 404

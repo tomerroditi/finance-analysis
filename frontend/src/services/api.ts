@@ -878,6 +878,8 @@ export const analyticsApi = {
     api.get<RecurringSummary>("/analytics/recurring", {
       params: { include_dismissed: includeDismissed },
     }),
+  setRecurringPriceDecision: (decision: RecurringPriceDecisionInput) =>
+    api.post("/analytics/recurring/price-decisions", decision),
   setRecurringDecisions: (decisions: RecurringDecisionInput[]) =>
     api.post<{ updated: RecurringDecisionInput[] }>(
       "/analytics/recurring/decisions",
@@ -896,6 +898,15 @@ export interface RecurringItem {
   /** What one charge costs now, not what it averaged over the years. */
   amount: number;
   last_amount: number;
+  /** The price before the latest charge. */
+  previous_amount: number;
+  /** A confirmed flat price moved: ask whether it is there to stay. */
+  needs_price_answer: boolean;
+  /**
+   * Money coming back against an expense (a flatmate's half of the rent).
+   * `amount` stays positive; `monthly_equivalent` is negative.
+   */
+  is_payback: boolean;
   cadence: RecurringCadence;
   period_days: number;
   monthly_equivalent: number;
@@ -936,6 +947,15 @@ export interface RecurringDecisionInput {
   label?: string;
   amount?: number;
   cadence?: RecurringCadence;
+}
+
+/** The answer to "is this the new price?", about one charge. */
+export interface RecurringPriceDecisionInput {
+  normalized: string;
+  decision: "new_price" | "one_off";
+  /** The item's `last_date` and `last_amount` when the user answered. */
+  charge_date: string;
+  amount: number;
 }
 
 export interface RecurringSummary {

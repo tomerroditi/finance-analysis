@@ -38,7 +38,12 @@ from backend.repositories.recurring_decisions_repository import (
 )
 from backend.services.recurring_detection import (
     INFLOW,
+    NEW_PRICE,
+    ONE_OFF,
     OUTFLOW,
+    PAIR_OCCURRENCES,
+    apply_price_ruling,
+    detect_paybacks,
     detect_streams,
     normalize,
 )
@@ -99,8 +104,12 @@ class RecurringService:
               ``label``, ``normalized`` (the verdict's key), ``merchant``
               and ``amount_range`` (which charges it owns, read through
               ``recurring_detection.charge_matcher``), ``amount`` (what it
-              costs now, positive),
-              ``last_amount``, ``cadence``, ``period_days``,
+              costs now, positive), ``is_payback`` (money coming back
+              against an expense: its ``monthly_equivalent`` is negative, so
+              the totals are net of it),
+              ``last_amount``, ``previous_amount`` (the price before the
+              latest charge), ``needs_price_answer`` (whether to ask the user
+              if a changed price is there to stay), ``cadence``, ``period_days``,
               ``monthly_equivalent``, ``occurrences``, ``category``,
               ``first_date``, ``last_date``, ``next_expected_date``,
               ``status`` (``active`` / ``new`` / ``price_changed`` /
@@ -169,7 +178,7 @@ class RecurringService:
         if df.empty:
             return empty
 
-        streams = detect_streams(df, today, OUTFLOW)
+        streams = detect_streams(df, today, OUTFLOW) + detect_paybacks(df, today)
         if not streams:
             return empty
 
@@ -179,11 +188,36 @@ class RecurringService:
         for stream in streams:
             verdict = verdicts.get(stream["normalized"])
             confirmation = verdict.decision if verdict else PENDING
+            # Two matching charges that never came again were a coincidence,
+            # not a charge that ended: there is nothing left to ask about.
+            if (
+                stream["occurrences"] == PAIR_OCCURRENCES
+                and stream["status"] == "ended"
+                and confirmation != "confirmed"
+            ):
+                continue
             if confirmation == "dismissed":
                 dismissed_count += 1
                 if not include_dismissed:
                     continue
-            items.append({**stream, "confirmation": confirmation})
+            if verdict and verdict.price_decision:
+                stream = apply_price_ruling(
+                    stream,
+                    verdict.price_decision,
+                    verdict.price_date,
+                    verdict.price_amount,
+                )
+            items.append(
+                {
+                    **stream,
+                    "confirmation": confirmation,
+                    # A metered bill moves every time, so only a flat price
+                    # is worth a question.
+                    "needs_price_answer": confirmation == "confirmed"
+                    and stream["status"] == "price_changed"
+                    and stream["amount_kind"] == "fixed",
+                }
+            )
 
         live = [i for i in items if i["status"] != "ended"]
         total_monthly = sum(
@@ -500,3 +534,44 @@ class RecurringService:
                 for e in entries
             ]
         }
+
+    def set_price_decision(
+        self, normalized: str, decision: str, charge_date: date, amount: float
+    ) -> dict[str, str]:
+        """Record whether a confirmed charge's changed price is there to stay.
+
+        A pure write, like :meth:`set_decisions`. The answer names the charge
+        it is about, so it lapses by itself when the price moves again.
+
+        Parameters
+        ----------
+        normalized : str
+            The recurring item's key.
+        decision : str
+            ``'new_price'`` or ``'one_off'``.
+        charge_date : date
+            The item's ``last_date`` when the user answered.
+        amount : float
+            The item's ``last_amount`` when the user answered.
+
+        Returns
+        -------
+        dict
+            ``{"normalized": ..., "decision": ...}`` as stored.
+
+        Raises
+        ------
+        ValidationException
+            If ``decision`` is not one of the two answers.
+        EntityNotFoundException
+            If the charge has no stored verdict.
+        """
+        if decision not in (NEW_PRICE, ONE_OFF):
+            raise ValidationException(
+                f"Invalid price decision '{decision}'. "
+                f"Expected one of: {NEW_PRICE}, {ONE_OFF}."
+            )
+        self.decisions.set_price_ruling(
+            normalized, decision, charge_date.isoformat(), amount
+        )
+        return {"normalized": normalized, "decision": decision}
