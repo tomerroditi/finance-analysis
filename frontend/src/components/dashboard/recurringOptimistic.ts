@@ -47,10 +47,15 @@ export function applyDecisions(
     ? items
     : items.filter((item) => item.confirmation !== "dismissed");
   const live = visible.filter((item) => item.status !== "ended");
+  // What is waiting for review is read as a cost, so paybacks stay out of it.
   const sumOf = (confirmation: string) =>
     Math.round(
       live
-        .filter((item) => item.confirmation === confirmation)
+        .filter(
+          (item) =>
+            item.confirmation === confirmation &&
+            !(confirmation === "pending" && item.is_payback),
+        )
         .reduce((total, item) => total + item.monthly_equivalent, 0) * 100,
     ) / 100;
 
@@ -91,7 +96,7 @@ export function applyPriceDecision(
       monthly_equivalent:
         ((item.is_payback ? -1 : 1) * Math.round(((amount * 30) / item.period_days) * 100)) / 100,
       price_change: 0,
-      status: "active" as const,
+      status: item.status === "price_changed" ? ("active" as const) : item.status,
       needs_price_answer: false,
     };
   });

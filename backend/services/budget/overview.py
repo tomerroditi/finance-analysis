@@ -146,7 +146,8 @@ class BudgetOverviewService(BudgetService):
         # held back rather than counted nowhere.
         charges_due = (
             RunningMonth.read(self.db, today).charges_due(
-                self._paid_from_monthly_pool(recurring, claims, today)
+                self._paid_from_monthly_pool(recurring, claims, today),
+                self.pending_refunds_service.awaited_by_category(today.replace(day=1)),
             )
             if is_current
             else []

@@ -70,6 +70,9 @@ class RecurringPriceDecisionRequest(BaseModel):
     amount: float = Field(
         ..., gt=0, allow_inf_nan=False, description="The latest charge's amount."
     )
+    previous_amount: float = Field(
+        ..., gt=0, allow_inf_nan=False, description="The price shown before it."
+    )
 
 
 @router.get("/overview")
@@ -344,7 +347,11 @@ def set_recurring_price_decision(
         ``{normalized, decision}``.
     """
     return RecurringService(db).set_price_decision(
-        payload.normalized, payload.decision, payload.charge_date, payload.amount
+        payload.normalized,
+        payload.decision,
+        payload.charge_date,
+        payload.amount,
+        payload.previous_amount,
     )
 
 

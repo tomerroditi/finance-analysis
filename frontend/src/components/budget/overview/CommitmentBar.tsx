@@ -143,7 +143,10 @@ export const CommitmentBar: React.FC<CommitmentBarProps> = ({
       style: COMMITTED_FILL,
       label: t("budget.overview.fixedCommitted"),
       amount: committed,
-      sub: t("budget.overview.chargesDueCount", { count: chargesDue.length }),
+      // Paybacks are listed among them with a negative amount, but are not bills.
+      sub: t("budget.overview.chargesDueCount", {
+        count: chargesDue.filter((charge) => charge.amount > 0).length,
+      }),
     });
     segments.push({
       key: "free",

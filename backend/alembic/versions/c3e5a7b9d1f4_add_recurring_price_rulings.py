@@ -22,6 +22,7 @@ _COLUMNS = {
     "price_decision": sa.String,
     "price_date": sa.String,
     "price_amount": sa.Float,
+    "price_previous": sa.Float,
 }
 
 

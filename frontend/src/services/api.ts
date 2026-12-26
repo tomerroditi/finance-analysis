@@ -956,6 +956,8 @@ export interface RecurringPriceDecisionInput {
   /** The item's `last_date` and `last_amount` when the user answered. */
   charge_date: string;
   amount: number;
+  /** The item's `previous_amount` then: what a one-time charge leaves standing. */
+  previous_amount: number;
 }
 
 export interface RecurringSummary {

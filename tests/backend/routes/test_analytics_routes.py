@@ -331,6 +331,7 @@ class TestRecurringPriceDecisionRoute:
         "decision": "new_price",
         "charge_date": "2026-08-05",
         "amount": 70.0,
+        "previous_amount": 40.0,
     }
 
     def test_stores_the_answer_for_a_confirmed_charge(self, test_client):

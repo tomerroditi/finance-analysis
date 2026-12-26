@@ -82,7 +82,12 @@ class RecurringDecisionsRepository:
         self.db.commit()
 
     def set_price_ruling(
-        self, normalized: str, decision: str, charge_date: str, amount: float
+        self,
+        normalized: str,
+        decision: str,
+        charge_date: str,
+        amount: float,
+        previous_amount: float,
     ) -> None:
         """Store the user's answer about one charge's changed price.
 
@@ -96,6 +101,8 @@ class RecurringDecisionsRepository:
             Date (YYYY-MM-DD) of the charge the answer is about.
         amount : float
             Amount of that charge.
+        previous_amount : float
+            The price before it.
 
         Raises
         ------
@@ -110,4 +117,5 @@ class RecurringDecisionsRepository:
         row.price_decision = decision
         row.price_date = charge_date
         row.price_amount = amount
+        row.price_previous = previous_amount
         self.db.commit()

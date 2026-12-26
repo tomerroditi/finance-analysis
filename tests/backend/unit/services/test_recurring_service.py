@@ -1234,11 +1234,11 @@ class TestSeveralSubscriptionsUnderOneMerchant:
         ]
 
     def test_a_verdict_survives_a_price_rise(self, db_session):
-        """The key is the oldest price, so a dearer charge keeps the verdict."""
+        """The key does not follow the price, so a dearer charge keeps it."""
         self._seed(db_session, last_music=23.9)
         service = RecurringService(db_session)
         service.set_decisions(
-            [{"normalized": "apple com bill @21.90", "decision": "confirmed"}]
+            [{"normalized": "apple com bill", "decision": "confirmed"}]
         )
         confirmed = service.get_confirmed_items(today=self.TODAY)
         assert [i["amount"] for i in confirmed] == [23.9]
@@ -1267,10 +1267,69 @@ class TestSeveralSubscriptionsUnderOneMerchant:
         self._seed(db_session)
         items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
         match = recurring_detection.charge_matcher(items)
-        assert match("APPLE COM BILL", -21.9) == "apple com bill @21.90"
+        assert match("APPLE COM BILL", -21.9) == "apple com bill"
         assert match("APPLE COM BILL", -39.9) == "apple com bill @39.90"
         assert match("APPLE COM BILL", -120.0) is None
         assert match("NETFLIX", -39.9) is None
+
+    def _confirmed(self, db_session, today):
+        """Return ``{key: item}`` of what is confirmed on a day."""
+        items = RecurringService(db_session).get_confirmed_items(
+            today=pd.Timestamp(today)
+        )
+        return {i["normalized"]: i for i in items}
+
+    def test_a_rise_past_the_price_band_is_asked_about(self, db_session):
+        """A sibling's jump of over 15% stays on its item, bill after bill."""
+        self._seed(db_session, last_music=27.9)
+        service = RecurringService(db_session)
+        service.set_decisions(
+            [{"normalized": "apple com bill", "decision": "confirmed"}]
+        )
+        item = self._confirmed(db_session, "2026-12-26")["apple com bill"]
+        assert item["needs_price_answer"] is True
+        assert (item["previous_amount"], item["amount"]) == (21.9, 27.9)
+        for month in (1, 2, 3):
+            self._charge(db_session, 27.9, f"2027-{month:02d}-13", "Apple Music")
+            self._charge(db_session, 39.9, f"2027-{month:02d}-22", "Icloud Storage")
+            db_session.commit()
+            item = self._confirmed(db_session, f"2027-{month:02d}-26")["apple com bill"]
+            assert item["amount"] == 27.9
+            assert item["status"] != "ended"
+
+    def test_a_price_landing_between_two_siblings_merges_neither(self, db_session):
+        """A new price near both old ones belongs to the one it replaced."""
+        for month in range(1, 13):
+            self._charge(
+                db_session, 21.9 if month < 9 else 24.9, f"2026-{month:02d}-05"
+            )
+            self._charge(db_session, 27.9, f"2026-{month:02d}-18")
+        db_session.commit()
+        items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
+        assert {i["normalized"]: i["amount"] for i in items} == {
+            "apple com bill": 24.9,
+            "apple com bill @27.90": 27.9,
+        }
+
+    def test_a_second_subscription_leaves_the_first_confirmed(self, db_session):
+        """Another one starting is neither a price rise nor a lost verdict."""
+        for month in range(1, 13):
+            self._charge(db_session, 21.9, f"2026-{month:02d}-05")
+        db_session.commit()
+        service = RecurringService(db_session)
+        service.set_decisions(
+            [{"normalized": "apple com bill", "decision": "confirmed"}]
+        )
+        for month in range(1, 9):
+            self._charge(db_session, 21.9, f"2027-{month:02d}-05")
+            self._charge(db_session, 39.9, f"2027-{month:02d}-20")
+            db_session.commit()
+            today = pd.Timestamp(f"2027-{month:02d}-21")
+            item = self._confirmed(db_session, today)["apple com bill"]
+            assert item["amount"] == 21.9
+            assert item["needs_price_answer"] is False
+            keys = {i["normalized"] for i in service.get_recurring(today)["items"]}
+            assert ("apple com bill @39.90" in keys) == (month >= 3)
 
     def test_whole_merchant_items_match_any_amount(self):
         """An item without an amount range owns every charge of its merchant."""
@@ -1307,6 +1366,7 @@ class TestPriceDecisions:
             decision,
             pd.Timestamp(item["last_date"]).date(),
             item["last_amount"],
+            item["previous_amount"],
         )
 
     def test_the_first_changed_bill_asks(self, db_session):
@@ -1359,6 +1419,51 @@ class TestPriceDecisions:
         _add_charge(db_session, "PHONE PLAN", -50.0, "2026-09-05")
         db_session.commit()
         assert self._item(db_session, 9)["needs_price_answer"] is True
+
+    def test_a_one_off_after_an_accepted_price_goes_back_to_it(self, db_session):
+        """The price shown when answering stands, not detection's own median."""
+        self._seed(db_session, [40.0] * 7 + [70.0])
+        self._answer(db_session, self._item(db_session, 8), "new_price")
+        _add_charge(db_session, "PHONE PLAN", -50.0, "2026-09-05")
+        db_session.commit()
+        item = self._item(db_session, 9)
+        assert (item["previous_amount"], item["last_amount"]) == (70.0, 50.0)
+        self._answer(db_session, item, "one_off")
+        assert self._item(db_session, 9)["amount"] == 70.0
+
+        _add_charge(db_session, "PHONE PLAN", -70.0, "2026-10-05")
+        db_session.commit()
+        item = self._item(db_session, 10)
+        assert item["amount"] == 70.0
+        assert item["needs_price_answer"] is False
+
+    @pytest.mark.parametrize("before", [2, 3, 4, 7])
+    @pytest.mark.parametrize("price", [60.0, 65.0, 70.0])
+    def test_an_accepted_rise_keeps_the_verdict(self, db_session, before, price):
+        """Whatever the history, no later bill splits or drops the charge."""
+        self._seed(db_session, [40.0] * before)
+        for month in range(before + 1, before + 6):
+            _add_charge(db_session, "PHONE PLAN", -price, f"2026-{month:02d}-05")
+            db_session.commit()
+            summary = RecurringService(db_session).get_recurring(
+                today=pd.Timestamp(f"2026-{month:02d}-06")
+            )
+            (item,) = summary["items"]
+            assert item["normalized"] == self.KEY
+            assert item["confirmation"] == "confirmed"
+            if month == before + 1:
+                assert item["needs_price_answer"] is True
+                self._answer(db_session, item, "new_price")
+            else:
+                assert item["needs_price_answer"] is False
+                assert summary["total_monthly"] == price
+
+    def test_a_small_rise_on_a_new_charge_asks_too(self, db_session):
+        """A charge still counted as new is asked about like any other."""
+        self._seed(db_session, [5000.0, 5000.0, 5600.0])
+        item = self._item(db_session, 3)
+        assert item["status"] == "new"
+        assert item["needs_price_answer"] is True
 
     def test_a_bad_answer_is_refused(self, db_session):
         """An unknown answer is a validation error."""
@@ -1430,6 +1535,39 @@ class TestPaybacks:
             [{"normalized": i["normalized"], "decision": "confirmed"} for i in items]
         )
         assert service.get_recurring(today=self.TODAY)["total_monthly"] == 3000.0
+
+    def test_untagged_income_is_not_a_payback(self, db_session):
+        """Two equal deposits nobody tagged are not somebody's share."""
+        for day in ("2026-11-01", "2026-12-01"):
+            _add_charge(db_session, "NEW JOB", 9000.0, day, category=None)
+        db_session.commit()
+        assert (
+            RecurringService(db_session).get_recurring(today=self.TODAY)["items"] == []
+        )
+
+    def test_an_awaited_refund_is_summed_by_category(self, db_session):
+        """What a payback must not count twice is read off the open refunds."""
+        self._seed(db_session)
+        rent = (
+            db_session.query(CreditCardTransaction)
+            .filter_by(description="LANDLORD", date="2026-12-05")
+            .one()
+        )
+        refunds = PendingRefundsService(db_session)
+        refunds.mark_as_pending_refund(
+            source_type="transaction",
+            source_id=rent.unique_id,
+            source_table=Tables.CREDIT_CARD.value,
+            expected_amount=2000.0,
+        )
+        assert refunds.awaited_by_category("2026-12-01") == {"Household": 2000.0}
+        assert refunds.awaited_by_category("2027-01-01") == {}
+
+    def test_what_waits_for_review_is_a_cost(self, db_session):
+        """A pending payback does not lower the cost of what is pending."""
+        self._seed(db_session)
+        summary = RecurringService(db_session).get_recurring(today=self.TODAY)
+        assert summary["pending_monthly"] == 5000.0
 
     def test_matcher_reads_the_sign(self, db_session):
         """A payback owns money in, and leaves money out alone."""

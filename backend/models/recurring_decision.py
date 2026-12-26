@@ -37,6 +37,8 @@ class RecurringDecision(Base, TimestampMixin):
         Date (YYYY-MM-DD) of the charge that answer was about.
     price_amount : float, optional
         Amount of that charge.
+    price_previous : float, optional
+        The price before it, as shown when the user answered.
     """
 
     __tablename__ = Tables.RECURRING_DECISIONS.value
@@ -50,3 +52,4 @@ class RecurringDecision(Base, TimestampMixin):
     price_decision = Column(String, nullable=True)
     price_date = Column(String, nullable=True)
     price_amount = Column(Float, nullable=True)
+    price_previous = Column(Float, nullable=True)

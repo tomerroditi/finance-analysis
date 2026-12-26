@@ -15,14 +15,19 @@ it costs now (:func:`current_amount`) and the amount worth planning around
 
 One merchant can bill several subscriptions under one description: Apple Music
 and iCloud are both ``APPLE COM BILL``. Their days interleave into no cadence at
-all, so a merchant whose charges fail as one stream is read again as one stream
-per price (:func:`_streams_by_price`). Such a stream does not own every charge of
-its merchant, which is why matching a transaction to a recurring item goes
-through :func:`charge_matcher` and never through the label alone.
+all, so such a merchant's charges are followed as separate tracks
+(:func:`_follow_tracks`) and read one stream per track. What tells a second
+subscription from a first one that got dearer is time: a new price that takes the
+old one's place on the same day of the month is the same subscription. A stream
+read this way does not own every charge of its merchant, which is why matching a
+transaction to a recurring item goes through :func:`charge_matcher` and never
+through the label alone.
 """
 
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -125,7 +130,24 @@ RECENT_AMOUNT_WINDOW = 6
 # The latest few charges, for an amount that is moving: enough to smooth one
 # odd bill, few enough that a new price shows after its second charge.
 LATEST_AMOUNT_WINDOW = 3
-# Gates for a stream found by splitting a merchant by price. Looking at
+# A flat price that moved: charges within 2% of each other are one price, each
+# price but the latest was charged at least twice, and no move more than
+# doubled or halved it. That tells a rent that went up from shopping that
+# happens to fall a month apart.
+STEP_PRICE_BAND = 0.02
+STEP_MIN_CHARGES = 2
+STEP_MAX_RATIO = 2.0
+# When a changed price counts as the next bill of a monthly charge: about a
+# month later, on its day of the month (:data:`ANCHOR_TOLERANCE_DAYS`).
+STEP_GAP_DAYS = (24, 37)
+# How long a charge at the old price may still turn up before a different
+# amount is taken for the price that replaced it.
+TRACK_GRACE_DAYS = 6
+# A charge this soon after a stream's last one, or this close before its next,
+# is not that stream's own bill (as shares of its period).
+STRAY_AFTER_SHARE = 0.75
+STRAY_BEFORE_SHARE = 0.5
+# Gates for a stream found by splitting a merchant into tracks. Looking at
 # subsets gives chance more ways to look regular, so each one has to hold the
 # metered path's schedule, stay near one day of the month, miss few periods,
 # and together they have to explain most of what the merchant charged — which
@@ -139,7 +161,7 @@ SPLIT_MIN_SHARE = 0.75
 # rent should not wait for its third month. The score stays low, because two
 # sightings are still thin evidence.
 PAIR_OCCURRENCES = 2
-PAIR_AMOUNT_BAND = 0.02
+PAIR_AMOUNT_BAND = STEP_PRICE_BAND
 PAIR_CONFIDENCE = 0.6
 # How the confidence score weighs the five kinds of evidence. Sums to 1.
 CONFIDENCE_WEIGHTS: dict[str, float] = {
@@ -300,6 +322,35 @@ def amount_consistency(amounts: pd.Series, median_amount: float, band: float) ->
     return float((amounts.sub(median_amount).abs() <= median_amount * band).mean())
 
 
+def price_steps(amounts: pd.Series) -> int | None:
+    """Count the moves of a flat price, or reject amounts that hold no price.
+
+    Parameters
+    ----------
+    amounts : pd.Series
+        Net charge magnitudes (positive), in date order.
+
+    Returns
+    -------
+    int or None
+        How many times the price moved (0: never), or None when the amounts are
+        not a run of flat prices one after another (see the ``STEP_*``
+        constants).
+    """
+    levels: list[tuple[float, int]] = []
+    for amount in amounts:
+        if levels and abs(amount - levels[-1][0]) <= levels[-1][0] * STEP_PRICE_BAND:
+            levels[-1] = (levels[-1][0], levels[-1][1] + 1)
+            continue
+        if levels:
+            price, count = levels[-1]
+            ratio = max(amount, price) / min(amount, price)
+            if count < STEP_MIN_CHARGES or ratio > STEP_MAX_RATIO:
+                return None
+        levels.append((float(amount), 1))
+    return len(levels) - 1
+
+
 def qualifies_on_amount(
     amounts: pd.Series,
     median_amount: float,
@@ -310,7 +361,8 @@ def qualifies_on_amount(
     """Decide whether a candidate's amounts back up its schedule.
 
     Outflows have two ways in — a flat subscription price, held over the
-    whole history or (on an exact schedule) over the recent charges, or a
+    whole history, over the recent charges or in steps
+    (:func:`price_steps`), the last two on an exact schedule only, or a
     metered bill whose amount swings but whose schedule is exact (see the
     constants). Inflows get a third: a **variable** income. A salary with
     overtime, a reserve-duty allowance, a benefit recomputed every month —
@@ -363,6 +415,10 @@ def qualifies_on_amount(
         )
         if recent_consistency >= MIN_AMOUNT_CONSISTENCY:
             return "fixed", recent_consistency
+    if direction == OUTFLOW and spread <= VARIABLE_MAX_INTERVAL_MAD_CV:
+        steps = price_steps(amounts)
+        if steps is not None:
+            return "fixed", 1.0 - steps / occurrences
 
     metered_consistency = amount_consistency(
         amounts, median_amount, VARIABLE_AMOUNT_BAND
@@ -428,22 +484,29 @@ def current_amount(amounts: pd.Series) -> float:
     recent = amounts.tail(RECENT_AMOUNT_WINDOW)
     middle = float(recent.median())
     last = float(amounts.iloc[-1])
-    steady = amount_consistency(recent, middle, AMOUNT_BAND) >= MIN_AMOUNT_CONSISTENCY
+    steady = (
+        amount_consistency(recent, middle, AMOUNT_BAND) >= MIN_AMOUNT_CONSISTENCY
+        or price_steps(amounts) is not None
+    )
     if steady and abs(last - middle) <= middle * VARIABLE_AMOUNT_BAND:
         return last
     return float(amounts.tail(LATEST_AMOUNT_WINDOW).median())
 
 
 def apply_price_ruling(
-    stream: dict[str, Any], decision: str, charge_date: str, amount: float
+    stream: dict[str, Any],
+    decision: str,
+    charge_date: str,
+    amount: float,
+    previous_amount: float,
 ) -> dict[str, Any]:
     """Read a stream in the light of what the user said about its price.
 
-    ``ONE_OFF`` is about one charge: while that charge is the latest, the
-    stream keeps its previous price. ``NEW_PRICE`` stands for the charges after
-    it too: they are compared with the accepted price until the recent charges
-    carry it by themselves, so the same rise is not asked about twice and a
-    fall back to the old price is.
+    Either answer names the price that stands: the charge's own amount
+    (``NEW_PRICE``) or the one before it (``ONE_OFF``). The charge ruled on
+    settles on it, and the ones after are compared with it until the recent
+    charges carry it by themselves, so the same rise is not asked about twice
+    and a move away from the standing price is.
 
     Parameters
     ----------
@@ -455,6 +518,8 @@ def apply_price_ruling(
         Date (YYYY-MM-DD) of the charge that was ruled on.
     amount : float
         Amount of that charge.
+    previous_amount : float
+        The price before it, as shown when the user answered.
 
     Returns
     -------
@@ -464,8 +529,9 @@ def apply_price_ruling(
     """
     since = (pd.Timestamp(stream["last_date"]) - pd.Timestamp(charge_date)).days
     last = stream["last_amount"]
-    running = stream["status"] in ("active", "price_changed")
+    status = stream["status"]
     sign = -1 if stream.get("is_payback") else 1
+    standing = amount if decision == NEW_PRICE else previous_amount
 
     def settled(price: float) -> dict[str, Any]:
         """Return the stream at a price that is no longer in question."""
@@ -474,21 +540,20 @@ def apply_price_ruling(
             "amount": price,
             "monthly_equivalent": round(sign * price * 30.0 / stream["period_days"], 2),
             "price_change": 0.0,
-            "status": "active" if running else stream["status"],
+            "status": "active" if status == "price_changed" else status,
         }
-
-    if decision == ONE_OFF:
-        return settled(stream["previous_amount"]) if since == 0 else stream
 
     if not 0 <= since <= stream["period_days"] * (LATEST_AMOUNT_WINDOW + 0.5):
         return stream
-    if abs(last - amount) <= amount * PRICE_CHANGE_THRESHOLD:
+    if since == 0:
+        return settled(standing)
+    if abs(last - standing) <= standing * PRICE_CHANGE_THRESHOLD:
         return settled(last)
     return {
         **stream,
-        "previous_amount": amount,
-        "price_change": round(last - amount, 2),
-        "status": "price_changed" if running else stream["status"],
+        "previous_amount": standing,
+        "price_change": round(last - standing, 2),
+        "status": "price_changed" if status == "active" else status,
     }
 
 
@@ -497,9 +562,10 @@ def charge_matcher(
 ) -> Callable[[object, object], str | None]:
     """Build a lookup from a transaction to the recurring item it belongs to.
 
-    Most items own every charge of their merchant. One split off by price
+    Most items own every charge of their merchant. One split off from it
     (``amount_range`` set) owns only the charges in its range, so a one-off
-    app purchase is not taken for the subscription beside it. A payback owns
+    app purchase is not taken for the subscription beside it; where two ranges
+    overlap, the item whose price is nearer wins. A payback owns
     only money coming in, and is asked before the charge it may share a
     merchant with.
 
@@ -514,25 +580,30 @@ def charge_matcher(
         ``(description, amount) -> normalized`` of the matching item, or None.
         The amount is signed as transactions are: negative is money out.
     """
-    by_merchant: dict[str, list[tuple[str, list[float] | None, bool]]] = {}
-    for item in sorted(items, key=lambda i: not i.get("is_payback")):
-        key = item.get("normalized")
-        if key:
-            by_merchant.setdefault(item.get("merchant") or key, []).append(
-                (key, item.get("amount_range"), bool(item.get("is_payback")))
+    by_merchant: dict[tuple[str, bool], list[dict[str, Any]]] = {}
+    for item in items:
+        merchant = item.get("merchant") or item.get("normalized")
+        if merchant:
+            by_merchant.setdefault((merchant, bool(item.get("is_payback"))), []).append(
+                item
             )
 
     def match(description: object, amount: object) -> str | None:
         """Return the key of the item a transaction belongs to, if any."""
         value = float(amount or 0.0)
-        for key, bounds, payback in by_merchant.get(normalize(description), ()):
-            if payback and value <= 0:
-                continue
-            if bounds is None:
-                return key
-            size = round(abs(value), 2)
-            if bounds[0] <= size <= bounds[1]:
-                return key
+        size = round(abs(value), 2)
+        merchant = normalize(description)
+        for payback in (True, False) if value > 0 else (False,):
+            owners = []
+            for item in by_merchant.get((merchant, payback), ()):
+                bounds = item.get("amount_range")
+                if bounds is None:
+                    return item["normalized"]
+                if bounds[0] <= size <= bounds[1]:
+                    owners.append(item)
+            if owners:
+                nearest = min(owners, key=lambda i: abs(i["amount"] - size))
+                return nearest["normalized"]
         return None
 
     return match
@@ -667,10 +738,17 @@ def detect_streams(
         stream = _read_stream(
             days[start:end], day_numbers[start:end], net[start:end], today, direction
         )
+        # Charges that all sit near one price are one subscription or none.
+        prices = net[start:end]
+        if not inflow and prices.max() > prices.min() * (1 + AMOUNT_BAND):
+            split = _streams_by_track(
+                df.take(rows_by_norm[norm]), norm, today, only_if_beside=bool(stream)
+            )
+            if split:
+                streams.extend(split)
+                continue
         if stream is not None:
             streams.append({**_describe(df.take(rows_by_norm[norm]), norm), **stream})
-        elif not inflow:
-            streams.extend(_streams_by_price(df.take(rows_by_norm[norm]), norm, today))
 
     streams.sort(key=lambda i: i["monthly_equivalent"], reverse=True)
     return streams
@@ -681,7 +759,8 @@ def detect_paybacks(df: pd.DataFrame, today: pd.Timestamp) -> list[dict[str, Any
 
     A flatmate's half of the rent is tagged as rent, so it is a refund inside
     the expenses rather than income. It is found exactly as a charge is, and
-    only at a steady amount.
+    only at a steady amount. Untagged money in is left out: it is more likely
+    income nobody has tagged yet than somebody's share of a bill.
 
     Parameters
     ----------
@@ -697,7 +776,10 @@ def detect_paybacks(df: pd.DataFrame, today: pd.Timestamp) -> list[dict[str, Any
         merchant may also charge) and a negative ``monthly_equivalent``, so
         that summing items nets them out.
     """
-    flipped = df.assign(amount=-df["amount"])
+    tagged = df[df["category"].fillna("") != ""]
+    if tagged.empty:
+        return []
+    flipped = tagged.assign(amount=-tagged["amount"])
     return [
         {
             **stream,
@@ -706,7 +788,8 @@ def detect_paybacks(df: pd.DataFrame, today: pd.Timestamp) -> list[dict[str, Any
             "monthly_equivalent": -stream["monthly_equivalent"],
         }
         for stream in detect_streams(flipped, today, OUTFLOW)
-        if stream["amount_kind"] == "fixed" and stream["amount_range"] is None
+        if stream["amount_kind"] == "fixed"
+        and stream["normalized"] == stream["merchant"]
     ]
 
 
@@ -772,15 +855,167 @@ def _describe(rows: pd.DataFrame, norm: str) -> dict[str, Any]:
     }
 
 
-def _streams_by_price(
-    rows: pd.DataFrame, norm: str, today: pd.Timestamp
-) -> list[dict[str, Any]]:
-    """Read one merchant's charges as several subscriptions, told apart by price.
+@dataclass
+class _Charge:
+    """One price a merchant charged on one day.
 
-    Prices within :data:`AMOUNT_BAND` of the next one belong together, so a
-    subscription keeps its stream through an ordinary price rise. Its key is
-    the merchant's with the *oldest* price in the group, which later charges
-    do not change — the user's verdict has to survive the rise too.
+    Attributes
+    ----------
+    day : int
+        Days since the epoch.
+    day_of_month : int
+        Calendar day, for anchoring.
+    price : float
+        The size of one charge.
+    total : float
+        What the day came to at that price, same-day refunds of it netted.
+    """
+
+    day: int
+    day_of_month: int
+    price: float
+    total: float
+
+
+@dataclass
+class _Track:
+    """The charges believed to be one subscription, oldest first."""
+
+    charges: list[_Charge] = field(default_factory=list)
+
+    def price_distance(self, price: float) -> float:
+        """Return how far a price is from the nearest recent one, relatively."""
+        recent = self.charges[-LATEST_AMOUNT_WINDOW:]
+        return min(abs(price - c.price) / c.price for c in recent)
+
+    def is_next_bill(self, charge: _Charge) -> bool:
+        """Whether a charge falls when this track's next monthly bill would."""
+        last = self.charges[-1]
+        apart = abs(charge.day_of_month - last.day_of_month)
+        return (
+            STEP_GAP_DAYS[0] <= charge.day - last.day <= STEP_GAP_DAYS[1]
+            and min(apart, MONTH_CYCLE_DAYS - apart) <= ANCHOR_TOLERANCE_DAYS
+        )
+
+
+def _follow_tracks(charges: list[_Charge]) -> list[_Track]:
+    """Follow one merchant's charges as separate subscriptions.
+
+    Day by day, a charge continues the track whose price it is near, the one
+    whose bill is due first. A charge near no track's price replaces the price
+    of the track whose bill is due that day; otherwise it starts a track. A
+    track never takes a different price while a charge at its own is about to
+    land (:data:`TRACK_GRACE_DAYS`).
+
+    Parameters
+    ----------
+    charges : list of _Charge
+        The merchant's charges, by day.
+
+    Returns
+    -------
+    list of _Track
+        Every charge, on exactly one track.
+    """
+    days = [c.day for c in charges]
+    tracks: list[_Track] = []
+
+    def is_awaited(track: _Track, charge: _Charge) -> bool:
+        """Whether the track's own price is still to land around this charge."""
+        price = track.charges[-1].price
+        band = price * STEP_PRICE_BAND
+        if abs(charge.price - price) <= band:
+            return False
+        soon = charges[
+            bisect_left(days, charge.day) : bisect_right(
+                days, charge.day + TRACK_GRACE_DAYS
+            )
+        ]
+        return any(abs(c.price - price) <= band for c in soon)
+
+    start = 0
+    while start < len(charges):
+        end = bisect_right(days, days[start])
+        waiting = charges[start:end]
+        start = end
+        for replacing in (False, True):
+            fits = []
+            for c, charge in enumerate(waiting):
+                for t, track in enumerate(tracks):
+                    distance = track.price_distance(charge.price)
+                    due = track.is_next_bill(charge)
+                    if replacing:
+                        last = track.charges[-1].price
+                        ratio = max(charge.price, last) / min(charge.price, last)
+                        fit = (
+                            due
+                            and len(track.charges) >= STEP_MIN_CHARGES
+                            and ratio <= STEP_MAX_RATIO
+                        )
+                    else:
+                        fit = distance <= AMOUNT_BAND
+                    if fit and not is_awaited(track, charge):
+                        fits.append((not due, distance, c, t))
+            taken_charges: set[int] = set()
+            taken_tracks: set[int] = set()
+            for _, _, c, t in sorted(fits):
+                if (
+                    c in taken_charges
+                    or t in taken_tracks
+                    or tracks[t].charges[-1].day == waiting[c].day
+                ):
+                    continue
+                tracks[t].charges.append(waiting[c])
+                taken_charges.add(c)
+                taken_tracks.add(t)
+            waiting = [
+                charge for c, charge in enumerate(waiting) if c not in taken_charges
+            ]
+        tracks.extend(_Track([charge]) for charge in waiting)
+    return tracks
+
+
+def _runs_beside(track: _Track, period_days: int, others: list[_Charge]) -> bool:
+    """Whether other charges land between a track's bills rather than as them.
+
+    Parameters
+    ----------
+    track : _Track
+        A track that reads as a stream.
+    period_days : int
+        That stream's period.
+    others : list of _Charge
+        The merchant's charges on other tracks.
+
+    Returns
+    -------
+    bool
+        True when at least one of them cannot be this track's own bill.
+    """
+    own = [c.day for c in track.charges]
+    for charge in others:
+        at = bisect_left(own, charge.day)
+        if at < len(own) and own[at] == charge.day:
+            continue
+        if at and charge.day - own[at - 1] < period_days * STRAY_AFTER_SHARE:
+            return True
+        if (
+            0 < at < len(own)
+            and own[at] - charge.day <= period_days * STRAY_BEFORE_SHARE
+        ):
+            return True
+    return False
+
+
+def _streams_by_track(
+    rows: pd.DataFrame, norm: str, today: pd.Timestamp, only_if_beside: bool
+) -> list[dict[str, Any]]:
+    """Read one merchant's charges as several subscriptions side by side.
+
+    The subscription that was recognisable first keeps the merchant's own key,
+    so the user's verdict on it survives a second one starting or stopping.
+    Any other is keyed by the merchant and the first price it charged, which
+    later price moves do not change.
 
     Parameters
     ----------
@@ -790,6 +1025,9 @@ def _streams_by_price(
         Its normalized label.
     today : pd.Timestamp
         Normalized reference day.
+    only_if_beside : bool
+        Set when the merchant already reads as one stream: split it only if
+        some charges cannot be that stream's bills (:func:`_runs_beside`).
 
     Returns
     -------
@@ -798,46 +1036,70 @@ def _streams_by_price(
         of the merchant's charges.
     """
     sizes = rows["amount"].abs().round(2)
-    prices = np.unique(sizes[sizes > 0].to_numpy())
-    if len(prices) < 2:
-        return []
-    breaks = np.flatnonzero(prices[1:] > prices[:-1] * (1 + AMOUNT_BAND)) + 1
-    if len(breaks) == 0:
-        return []
-
-    streams: list[dict[str, Any]] = []
-    total = explained = 0
-    for group in np.split(prices, breaks):
-        members = rows[sizes.between(group[0], group[-1])]
-        daily = -members.groupby("date_parsed")["amount"].sum().sort_index()
-        daily = daily[daily > 0]
-        total += len(daily)
-        if len(daily) < MIN_OCCURRENCES:
-            continue
-        days = daily.index.to_numpy()
-        stream = _read_stream(
-            days,
-            days.astype("datetime64[D]").astype(np.int64),
-            daily.to_numpy(),
-            today,
-            OUTFLOW,
-            split=True,
+    totals = -rows.groupby([rows["date_parsed"], sizes])["amount"].sum().sort_index()
+    totals = totals[totals > 0]
+    charges = [
+        _Charge(
+            int(day.to_datetime64().astype("datetime64[D]").astype(int)),
+            day.day,
+            price,
+            float(total),
         )
+        for (day, price), total in totals.items()
+    ]
+    tracks = _follow_tracks(charges)
+
+    found: list[tuple[_Track, dict[str, Any]]] = []
+    explained = 0
+    beside = False
+    for track in tracks:
+        day_numbers = np.array([c.day for c in track.charges], dtype=np.int64)
+        days = day_numbers.astype("datetime64[D]").astype("datetime64[ns]")
+        net = np.array([c.total for c in track.charges])
+        if len(days) < MIN_OCCURRENCES:
+            # Not enough to list, but a second subscription's first two bills
+            # are no reason to doubt the first one.
+            if len(days) == PAIR_OCCURRENCES and _read_pair(
+                days, day_numbers, net, today
+            ):
+                explained += len(days)
+            continue
+        stream = _read_stream(days, day_numbers, net, today, OUTFLOW, split=True)
         if stream is None:
             continue
-        explained += len(daily)
+        explained += len(days)
+        found.append((track, stream))
+        beside = beside or _runs_beside(
+            track,
+            stream["period_days"],
+            [c for other in tracks if other is not track for c in other.charges],
+        )
+    if not found or explained < len(charges) * SPLIT_MIN_SHARE:
+        return []
+    if only_if_beside and not beside:
+        return []
+
+    found.sort(key=lambda pair: pair[0].charges[MIN_OCCURRENCES - 1].day)
+    streams: dict[str, dict[str, Any]] = {}
+    for track, stream in found:
+        prices = [c.price for c in track.charges]
+        key = f"{norm} @{prices[0]:.2f}" if streams else norm
+        if key in streams:
+            continue
+        members = rows[
+            pd.MultiIndex.from_arrays([rows["date_parsed"], sizes]).isin(
+                [(pd.Timestamp(c.day, unit="D"), c.price) for c in track.charges]
+            )
+        ]
         described = _describe(members, norm)
         # Siblings share their description, so the tag is what names them.
         tags = members["tag"].dropna().mode() if "tag" in members else pd.Series()
-        if not tags.empty and tags.iloc[0]:
+        if len(found) > 1 and not tags.empty and tags.iloc[0]:
             described["label"] = f"{described['label']} · {tags.iloc[0]}"
-        charges = members[members["amount"] < 0]
-        first_price = abs(float(charges.loc[charges["date_parsed"].idxmin(), "amount"]))
-        described["normalized"] = f"{norm} @{first_price:.2f}"
-        described["amount_range"] = [float(group[0]), float(group[-1])]
-        streams.append({**described, **stream})
-
-    return streams if explained >= total * SPLIT_MIN_SHARE else []
+        described["normalized"] = key
+        described["amount_range"] = [float(min(prices)), float(max(prices))]
+        streams[key] = {**described, **stream}
+    return list(streams.values())
 
 
 def _read_stream(
@@ -863,7 +1125,7 @@ def _read_stream(
     direction : str
         ``OUTFLOW`` or ``INFLOW``.
     split : bool, optional
-        Whether the run is one price of a merchant that has several, which
+        Whether the run is one track of a merchant that has several, which
         holds it to the ``SPLIT_*`` gates. Default False.
 
     Returns
@@ -893,7 +1155,7 @@ def _read_stream(
     amounts = pd.Series(net)
 
     # How tightly the charges hold one day of the month. Scored, and gated
-    # only for a stream split off by price; see the constants.
+    # only for a stream split off its merchant; see the constants.
     anchor = anchor_score(dates)
     if split and anchor < SPLIT_MIN_ANCHOR:
         return None

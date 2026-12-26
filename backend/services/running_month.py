@@ -182,14 +182,26 @@ class RunningMonth:
         """Whether something expected on ``when`` is still owed this month."""
         return still_due(pd.Timestamp(when), self.edge, self.month_end)
 
-    def charges_due(self, confirmed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def charges_due(
+        self,
+        confirmed: list[dict[str, Any]],
+        awaited: dict[str, float] | None = None,
+    ) -> list[dict[str, Any]]:
         """List the confirmed recurring charges still due this month.
+
+        A monthly charge already seen this month is not due again, though a
+        30-day period lands inside a 31-day month twice.
 
         Parameters
         ----------
         confirmed : list[dict]
             ``RecurringService.get_confirmed_items()`` — an unreviewed guess
             must never hold money back.
+        awaited : dict[str, float], optional
+            Refunds the month's spending is already netted for, by category
+            (``PendingRefundsService.awaited_by_category``). A payback of the
+            same category offsets only what goes beyond them: the flatmate's
+            half of a rent marked as awaiting it is one sum of money, not two.
 
         Returns
         -------
@@ -197,6 +209,7 @@ class RunningMonth:
             ``{label, amount, expected_date}`` per charge, soonest first. A
             recurring payback is listed with a negative amount.
         """
+        credited = dict(awaited or {})
         due = []
         for item in confirmed:
             expected = item.get("next_expected_date")
@@ -204,11 +217,25 @@ class RunningMonth:
                 continue
             if not self.is_due(pd.Timestamp(expected)):
                 continue
-            sign = -1 if item.get("is_payback") else 1
+            last = item.get("last_date")
+            if (
+                item.get("cadence") == "monthly"
+                and last
+                and pd.Timestamp(last) >= self.month_start
+            ):
+                continue
+            amount = float(item.get("amount") or 0.0)
+            if item.get("is_payback"):
+                category = item.get("category") or ""
+                counted = min(amount, credited.get(category, 0.0))
+                credited[category] = credited.get(category, 0.0) - counted
+                amount = counted - amount
+                if round(amount, 2) == 0:
+                    continue
             due.append(
                 {
                     "label": item.get("label") or item.get("normalized") or "",
-                    "amount": round(sign * float(item.get("amount") or 0.0), 2),
+                    "amount": round(amount, 2),
                     "expected_date": str(expected),
                 }
             )

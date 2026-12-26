@@ -122,7 +122,8 @@ class RecurringService:
             - ``total_monthly`` – sum of ``monthly_equivalent`` across
               **confirmed**, non-ended items. Pending candidates are not
               money the user has agreed is committed, so they are not in it.
-            - ``pending_monthly`` – the same sum over pending candidates.
+            - ``pending_monthly`` – the same sum over pending charges. Paybacks
+              are left out: this is what the waiting candidates would cost.
             - ``pending_count``, ``confirmed_count``, ``dismissed_count`` –
               how many candidates fell into each bucket, dismissed ones
               counted whether or not they were listed.
@@ -206,15 +207,18 @@ class RecurringService:
                     verdict.price_decision,
                     verdict.price_date,
                     verdict.price_amount,
+                    verdict.price_previous,
                 )
             items.append(
                 {
                     **stream,
                     "confirmation": confirmation,
                     # A metered bill moves every time, so only a flat price
-                    # is worth a question.
+                    # is worth a question. A charge still "new" can be
+                    # repriced too, so the change is asked about, not the status.
                     "needs_price_answer": confirmation == "confirmed"
-                    and stream["status"] == "price_changed"
+                    and stream["price_change"] != 0
+                    and stream["status"] != "ended"
                     and stream["amount_kind"] == "fixed",
                 }
             )
@@ -224,7 +228,9 @@ class RecurringService:
             i["monthly_equivalent"] for i in live if i["confirmation"] == "confirmed"
         )
         pending_monthly = sum(
-            i["monthly_equivalent"] for i in live if i["confirmation"] == PENDING
+            i["monthly_equivalent"]
+            for i in live
+            if i["confirmation"] == PENDING and not i["is_payback"]
         )
         return {
             "items": items,
@@ -536,7 +542,12 @@ class RecurringService:
         }
 
     def set_price_decision(
-        self, normalized: str, decision: str, charge_date: date, amount: float
+        self,
+        normalized: str,
+        decision: str,
+        charge_date: date,
+        amount: float,
+        previous_amount: float,
     ) -> dict[str, str]:
         """Record whether a confirmed charge's changed price is there to stay.
 
@@ -553,6 +564,9 @@ class RecurringService:
             The item's ``last_date`` when the user answered.
         amount : float
             The item's ``last_amount`` when the user answered.
+        previous_amount : float
+            The item's ``previous_amount`` when the user answered: the price a
+            one-time charge leaves standing.
 
         Returns
         -------
@@ -572,6 +586,6 @@ class RecurringService:
                 f"Expected one of: {NEW_PRICE}, {ONE_OFF}."
             )
         self.decisions.set_price_ruling(
-            normalized, decision, charge_date.isoformat(), amount
+            normalized, decision, charge_date.isoformat(), amount, previous_amount
         )
         return {"normalized": normalized, "decision": decision}

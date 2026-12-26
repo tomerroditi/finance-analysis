@@ -23,6 +23,7 @@ import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
 import { useStaleSources } from "../../hooks/useStaleSources";
 import { isPensionOnly } from "../../utils/lastScrapes";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
+import { ForwardArrow } from "../common/ForwardArrow";
 import { formatCurrency } from "../../utils/numberFormatting";
 
 type Tone = "amber" | "rose" | "blue";
@@ -131,8 +132,9 @@ export function NeedsYouSection() {
         label: t("dashboard.needsYou.recurringPrice"),
         detail: (
           <>
-            <span dir="ltr">
-              {formatCurrency(first.previous_amount)} → {formatCurrency(first.last_amount)}
+            <span>
+              <span dir="ltr">{formatCurrency(first.previous_amount)}</span> <ForwardArrow />{" "}
+              <span dir="ltr">{formatCurrency(first.last_amount)}</span>
             </span>{" "}
             · <span dir="auto">{first.label}</span>
           </>

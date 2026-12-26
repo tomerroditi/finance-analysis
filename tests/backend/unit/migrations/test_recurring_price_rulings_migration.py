@@ -35,9 +35,9 @@ class TestRecurringPriceRulingsMigration:
                 _MIGRATION.upgrade()
             row = conn.execute(
                 sa.text(
-                    "SELECT decision, price_decision, price_date, price_amount "
+                    "SELECT decision, price_decision, price_date, price_amount, price_previous "
                     "FROM recurring_decisions"
                 )
             ).one()
         engine.dispose()
-        assert tuple(row) == ("confirmed", None, None, None)
+        assert tuple(row) == ("confirmed", None, None, None, None)

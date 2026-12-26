@@ -146,6 +146,23 @@ describe("applyDecisions", () => {
   });
 });
 
+describe("paybacks", () => {
+  it("count in the monthly total but not in what is waiting for review", () => {
+    const rent = item({ normalized: "rent", monthly_equivalent: 100 });
+    const back = item({ normalized: "mate @back", monthly_equivalent: -40, is_payback: true });
+    expect(applyDecisions(summary([rent, back]), [], false).pending_monthly).toBe(100);
+    const confirmed = applyDecisions(
+      summary([rent, back]),
+      [
+        { normalized: "rent", decision: "confirmed" },
+        { normalized: "mate @back", decision: "confirmed" },
+      ],
+      false,
+    );
+    expect(confirmed.total_monthly).toBe(60);
+  });
+});
+
 describe("applyPriceDecision", () => {
   const repriced = item({
     confirmation: "confirmed",
@@ -157,7 +174,7 @@ describe("applyPriceDecision", () => {
     price_change: 30,
     needs_price_answer: true,
   });
-  const answer = { normalized: "netflix", charge_date: "2026-09-01", amount: 70 };
+  const answer = { normalized: "netflix", charge_date: "2026-09-01", amount: 70, previous_amount: 40 };
 
   it("moves the charge and the total to an accepted price", () => {
     const after = applyPriceDecision(

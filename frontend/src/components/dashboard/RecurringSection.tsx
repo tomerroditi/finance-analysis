@@ -30,6 +30,7 @@ import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import type { RefreshPlan } from "../../queryInvalidation";
 import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
+import { ForwardArrow } from "../common/ForwardArrow";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
 
@@ -424,6 +425,7 @@ export function RecurringSection() {
                       decision,
                       charge_date: item.last_date,
                       amount: item.last_amount,
+                      previous_amount: item.previous_amount,
                     });
                   return (
                     <div
@@ -436,8 +438,9 @@ export function RecurringSection() {
                           {item.label}
                         </p>
                         <p className="text-xs text-[var(--text-muted)]">
-                          <span dir="ltr" className="font-semibold tabular-nums text-[var(--text)]">
-                            {formatCurrency(item.previous_amount)} → {formatCurrency(item.last_amount)}
+                          <span className="font-semibold tabular-nums text-[var(--text)]">
+                            <span dir="ltr">{formatCurrency(item.previous_amount)}</span> <ForwardArrow />{" "}
+                            <span dir="ltr">{formatCurrency(item.last_amount)}</span>
                           </span>{" "}
                           · {formatDate(item.last_date)}
                         </p>
