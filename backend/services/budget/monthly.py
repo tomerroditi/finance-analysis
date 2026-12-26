@@ -103,7 +103,9 @@ class MonthlyBudgetService(BudgetService):
             target_month=month,
             kind=PERIOD_MONTHLY,
             total_budget_passthrough=True,
+            inherited=True,
         )
+        self.sync_future_months()
 
         created = len(self.get_month_rules(year, month))
         return f"Copied {created} rules from {last_year}-{last_month}"
@@ -211,6 +213,7 @@ class MonthlyBudgetService(BudgetService):
                         target_month=m,
                         kind=PERIOD_MONTHLY,
                         total_budget_passthrough=True,
+                        inherited=True,
                     )
                 )
 
@@ -360,6 +363,7 @@ class MonthlyBudgetService(BudgetService):
             If the rule fails validation.
         """
         self.rules.create(PERIOD_MONTHLY, name, amount, category, tags, year, month)
+        self._own_month(year, month)
 
     def get_budget_trend(
         self,
@@ -533,6 +537,7 @@ class MonthlyBudgetService(BudgetService):
         # current month or any future month being viewed. Past months are left
         # untouched so historical budgets are never rewritten.
         if (year, month) >= (today.year, today.month):
+            self.sync_future_months()
             budget_rules = self.get_all_rules()
             current_rules = self.get_month_rules(year, month, budget_rules)
             if current_rules.empty:

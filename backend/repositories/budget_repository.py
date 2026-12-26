@@ -6,7 +6,12 @@ import pandas as pd
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from backend.constants.budget import PERIOD_PROJECT, TOTAL_BUDGET
+from backend.constants.budget import (
+    IS_INHERITED,
+    PERIOD_MONTHLY,
+    PERIOD_PROJECT,
+    TOTAL_BUDGET,
+)
 from backend.errors import EntityNotFoundException
 from backend.models.budget import BudgetRule
 from backend.utils.session_cache import session_cache_get, session_cache_set
@@ -35,6 +40,7 @@ class BudgetRepository:
         year: int | None,
         *,
         period_type: str,
+        is_inherited: bool = False,
     ) -> None:
         """Create a new budget rule.
 
@@ -55,6 +61,9 @@ class BudgetRepository:
         period_type : str
             One of ``"monthly"``/``"yearly"``/``"project"`` — always explicit,
             never derived from which of ``month``/``year`` are null.
+        is_inherited : bool, optional
+            Whether the rule was copied in from the month before (see
+            :class:`~backend.models.budget.BudgetRule`).
         """
         new_rule = BudgetRule(
             name=name,
@@ -64,6 +73,7 @@ class BudgetRepository:
             month=month,
             year=year,
             period_type=period_type,
+            is_inherited=int(is_inherited),
         )
         self.db.add(new_rule)
         self.db.commit()
@@ -75,7 +85,8 @@ class BudgetRepository:
         -------
         pd.DataFrame
             All budget rules with columns: id, name, amount, category, tags,
-            month, year, period_type, is_closed, created_at, updated_at.
+            month, year, period_type, is_closed, is_inherited, created_at,
+            updated_at.
         """
         # Cached for the request: the budget overview asks its rule set a
         # dozen times over while assembling one month (monthly totals, the
@@ -88,6 +99,8 @@ class BudgetRepository:
 
         stmt = select(BudgetRule)
         df = pd.read_sql(stmt, self.db.bind)
+        # NULL on rows older than the column; a NaN would not survive JSON.
+        df[IS_INHERITED] = df[IS_INHERITED].fillna(0).astype(int)
         session_cache_set(self.db, cache_key, df)
         return df
 
@@ -178,6 +191,61 @@ class BudgetRepository:
             BudgetRule.year == year, BudgetRule.month == month
         )
         self.db.execute(stmt)
+        self.db.commit()
+
+    def replace_inherited_month(
+        self, year: int, month: int, rules: list[dict[str, Any]]
+    ) -> None:
+        """Swap a month's monthly rules for inherited ones, in one transaction.
+
+        Parameters
+        ----------
+        year : int
+            Calendar year to match.
+        month : int
+            Calendar month (1-12) to match.
+        rules : list[dict[str, Any]]
+            The new rules, each with ``name``, ``amount``, ``category`` and
+            ``tags`` (semicolon-separated).
+        """
+        self.db.execute(
+            delete(BudgetRule).where(
+                BudgetRule.year == year,
+                BudgetRule.month == month,
+                BudgetRule.period_type == PERIOD_MONTHLY,
+            )
+        )
+        self.db.add_all(
+            BudgetRule(
+                **rule,
+                year=year,
+                month=month,
+                period_type=PERIOD_MONTHLY,
+                is_inherited=1,
+            )
+            for rule in rules
+        )
+        self.db.commit()
+
+    def mark_month_own(self, year: int, month: int) -> None:
+        """Record that a month's monthly rules no longer follow the month before.
+
+        Parameters
+        ----------
+        year : int
+            Calendar year to match.
+        month : int
+            Calendar month (1-12) to match.
+        """
+        self.db.execute(
+            update(BudgetRule)
+            .where(
+                BudgetRule.year == year,
+                BudgetRule.month == month,
+                BudgetRule.period_type == PERIOD_MONTHLY,
+            )
+            .values(is_inherited=0)
+        )
         self.db.commit()
 
     def delete_by_category(self, category: str) -> None:

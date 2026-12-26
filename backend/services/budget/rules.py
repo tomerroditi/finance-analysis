@@ -502,6 +502,7 @@ class BudgetRuleStore:
         year: int | None = None,
         *,
         kind: str,
+        inherited: bool = False,
     ) -> None:
         """
         Write a rule without validating it.
@@ -521,12 +522,21 @@ class BudgetRuleStore:
             The rule's period (see :func:`rule_error`).
         kind : str
             ``"monthly"``, ``"yearly"`` or ``"project"``.
+        inherited : bool, optional
+            Whether the rule was copied in from the month before.
         """
         if kind not in KINDS:
             raise ValidationException(f"Unknown budget kind '{kind}'")
         tags_str = ";".join(tags) if isinstance(tags, list) else tags
         self.repository.add(
-            name, amount, category, tags_str, month, year, period_type=kind
+            name,
+            amount,
+            category,
+            tags_str,
+            month,
+            year,
+            period_type=kind,
+            is_inherited=inherited,
         )
 
     def create(
