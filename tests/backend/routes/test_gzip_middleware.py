@@ -21,7 +21,7 @@ class TestGZipMiddleware:
 
         assert response.status_code == 200
         assert response.headers["content-encoding"] == "gzip"
-        assert response.json()["info"]["title"] == "Finance Analysis API"
+        assert response.json()["info"]["title"] == "Oger API"
 
     def test_client_that_cannot_decompress_gets_plain_bytes(self, test_client):
         """A client not advertising gzip must not be handed a gzipped body."""

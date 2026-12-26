@@ -33,7 +33,7 @@ def _project_root() -> Path:
 
 @lru_cache(maxsize=1)
 def get_app_version() -> str:
-    """Return the Finance Analysis version string (e.g. ``"1.15.1"``).
+    """Return the Oger version string (e.g. ``"1.15.1"``).
 
     Cached after the first call — the answer doesn't change during a
     process lifetime.

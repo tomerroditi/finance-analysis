@@ -59,8 +59,7 @@ class UninstallResponse(BaseModel):
 _DEFERRED_SCRIPT = r"""#!/bin/bash
 set -u
 
-APP_NAME="Finance Analysis"
-APP_BUNDLE="/Applications/${APP_NAME}.app"
+APP_NAME="Oger"
 USER_DIR="__USER_DIR__"
 USER_APP="${USER_DIR}/app"
 WIPE_DATA="__WIPE_DATA__"
@@ -77,11 +76,13 @@ if [ -n "${PARENT_PID}" ]; then
 fi
 pkill -f "uvicorn backend.main:app" 2>/dev/null || true
 
-# Remove the .app bundle (if present).
-if [ -d "${APP_BUNDLE}" ]; then
-    rm -rf "${APP_BUNDLE}"
-    echo "Removed ${APP_BUNDLE}"
-fi
+# Remove the .app bundle, including one built before the rename to Oger.
+for APP_BUNDLE in "/Applications/${APP_NAME}.app" "/Applications/Finance Analysis.app"; do
+    if [ -d "${APP_BUNDLE}" ]; then
+        rm -rf "${APP_BUNDLE}"
+        echo "Removed ${APP_BUNDLE}"
+    fi
+done
 
 # Remove the synced runtime copy.
 if [ -d "${USER_APP}" ]; then

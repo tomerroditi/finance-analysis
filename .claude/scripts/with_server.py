@@ -3,7 +3,7 @@
 Start one or more servers, wait for them to be ready, run a command, then clean up.
 
 Usage:
-    # Use default configuration (Finance Analysis Backend & Frontend)
+    # Use default configuration (Oger Backend & Frontend)
     python .claude/scripts/with_server.py -- python automation.py
 
     # single server (argv is parsed with shlex.split and run without a shell)
@@ -447,10 +447,10 @@ def main() -> None:
         for cmd, port in zip(args.servers, args.ports):
             servers.append({"cmd": cmd, "port": port})
     else:
-        # Default configuration for Finance Analysis repo. Each entry carries
+        # Default configuration for Oger repo. Each entry carries
         # a ready-to-exec argv list plus the directory it should run in, so we
         # never have to invoke a shell to interpret ``cd`` or ``&&``.
-        print("Using default Finance Analysis configuration...")
+        print("Using default Oger configuration...")
         servers = [
             {
                 "argv": ["poetry", "run", "uvicorn", "backend.main:app", "--port", "8000"],

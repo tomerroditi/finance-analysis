@@ -10,6 +10,7 @@ import { useDemoMode } from "../../context/DemoModeContext";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { prefetchRoute } from "../../services/routePrefetch";
 import { BudgetAlertsBell } from "./BudgetAlertsBell";
+import { Brand } from "../common/Brand";
 import { useBudgetAlertSettings } from "../../hooks/useBudgetAlertSettings";
 import { NAV_SECTIONS, sectionForPath, type NavSectionId } from "./navigation";
 
@@ -131,9 +132,7 @@ export function Sidebar() {
       >
         <div className="h-16 shrink-0 flex items-center justify-between px-4 border-b border-[var(--surface-light)]">
           {sidebarOpen && (
-            <span className="text-xl font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
-              {t("sidebar.logo")}
-            </span>
+            <Brand className="text-xl" markClassName="h-8 w-8" />
           )}
           <button
             type="button"
@@ -241,9 +240,7 @@ export function Sidebar() {
             ))}
           </nav>
         ) : (
-          <span className="text-sm font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
-            {t("sidebar.logo")}
-          </span>
+          <Brand className="text-sm" markClassName="h-6 w-6" />
         )}
         <div className="flex shrink-0 items-center gap-0.5">
           <button

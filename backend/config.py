@@ -1,4 +1,4 @@
-"""Centralized configuration management for the Finance Analysis backend.
+"""Centralized configuration management for the Oger backend.
 
 Handles environment switching between production and demo modes.
 """
@@ -24,7 +24,7 @@ _demo_session_ctx: ContextVar[str | None] = ContextVar("fad_demo_session", defau
 
 
 class AppConfig:
-    """Singleton configuration manager for the Finance Analysis backend.
+    """Singleton configuration manager for the Oger backend.
 
     Provides a single shared instance (via ``__new__``) that controls whether
     the application runs in production or demo mode. In demo mode all paths

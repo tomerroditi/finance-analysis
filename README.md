@@ -1,6 +1,8 @@
 <div align="center">
 
-# Finance Analysis
+<img src="frontend/public/logo.svg" width="112" alt="Oger logo: a hamster with stuffed cheeks" />
+
+# Oger · אוגר
 
 **The personal finance dashboard built for Israeli households.**
 
@@ -29,7 +31,7 @@
 
 ---
 
-![Finance Analysis Dashboard](docs/screenshots/dashboard.png)
+![Oger dashboard](docs/screenshots/dashboard.png)
 
 <p align="center"><em>Dashboard — net worth, budget overview, and recent transactions at a glance</em></p>
 
@@ -68,11 +70,11 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install poetry && poetry install --no-root --with build
 cd frontend && npm install && cd ..
 
-# Build the .app — output: dist/Finance Analysis.app
+# Build the .app — output: dist/Oger.app
 python build/build_app.py --no-wrap
 
-# Move it to /Applications
-mv "dist/Finance Analysis.app" /Applications/
+# Move it to /Applications (delete an older "Finance Analysis.app" there)
+mv "dist/Oger.app" /Applications/
 ```
 
 Then launch it from Spotlight or Launchpad. Because you built it locally, the bundle has no `com.apple.quarantine` extended attribute, so Gatekeeper allows the ad-hoc-signed binary to run with no warnings.

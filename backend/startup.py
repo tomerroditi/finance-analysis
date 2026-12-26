@@ -70,7 +70,7 @@ def _migrate_credentials(db: Session, config: AppConfig) -> None:
 
 def run_startup_tasks() -> None:
     """Bring the database up to date and seed first-run data."""
-    logger.info("Starting Finance Analysis API...")
+    logger.info("Starting Oger API...")
     Base.metadata.create_all(bind=get_engine())
     # ``create_all`` only creates missing tables — it never adds columns to
     # existing ones — so without Alembic every schema change after the
@@ -91,7 +91,7 @@ def run_startup_tasks() -> None:
 
 async def run_shutdown_tasks() -> None:
     """Stop the automatic-sync scheduler and the background scraper event loop."""
-    logger.info("Shutting down Finance Analysis API...")
+    logger.info("Shutting down Oger API...")
     from backend.services.scraping_service import shutdown_scraper_loop
     from backend.services.sync_scheduler import stop_sync_scheduler
 

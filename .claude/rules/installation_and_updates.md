@@ -120,7 +120,7 @@ both platforms locally:
 
 1. `cd frontend && npm ci && npm run build`.
 2. Runs PyInstaller against `build/finance_analysis.spec`. Output:
-   `dist/Finance Analysis.app` on macOS, `dist/FinanceAnalysis/` on
+   `dist/Oger.app` on macOS, `dist/FinanceAnalysis/` on
    Windows.
 3. Wraps the result: `build/build_dmg.sh` produces the DMG on macOS
    (local use only — not published anywhere), `makensis
@@ -129,7 +129,7 @@ both platforms locally:
 CI runs steps 1-3 on `windows-latest` only and uploads the resulting
 `FinanceAppInstaller.exe` to the GitHub release. macOS local builds
 work the same way — `python build/build_app.py` on a Mac produces a
-`dist/Finance Analysis.app` + `build/FinanceAnalysis.dmg`, both
+`dist/Oger.app` + `build/FinanceAnalysis.dmg`, both
 launchable directly because nothing applied the quarantine xattr.
 
 Local dev is unaffected — `poetry run uvicorn backend.main:app --reload`
@@ -215,10 +215,10 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install poetry && poetry install --no-root --with build
 cd frontend && npm install && cd ..
 
-# Produce dist/Finance Analysis.app (skip the DMG wrap step)
+# Produce dist/Oger.app (skip the DMG wrap step)
 python build/build_app.py --no-wrap
 
-mv "dist/Finance Analysis.app" /Applications/
+mv "dist/Oger.app" /Applications/
 ```
 
 The resulting `.app` has no `com.apple.quarantine` xattr (because it
@@ -230,7 +230,7 @@ Bundle layout (PyInstaller's `BUNDLE` output, unchanged from when we
 shipped the DMG):
 
 ```
-Finance Analysis.app/
+Oger.app/
 ├── Contents/
 │   ├── MacOS/FinanceAnalysis        ← PyInstaller bootloader binary
 │   ├── Frameworks/                   ← Python interpreter, ext modules
@@ -244,7 +244,7 @@ Finance Analysis.app/
 
 ### macOS launch
 
-1. User double-clicks `Finance Analysis.app`.
+1. User double-clicks `Oger.app`.
 2. `Contents/MacOS/FinanceAnalysis` (PyInstaller bootloader) starts.
 3. The bootloader extracts the Python runtime to a `_MEIPASS` temp
    dir, imports `build/app_entry.py`, and runs `main()`.
@@ -265,8 +265,8 @@ source .venv/bin/activate
 poetry install --no-root --with build
 cd frontend && npm install && cd ..
 python build/build_app.py --no-wrap
-rm -rf "/Applications/Finance Analysis.app"
-mv "dist/Finance Analysis.app" /Applications/
+rm -rf "/Applications/Oger.app"
+mv "dist/Oger.app" /Applications/
 ```
 
 The in-app update notifier (Toast + About panel) detects new releases
@@ -276,13 +276,13 @@ the release body re-states the rebuild command.
 
 ### macOS uninstall
 
-1. **In-app:** Settings → Uninstall Finance Analysis. Calls
+1. **In-app:** Settings → Uninstall Oger. Calls
    `POST /api/uninstall`. Backend runs `cleanup.run(...)` synchronously,
    then writes a deferred shell script to `/tmp` and launches it in
    Terminal via `osascript`. The deferred script removes the .app +
    (if wiping) the user-data dir + kills the bundle's uvicorn process.
 2. **Standalone `uninstall.command`** inside the bundle's
-   `Contents/Resources/`. Right-click `Finance Analysis.app` → Show
+   `Contents/Resources/`. Right-click `Oger.app` → Show
    Package Contents → drag the `.command` into a Terminal window
    (don't double-click — even your own locally-built `.command`
    wouldn't get blocked since it has no quarantine xattr, but the
@@ -308,11 +308,11 @@ Cutting a release? Run through this matrix:
    - Verify: no UAC prompt, no "Python downloading…" message, install
      dir is `%LOCALAPPDATA%\Programs\Finance Analysis`.
    - Verify Add/Remove Programs entry shows publisher, version, the
-     Finance Analysis icon (NOT the generic NSIS uninstaller icon —
+     Oger icon (NOT the generic NSIS uninstaller icon —
      this is what `UninstallIcon` in the NSI sets), About URL, and
      accurate size.
    - Launch the desktop shortcut. The shortcut should also show the
-     Finance Analysis icon. Dashboard loads in the default browser
+     Oger icon. Dashboard loads in the default browser
      within ~2s.
 
 2. **Upgrade in place:**
@@ -352,19 +352,19 @@ working bundle locally.
 1. **Fresh build + install:**
    - `git pull && poetry install --no-root --with build && (cd frontend && npm install)`.
    - `python build/build_app.py --no-wrap` — verify the build
-     completes and `dist/Finance Analysis.app` exists.
-   - `mv "dist/Finance Analysis.app" /Applications/` — drag-replace
+     completes and `dist/Oger.app` exists.
+   - `mv "dist/Oger.app" /Applications/` — drag-replace
      any existing version.
    - Launch from Launchpad. **No "is damaged" / "cannot verify"
      dialog.** Dashboard opens in the default browser within ~2s.
 
 2. **Smoke-test the binary directly:**
-   - `"/Applications/Finance Analysis.app/Contents/MacOS/FinanceAnalysis" --smoke-test`.
+   - `"/Applications/Oger.app/Contents/MacOS/FinanceAnalysis" --smoke-test`.
    - Verify all four probes (`/api/version`, `/`, `/assets/*.js`,
      `/api/onboarding/status`) print `smoke-test ok:`.
 
 3. **In-app uninstall (preserve data):**
-   - Open Settings → Uninstall Finance Analysis.
+   - Open Settings → Uninstall Oger.
    - Confirm without ticking "Also delete my data".
    - Verify: `.app` gone from /Applications, but
      `~/.finance-analysis/` (DB, credentials YAML) intact.

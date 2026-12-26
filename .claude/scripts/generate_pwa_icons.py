@@ -1,158 +1,143 @@
-"""Generate PWA icon assets for the Finance Analysis dashboard.
+"""Generate the Oger logo and app icons (a hamster with stuffed cheeks).
 
-Produces app icons in the sizes expected by the manifest plus an Apple
-touch icon and the SVG used as `icon` in `index.html`. Re-run this script
-whenever the brand colors (in `frontend/src/index.css`) change.
+The artwork lives here as SVG and is rendered with Playwright's Chromium,
+so every raster icon comes from the same drawing. Writes the in-app logo,
+the simplified favicon, the PWA manifest icons, the Apple touch icon and
+the Windows ``icon.ico`` (macOS builds its ``.icns`` from the 512px PNG).
 
 Usage::
 
-    python .claude/scripts/generate_pwa_icons.py
+    poetry run pip install pillow
+    poetry run python .claude/scripts/generate_pwa_icons.py
+
+Set ``PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`` if the bundled browser is missing.
 """
 
 from __future__ import annotations
 
+import io
+import os
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
+from playwright.sync_api import Page, sync_playwright
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 PUBLIC_DIR = REPO_ROOT / "frontend" / "public"
 ICONS_DIR = PUBLIC_DIR / "icons"
 
-BG = (15, 23, 42)            # --background  #0f172a
-SURFACE = (30, 41, 59)       # --surface     #1e293b
-PRIMARY = (59, 130, 246)     # --primary     #3b82f6
-SECONDARY = (16, 185, 129)   # --secondary   #10b981
-TEXT = (248, 250, 252)       # --text        #f8fafc
+BG = "#0f172a"
+FUR = "#f59e0b"
+CHEEK = "#fef3c7"
+PINK = "#fda4af"
+NOSE = "#be123c"
+
+_EARS = f"""<g fill="{FUR}"><circle cx="27" cy="27" r="12"/><circle cx="73" cy="27" r="12"/></g>
+<g fill="{PINK}"><circle cx="27" cy="27" r="6"/><circle cx="73" cy="27" r="6"/></g>"""
+
+_HEAD = (
+    f'<path fill="{FUR}" d="M50 20C72 20 80 37 80 50C92 56 91 84 66 84C60 84 55 86 50 86'
+    'C45 86 40 84 34 84C9 84 8 56 20 50C20 37 28 20 50 20Z"/>'
+)
+
+FACE = f"""{_EARS}
+{_HEAD}
+<g fill="{CHEEK}"><ellipse cx="31" cy="68" rx="17" ry="14"/><ellipse cx="69" cy="68" rx="17" ry="14"/><ellipse cx="50" cy="72" rx="11" ry="12"/></g>
+<g fill="{BG}"><circle cx="38" cy="46" r="4.5"/><circle cx="62" cy="46" r="4.5"/></g>
+<g fill="#fff"><circle cx="39.5" cy="44.5" r="1.4"/><circle cx="63.5" cy="44.5" r="1.4"/></g>
+<path fill="{NOSE}" d="M45.5 57h9l-4.5 5z"/>
+<path d="M50 62v4M50 66q-4 4-7 1M50 66q4 4 7 1" stroke="{BG}" stroke-width="2" fill="none" stroke-linecap="round"/>"""
+
+# The browser tab is 16px: no mouth or glints, bigger eyes.
+SMALL_FACE = f"""{_EARS}
+{_HEAD}
+<g fill="{CHEEK}"><ellipse cx="32" cy="68" rx="18" ry="15"/><ellipse cx="68" cy="68" rx="18" ry="15"/></g>
+<g fill="{BG}"><circle cx="37" cy="47" r="7"/><circle cx="63" cy="47" r="7"/></g>"""
 
 
-def _draw_chart(draw: ImageDraw.ImageDraw, size: int, inset: float) -> None:
-    """Draw a simple upward-trending line chart inside a square canvas.
+def _svg(face: str, *, radius: int = 22, scale: float = 1.0) -> str:
+    """Wrap a face in its background square.
 
     Parameters
     ----------
-    draw:
-        Pillow drawing context.
-    size:
-        Canvas edge length in pixels.
-    inset:
-        Fraction of the canvas to leave as a margin around the chart
-        (0.18 = standard, 0.28 = maskable safe zone).
+    face : str
+        SVG elements drawn on a 100x100 canvas.
+    radius : int
+        Corner radius of the background; 0 where the platform masks the icon.
+    scale : float
+        Size of the face around the canvas centre.
+
+    Returns
+    -------
+    str
+        A standalone SVG document.
     """
-    margin = int(size * inset)
-    box = (margin, margin, size - margin, size - margin)
-    inner_w = box[2] - box[0]
-    inner_h = box[3] - box[1]
-
-    baseline_y = box[1] + int(inner_h * 0.78)
-    draw.line([(box[0], baseline_y), (box[2], baseline_y)],
-              fill=SURFACE, width=max(2, size // 96))
-
-    bar_w = inner_w // 7
-    gap = inner_w // 14
-    heights = [0.30, 0.42, 0.36, 0.55, 0.62, 0.78]
-    cursor = box[0] + gap
-    for ratio in heights:
-        bar_h = int(inner_h * ratio)
-        bar_top = baseline_y - bar_h
-        radius = max(1, bar_w // 4)
-        draw.rounded_rectangle(
-            (cursor, bar_top, cursor + bar_w, baseline_y),
-            radius=radius,
-            fill=SURFACE,
-        )
-        cursor += bar_w + gap
-
-    points = [
-        (box[0] + int(inner_w * 0.05), box[1] + int(inner_h * 0.70)),
-        (box[0] + int(inner_w * 0.25), box[1] + int(inner_h * 0.55)),
-        (box[0] + int(inner_w * 0.50), box[1] + int(inner_h * 0.40)),
-        (box[0] + int(inner_w * 0.78), box[1] + int(inner_h * 0.20)),
-        (box[0] + int(inner_w * 0.95), box[1] + int(inner_h * 0.08)),
-    ]
-    line_w = max(3, size // 48)
-    draw.line(points, fill=PRIMARY, width=line_w, joint="curve")
-
-    dot_r = max(3, size // 36)
-    for px, py in points:
-        draw.ellipse(
-            (px - dot_r, py - dot_r, px + dot_r, py + dot_r),
-            fill=PRIMARY,
-            outline=TEXT,
-            width=max(1, size // 128),
-        )
-
-    arrow_x, arrow_y = points[-1]
-    arrow_size = max(8, size // 16)
-    draw.polygon(
-        [
-            (arrow_x + arrow_size, arrow_y - arrow_size),
-            (arrow_x + arrow_size // 4, arrow_y - arrow_size),
-            (arrow_x + arrow_size, arrow_y - arrow_size // 4),
-        ],
-        fill=SECONDARY,
+    offset = 50 * (1 - scale)
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">\n'
+        f'<rect width="100" height="100" rx="{radius}" fill="{BG}"/>\n'
+        f'<g transform="translate({offset:g} {offset:g}) scale({scale:g})">\n'
+        f"{face}\n</g>\n</svg>\n"
     )
 
 
-def _make_icon(size: int, *, maskable: bool = False, rounded: bool = True) -> Image.Image:
-    img = Image.new("RGBA", (size, size), BG + (255,))
-    draw = ImageDraw.Draw(img)
+def _render(page: Page, svg: str, size: int) -> Image.Image:
+    """Rasterise an SVG at ``size`` pixels square, keeping transparency.
 
-    if rounded and not maskable:
-        radius = int(size * 0.22)
-        mask = Image.new("L", (size, size), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, size, size), radius=radius, fill=255)
-        bg = Image.new("RGBA", (size, size), BG + (255,))
-        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        img.paste(bg, (0, 0), mask)
-        draw = ImageDraw.Draw(img)
+    Parameters
+    ----------
+    page : Page
+        Playwright page used as the renderer.
+    svg : str
+        The SVG document.
+    size : int
+        Edge length of the result in pixels.
 
-    inset = 0.28 if maskable else 0.18
-    _draw_chart(draw, size, inset)
-    return img
-
-
-def _write_svg() -> None:
-    svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0f172a"/>
-  <line x1="10" y1="48" x2="54" y2="48" stroke="#1e293b" stroke-width="2"/>
-  <g fill="#1e293b">
-    <rect x="11" y="34" width="5" height="14" rx="1"/>
-    <rect x="18" y="29" width="5" height="19" rx="1"/>
-    <rect x="25" y="32" width="5" height="16" rx="1"/>
-    <rect x="32" y="24" width="5" height="24" rx="1"/>
-    <rect x="39" y="20" width="5" height="28" rx="1"/>
-    <rect x="46" y="14" width="5" height="34" rx="1"/>
-  </g>
-  <polyline points="11,40 22,34 36,28 49,18 56,13"
-            fill="none" stroke="#3b82f6" stroke-width="3"
-            stroke-linecap="round" stroke-linejoin="round"/>
-  <g fill="#3b82f6" stroke="#f8fafc" stroke-width="0.6">
-    <circle cx="11" cy="40" r="2"/>
-    <circle cx="22" cy="34" r="2"/>
-    <circle cx="36" cy="28" r="2"/>
-    <circle cx="49" cy="18" r="2"/>
-    <circle cx="56" cy="13" r="2"/>
-  </g>
-  <polygon points="58,11 52,11 58,17" fill="#10b981"/>
-</svg>
-"""
-    (PUBLIC_DIR / "favicon.svg").write_text(svg, encoding="utf-8")
+    Returns
+    -------
+    Image.Image
+        The rendered RGBA image.
+    """
+    page.set_viewport_size({"width": size, "height": size})
+    page.set_content(
+        "<style>html,body{margin:0}svg{display:block;width:100vw;height:100vh}</style>"
+        + svg
+    )
+    return Image.open(io.BytesIO(page.screenshot(omit_background=True)))
 
 
 def main() -> None:
+    """Write every logo and icon file."""
     ICONS_DIR.mkdir(parents=True, exist_ok=True)
+    (PUBLIC_DIR / "logo.svg").write_text(_svg(FACE), encoding="utf-8")
+    (PUBLIC_DIR / "favicon.svg").write_text(_svg(SMALL_FACE), encoding="utf-8")
 
-    _make_icon(192).save(ICONS_DIR / "icon-192.png", optimize=True)
-    _make_icon(512).save(ICONS_DIR / "icon-512.png", optimize=True)
-    _make_icon(512, maskable=True, rounded=False).save(
-        ICONS_DIR / "icon-512-maskable.png", optimize=True
-    )
-    _make_icon(180).save(ICONS_DIR / "apple-touch-icon.png", optimize=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
+        )
+        page = browser.new_page()
+        for name, svg, size in (
+            ("icon-192.png", _svg(FACE), 192),
+            ("icon-512.png", _svg(FACE), 512),
+            ("icon-512-maskable.png", _svg(FACE, radius=0, scale=0.8), 512),
+            ("apple-touch-icon.png", _svg(FACE, radius=0, scale=0.92), 180),
+        ):
+            _render(page, svg, size).save(ICONS_DIR / name, optimize=True)
 
-    _write_svg()
+        ico_sizes = (16, 24, 32, 48, 64, 128, 256)
+        frames = [
+            _render(page, _svg(SMALL_FACE if size <= 32 else FACE), size)
+            for size in ico_sizes
+        ]
+        frames[-1].save(
+            REPO_ROOT / "icon.ico",
+            sizes=[(size, size) for size in ico_sizes],
+            append_images=frames[:-1],
+        )
+        browser.close()
 
-    print(f"Wrote PWA icons to {ICONS_DIR}")
+    print(f"Wrote the logo and icons to {PUBLIC_DIR}")
 
 
 if __name__ == "__main__":

@@ -79,7 +79,7 @@ _environment = os.getenv("ENVIRONMENT", "development").lower()
 _docs_disabled = _environment == "production" or os.getenv("DISABLE_DOCS") == "1"
 
 app = FastAPI(
-    title="Finance Analysis API",
+    title="Oger API",
     description="API for personal finance tracking and analysis",
     version=get_app_version(),
     lifespan=lifespan,

@@ -64,7 +64,7 @@
     "writeFailed": "לא הצלחנו לשמור את השינוי. נסו שוב."
   },
   "onboarding": {
-    "welcome": "ברוך הבא ל‑Finance Analysis",
+    "welcome": "ברוך הבא לאוגר",
     "languagePrompt": "בחר שפה. ניתן לשנות בכל עת מההגדרות.",
     "pathTitle": "איך מתחילים?",
     "pathPrompt": "אפשר להחליף בין האפשרויות מאוחר יותר דרך ההגדרות.",
@@ -120,7 +120,7 @@
     "sectionSpending": "הוצאות",
     "sectionWealth": "הון",
     "sectionSetup": "הגדרה",
-    "logo": "פיננסים",
+    "logo": "אוגר",
     "dashboard": "לוח בקרה",
     "transactions": "תנועות",
     "refunds": "החזרים",
@@ -2078,7 +2078,7 @@
   },
   "updates": {
     "toastTitle": "עדכון זמין",
-    "toastMessage": "גרסה {{version}} של Finance Analysis זמינה.",
+    "toastMessage": "גרסה {{version}} של אוגר זמינה.",
     "download": "הורדה",
     "later": "אחר כך",
     "dismissAriaLabel": "סגירת התראת עדכון",
@@ -2093,12 +2093,12 @@
     "openReleases": "פתיחת עמוד הגרסאות"
   },
   "uninstall": {
-    "sectionTitle": "הסרת Finance Analysis",
+    "sectionTitle": "הסרת אוגר",
     "sectionBlurb": "מסיר את האפליקציה מהמק. הנתונים והסיסמאות יישמרו, אלא אם תסמן את התיבה למטה.",
     "wipeCheckboxLabel": "מחק גם את הנתונים והסיסמאות שלי",
     "wipeCheckboxHelp": "תנועות, קטגוריות ורשומות ב-Keychain יימחקו לצמיתות.",
     "openButton": "הסרה…",
-    "confirmTitle": "להסיר את Finance Analysis?",
+    "confirmTitle": "להסיר את אוגר?",
     "confirmKeepBody": "האפליקציה תיסגר ותוסר מתיקיית /Applications. הנתונים יישמרו ב-~/.finance-analysis/.",
     "confirmWipeBody": "האפליקציה תיסגר ותוסר מתיקיית /Applications. כל הנתונים והסיסמאות יימחקו לצמיתות.",
     "confirmCancel": "ביטול",

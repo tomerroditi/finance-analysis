@@ -12,17 +12,19 @@
 # bundle from /Applications.
 set -u
 
-APP_NAME="Finance Analysis"
+APP_NAME="Oger"
 USER_DIR="$HOME/.finance-analysis"
 USER_APP="$USER_DIR/app"
 APP_BUNDLE="/Applications/${APP_NAME}.app"
+# The bundle's name before the rename to Oger.
+OLD_APP_BUNDLE="/Applications/Finance Analysis.app"
 
 echo "=================================================="
 echo "     ${APP_NAME} — Uninstaller"
 echo "=================================================="
 echo
 
-if [ ! -d "$APP_BUNDLE" ] && [ ! -d "$USER_APP" ] && [ ! -d "$USER_DIR" ]; then
+if [ ! -d "$APP_BUNDLE" ] && [ ! -d "$OLD_APP_BUNDLE" ] && [ ! -d "$USER_APP" ] && [ ! -d "$USER_DIR" ]; then
     echo "${APP_NAME} doesn't appear to be installed on this Mac. Nothing to do."
     echo "Press any key to close this window."
     read -n 1 -s
@@ -59,10 +61,12 @@ if [ -d "$USER_APP" ]; then
 fi
 
 # Remove the .app bundle.
-if [ -d "$APP_BUNDLE" ]; then
-    rm -rf "$APP_BUNDLE"
-    echo "Removed ${APP_BUNDLE}"
-fi
+for BUNDLE in "$APP_BUNDLE" "$OLD_APP_BUNDLE"; do
+    if [ -d "$BUNDLE" ]; then
+        rm -rf "$BUNDLE"
+        echo "Removed ${BUNDLE}"
+    fi
+done
 
 # When wiping, sweep the rest of the user-data dir as a backstop —
 # the cleanup module already attempted this, but if it failed for any

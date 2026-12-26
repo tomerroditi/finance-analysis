@@ -15,7 +15,7 @@ self.addEventListener("push", (event) => {
     data = {};
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "Finance Analysis", {
+    self.registration.showNotification(data.title || "Oger", {
       body: data.body || "",
       tag: data.tag || "fad",
       renotify: true,

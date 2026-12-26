@@ -1,9 +1,9 @@
 #!/bin/bash
-# Wrap the PyInstaller-produced "Finance Analysis.app" in a DMG.
+# Wrap the PyInstaller-produced "Oger.app" in a DMG.
 #
 # This script no longer assembles the .app from a launcher script.
 # PyInstaller's BUNDLE step (in finance_analysis.spec) does that and
-# produces a self-contained .app at dist/Finance Analysis.app.
+# produces a self-contained .app at dist/Oger.app.
 #
 # Our remaining responsibilities:
 #   1. Inject build/macos/uninstall.command as a Resource so users have a
@@ -22,7 +22,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 DIST_DIR="$PROJECT_ROOT/dist"
-APP_NAME="Finance Analysis"
+APP_NAME="Oger"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 ICON_PNG="$PROJECT_ROOT/frontend/public/icons/icon-512.png"
 UNINSTALL_SRC="$SCRIPT_DIR/macos/uninstall.command"
@@ -60,7 +60,7 @@ chmod +x "$RESOURCES/uninstall.command"
 #    uninstall.command to Contents/Resources above breaks that sealed
 #    signature (the code directory's resource list no longer matches
 #    the on-disk files). Without re-signing, Gatekeeper shows
-#    "Finance Analysis is damaged and can't be opened" even after the
+#    "Oger is damaged and can't be opened" even after the
 #    user strips the quarantine xattr with Fix Gatekeeper.command,
 #    because macOS validates the seal independently of quarantine status.
 #
@@ -91,7 +91,7 @@ fi
 echo "Building $DMG_NAME..."
 rm -f "$DMG_PATH"
 
-# Defensive cleanup: detach any stale "Finance Analysis" volumes
+# Defensive cleanup: detach any stale "Oger" volumes
 # from previous builds before calling hdiutil create. Without this,
 # ``hdiutil create`` fails with "Resource busy" when an earlier run
 # (in CI on a warm runner, or in local-dev iteration) left a

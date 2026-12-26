@@ -1,4 +1,4 @@
-# Finance Analysis Dashboard — Architecture Context
+# Oger — Architecture Context
 
 Always-on companion to `CLAUDE.md`. **`CLAUDE.md` is canonical** for commands,
 environment setup, key conventions (transaction signs, categories, budgets,
