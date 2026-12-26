@@ -92,12 +92,8 @@ jobs:
 
   frontend-unit:
     runs-on: ubuntu-latest
-    name: Frontend (vitest, shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Frontend (vitest)
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
 
@@ -107,7 +103,7 @@ jobs:
 
       - name: Unit tests
         working-directory: frontend
-        run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: npm test
 
   e2e:
     runs-on: ubuntu-latest
@@ -118,12 +114,12 @@ jobs:
     timeout-minutes: 15
     strategy:
       # Each job runs three isolated backend + frontend pairs side by side, so
-      # eight jobs are 24 lanes — enough that the longest spec file, not the
+      # nine jobs are 27 lanes — enough that the longest spec file, not the
       # job count, sets the length. Specs land on lanes by the durations in
       # e2e_shard_timings.json; a full `npm run test:e2e:isolated` refreshes it.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
 

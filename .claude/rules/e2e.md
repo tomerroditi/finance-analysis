@@ -62,8 +62,8 @@ shared DB → no cross-shard races → every shard runs concurrently.
 
 **Measured 2026-09-05 on a 12-core M-series Mac (8P+4E): 72 s for 4 shards vs
 ~240 s serial — 3.3×.** It is the local default in the checklist above and what
-CI runs: job `i` of 8 passes `--job i/8 --shards 3`, and the suite is packed over
-all 24 lanes at once. A lane waits more than it computes, so the default is three
+CI runs: job `i` of 9 passes `--job i/9 --shards 3`, and the suite is packed over
+all 27 lanes at once. A lane waits more than it computes, so the default is three
 per 4 cores: on 4 cores, four lanes did twice the work of two in 1.3× the time.
 
 **It tests a production build**, made once per run into its own log directory —

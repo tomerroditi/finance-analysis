@@ -35,8 +35,11 @@ runs:
       uses: actions/cache@v6
       with:
         path: .venv
-        key: venv-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('poetry.lock') }}
+        key: venv-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('poetry.lock', '.github/actions/setup/action.yml') }}
 
+    # `--compile` puts the bytecode in the cache with the packages. Without it
+    # every job's workers compile pandas and SQLAlchemy again on first import,
+    # which was a third of a backend shard.
     - name: Install Python dependencies
       if: inputs.python == 'true' && steps.venv.outputs.cache-hit != 'true'
       shell: bash
@@ -44,7 +47,7 @@ runs:
         POETRY_VIRTUALENVS_IN_PROJECT: "true"
       run: |
         pip install poetry
-        poetry install --no-root
+        poetry install --no-root --compile
 
     - name: Put .venv on PATH
       if: inputs.python == 'true'
