@@ -1,3 +1,9 @@
+## v2.46.0 (2026-12-26)
+
+### Feat
+
+- **data-sources**: one default sync schedule with per-account overrides (#600)
+
 ## v2.45.0 (2026-12-26)
 
 ### Feat
