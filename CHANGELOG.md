@@ -1,3 +1,9 @@
+## v2.41.1 (2026-12-26)
+
+### Perf
+
+- **ci**: halve the PR gate and keep open menus beside their button (#591)
+
 ## v2.41.0 (2026-12-26)
 
 ### Feat
