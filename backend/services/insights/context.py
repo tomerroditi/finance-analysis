@@ -8,13 +8,14 @@ history), a yearly envelope is deliberately lumpy across months (the annual
 insurance premium lands in one of them), a category still inside its monthly
 budget is behaving, and a confirmed recurring charge is a bill the user has
 already told us to expect. ``PlannedSpend``, ``envelope_rows`` and
-``confirmed_recurring_keys`` are how a rule asks about each.
+``is_confirmed_recurring`` are how a rule asks about each.
 
 *Material* — every floor scales with the household's own spending
 (``spending_baseline``), so the same 200 does not shout at a 5,000/month budget
 and whisper at a 50,000 one.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
@@ -39,6 +40,7 @@ from backend.repositories.insight_dismissals_repository import (
 from backend.services.analysis import AnalysisService
 from backend.services.budget import ledger
 from backend.services.budget.core import BudgetService
+from backend.services.recurring_detection import charge_matcher
 from backend.services.recurring_service import RecurringService
 from backend.services.transaction_views import TransactionViews
 
@@ -215,13 +217,30 @@ class InsightContext:
         return self.recurring.get_recurring()
 
     @cached_property
-    def confirmed_recurring_keys(self) -> set[str]:
-        """Return the merchant keys of charges the user confirmed as recurring."""
-        return {
-            item["normalized"]
+    def _match_confirmed_recurring(self) -> Callable[[object, object], str | None]:
+        """Return the lookup from a transaction to a confirmed recurring charge."""
+        return charge_matcher(
+            item
             for item in self.recurring_summary["items"]
-            if item.get("confirmation") == "confirmed" and item.get("normalized")
-        }
+            if item.get("confirmation") == "confirmed"
+        )
+
+    def is_confirmed_recurring(self, description: object, amount: object) -> bool:
+        """Say whether a transaction is a charge the user confirmed as recurring.
+
+        Parameters
+        ----------
+        description : object
+            The transaction's description.
+        amount : object
+            Its amount, either sign.
+
+        Returns
+        -------
+        bool
+            True when a confirmed recurring charge owns it.
+        """
+        return self._match_confirmed_recurring(description, amount) is not None
 
     @cached_property
     def monthly_category_spend(self) -> list[dict[str, Any]]:

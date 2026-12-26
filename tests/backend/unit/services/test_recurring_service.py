@@ -1137,3 +1137,143 @@ class TestIncomeDueRemaining:
         assert RecurringService(db_session).get_income_due_remaining(
             today=today
         )["amount"] == owed
+
+
+class TestCurrentAmount:
+    """The reported amount follows the price instead of the all-time median."""
+
+    TODAY = pd.Timestamp("2026-12-26")
+
+    def _seed(self, db_session, amounts):
+        """Charge one merchant monthly on the 5th, ending December 2026."""
+        months = pd.date_range(end="2026-12-05", periods=len(amounts), freq="MS")
+        for month, amount in zip(months, amounts, strict=True):
+            _add_charge(
+                db_session, "PARKING APP", -amount, month.strftime("%Y-%m-05")
+            )
+        db_session.commit()
+
+    def _item(self, db_session):
+        """Return the single detected item."""
+        items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
+        assert len(items) == 1
+        return items[0]
+
+    def test_an_old_price_does_not_outvote_the_current_one(self, db_session):
+        """Two years at 239 then half a year at 323 reads as 323, and is no news."""
+        self._seed(db_session, [239.0] * 24 + [323.0] * 6)
+        item = self._item(db_session)
+        assert item["amount"] == 323.0
+        assert item["monthly_equivalent"] == 323.0
+        assert item["status"] == "active"
+        assert item["price_change"] == 0.0
+
+    def test_a_rise_shows_on_its_first_charge(self, db_session):
+        """The first bill at a new price moves the amount and flags the change."""
+        self._seed(db_session, [100.0] * 10 + [120.0])
+        item = self._item(db_session)
+        assert item["amount"] == 120.0
+        assert item["price_change"] == 20.0
+
+    def test_a_double_bill_is_not_a_new_price(self, db_session):
+        """One charge at twice the price leaves the reported amount alone."""
+        self._seed(db_session, [230.0] * 10 + [460.0])
+        assert self._item(db_session)["amount"] == 230.0
+
+    def test_a_metered_bill_reads_its_latest_charges(self, db_session):
+        """A swinging bill reports the median of its last three charges."""
+        self._seed(db_session, [300.0, 480.0, 250.0, 420.0, 310.0, 450.0])
+        item = self._item(db_session)
+        assert item["amount_kind"] == "metered"
+        assert item["amount"] == 420.0
+
+    def test_a_charge_that_changed_price_is_still_detected(self, db_session):
+        """A long run at 40 does not hide the same charge now steady at 65."""
+        self._seed(db_session, [40.0] * 12 + [90.0] * 6 + [65.0] * 6)
+        item = self._item(db_session)
+        assert item["amount_kind"] == "fixed"
+        assert item["amount"] == 65.0
+
+
+class TestSeveralSubscriptionsUnderOneMerchant:
+    """A merchant billing several subscriptions is split by price."""
+
+    TODAY = pd.Timestamp("2026-12-26")
+
+    def _charge(self, db_session, amount, date, tag=None):
+        """Insert one charge of the shared merchant."""
+        db_session.add(
+            CreditCardTransaction(
+                id=f"apple-{date}-{amount}",
+                date=date,
+                provider="isracard",
+                account_name="card-1",
+                description="APPLE COM BILL",
+                amount=-amount,
+                category="Subscriptions",
+                tag=tag,
+                source=Tables.CREDIT_CARD.value,
+            )
+        )
+
+    def _seed(self, db_session, last_music=21.9):
+        """Seed a year of music on the 13th and storage on the 22nd."""
+        for month in range(1, 13):
+            music = last_music if month == 12 else 21.9
+            self._charge(db_session, music, f"2026-{month:02d}-13", "Apple Music")
+            self._charge(db_session, 39.9, f"2026-{month:02d}-22", "Icloud Storage")
+        db_session.commit()
+
+    def test_each_subscription_is_its_own_item(self, db_session):
+        """Interleaved charges come back as two monthly items named by tag."""
+        self._seed(db_session)
+        items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
+        assert [(i["label"], i["amount"], i["cadence"]) for i in items] == [
+            ("APPLE COM BILL · Icloud Storage", 39.9, "monthly"),
+            ("APPLE COM BILL · Apple Music", 21.9, "monthly"),
+        ]
+
+    def test_a_verdict_survives_a_price_rise(self, db_session):
+        """The key is the oldest price, so a dearer charge keeps the verdict."""
+        self._seed(db_session, last_music=23.9)
+        service = RecurringService(db_session)
+        service.set_decisions(
+            [{"normalized": "apple com bill @21.90", "decision": "confirmed"}]
+        )
+        confirmed = service.get_confirmed_items(today=self.TODAY)
+        assert [i["amount"] for i in confirmed] == [23.9]
+
+    def test_a_few_one_off_purchases_do_not_hide_them(self, db_session):
+        """Two app purchases beside the subscriptions leave both detected."""
+        self._seed(db_session)
+        self._charge(db_session, 9.9, "2026-03-02")
+        self._charge(db_session, 120.0, "2026-08-19")
+        db_session.commit()
+        items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
+        assert len(items) == 2
+
+    def test_shopping_with_one_repeated_price_is_not_split(self, db_session):
+        """A monthly-looking price among many baskets explains too little."""
+        for month in range(1, 13):
+            self._charge(db_session, 50.0, f"2026-{month:02d}-10")
+            self._charge(db_session, 80.0 + month * 20, f"2026-{month:02d}-03")
+            self._charge(db_session, 400.0 + month * 70, f"2026-{month:02d}-19")
+        db_session.commit()
+        items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
+        assert items == []
+
+    def test_matcher_tells_the_charges_apart(self, db_session):
+        """Each charge finds its own item, and a one-off purchase finds none."""
+        self._seed(db_session)
+        items = RecurringService(db_session).get_recurring(today=self.TODAY)["items"]
+        match = recurring_detection.charge_matcher(items)
+        assert match("APPLE COM BILL", -21.9) == "apple com bill @21.90"
+        assert match("APPLE COM BILL", -39.9) == "apple com bill @39.90"
+        assert match("APPLE COM BILL", -120.0) is None
+        assert match("NETFLIX", -39.9) is None
+
+    def test_whole_merchant_items_match_any_amount(self):
+        """An item without an amount range owns every charge of its merchant."""
+        match = recurring_detection.charge_matcher([{"normalized": "gym club"}])
+        assert match("GYM CLUB 12", -30.0) == "gym club"
+        assert match("GYM CLUB 12", -300.0) == "gym club"

@@ -96,7 +96,10 @@ class RecurringService:
             Dictionary with keys:
 
             - ``items`` – list of recurring-charge dicts, each with
-              ``label``, ``normalized``, ``amount`` (median, positive),
+              ``label``, ``normalized`` (the verdict's key), ``merchant``
+              and ``amount_range`` (which charges it owns, read through
+              ``recurring_detection.charge_matcher``), ``amount`` (what it
+              costs now, positive),
               ``last_amount``, ``cadence``, ``period_days``,
               ``monthly_equivalent``, ``occurrences``, ``category``,
               ``first_date``, ``last_date``, ``next_expected_date``,

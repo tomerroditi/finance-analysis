@@ -9,11 +9,20 @@ module decides what *is* a repeating money stream.
 A stream is a normalized merchant label seen at least
 :data:`MIN_OCCURRENCES` times on one of the :data:`CADENCES`, with regular
 gaps (:func:`interval_spread`), and amounts that back up the schedule
-(:func:`qualifies_on_amount`). Each one carries a :func:`confidence` score and
-the amount worth planning around (:func:`expected_amount`).
+(:func:`qualifies_on_amount`). Each one carries a :func:`confidence` score, what
+it costs now (:func:`current_amount`) and the amount worth planning around
+(:func:`expected_amount`).
+
+One merchant can bill several subscriptions under one description: Apple Music
+and iCloud are both ``APPLE COM BILL``. Their days interleave into no cadence at
+all, so a merchant whose charges fail as one stream is read again as one stream
+per price (:func:`_streams_by_price`). Such a stream does not own every charge of
+its merchant, which is why matching a transaction to a recurring item goes
+through :func:`charge_matcher` and never through the label alone.
 """
 
 import re
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import numpy as np
@@ -105,6 +114,22 @@ EXPECTED_AMOUNT_WINDOW = 6
 # split. It is scored rather than gated: a genuine bimonthly payment can
 # alternate too, so the candidate is ranked down, not thrown away.
 INTERVAL_SHAPE_REFERENCE = 0.60
+# How many of the latest charges say what a stream costs *now*. The median of
+# the whole history lags a price rise by as long as the old price ran — a
+# charge that went from 239 to 323 a year ago was still reported at 239.
+RECENT_AMOUNT_WINDOW = 6
+# The latest few charges, for an amount that is moving: enough to smooth one
+# odd bill, few enough that a new price shows after its second charge.
+LATEST_AMOUNT_WINDOW = 3
+# Gates for a stream found by splitting a merchant by price. Looking at
+# subsets gives chance more ways to look regular, so each one has to hold the
+# metered path's schedule, stay near one day of the month, miss few periods,
+# and together they have to explain most of what the merchant charged — which
+# a supermarket's few same-priced baskets never do.
+SPLIT_MAX_INTERVAL_MAD_CV = VARIABLE_MAX_INTERVAL_MAD_CV
+SPLIT_MIN_ANCHOR = 0.75
+SPLIT_MIN_COVERAGE = 0.75
+SPLIT_MIN_SHARE = 0.75
 # How the confidence score weighs the five kinds of evidence. Sums to 1.
 CONFIDENCE_WEIGHTS: dict[str, float] = {
     "regularity": 0.25,
@@ -273,8 +298,9 @@ def qualifies_on_amount(
 ) -> tuple[str, float] | None:
     """Decide whether a candidate's amounts back up its schedule.
 
-    Outflows have two ways in — a flat subscription price, or a metered
-    bill whose amount swings but whose schedule is exact (see the
+    Outflows have two ways in — a flat subscription price, held over the
+    whole history or (on an exact schedule) over the recent charges, or a
+    metered bill whose amount swings but whose schedule is exact (see the
     constants). Inflows get a third: a **variable** income. A salary with
     overtime, a reserve-duty allowance, a benefit recomputed every month —
     these arrive on a metronome and vary by a multiple, so no amount band
@@ -313,12 +339,22 @@ def qualifies_on_amount(
     if fixed_consistency >= MIN_AMOUNT_CONSISTENCY:
         return "fixed", fixed_consistency
 
-    metered_consistency = amount_consistency(
-        amounts, median_amount, VARIABLE_AMOUNT_BAND
-    )
     exact_schedule = (
         spread <= VARIABLE_MAX_INTERVAL_MAD_CV
         and occurrences >= MIN_METERED_OCCURRENCES
+    )
+    # A flat price that has since moved is still a flat price: years at 40
+    # must not disqualify the 65 it charges now.
+    if direction == OUTFLOW and exact_schedule:
+        recent = amounts.tail(RECENT_AMOUNT_WINDOW)
+        recent_consistency = amount_consistency(
+            recent, float(recent.median()), AMOUNT_BAND
+        )
+        if recent_consistency >= MIN_AMOUNT_CONSISTENCY:
+            return "fixed", recent_consistency
+
+    metered_consistency = amount_consistency(
+        amounts, median_amount, VARIABLE_AMOUNT_BAND
     )
     if metered_consistency >= MIN_VARIABLE_AMOUNT_CONSISTENCY and exact_schedule:
         return "metered", metered_consistency
@@ -357,6 +393,75 @@ def expected_amount(
         return median_amount
     recent = amounts.tail(EXPECTED_AMOUNT_WINDOW)
     return float(recent.quantile(EXPECTED_AMOUNT_QUANTILE))
+
+
+def current_amount(amounts: pd.Series) -> float:
+    """Return what one charge of an outflow costs now.
+
+    While the recent charges hold one price, the latest charge *is* the price,
+    so a rise shows on the first bill that carries it. A latest charge far off
+    that price is a one-off (a double bill, a partial refund) until a second
+    one agrees, and an amount that swings with consumption has no single
+    price; both read the median of the last few charges.
+
+    Parameters
+    ----------
+    amounts : pd.Series
+        Net charge magnitudes (positive), in date order.
+
+    Returns
+    -------
+    float
+        The current amount.
+    """
+    recent = amounts.tail(RECENT_AMOUNT_WINDOW)
+    middle = float(recent.median())
+    last = float(amounts.iloc[-1])
+    steady = amount_consistency(recent, middle, AMOUNT_BAND) >= MIN_AMOUNT_CONSISTENCY
+    if steady and abs(last - middle) <= middle * VARIABLE_AMOUNT_BAND:
+        return last
+    return float(amounts.tail(LATEST_AMOUNT_WINDOW).median())
+
+
+def charge_matcher(
+    items: Iterable[dict[str, Any]],
+) -> Callable[[object, object], str | None]:
+    """Build a lookup from a transaction to the recurring item it belongs to.
+
+    Most items own every charge of their merchant. One split off by price
+    (``amount_range`` set) owns only the charges in its range, so a one-off
+    app purchase is not taken for the subscription beside it.
+
+    Parameters
+    ----------
+    items : iterable of dict
+        Recurring items, as ``RecurringService`` returns them.
+
+    Returns
+    -------
+    callable
+        ``(description, amount) -> normalized`` of the matching item, or None.
+        The amount's sign is ignored.
+    """
+    by_merchant: dict[str, list[tuple[str, list[float] | None]]] = {}
+    for item in items:
+        key = item.get("normalized")
+        if key:
+            by_merchant.setdefault(item.get("merchant") or key, []).append(
+                (key, item.get("amount_range"))
+            )
+
+    def match(description: object, amount: object) -> str | None:
+        """Return the key of the item a transaction belongs to, if any."""
+        for key, bounds in by_merchant.get(normalize(description), ()):
+            if bounds is None:
+                return key
+            size = round(abs(float(amount or 0.0)), 2)
+            if bounds[0] <= size <= bounds[1]:
+                return key
+        return None
+
+    return match
 
 
 def confidence(
@@ -470,120 +575,245 @@ def detect_streams(
     rows_by_norm = df.groupby("norm").indices
 
     for start, end in zip(starts, ends, strict=True):
-        occurrences = int(end - start)
-        if occurrences < MIN_OCCURRENCES:
+        if end - start < MIN_OCCURRENCES:
             continue
-
-        gaps = np.diff(day_numbers[start:end])
-        median_interval = float(np.median(gaps))
-        if median_interval <= 0:
-            continue
-
-        cadence = match_cadence(median_interval)
-        if cadence is None:
-            continue
-        cadence_name, period_days = cadence
-
-        # Regular gaps: the intervals themselves must be consistent, not
-        # just their median. A merchant visited at scattered intervals
-        # (groceries, cafés) is rejected here.
-        spread = interval_spread(gaps, median_interval)
-        if spread > MAX_INTERVAL_MAD_CV:
-            continue
-
         norm = norms[norm_codes[start]]
-        dates = pd.Series(days[start:end])
-        amounts = pd.Series(net[start:end])
-
-        # How tightly the charges hold one day of the month. Scored, never
-        # gated; see the constant.
-        anchor = anchor_score(dates)
-
-        amount = float(amounts.median())
-        if amount <= 0:
-            continue
-
-        qualified = qualifies_on_amount(amounts, amount, spread, occurrences, direction)
-        if qualified is None:
-            continue
-        amount_kind, amount_score = qualified
-
-        # Coverage: how many of the periods this history spans actually
-        # carry a charge. Three sightings across two years are not monthly,
-        # however evenly spaced those three happened to be.
-        span_days = float((dates.iloc[-1] - dates.iloc[0]).days)
-        expected_periods = span_days / period_days + 1
-        coverage = occurrences / expected_periods if expected_periods > 0 else 0.0
-        if coverage < MIN_COVERAGE:
-            continue
-
-        score = confidence(
-            spread,
-            interval_shape(pd.Series(gaps), median_interval),
-            anchor,
-            amount_score,
-            occurrences,
+        stream = _read_stream(
+            days[start:end], day_numbers[start:end], net[start:end], today, direction
         )
-
-        last_amount = float(amounts.iloc[-1])
-        first_date = dates.iloc[0]
-        last_date = dates.iloc[-1]
-        next_expected = last_date + pd.Timedelta(days=period_days)
-
-        # Status: ended if overdue past 1.5 periods, new if it only
-        # started within the last 3 periods.
-        age_since_last = (today - last_date).days
-        age_since_first = (today - first_date).days
-        status = "active"
-        if age_since_last > period_days * 1.5:
-            status = "ended"
-        elif age_since_first <= period_days * 3:
-            status = "new"
-
-        # Price change: latest amount vs median of prior occurrences.
-        price_change = 0.0
-        prior = amounts.iloc[:-1]
-        if len(prior) >= 1:
-            prior_med = float(prior.median())
-            if (
-                prior_med > 0
-                and abs(last_amount - prior_med) / prior_med > PRICE_CHANGE_THRESHOLD
-            ):
-                price_change = round(last_amount - prior_med, 2)
-                if status == "active":
-                    status = "price_changed"
-
-        group = df.take(rows_by_norm[norm])
-        label_mode = group["description"].mode()
-        label = label_mode.iloc[0] if not label_mode.empty else norm
-        cat_mode = group["category"].dropna().mode()
-        category = cat_mode.iloc[0] if not cat_mode.empty else None
-
-        monthly_equivalent = amount * 30.0 / period_days
-
-        streams.append(
-            {
-                "label": label,
-                "normalized": norm,
-                "amount": round(amount, 2),
-                "expected_amount": round(
-                    expected_amount(amounts, amount, amount_kind), 2
-                ),
-                "last_amount": round(last_amount, 2),
-                "cadence": cadence_name,
-                "period_days": period_days,
-                "monthly_equivalent": round(monthly_equivalent, 2),
-                "occurrences": occurrences,
-                "category": category,
-                "first_date": first_date.strftime("%Y-%m-%d"),
-                "last_date": last_date.strftime("%Y-%m-%d"),
-                "next_expected_date": next_expected.strftime("%Y-%m-%d"),
-                "status": status,
-                "price_change": price_change,
-                "confidence": score,
-                "amount_kind": amount_kind,
-            }
-        )
+        if stream is not None:
+            streams.append({**_describe(df.take(rows_by_norm[norm]), norm), **stream})
+        elif not inflow:
+            streams.extend(_streams_by_price(df.take(rows_by_norm[norm]), norm, today))
 
     streams.sort(key=lambda i: i["monthly_equivalent"], reverse=True)
     return streams
+
+
+def _describe(rows: pd.DataFrame, norm: str) -> dict[str, Any]:
+    """Name a stream after the transactions behind it.
+
+    Parameters
+    ----------
+    rows : pd.DataFrame
+        The stream's transactions.
+    norm : str
+        Their normalized merchant label.
+
+    Returns
+    -------
+    dict
+        ``label``, ``normalized``, ``merchant``, ``amount_range`` (None: the
+        stream owns every charge of its merchant) and ``category``.
+    """
+    labels = rows["description"].mode()
+    categories = rows["category"].dropna().mode()
+    return {
+        "label": labels.iloc[0] if not labels.empty else norm,
+        "normalized": norm,
+        "merchant": norm,
+        "amount_range": None,
+        "category": categories.iloc[0] if not categories.empty else None,
+    }
+
+
+def _streams_by_price(
+    rows: pd.DataFrame, norm: str, today: pd.Timestamp
+) -> list[dict[str, Any]]:
+    """Read one merchant's charges as several subscriptions, told apart by price.
+
+    Prices within :data:`AMOUNT_BAND` of the next one belong together, so a
+    subscription keeps its stream through an ordinary price rise. Its key is
+    the merchant's with the *oldest* price in the group, which later charges
+    do not change — the user's verdict has to survive the rise too.
+
+    Parameters
+    ----------
+    rows : pd.DataFrame
+        All of the merchant's transactions.
+    norm : str
+        Its normalized label.
+    today : pd.Timestamp
+        Normalized reference day.
+
+    Returns
+    -------
+    list[dict]
+        The subscriptions found, or nothing when they do not account for most
+        of the merchant's charges.
+    """
+    sizes = rows["amount"].abs().round(2)
+    prices = np.unique(sizes[sizes > 0].to_numpy())
+    if len(prices) < 2:
+        return []
+    breaks = np.flatnonzero(prices[1:] > prices[:-1] * (1 + AMOUNT_BAND)) + 1
+    if len(breaks) == 0:
+        return []
+
+    streams: list[dict[str, Any]] = []
+    total = explained = 0
+    for group in np.split(prices, breaks):
+        members = rows[sizes.between(group[0], group[-1])]
+        daily = -members.groupby("date_parsed")["amount"].sum().sort_index()
+        daily = daily[daily > 0]
+        total += len(daily)
+        if len(daily) < MIN_OCCURRENCES:
+            continue
+        days = daily.index.to_numpy()
+        stream = _read_stream(
+            days,
+            days.astype("datetime64[D]").astype(np.int64),
+            daily.to_numpy(),
+            today,
+            OUTFLOW,
+            split=True,
+        )
+        if stream is None:
+            continue
+        explained += len(daily)
+        described = _describe(members, norm)
+        # Siblings share their description, so the tag is what names them.
+        tags = members["tag"].dropna().mode() if "tag" in members else pd.Series()
+        if not tags.empty and tags.iloc[0]:
+            described["label"] = f"{described['label']} · {tags.iloc[0]}"
+        charges = members[members["amount"] < 0]
+        first_price = abs(float(charges.loc[charges["date_parsed"].idxmin(), "amount"]))
+        described["normalized"] = f"{norm} @{first_price:.2f}"
+        described["amount_range"] = [float(group[0]), float(group[-1])]
+        streams.append({**described, **stream})
+
+    return streams if explained >= total * SPLIT_MIN_SHARE else []
+
+
+def _read_stream(
+    days: np.ndarray,
+    day_numbers: np.ndarray,
+    net: np.ndarray,
+    today: pd.Timestamp,
+    direction: str,
+    split: bool = False,
+) -> dict[str, Any] | None:
+    """Decide whether a run of occurrences is a repeating stream, and size it.
+
+    Parameters
+    ----------
+    days : np.ndarray
+        Occurrence days, ascending.
+    day_numbers : np.ndarray
+        The same days as integers.
+    net : np.ndarray
+        Net magnitudes (positive), in the same order.
+    today : pd.Timestamp
+        Normalized reference day.
+    direction : str
+        ``OUTFLOW`` or ``INFLOW``.
+    split : bool, optional
+        Whether the run is one price of a merchant that has several, which
+        holds it to the ``SPLIT_*`` gates. Default False.
+
+    Returns
+    -------
+    dict or None
+        The stream's schedule, amounts and status, or None if it is no stream.
+    """
+    occurrences = len(days)
+    gaps = np.diff(day_numbers)
+    median_interval = float(np.median(gaps))
+    if median_interval <= 0:
+        return None
+
+    cadence = match_cadence(median_interval)
+    if cadence is None:
+        return None
+    cadence_name, period_days = cadence
+
+    # Regular gaps: the intervals themselves must be consistent, not just
+    # their median. A merchant visited at scattered intervals (groceries,
+    # cafés) is rejected here.
+    spread = interval_spread(gaps, median_interval)
+    if spread > (SPLIT_MAX_INTERVAL_MAD_CV if split else MAX_INTERVAL_MAD_CV):
+        return None
+
+    dates = pd.Series(days)
+    amounts = pd.Series(net)
+
+    # How tightly the charges hold one day of the month. Scored, and gated
+    # only for a stream split off by price; see the constants.
+    anchor = anchor_score(dates)
+    if split and anchor < SPLIT_MIN_ANCHOR:
+        return None
+
+    median_amount = float(amounts.median())
+    if median_amount <= 0:
+        return None
+
+    qualified = qualifies_on_amount(
+        amounts, median_amount, spread, occurrences, direction
+    )
+    if qualified is None:
+        return None
+    amount_kind, amount_score = qualified
+    # A price is what told this stream from its siblings, so it must hold one.
+    if split and amount_kind != "fixed":
+        return None
+
+    # Coverage: how many of the periods this history spans actually carry a
+    # charge. Three sightings across two years are not monthly, however evenly
+    # spaced those three happened to be.
+    span_days = float((dates.iloc[-1] - dates.iloc[0]).days)
+    expected_periods = span_days / period_days + 1
+    if occurrences / expected_periods < (SPLIT_MIN_COVERAGE if split else MIN_COVERAGE):
+        return None
+
+    score = confidence(
+        spread,
+        interval_shape(pd.Series(gaps), median_interval),
+        anchor,
+        amount_score,
+        occurrences,
+    )
+
+    last_amount = float(amounts.iloc[-1])
+    first_date = dates.iloc[0]
+    last_date = dates.iloc[-1]
+    next_expected = last_date + pd.Timedelta(days=period_days)
+
+    # Status: ended if overdue past 1.5 periods, new if it only started within
+    # the last 3 periods.
+    status = "active"
+    if (today - last_date).days > period_days * 1.5:
+        status = "ended"
+    elif (today - first_date).days <= period_days * 3:
+        status = "new"
+
+    # Price change: the latest amount against the few before it, so a rise
+    # stops being news once it has been charged a couple of times.
+    price_change = 0.0
+    prior = float(amounts.iloc[:-1].tail(LATEST_AMOUNT_WINDOW).median())
+    if abs(last_amount - prior) / prior > PRICE_CHANGE_THRESHOLD:
+        price_change = round(last_amount - prior, 2)
+        if status == "active":
+            status = "price_changed"
+
+    # Income keeps its median: the forecast must never plan on a raise that
+    # one deposit suggested.
+    amount = current_amount(amounts) if direction == OUTFLOW else median_amount
+
+    return {
+        "amount": round(amount, 2),
+        "expected_amount": round(
+            expected_amount(amounts, median_amount, amount_kind), 2
+        ),
+        "last_amount": round(last_amount, 2),
+        "cadence": cadence_name,
+        "period_days": period_days,
+        "monthly_equivalent": round(amount * 30.0 / period_days, 2),
+        "occurrences": occurrences,
+        "first_date": first_date.strftime("%Y-%m-%d"),
+        "last_date": last_date.strftime("%Y-%m-%d"),
+        "next_expected_date": next_expected.strftime("%Y-%m-%d"),
+        "status": status,
+        "price_change": price_change,
+        "confidence": score,
+        "amount_kind": amount_kind,
+    }

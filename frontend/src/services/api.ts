@@ -893,6 +893,7 @@ export const analyticsApi = {
 export interface RecurringItem {
   label: string;
   normalized: string;
+  /** What one charge costs now, not what it averaged over the years. */
   amount: number;
   last_amount: number;
   cadence: RecurringCadence;
