@@ -6,6 +6,7 @@ import { useConfirm, useNotify } from "../../context/DialogContext";
 import { uninstallApi } from "../../services/api";
 import { useVersionInfo } from "../../hooks/useVersionInfo";
 import { PendingButton } from "../common/PendingButton";
+import { SettingRow } from "./SettingsPrimitives";
 
 /**
  * Settings → Advanced → Uninstall (macOS only).
@@ -61,15 +62,21 @@ export function UninstallSection() {
   };
 
   return (
-    <div>
-      <p className="type-label text-[var(--text-muted)] mb-2 block">
-        {t("uninstall.sectionTitle")}
-      </p>
-      <p className="text-xs text-[var(--text-muted)] mb-3" dir="auto">
-        {t("uninstall.sectionBlurb")}
-      </p>
-
-      <label className="flex items-start gap-2 mb-3 cursor-pointer">
+    <SettingRow
+      label={t("uninstall.sectionTitle")}
+      description={t("uninstall.sectionBlurb")}
+      control={
+        <PendingButton
+          pending={uninstallMutation.isPending}
+          onClick={handleClick}
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--danger)]/15 px-3 py-2 text-sm font-medium text-red-400 transition-colors hover:bg-[var(--danger)]/25 disabled:opacity-50"
+          icon={<Trash2 size={14} />}
+        >
+          {t("uninstall.openButton")}
+        </PendingButton>
+      }
+    >
+      <label className="flex cursor-pointer items-start gap-2">
         <input
           type="checkbox"
           checked={wipeData}
@@ -77,25 +84,12 @@ export function UninstallSection() {
           className="mt-0.5 accent-[var(--danger)]"
         />
         <span className="text-xs">
-          <span className="text-[var(--text)] font-medium block">
+          <span className="block font-medium text-[var(--text)]">
             {t("uninstall.wipeCheckboxLabel")}
           </span>
-          <span className="text-[var(--text-muted)]">
-            {t("uninstall.wipeCheckboxHelp")}
-          </span>
+          <span className="text-[var(--text-muted)]">{t("uninstall.wipeCheckboxHelp")}</span>
         </span>
       </label>
-
-      <PendingButton
-        pending={uninstallMutation.isPending}
-        type="button"
-        onClick={handleClick}
-        className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--danger)]/15 text-[var(--danger)] hover:bg-[var(--danger)]/25 transition-colors disabled:opacity-50"
-        icon={<Trash2 size={12} />}
-        spinnerSize={12}
-      >
-        {t("uninstall.openButton")}
-      </PendingButton>
-    </div>
+    </SettingRow>
   );
 }

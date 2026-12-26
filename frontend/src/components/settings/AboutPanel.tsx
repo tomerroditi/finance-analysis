@@ -6,6 +6,7 @@ import { useUpdateCheck } from "../../hooks/useUpdateCheck";
 import { useVersionInfo } from "../../hooks/useVersionInfo";
 import { updatesApi, type UpdateInfo } from "../../services/api";
 import { PendingButton } from "../common/PendingButton";
+import { SETTINGS_BUTTON, SETTINGS_BUTTON_PRIMARY, SettingRow } from "./SettingsPrimitives";
 
 function formatRelative(iso: string | null | undefined, lang: string): string {
   if (!iso) return "";
@@ -58,45 +59,44 @@ export function AboutPanel() {
   else if (isChecking) statusLine = t("updates.checking");
 
   return (
-    <div>
-      <p className="type-label text-[var(--text-muted)] mb-2 block">
-        {t("updates.aboutTitle")}
-      </p>
-      <div className="space-y-2 rounded-lg bg-[var(--surface-light)]/40 p-3">
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-[var(--text-muted)]">{t("updates.currentVersion")}</span>
-          <span className="font-mono text-[var(--text)]" dir="ltr">
+    <SettingRow
+      data-testid="settings-about"
+      label={t("updates.currentVersion")}
+      description={
+        <>
+          {latest && isOutdated && (
+            <p>
+              {t("updates.latestVersion")}{" "}
+              <span className="font-mono text-[var(--text)]" dir="ltr">
+                {latest}
+              </span>
+            </p>
+          )}
+          {statusLine && <p>{statusLine}</p>}
+          {checkedAt && (
+            <p>{t("updates.lastCheckedAt", { when: formatRelative(checkedAt, i18n.language) })}</p>
+          )}
+          <a
+            href="https://github.com/tomerroditi/finance-analysis/releases"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex items-center gap-1 text-[var(--primary-text)] hover:underline"
+          >
+            {t("updates.openReleases")}
+            <ExternalLink size={12} />
+          </a>
+        </>
+      }
+      control={
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono text-sm" dir="ltr">
             {current || "—"}
           </span>
-        </div>
-        {latest && (
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[var(--text-muted)]">{t("updates.latestVersion")}</span>
-            <span className="font-mono text-[var(--text)]" dir="ltr">
-              {latest}
-            </span>
-          </div>
-        )}
-        {statusLine && (
-          <div className="text-xs text-[var(--text)] pt-1" dir="auto">
-            {statusLine}
-          </div>
-        )}
-        {checkedAt && (
-          <div className="text-2xs text-[var(--text-muted)]" dir="auto">
-            {t("updates.lastCheckedAt", {
-              when: formatRelative(checkedAt, i18n.language),
-            })}
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
           <PendingButton
             pending={refreshMutation.isPending}
-            type="button"
             onClick={() => refreshMutation.mutate()}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--surface-light)] text-[var(--text)] hover:bg-[var(--surface-light)]/70 transition-colors disabled:opacity-50"
-            icon={<RefreshCw size={12} />}
-            spinnerSize={12}
+            className={SETTINGS_BUTTON}
+            icon={<RefreshCw size={14} />}
           >
             {refreshMutation.isPending ? t("updates.checking") : t("updates.checkNow")}
           </PendingButton>
@@ -105,22 +105,13 @@ export function AboutPanel() {
               href={downloadHref}
               target="_blank"
               rel="noreferrer noopener"
-              className="text-xs font-medium px-3 py-1.5 rounded-lg bg-[var(--primary-solid)] text-white hover:opacity-90 transition-opacity"
+              className={SETTINGS_BUTTON_PRIMARY}
             >
               {t("updates.download")}
             </a>
           )}
-          <a
-            href="https://github.com/tomerroditi/finance-analysis/releases"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="inline-flex items-center gap-1 text-2xs text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
-          >
-            {t("updates.openReleases")}
-            <ExternalLink size={10} />
-          </a>
         </div>
-      </div>
-    </div>
+      }
+    />
   );
 }

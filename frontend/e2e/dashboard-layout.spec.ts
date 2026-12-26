@@ -88,6 +88,11 @@ test.describe("Dashboard layout customization", () => {
       page.getByText("Budget spending", { exact: true }),
     ).toBeVisible();
 
+    // The list sits below the fold, and raw mouse moves don't scroll to it.
+    await page
+      .getByTestId("drag-handle-budget")
+      .evaluate((el) => el.scrollIntoView({ block: "center" }));
+
     // Only the grip handle drags: a press-and-drag on the row's label must
     // leave the order untouched.
     const labelBox = await page

@@ -25,7 +25,7 @@ describe("Settings", () => {
     await user.keyboard(" ");
 
     expect(alerts).not.toBeChecked();
-    expect(screen.queryByLabelText(/alert threshold/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/alert when this much/i)).not.toBeInTheDocument();
   });
 
   it("switches how money is counted and says what the choice means", async () => {
@@ -59,7 +59,7 @@ describe("Settings", () => {
     const user = userEvent.setup();
     const stored = () => window.localStorage.getItem("fa.budgetAlerts.threshold");
     renderWithProviders(<Settings />);
-    const box = screen.getByLabelText(/alert threshold/i);
+    const box = screen.getByLabelText(/alert when this much/i);
     expect(box).toHaveValue(80);
 
     await user.clear(box);
