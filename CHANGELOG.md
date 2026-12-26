@@ -1,3 +1,9 @@
+## v2.39.1 (2026-12-26)
+
+### Perf
+
+- **demo**: deploy the demo at most once a day (#595)
+
 ## v2.39.0 (2026-12-26)
 
 ### Feat
