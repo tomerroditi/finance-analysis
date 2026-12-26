@@ -4,7 +4,8 @@ Always-on companion to `CLAUDE.md`. **`CLAUDE.md` is canonical** for commands,
 environment setup, key conventions (transaction signs, categories, budgets,
 tagging, savings goals, retirement), code style, the branch/PR workflow, and
 the gotcha list — this file deliberately does not repeat any of it. What lives
-here is the layer contract, the security model, and the map of the tree.
+here is the layer contract, how data moves, the security model, and the map of
+the tree.
 
 ## Layer contract
 
@@ -20,6 +21,24 @@ Pages (Routing)  -> Components (UI Logic)     -> services/api.ts -> Zustand / Ta
 - **Repositories** own *every* DB operation (SQLAlchemy ORM, Repository
   Pattern). Nothing outside them touches a session.
 - **Models** (`backend/models/`) are SQLAlchemy ORM schemas only.
+
+## How data moves
+
+1. **Sources** — `scraper/` providers, imported CSV/XLSX files, manual entries.
+2. **Ingestion** — `backend/scraper/adapter.py` runs a scrape;
+   `scrape_ingestion.py` saves its rows, then auto-tags, links card bills and
+   rebalances the account; insurance also syncs policies, their loans and Keren
+   Hishtalmut investments (`backend_scraper.md`, `insurance_policies.md`).
+3. **Storage** — one table per kind of transaction, plus balances and
+   investment snapshots (`backend_repositories.md`).
+4. **User decisions** — tags, splits, refunds, budget months and goals, kept in
+   the DB and applied when rows are read (`tagging_rules.md`,
+   `split_transactions.md`, `savings_goals.md`).
+5. **Figures** — services merge the tables and derive every number; card bills
+   and card purchases are never both counted (`kpi_calculations.md`,
+   `budget.md`, `recurring_and_forecast.md`).
+6. **Pages** — read through `services/api.ts` into the TanStack Query cache
+   (`frontend_pages.md`, `frontend_writes.md`, `frontend_pwa.md`).
 
 ## Security model
 
