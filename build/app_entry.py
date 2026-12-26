@@ -1,4 +1,4 @@
-"""Entry point for the PyInstaller-bundled Finance Analysis desktop app.
+"""Entry point for the PyInstaller-bundled Oger desktop app.
 
 PyInstaller wraps this script in a native bootloader binary that becomes
 ``Contents/MacOS/FinanceAnalysis`` (macOS) and ``FinanceAnalysis.exe``
@@ -45,7 +45,7 @@ from typing import Optional
 # Surface a helpful version string in --help even though the bundle's
 # canonical version source is pyproject.toml (read at runtime by
 # backend.utils.version.get_app_version).
-__app_name__ = "Finance Analysis"
+__app_name__ = "Oger"
 
 
 # ---------------------------------------------------------------------------
@@ -410,7 +410,7 @@ def _run_uninstall_cleanup(wipe_data: bool) -> int:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog=__app_name__,
-        description="Finance Analysis desktop app entry point.",
+        description="Oger desktop app entry point.",
         add_help=True,
     )
     mode = parser.add_mutually_exclusive_group()

@@ -1,4 +1,4 @@
-# Finance Analysis — Domain Glossary
+# Oger — Domain Glossary
 
 Terms the code and its docs use with one fixed meaning. `CLAUDE.md` holds the
 conventions and rules; this file only names things.

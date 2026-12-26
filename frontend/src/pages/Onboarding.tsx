@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { Languages, Sparkles, Check, ArrowLeft, ArrowRight, Database, Wand2 } from "lucide-react";
+import { Sparkles, Check, ArrowLeft, ArrowRight, Database, Wand2 } from "lucide-react";
 import { useDemoMode } from "../context/DemoModeContext";
 import { useNotify } from "../context/DialogContext";
 
@@ -124,9 +124,7 @@ function LanguageStep({
   const { t } = useTranslation();
   return (
     <div className="text-center space-y-6">
-      <div className="p-3 bg-[var(--surface-light)] rounded-2xl w-fit mx-auto text-[var(--primary-text)]">
-        <Languages size={32} />
-      </div>
+      <img src="/logo.svg" alt="" className="h-20 w-20 mx-auto" />
       <div>
         <h1 className="type-page-title mb-2">
           {t("onboarding.welcome")}

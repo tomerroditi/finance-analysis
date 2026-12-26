@@ -1,9 +1,9 @@
-"""Single source of truth for "removing Finance Analysis state from this machine".
+"""Single source of truth for "removing Oger state from this machine".
 
 The same routine is invoked from three call sites:
 
 1. The Windows NSIS uninstaller (via ``python -m backend.uninstall``).
-2. The macOS ``Uninstall Finance Analysis.command`` script.
+2. The macOS ``Uninstall Oger.command`` script.
 3. The in-app ``POST /api/uninstall`` route (macOS only).
 
 Centralising the logic in one place keeps the three flows consistent: they
@@ -66,7 +66,7 @@ class CleanupReport:
 
 
 def _resolve_user_dir() -> Path:
-    """Return the canonical Finance Analysis user-data directory.
+    """Return the canonical Oger user-data directory.
 
     Reuses :class:`backend.config.AppConfig` when available so this module
     respects ``FAD_USER_DIR`` overrides (used by tests and by the demo-mode
@@ -198,7 +198,7 @@ def run(
     Parameters
     ----------
     wipe_data
-        When ``True`` the Finance Analysis user-data directory
+        When ``True`` the Oger user-data directory
         (``~/.finance-analysis`` by default) is removed in addition to the
         Keychain entries. When ``False`` only Keychain entries are removed
         — the database, credentials YAML, and categories YAML are left in
@@ -262,7 +262,7 @@ def cli(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="backend.uninstall",
-        description="Remove Finance Analysis state from this machine.",
+        description="Remove Oger state from this machine.",
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(

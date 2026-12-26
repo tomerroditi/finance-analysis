@@ -1,4 +1,4 @@
-"""Vercel serverless entry point for Finance Analysis API.
+"""Vercel serverless entry point for Oger API.
 
 Vercel natively supports FastAPI — it auto-detects the `app` variable.
 No Mangum adapter needed. On cold start we seed the demo database into /tmp,

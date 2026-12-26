@@ -1,4 +1,4 @@
-; Finance Analysis — Windows installer.
+; Oger — Windows installer.
 ;
 ; Per-user install at $LOCALAPPDATA\Programs\Finance Analysis (no admin).
 ; Source layout: PyInstaller has produced dist/FinanceAnalysis/, a
@@ -11,18 +11,21 @@
 ; component that delegates to FinanceAnalysis.exe --uninstall-cleanup,
 ; reusing the same backend.uninstall.cleanup module the macOS
 ; uninstall.command and the in-app uninstall route use. Single source
-; of truth for "what counts as Finance Analysis state on this machine".
+; of truth for "what counts as Oger state on this machine".
 
-!define APP_NAME "Finance Analysis"
+!define APP_NAME "Oger"
+; The install folder and registry keys keep the pre-rename name, so an
+; upgrade finds and replaces the existing install.
+!define APP_ID "Finance Analysis"
 !define APP_VERSION "2.42.0"
 !define APP_PUBLISHER "Tomer Roditi"
 !define APP_URL "https://github.com/tomerroditi/finance-analysis"
 !define OUTPUT_EXE "FinanceAppInstaller.exe"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
-!define APP_REG_KEY "Software\${APP_NAME}"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
+!define APP_REG_KEY "Software\${APP_ID}"
 
 OutFile "${OUTPUT_EXE}"
-InstallDir "$LOCALAPPDATA\Programs\${APP_NAME}"
+InstallDir "$LOCALAPPDATA\Programs\${APP_ID}"
 InstallDirRegKey HKCU "${APP_REG_KEY}" "InstallDir"
 
 ; Per-user install: no admin elevation, no UAC prompt for the user, and
@@ -86,7 +89,7 @@ Function .onInit
   ${EndIf}
 
   ; --- Legacy HKLM install (Program Files, admin)? Offer migration. ---
-  ReadRegStr $0 HKLM "Software\${APP_NAME}" "Install_Dir"
+  ReadRegStr $0 HKLM "Software\${APP_ID}" "Install_Dir"
   ${If} $0 != ""
   ${AndIf} ${FileExists} "$0\Uninstall.exe"
     MessageBox MB_YESNO|MB_ICONQUESTION \

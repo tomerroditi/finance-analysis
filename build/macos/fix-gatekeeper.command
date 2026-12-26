@@ -23,7 +23,7 @@
 # deleted — Gatekeeper will trust the signature directly.
 set -u
 
-APP_NAME="Finance Analysis"
+APP_NAME="Oger"
 APP_BUNDLE="/Applications/${APP_NAME}.app"
 
 echo "=================================================="

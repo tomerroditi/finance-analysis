@@ -88,7 +88,7 @@ describe("design rules", () => {
   it("writes labels in sentence case", () => {
     // Names keep their capitals. "Total Budget" is a stored rule's name too.
     const names =
-      /Finance Analysis|Pension Clearing House|Keren Hishtalmut|Bituach Leumi|Demo Mode|Total Budget|Shpitzer|Spitzer|Pakam|(?:in|to) (?:History|Waiting|Data)\b|e\.g\.,? \w+/g;
+      /Oger|Pension Clearing House|Keren Hishtalmut|Bituach Leumi|Demo Mode|Total Budget|Shpitzer|Spitzer|Pakam|(?:in|to) (?:History|Waiting|Data)\b|e\.g\.,? \w+/g;
     const strings = (node: object, path = ""): [string, string][] =>
       Object.entries(node).flatMap(([key, value]) =>
         typeof value === "string" ? [[path + key, value] as [string, string]] : strings(value, `${path}${key}.`),

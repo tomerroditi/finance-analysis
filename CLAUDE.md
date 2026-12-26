@@ -1,4 +1,6 @@
-# Finance Analysis Dashboard
+# Oger (Finance Analysis Dashboard)
+
+The app is branded **Oger** (אוגר, hamster) wherever a user reads its name. Internal identifiers keep `finance-analysis` / `FinanceAnalysis` on purpose — the user data dir, keyring services, exe and installer file names, Windows install folder and registry keys, bundle id — because renaming one strands data, saved passwords or upgrades. Logo and icons come from `.claude/scripts/generate_pwa_icons.py`.
 
 Personal finance tracking system for Israeli financial institutions. FastAPI backend + React 19 frontend.
 

@@ -41,10 +41,10 @@ export default defineConfig(({ mode }) => {
         // strategy.
         registerType: "prompt",
         injectRegister: false,
-        includeAssets: ["favicon.svg", "icons/apple-touch-icon.png"],
+        includeAssets: ["favicon.svg", "logo.svg", "icons/apple-touch-icon.png"],
         manifest: {
-          name: "Finance Analysis",
-          short_name: "Finance",
+          name: "Oger",
+          short_name: "Oger",
           description: "Personal finance tracking and analysis dashboard.",
           theme_color: "#0f172a",
           background_color: "#0f172a",

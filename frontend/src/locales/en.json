@@ -62,7 +62,7 @@
     "writeFailed": "Couldn't save that change. Please try again."
   },
   "onboarding": {
-    "welcome": "Welcome to Finance Analysis",
+    "welcome": "Welcome to Oger",
     "languagePrompt": "Pick a language. You can change it any time from Settings.",
     "pathTitle": "Pick how to start",
     "pathPrompt": "You can switch between these later from Settings.",
@@ -112,7 +112,7 @@
     "sectionSpending": "Spending",
     "sectionWealth": "Wealth",
     "sectionSetup": "Setup",
-    "logo": "Finance",
+    "logo": "Oger",
     "dashboard": "Dashboard",
     "transactions": "Transactions",
     "refunds": "Refunds",
@@ -2001,7 +2001,7 @@
   },
   "updates": {
     "toastTitle": "Update available",
-    "toastMessage": "Finance Analysis v{{version}} is available.",
+    "toastMessage": "Oger v{{version}} is available.",
     "download": "Download",
     "later": "Later",
     "dismissAriaLabel": "Dismiss update notification",
@@ -2016,12 +2016,12 @@
     "openReleases": "Open releases page"
   },
   "uninstall": {
-    "sectionTitle": "Uninstall Finance Analysis",
+    "sectionTitle": "Uninstall Oger",
     "sectionBlurb": "Removes the app from this Mac. Your data and saved passwords are preserved unless you tick the box below.",
     "wipeCheckboxLabel": "Also delete my data and saved passwords",
     "wipeCheckboxHelp": "Transactions, categories, and Keychain entries will be permanently removed.",
     "openButton": "Uninstall…",
-    "confirmTitle": "Uninstall Finance Analysis?",
+    "confirmTitle": "Uninstall Oger?",
     "confirmKeepBody": "The app will close and be removed from /Applications. Your data will be preserved in ~/.finance-analysis/.",
     "confirmWipeBody": "The app will close and be removed from /Applications. All data and saved passwords will be permanently deleted.",
     "confirmCancel": "Cancel",

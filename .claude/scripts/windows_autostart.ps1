@@ -198,7 +198,7 @@ function Invoke-Install {
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
         -User $credential.UserName -Password $credential.GetNetworkCredential().Password `
         -RunLevel Limited -Force `
-        -Description 'Finance Analysis prod server (./start.sh prod), started at boot. Managed by .claude/scripts/windows_autostart.ps1.' |
+        -Description 'Oger prod server (./start.sh prod), started at boot. Managed by .claude/scripts/windows_autostart.ps1.' |
         Out-Null
 
     Write-Host ''

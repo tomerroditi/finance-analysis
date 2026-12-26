@@ -23,6 +23,12 @@ test.describe("Dashboard", () => {
     await expect(page.getByText(/Net Worth/i).first()).toBeVisible();
     await expect(page.getByText(/Bank Balance/i).first()).toBeVisible();
 
+    // --- The app is named: tab title, and the mark beside the name ---
+    await expect(page).toHaveTitle("Oger");
+    const brand = page.getByTestId("brand").filter({ visible: true });
+    await expect(brand).toHaveText("Oger");
+    await expect(brand.locator("img")).not.toHaveJSProperty("naturalWidth", 0);
+
     // --- Needs you: the waiting decisions sit right under the KPIs, each
     // handled without leaving the dashboard ---
     const needsYou = page.getByTestId("needs-you");

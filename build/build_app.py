@@ -8,7 +8,7 @@ What it does, in order:
 
     1. Build the React frontend (``cd frontend && npm run build``).
     2. Run PyInstaller against ``build/finance_analysis.spec``.
-       Output lands in ``dist/Finance Analysis.app`` (macOS) or
+       Output lands in ``dist/Oger.app`` (macOS) or
        ``dist/FinanceAnalysis/`` (Windows).
     3. Wrap:
         * macOS: ``bash build/build_dmg.sh`` produces

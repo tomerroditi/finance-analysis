@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for the Finance Analysis desktop app.
+"""PyInstaller spec for the Oger desktop app.
 
 Single spec, both platforms. The macOS-vs-Windows split is at the
 bottom, where we either emit ``BUNDLE`` (for the .app) or stop after
@@ -35,7 +35,7 @@ def _read_version() -> str:
 
 
 APP_VERSION = _read_version()
-APP_NAME_DARWIN = "Finance Analysis"  # display name with space (macOS bundle)
+APP_NAME_DARWIN = "Oger"  # display name with space (macOS bundle)
 APP_NAME_WIN = "FinanceAnalysis"      # no space, Windows-friendly
 BUNDLE_ID = "com.tomerroditi.finance-analysis"
 
@@ -237,7 +237,7 @@ if sys.platform == "darwin":
             # navigation that touches camera/mic/keychain APIs (it
             # doesn't, but Apple's tooling sometimes complains during
             # notarization without these stubs).
-            "NSAppleEventsUsageDescription": "Finance Analysis automates browser logins to your bank.",
+            "NSAppleEventsUsageDescription": "Oger automates browser logins to your bank.",
         },
     )
 
