@@ -1,3 +1,9 @@
+## v2.47.0 (2026-12-26)
+
+### Feat
+
+- **budget**: future months follow the previous month until edited (#602)
+
 ## v2.46.0 (2026-12-26)
 
 ### Feat
