@@ -279,6 +279,36 @@ test.describe("DataSources", () => {
     await expect(navLink).toContainText("1");
   });
 
+  test("pension savings wait a month before they count as overdue", async ({ page }) => {
+    let days = 20;
+    await page.route("**/api/scraping/last-scrapes", async (route) => {
+      const response = await route.fetch();
+      const scrapes: { service: string }[] = await response.json();
+      const ago = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+      await route.fulfill({
+        response,
+        json: scrapes.map((s) => ({
+          ...s,
+          last_scrape_date: ago(s.service === "insurances" ? days : 0),
+        })),
+      });
+    });
+    await navigateTo(page, "/data-sources");
+    await expect(page.getByRole("heading", { name: /The Cohens/ })).toBeVisible();
+    await expect(page.getByTestId("auto-sync-chip").first()).toBeVisible();
+    await expect(page.getByTestId("needs-sync-badge")).toHaveCount(0);
+
+    days = 40;
+    await page.reload();
+    const notice = page.getByTestId("stale-sources-notice");
+    await expect(notice).toContainText("The Cohens");
+    await expect(notice).toContainText("over a month");
+    await expect(page.getByTestId("needs-sync-badge")).toHaveCount(1);
+
+    await navigateTo(page, "/");
+    await expect(page.getByText("Not synced in over a month")).toBeVisible();
+  });
+
   test("account details that fail to load say so and leave the page usable", async ({
     page,
   }) => {

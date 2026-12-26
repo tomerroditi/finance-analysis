@@ -10,6 +10,7 @@ import { TfaCodeEntry } from "../dataSources/TfaCodeEntry";
 import { useNotify } from "../../context/DialogContext";
 import { useScraping } from "../../hooks/useScraping";
 import { useStaleSources } from "../../hooks/useStaleSources";
+import { overdueDetailKey } from "../../utils/lastScrapes";
 import { formatRelativeDate } from "../../utils/dateFormatting";
 import { humanizeProvider } from "../../utils/textFormatting";
 
@@ -68,7 +69,7 @@ export function StaleSourcesDialog({ onClose }: { onClose: () => void }) {
       maxWidth="xl"
     >
       <div data-testid="stale-sources-dialog" className="space-y-4 p-4 md:p-6">
-        <p className="text-sm text-[var(--text-muted)]">{t("dataSources.staleNoticeDetail")}</p>
+        <p className="text-sm text-[var(--text-muted)]">{t(overdueDetailKey(accounts))}</p>
 
         <ul className="space-y-2">
           {rows.map(({ account, scraper, syncing, synced }) => (
@@ -116,7 +117,7 @@ export function StaleSourcesDialog({ onClose }: { onClose: () => void }) {
                     pending={syncing}
                     icon={<RefreshCw size={14} />}
                     spinnerSize={14}
-                    onClick={() => scrapeAll([account], null)}
+                    onClick={() => scrapeAll([account])}
                     className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--surface-light)] bg-[var(--surface-light)]/40 px-3 py-2 text-xs font-semibold transition-colors hover:bg-[var(--surface-light)] disabled:opacity-60"
                   >
                     {syncing ? t("dataSources.scraping") : t("dataSources.syncStale")}
@@ -177,7 +178,7 @@ export function StaleSourcesDialog({ onClose }: { onClose: () => void }) {
                 pending={left.every((row) => row.syncing)}
                 icon={<RefreshCw size={16} />}
                 spinnerSize={16}
-                onClick={() => scrapeAll(left.map((row) => row.account), null)}
+                onClick={() => scrapeAll(left.map((row) => row.account))}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--primary-solid)] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-solid-hover)] disabled:opacity-60"
               >
                 {t("dataSources.scrapeAll")}

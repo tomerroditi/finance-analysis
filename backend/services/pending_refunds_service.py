@@ -116,14 +116,7 @@ class PendingRefundsService:
 
         # A refund can only be expected on money that was actually spent: the
         # source must resolve, and the expectation is capped at its amount.
-        source_amount = self._resolve_source_amount(
-            source_type, source_id, source_table
-        )
-        if expected_amount > abs(source_amount) + 1e-6:
-            raise ValidationException(
-                f"Expected refund amount cannot exceed the {source_type} "
-                f"amount ({abs(source_amount):.2f})"
-            )
+        self._check_within_source(expected_amount, source_type, source_id, source_table)
 
         existing = self.repo.get_pending_for_source(
             source_type, source_id, source_table
@@ -150,6 +143,41 @@ class PendingRefundsService:
             "status": pending.status,
             "notes": pending.notes,
         }
+
+    def _check_within_source(
+        self,
+        expected_amount: float,
+        source_type: str,
+        source_id: int,
+        source_table: str,
+    ) -> None:
+        """
+        Refuse an expectation larger than the purchase it is on.
+
+        Parameters
+        ----------
+        expected_amount : float
+            Amount expected back.
+        source_type : str
+            Either 'transaction' or 'split'.
+        source_id : int
+            unique_id for transactions, split id for splits.
+        source_table : str
+            Canonical table name of the transaction.
+
+        Raises
+        ------
+        ValidationException
+            If the source does not exist or is smaller than the expectation.
+        """
+        source_amount = self._resolve_source_amount(
+            source_type, source_id, source_table
+        )
+        if expected_amount > abs(source_amount) + 1e-6:
+            raise ValidationException(
+                f"Expected refund amount cannot exceed the {source_type} "
+                f"amount ({abs(source_amount):.2f})"
+            )
 
     def _resolve_source_amount(
         self, source_type: str, source_id: int, source_table: str
@@ -595,6 +623,7 @@ class PendingRefundsService:
                             "provider": tx.provider,
                             "category": tx.category,
                             "tag": tx.tag,
+                            "source_amount": abs(tx.amount),
                             "original_currency": "ILS",  # Assumption
                         }
                 except Exception:
@@ -616,6 +645,7 @@ class PendingRefundsService:
                             "provider": parent.provider,
                             "category": split.category,
                             "tag": split.tag,
+                            "source_amount": abs(split.amount),
                             "original_currency": "ILS",
                         }
                 except Exception:
@@ -887,6 +917,115 @@ class PendingRefundsService:
             "total_refunded": total_refunded,
             "remaining": _remaining(pending.expected_amount, total_refunded),
         }
+
+    def reopen_pending_refund(self, pending_refund_id: int) -> dict[str, Any]:
+        """
+        Reopen a closed refund, so it waits for its money again.
+
+        Whatever was linked before it was closed stays linked.
+
+        Parameters
+        ----------
+        pending_refund_id : int
+            ID of the closed refund.
+
+        Returns
+        -------
+        dict
+            Updated pending refund with the status its links give it.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If pending refund not found.
+        ValidationException
+            If the refund is not closed.
+        """
+        pending = self.repo.get_by_id(pending_refund_id)
+        if not pending:
+            raise EntityNotFoundException(
+                f"Pending refund {pending_refund_id} not found"
+            )
+        if pending.status != "closed":
+            raise ValidationException("Only a closed refund can be reopened")
+
+        refunded = self._total_refunded(pending_refund_id)
+        status = refund_status(pending.expected_amount, refunded)
+        self.repo.update_status(pending_refund_id, status)
+        return {
+            "id": pending_refund_id,
+            "status": status,
+            "expected_amount": pending.expected_amount,
+            "total_refunded": refunded,
+            "remaining": _remaining(pending.expected_amount, refunded),
+        }
+
+    def update_expected_amount(
+        self, pending_refund_id: int, expected_amount: float
+    ) -> dict[str, Any]:
+        """
+        Change how much a refund expects back.
+
+        The status follows the new amount. A closed refund stays closed,
+        unless what came back now covers all of it: then it was refunded in
+        full.
+
+        Parameters
+        ----------
+        pending_refund_id : int
+            ID of the pending refund.
+        expected_amount : float
+            New positive amount expected back.
+
+        Returns
+        -------
+        dict
+            Updated pending refund status with recalculated totals.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If pending refund not found.
+        ValidationException
+            If the amount is not positive, exceeds the purchase, or is less
+            than what already came back.
+        """
+        pending = self.repo.get_by_id(pending_refund_id)
+        if not pending:
+            raise EntityNotFoundException(
+                f"Pending refund {pending_refund_id} not found"
+            )
+        if expected_amount <= 0:
+            raise ValidationException("Expected refund amount must be positive")
+        self._check_within_source(
+            expected_amount,
+            pending.source_type,
+            pending.source_id,
+            canonical_table(pending.source_table),
+        )
+        refunded = self._total_refunded(pending_refund_id)
+        if expected_amount < refunded - _EPS:
+            raise ValidationException(
+                "Expected refund amount cannot be less than what already came "
+                f"back ({refunded:.2f})"
+            )
+
+        status = refund_status(expected_amount, refunded)
+        if pending.status == "closed" and status != "resolved":
+            status = "closed"
+        self.repo.update_expected_amount(pending_refund_id, expected_amount, status)
+        return {
+            "id": pending_refund_id,
+            "status": status,
+            "expected_amount": expected_amount,
+            "total_refunded": refunded,
+            "remaining": _remaining(expected_amount, refunded),
+        }
+
+    def _total_refunded(self, pending_refund_id: int) -> float:
+        """Return how much money is linked to a refund."""
+        links = self.repo.get_links_for_pending(pending_refund_id)
+        return float(links["amount"].sum()) if not links.empty else 0.0
 
     def unlink_refund(self, link_id: int) -> dict[str, Any]:
         """

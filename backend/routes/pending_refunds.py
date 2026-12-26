@@ -43,6 +43,12 @@ class UpdatePendingRefundRequest(ApiRequestModel):
     notes: str | None = None
 
 
+class ExpectedAmountRequest(ApiRequestModel):
+    """Request to change how much a refund expects back."""
+
+    expected_amount: float
+
+
 class LeftoverDismissalRequest(ApiRequestModel):
     """Request to dismiss, or offer again, a refund source's unlinked remainder."""
 
@@ -206,6 +212,27 @@ def close_pending_refund(
     """Close a pending refund, accepting the current partial refund amount."""
     service = PendingRefundsService(db)
     return service.close_pending_refund(pending_id)
+
+
+@router.post("/{pending_id}/reopen")
+def reopen_pending_refund(
+    pending_id: int,
+    db: Session = Depends(get_database),
+) -> dict[str, Any]:
+    """Reopen a closed refund, so it waits for its money again."""
+    service = PendingRefundsService(db)
+    return service.reopen_pending_refund(pending_id)
+
+
+@router.put("/{pending_id}/expected-amount")
+def update_expected_amount(
+    pending_id: int,
+    request: ExpectedAmountRequest,
+    db: Session = Depends(get_database),
+) -> dict[str, Any]:
+    """Change how much a refund expects back."""
+    service = PendingRefundsService(db)
+    return service.update_expected_amount(pending_id, request.expected_amount)
 
 
 @router.delete("/links/{link_id}")

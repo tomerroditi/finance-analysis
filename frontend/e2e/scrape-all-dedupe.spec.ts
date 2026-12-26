@@ -303,13 +303,13 @@ test.describe("Per-account scraping concurrency", () => {
       name: "Connect account",
       exact: true,
     });
-    const periodSelect = page.locator("main select").first();
+    const scheduleButton = page.getByTestId("default-schedule");
     await expect(scrapeButton).toBeVisible();
 
     // The three toolbar controls share one row at phone width: same vertical
     // band, and nothing pushed off the side of the viewport.
     const boxes = await Promise.all(
-      [periodSelect, scrapeButton, connectButton].map((l) => l.boundingBox()),
+      [scheduleButton, scrapeButton, connectButton].map((l) => l.boundingBox()),
     );
     for (const box of boxes) expect(box).not.toBeNull();
     const tops = boxes.map((b) => b!.y);

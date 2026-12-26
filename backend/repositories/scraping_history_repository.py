@@ -163,6 +163,36 @@ class ScrapingHistoryRepository:
         row = self.db.execute(stmt).first()
         return (row[0], row[1]) if row else (None, None)
 
+    def count_failures_reaching_back(
+        self, service_name: str, provider_name: str, account_name: str, before: date
+    ) -> int:
+        """Count an account's failed scrapes that asked for data before a date.
+
+        Failures the login itself explains (a wrong password, a blocked
+        account) are left out: how far back the scrape reached did not matter.
+
+        Parameters
+        ----------
+        service_name, provider_name, account_name : str
+            The account.
+        before : date
+            Only scrapes whose window started before this date count.
+
+        Returns
+        -------
+        int
+            The number of such scrapes.
+        """
+        stmt = select(func.count(ScrapingHistory.id)).where(
+            ScrapingHistory.service_name == service_name,
+            ScrapingHistory.provider_name == provider_name,
+            ScrapingHistory.account_name == account_name,
+            ScrapingHistory.status == self.FAILED,
+            ScrapingHistory.error_type.in_(("TIMEOUT", "GENERIC", "GENERAL_ERROR")),
+            ScrapingHistory.start_date < before.isoformat(),
+        )
+        return self.db.execute(stmt).scalar() or 0
+
     def get_last_successful_scrape_date(
         self, service_name: str, provider_name: str, account_name: str
     ) -> str | None:
@@ -226,8 +256,8 @@ class ScrapingHistoryRepository:
         Called when the account's credentials are removed. Left behind, the
         history still answers "when did we last scrape this account?", so
         re-adding the account resumes from that watermark instead of doing
-        the fresh-account one-year backfill — silently losing ~12 months of
-        history with no way for the user to force it.
+        the fresh-account two-year backfill — silently losing that history
+        with no way for the user to force it.
 
         Parameters
         ----------

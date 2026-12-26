@@ -1,7 +1,8 @@
 """Per-account automatic sync: when each account is due, and starting it.
 
-Every connected account is synced on its own schedule — by default once a
-week — without the user opening the app. The schedule is relative to the
+Every connected account is synced without the user opening the app, on the
+default schedule (weekly until the user changes it) or on one of its own that
+overrides it. The schedule is relative to the
 account's last *successful* sync, so a manual sync pushes the next automatic
 one back, and an account that keeps failing is retried once a day rather than
 every minute. Automatic syncs never start before the account's chosen hour of
@@ -22,8 +23,6 @@ from backend.services.credentials_service import CredentialsService
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_INTERVAL_DAYS = 7
-DEFAULT_HOUR = 9
 MAX_INTERVAL_DAYS = 90
 
 _LIVE_STATUSES = (
@@ -69,7 +68,7 @@ def next_run_at(
     datetime or None
         The start time — in the past when the sync is overdue and may run
         now — or ``None`` when automatic sync is off or the account was never
-        synced (its first sync, a one-year backfill, is the user's to start).
+        synced (its first sync, a two-year backfill, is the user's to start).
     """
     if interval_days <= 0 or (last_success is None and last_attempt is None):
         return None
@@ -134,20 +133,21 @@ class SyncScheduleService:
         -------
         list[dict[str, Any]]
             One entry per account: ``service``, ``provider``,
-            ``account_name``, ``interval_days``, ``hour``, ``is_default``,
-            ``needs_reentry`` and ``next_run`` (ISO, or ``None`` when off or
-            when the account cannot sync by itself: its details must be
+            ``account_name``, ``interval_days``, ``hour``, ``is_default``
+            (it follows the default schedule), ``needs_reentry`` and
+            ``next_run`` (ISO, or ``None`` when off or when the account cannot sync by itself: its details must be
             re-entered, or it asks for some at every sync).
         """
         now = now or datetime.now()
         stored = self.schedule_repo.get_all()
+        default = self.get_default()
         history = self._history()
         entries: list[dict[str, Any]] = []
         for account in self.credentials_service.get_accounts_list():
             key = (account["service"], account["provider"], account["account_name"])
             row = stored.get(key)
-            interval = row.interval_days if row else DEFAULT_INTERVAL_DAYS
-            hour = row.hour if row else DEFAULT_HOUR
+            interval = row.interval_days if row else default["interval_days"]
+            hour = row.hour if row else default["hour"]
             seen = history.get(key, {})
             attempts = list(seen.values())
             next_run = (
@@ -185,7 +185,7 @@ class SyncScheduleService:
         interval_days: int,
         hour: int,
     ) -> dict[str, Any]:
-        """Change one account's schedule.
+        """Give one account a schedule of its own, overriding the default.
 
         Parameters
         ----------
@@ -208,19 +208,97 @@ class SyncScheduleService:
         EntityNotFoundException
             If no such account is connected.
         """
+        self._validate(interval_days, hour)
+        key = (service, provider, account_name)
+        self._require_account(key)
+        self.schedule_repo.upsert(service, provider, account_name, interval_days, hour)
+        return self._entry(key)
+
+    def reset_schedule(
+        self, service: str, provider: str, account_name: str
+    ) -> dict[str, Any]:
+        """Drop one account's own schedule, so it follows the default again.
+
+        Parameters
+        ----------
+        service, provider, account_name : str
+            The account.
+
+        Returns
+        -------
+        dict[str, Any]
+            The account's entry as :meth:`list_schedules` reports it.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If no such account is connected.
+        """
+        key = (service, provider, account_name)
+        self._require_account(key)
+        self.schedule_repo.delete_for_account(*key)
+        return self._entry(key)
+
+    def get_default(self) -> dict[str, int]:
+        """Return the schedule accounts without one of their own follow.
+
+        Returns
+        -------
+        dict[str, int]
+            ``interval_days`` (``0`` = off) and ``hour``.
+        """
+        interval_days, hour = self.schedule_repo.get_default()
+        return {"interval_days": interval_days, "hour": hour}
+
+    def update_default(
+        self, interval_days: int, hour: int, clear_overrides: bool = False
+    ) -> dict[str, int]:
+        """Change the default schedule.
+
+        Parameters
+        ----------
+        interval_days : int
+            Days between automatic syncs, ``0`` to turn them off.
+        hour : int
+            Earliest local hour of day (0-23) a sync may start.
+        clear_overrides : bool, optional
+            Also drop every account's own schedule, so all of them follow the
+            default. Otherwise those accounts keep theirs.
+
+        Returns
+        -------
+        dict[str, int]
+            The default as :meth:`get_default` reports it.
+
+        Raises
+        ------
+        ValidationException
+            If the interval or hour is out of range.
+        """
+        self._validate(interval_days, hour)
+        self.schedule_repo.set_default(interval_days, hour, clear_overrides)
+        return self.get_default()
+
+    @staticmethod
+    def _validate(interval_days: int, hour: int) -> None:
+        """Refuse an interval or hour outside the allowed range."""
         if not 0 <= interval_days <= MAX_INTERVAL_DAYS:
             raise ValidationException(
                 f"interval_days must be between 0 and {MAX_INTERVAL_DAYS}"
             )
         if not 0 <= hour <= 23:
             raise ValidationException("hour must be between 0 and 23")
-        key = (service, provider, account_name)
+
+    def _require_account(self, key: tuple[str, str, str]) -> None:
+        """Refuse an account that is not connected."""
         if not any(
             (a["service"], a["provider"], a["account_name"]) == key
             for a in self.credentials_service.get_accounts_list()
         ):
             raise EntityNotFoundException("Account not found")
-        self.schedule_repo.upsert(service, provider, account_name, interval_days, hour)
+
+    def _entry(self, key: tuple[str, str, str]) -> dict[str, Any]:
+        """Return one connected account's entry of :meth:`list_schedules`."""
         return next(
             e
             for e in self.list_schedules()

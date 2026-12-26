@@ -13,6 +13,7 @@ import {
 } from "../../services/api";
 import type { Transaction } from "../../types/transaction";
 import { LinkRefundModal } from "../modals/LinkRefundModal";
+import { EditRefundAmountModal } from "./refunds/EditRefundAmountModal";
 import { RefundTagMismatchNotice } from "./RefundTagMismatchNotice";
 import { useConfirm, useNotify } from "../../context/DialogContext";
 import { useEntryState } from "../../hooks/useEntryState";
@@ -26,6 +27,7 @@ import {
   cancelPendingRefund,
   closePendingRefund,
   patchRefundLink,
+  reopenPendingRefund,
 } from "../../writePlans";
 import { LoadingSpinner } from "../common/LoadingSpinner";
 import { LeftoverMoney } from "./refunds/LeftoverMoney";
@@ -73,6 +75,7 @@ const RefundsView: React.FC = () => {
   const notify = useNotify();
   const navigate = useNavigate();
   const [linkingRefund, setLinkingRefund] = useState<PendingRefund | null>(null);
+  const [editingRefund, setEditingRefund] = useState<PendingRefund | null>(null);
   const [linkingSource, setLinkingSource] = useState<RefundSource | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [tab, setTab] = useEntryState<Tab>("refunds.tab", "waiting");
@@ -95,6 +98,9 @@ const RefundsView: React.FC = () => {
     select: onlyIncoming,
   });
 
+  const nameOf = (refund: PendingRefund) =>
+    refund.description || t("transactions.refunds.unknownExpense");
+
   // Each answers on click; the mutation cache refreshes after it, following
   // the refund plan.
   const refundWrite = (restore: () => void) => ({ refresh: REFUND_WRITE_PLAN, restore });
@@ -102,6 +108,14 @@ const RefundsView: React.FC = () => {
     mutationFn: (id: number) => pendingRefundsApi.close(id),
     onMutate: (id) => refundWrite(closePendingRefund(queryClient, qk.pendingRefunds.all(), id)),
     onError: (_error, _id, context) => context?.restore(),
+  });
+  const reopenMutation = useMutation({
+    mutationFn: (refund: PendingRefund) => pendingRefundsApi.reopen(refund.id),
+    onMutate: (refund) =>
+      refundWrite(reopenPendingRefund(queryClient, qk.pendingRefunds.all(), refund)),
+    onSuccess: (_data, refund) =>
+      notify.success(t("transactions.refunds.reopened", { name: nameOf(refund) })),
+    onError: (_error, _refund, context) => context?.restore(),
   });
   const cancelMutation = useMutation({
     mutationFn: (id: number) => pendingRefundsApi.cancel(id),
@@ -229,9 +243,6 @@ const RefundsView: React.FC = () => {
 
   if (isPending) return <LoadingSpinner label={t("transactions.refunds.loading")} />;
 
-  const nameOf = (refund: PendingRefund) =>
-    refund.description || t("transactions.refunds.unknownExpense");
-
   const handleUnlink = async (link: RefundLink) => {
     const ok = await confirm({
       title: t("transactions.refunds.unlinkTitle"),
@@ -256,7 +267,10 @@ const RefundsView: React.FC = () => {
   const handleCancel = async (refund: PendingRefund) => {
     const ok = await confirm({
       title: t("transactions.refunds.cancelTitle", { name: nameOf(refund) }),
-      message: t("transactions.refunds.confirmCancel"),
+      message:
+        refund.status === "closed" && !refund.total_refunded
+          ? t("transactions.refunds.confirmCancelNotRefunded")
+          : t("transactions.refunds.confirmCancel"),
       confirmLabel: t("transactions.refunds.menu.cancel"),
       isDestructive: true,
     });
@@ -418,6 +432,8 @@ const RefundsView: React.FC = () => {
                     dismissed.dismiss(suggestionKey(refund, match.transaction))
                   }
                   onClose={() => handleClose(refund)}
+                  onReopen={() => reopenMutation.mutate(refund)}
+                  onEditAmount={() => setEditingRefund(refund)}
                   onCancel={() => handleCancel(refund)}
                   onUnlink={handleUnlink}
                   onSaveNote={(note) => notesMutation.mutate({ id: refund.id, notes: note })}
@@ -477,6 +493,9 @@ const RefundsView: React.FC = () => {
           onClose={() => setLinkingRefund(null)}
           pendingRefund={linkingRefund}
         />
+      )}
+      {editingRefund && (
+        <EditRefundAmountModal refund={editingRefund} onClose={() => setEditingRefund(null)} />
       )}
       {linkingSource && (
         <LinkRefundModal

@@ -1283,7 +1283,8 @@ class OneZeroScraper(ApiScraper):
         if not self._access_token:
             raise Exception("login() was not called")
 
-        default_start = date.today() - timedelta(days=364)
+        # The query pages newest first and takes no date limit.
+        default_start = date.today() - timedelta(days=2 * 365)
         start_date = self.options.start_date
         effective_start = max(default_start, start_date)
 

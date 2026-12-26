@@ -93,16 +93,12 @@ export function useScraping() {
   const launchScrape = useCallback(
     async (
       acc: Account,
-      scrapingPeriodDays: number | null,
       credentials?: Record<string, string>,
     ) => {
       const res = await scrapingApi.start({
         service: acc.service,
         provider: acc.provider,
         account: acc.account_name,
-        ...(scrapingPeriodDays !== null && {
-          scraping_period_days: scrapingPeriodDays,
-        }),
         ...(credentials && { credentials }),
       });
       trackStarted(res.data, acc);
@@ -143,19 +139,17 @@ export function useScraping() {
   const launch = useCallback(
     async (
       acc: Account,
-      scrapingPeriodDays: number | null,
     ): Promise<"started" | "asking" | "refused" | "unreachable"> => {
       const fields = await fieldsToAsk(acc);
       if (fields.length > 0) {
         enqueueCredentialRequest({
           account: acc,
           fields,
-          scrapingPeriodDays,
         });
         return "asking";
       }
       try {
-        await launchScrape(acc, scrapingPeriodDays);
+        await launchScrape(acc);
         return "started";
       } catch (e) {
         console.error("Failed to start scraper:", e);
@@ -179,8 +173,8 @@ export function useScraping() {
 
   // Start a single scraper
   const startScraper = useCallback(
-    async (acc: Account, scrapingPeriodDays: number | null) => {
-      const outcome = await launch(acc, scrapingPeriodDays);
+    async (acc: Account) => {
+      const outcome = await launch(acc);
       if (outcome === "refused") reportNotStarted([acc]);
     },
     [launch, reportNotStarted],
@@ -193,7 +187,7 @@ export function useScraping() {
   // backend single-flight guard + OTP rate-limiter exist to stop, just
   // triggered from the UI instead of a double-click.
   const scrapeAll = useCallback(
-    (accounts: Account[], scrapingPeriodDays: number | null) => {
+    (accounts: Account[]) => {
       // Read through the store rather than the render-time snapshot: a
       // Scrape All fired moments after a card's own Play button would
       // otherwise still see that account as idle.
@@ -210,7 +204,7 @@ export function useScraping() {
           ),
       );
       // One notice naming every account that did not start, not one each.
-      void Promise.all(idle.map((acc) => launch(acc, scrapingPeriodDays))).then((outcomes) =>
+      void Promise.all(idle.map((acc) => launch(acc))).then((outcomes) =>
         reportNotStarted(idle.filter((_, i) => outcomes[i] === "refused")),
       );
     },

@@ -2663,7 +2663,7 @@ def create_demo_credentials(session):
         ("credit_cards", "max", "Family Card", {"username": "demo", "id": "demo"}),
         ("credit_cards", "visa cal", "Online Shopping", {"username": "demo"}),
         (
-            "insurance",
+            "insurances",
             INSURANCE_PROVIDER,
             "The Cohens",
             {"id": "demo", "phoneNumber": "050-1234567"},

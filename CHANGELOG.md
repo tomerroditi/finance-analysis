@@ -1,3 +1,15 @@
+## v2.46.0 (2026-12-26)
+
+### Feat
+
+- **data-sources**: one default sync schedule with per-account overrides (#600)
+
+## v2.45.0 (2026-12-26)
+
+### Feat
+
+- **refunds**: edit, reopen or remove a refund closed as not refunded (#599)
+
 ## v2.44.0 (2026-12-26)
 
 ### Feat

@@ -24,7 +24,6 @@ class StartScrapingRequest(BaseModel):
     service: str
     provider: str
     account: str
-    scraping_period_days: int | None = Field(default=None, gt=0, le=365)
     credentials: dict[str, str] | None = Field(default=None, repr=False)
 
 
@@ -78,7 +77,6 @@ def start_scraping_single(
         service=data.service,
         provider=data.provider,
         account=data.account,
-        scraping_period_days=data.scraping_period_days,
         credentials=data.credentials,
     )
 

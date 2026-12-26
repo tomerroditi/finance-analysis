@@ -221,7 +221,8 @@
       "refunds": "refunds still owed",
       "refundsDetail": "expected back",
       "sources": "accounts out of date",
-      "sourcesDetail": "Not synced in over a week"
+      "sourcesDetail": "Not synced in over a week",
+      "sourcesDetailPension": "Not synced in over a month"
     },
     "netWorth": "Net worth",
     "bankBalance": "Bank balance",
@@ -819,7 +820,8 @@
         "close": "Close refund",
         "closeHint": "No more is coming — count the missing {{amount}} as spent",
         "cancel": "Stop tracking",
-        "cancelHint": "I'm not expecting a refund after all"
+        "cancelHint": "I'm not expecting a refund after all",
+        "editAmount": "Edit amount"
       },
       "leftover": {
         "title": "Refund money not matched to a purchase",
@@ -847,6 +849,15 @@
         "fixed_other": "{{count}} refunds moved under their purchase's tag",
         "failed": "Fixing failed. Please try again.",
         "review": "Review"
+      },
+      "confirmCancelNotRefunded": "This removes the refund from your history. The purchase keeps counting in full.",
+      "reopen": "Reopen",
+      "reopened": "{{name}} is waiting for its refund again",
+      "editAmount": {
+        "label": "Amount you expect back",
+        "cost": "The purchase was {{amount}}",
+        "tooHigh": "You can't get back more than the {{amount}} you paid",
+        "tooLow": "{{amount}} already came back — expect at least that much"
       }
     },
     "goalLink": {
@@ -1325,7 +1336,6 @@
     "scrapeAllHint": "Sync every account not already synced today",
     "scrapeSelected": "Sync ({{count}})",
     "scrapeSelectedHint": "Sync only the sources you selected",
-    "scrapePeriodLabel": "Sync period",
     "sourcesSelected": "{{count}} sources selected",
     "sourcesSelected_one": "{{count}} source selected",
     "sourcesSelected_other": "{{count}} sources selected",
@@ -1350,6 +1360,7 @@
     "staleNotice_one": "{{count}} account needs a sync",
     "staleNotice_other": "{{count}} accounts need a sync",
     "staleNoticeDetail": "No successful sync in over a week",
+    "staleNoticeDetailPension": "No successful sync in over a month",
     "staleTitle": "Accounts out of date",
     "manageAccounts": "Manage accounts",
     "syncStale": "Sync now",
@@ -1404,7 +1415,7 @@
     "keepDataDesc": "Remove the connection but keep this account's transactions and history. Reconnecting later resumes where it left off.",
     "deleteDataOption": "Delete everything",
     "deleteDataDesc": "Also permanently delete this account's transactions, balance and sync history.",
-    "deleteDataWarning": "This cannot be undone. Reconnecting this account later starts a fresh one-year backfill.",
+    "deleteDataWarning": "This cannot be undone. Reconnecting this account later starts a fresh backfill of up to two years.",
     "confirmDisconnectKeep": "Disconnect, keep data",
     "confirmDisconnectDelete": "Disconnect and delete data",
     "transactionsDeleted": "Account disconnected. {{count}} transactions were deleted.",
@@ -1513,15 +1524,6 @@
       "deleteMessage": "{{name}} and every transaction imported into it will be deleted. This cannot be undone.",
       "deleteFailed": "Could not delete this account. Please try again."
     },
-    "scrapePeriod": {
-      "auto": "Auto",
-      "weeks2": "2 weeks",
-      "month1": "1 month",
-      "months2": "2 months",
-      "months3": "3 months",
-      "months6": "6 months",
-      "months12": "12 months"
-    },
     "fields": {
       "username": "Username",
       "password": "Password",
@@ -1539,6 +1541,16 @@
       "title": "Automatic sync",
       "edit": "Change how often this account syncs by itself",
       "frequency": "Sync this account",
+      "default": "Default",
+      "defaultOption": "Default ({{schedule}})",
+      "fromHour": "{{interval}}, from {{hour}}",
+      "defaultTitle": "Default automatic sync",
+      "defaultButton": "Auto-sync: {{interval}}",
+      "defaultHint": "Change how often accounts sync by themselves",
+      "defaultIntro": "Every account follows this schedule unless it has one of its own. To give an account its own, tap the schedule on its card.",
+      "defaultFrequency": "Sync accounts",
+      "replaceOverrides_one": "Also use it for the account with its own schedule",
+      "replaceOverrides_other": "Also use it for the {{count}} accounts with their own schedule",
       "notBefore": "Not before",
       "hint": "An automatic sync never starts earlier in the day than this, so a code request doesn't arrive at night. Accounts that need a code ask for it by notification (Settings → Notifications).",
       "off": "Off",

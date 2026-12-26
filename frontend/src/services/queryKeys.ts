@@ -121,6 +121,7 @@ export function makeQueryKeys(demo: boolean) {
     scraping: {
       lastScrapes: () => ["last-scrapes", demo] as const,
       syncSchedules: () => ["sync-schedules", demo] as const,
+      syncScheduleDefault: () => ["sync-schedules", demo, "default"] as const,
     },
     backups: {
       list: () => ["backups", demo] as const,

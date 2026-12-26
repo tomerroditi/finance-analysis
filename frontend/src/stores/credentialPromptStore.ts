@@ -6,7 +6,6 @@ import type { Account } from "./scrapingStore";
 export interface CredentialRequest {
   account: Account;
   fields: AskedField[];
-  scrapingPeriodDays: number | null;
 }
 
 interface CredentialPromptState {

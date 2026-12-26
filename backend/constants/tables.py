@@ -68,7 +68,10 @@ class Tables(Enum):
     APPLIED_DATA_FIXES : str
         Name of the table recording which one-time data repairs have run.
     SYNC_SCHEDULES : str
-        Name of the table storing each account's automatic-sync schedule.
+        Name of the table storing the accounts whose automatic-sync schedule
+        differs from the default one.
+    SYNC_SCHEDULE_DEFAULTS : str
+        Name of the single-row table storing the default automatic-sync schedule.
     PUSH_SUBSCRIPTIONS : str
         Name of the table storing the browsers subscribed to push notifications.
     CANCELED_CARDS : str
@@ -109,6 +112,7 @@ class Tables(Enum):
     FIRE_SCENARIOS = "fire_scenarios"
     APPLIED_DATA_FIXES = "applied_data_fixes"
     SYNC_SCHEDULES = "sync_schedules"
+    SYNC_SCHEDULE_DEFAULTS = "sync_schedule_defaults"
     PUSH_SUBSCRIPTIONS = "push_subscriptions"
     IMPORTED_ACCOUNTS = "imported_accounts"
     CANCELED_CARDS = "canceled_cards"

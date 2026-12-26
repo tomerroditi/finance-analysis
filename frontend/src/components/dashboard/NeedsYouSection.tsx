@@ -21,6 +21,7 @@ import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useBudgetAlerts } from "../../hooks/useBudgetAlerts";
 import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
 import { useStaleSources } from "../../hooks/useStaleSources";
+import { isPensionOnly } from "../../utils/lastScrapes";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
 import { formatCurrency } from "../../utils/numberFormatting";
 
@@ -83,7 +84,7 @@ export function NeedsYouSection() {
 
   const { data: alertsData } = useBudgetAlerts();
   const { isDismissed } = useBudgetAlertDismissals(alertsData?.year, alertsData?.month);
-  const staleSources = useStaleSources().waiting.length;
+  const { waiting: staleSources } = useStaleSources();
 
   const items = useMemo<NeedsYouItem[]>(() => {
     const list: NeedsYouItem[] = [];
@@ -161,14 +162,18 @@ export function NeedsYouSection() {
       });
     }
 
-    if (staleSources > 0) {
+    if (staleSources.length > 0) {
       list.push({
         id: "sources",
         icon: Database,
         tone: "rose",
-        count: staleSources,
+        count: staleSources.length,
         label: t("dashboard.needsYou.sources"),
-        detail: t("dashboard.needsYou.sourcesDetail"),
+        detail: t(
+          isPensionOnly(staleSources)
+            ? "dashboard.needsYou.sourcesDetailPension"
+            : "dashboard.needsYou.sourcesDetail",
+        ),
         action: { dialog: "sources" },
       });
     }

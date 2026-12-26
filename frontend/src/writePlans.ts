@@ -37,7 +37,7 @@ export const UNCHANGED_BY_ROW_WRITE: readonly QueryKey[] = UNCHANGED_BY_RETAG.fi
 
 /**
  * The refresh after a write to a pending refund or a refund link (mark,
- * cancel, close, link, unlink): the refund list and the budget months it
+ * cancel, close, reopen, link, unlink): the refund list and the budget months it
  * nets into first; never the static reads, the holdings, or the retirement
  * plan, none of which read refund state.
  */
@@ -544,6 +544,35 @@ export function closePendingRefund(
     new Map([[sourceRowKey(refund), (row: AnalysisRow) => Math.min(0, row.amount + refunded)]]),
   );
   const restore = patchRefundCaches(client, listKey, refund, { ...refund, status: "closed" });
+  return () => {
+    restore();
+    budget.restore();
+  };
+}
+
+/**
+ * Show a closed refund reopened at once: it waits again for what never came,
+ * so the purchase counts net of everything it expects back.
+ *
+ * @param client - The app's query client.
+ * @param listKey - The cached refund list's key (`qk.pendingRefunds.all()`).
+ * @param target - The refund being reopened, or its id when the list holds it.
+ * @returns A function that puts every cache back, for a failed write.
+ */
+export function reopenPendingRefund(
+  client: QueryClient,
+  listKey: QueryKey,
+  target: number | PendingRefund,
+): () => void {
+  const refund = findRefund(client, listKey, target);
+  if (!refund) return () => {};
+  const reopened = withLinks({ ...refund, status: "pending" }, refund.links ?? []);
+  const credit = Math.max(refund.expected_amount, reopened.total_refunded ?? 0);
+  const budget = patchBudgetNets(
+    client,
+    new Map([[sourceRowKey(refund), (row: AnalysisRow) => Math.min(0, row.amount + credit)]]),
+  );
+  const restore = patchRefundCaches(client, listKey, refund, reopened);
   return () => {
     restore();
     budget.restore();
