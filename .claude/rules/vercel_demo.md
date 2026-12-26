@@ -96,6 +96,18 @@ first page opened on it recomputes everything.
 - **`main` deploys only when the demo changed** since the last version that
   deployed, so version bumps, docs, tests and CI commits skip. The demo's
   version label can therefore trail the release by one.
+- **`main` deploys at most once a day** (`MIN_HOURS_BETWEEN_DEPLOYS`, 24). A
+  demo change that lands sooner waits and goes out with the first push after
+  the wait, so the demo can trail `main` until then. Without the cap, 104 of
+  the 147 merges in the 30 days to Dec 26, 2026 would each have deployed. The
+  wait is measured from the last deployed commit's own date; when that commit
+  is older than the 10 commits Vercel clones, the script fetches it by SHA
+  (the repository is public) and builds only if that fails.
+- **Every kept deployment stores its own copy of the function**, against the
+  plan's 10 GB of Functions Storage: 130 deployments held 7.12 GB on Dec 26,
+  2026, about 55 MB each, nearly all of it pandas, numpy and SQLAlchemy. At
+  the limit Vercel deletes the oldest by itself. Nothing in the repository
+  can delete a deployment; the retention policy is a dashboard setting.
 - **`dependabot/**` and `tmp/**` never deploy** (`git.deploymentEnabled`).
 - **Page addresses are static.** The `rewrites` rule answers everything but
   `/api/`, `/assets/` and `/health` with `index.html` from the CDN. Without it
