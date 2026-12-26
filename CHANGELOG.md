@@ -1,3 +1,9 @@
+## v2.44.0 (2026-12-26)
+
+### Feat
+
+- **nav**: order Spending pages as budget, refunds, transactions, categories (#598)
+
 ## v2.43.0 (2026-12-26)
 
 ### Feat
