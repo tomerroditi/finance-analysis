@@ -26,6 +26,7 @@ import keyring.errors
 import pytest
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.util import LRUCache
 
 from backend.models.base import Base
 
@@ -112,6 +113,11 @@ def _isolated_app_config(tmp_path, monkeypatch) -> Generator[str, None, None]:
         _demo_mode_ctx.reset(token)
 
 
+# Statements compiled by any test's engine, reused by every later one. An engine
+# starts with an empty cache of its own, so a suite that opens one per test
+# compiled the same few hundred statements thousands of times (~15% of it).
+_compiled_statements: LRUCache = LRUCache(2000)
+
 _schema_template: sqlite3.Connection | None = None
 _schema_template_lock = threading.Lock()
 
@@ -144,6 +150,7 @@ def make_memory_engine(**kwargs: Any) -> Engine:
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
+        execution_options={"compiled_cache": _compiled_statements},
         **kwargs,
     )
     event.listen(engine, "connect", _copy_schema)

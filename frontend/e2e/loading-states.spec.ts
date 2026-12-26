@@ -45,6 +45,14 @@ test.describe("Loading states", () => {
   test("budget tabs whose reads failed say so, and 'Try again' loads them", async ({
     page,
   }) => {
+    // Every tab here fails with the same notice. The pressed tab and its content
+    // change together, so past this line a notice is the new tab's own — read
+    // off the old one, the reads below came back before this tab had failed.
+    const openTab = async (name: RegExp) => {
+      const tab = page.getByRole("button", { name });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-pressed", "true");
+    };
     const reads = /\/api\/budget\/(analysis|yearly|projects)\//;
     await page.route(reads, (route) =>
       route.fulfill({ status: 500, json: { detail: "Internal server error" } }),
@@ -58,16 +66,16 @@ test.describe("Loading states", () => {
     await expect(attention.getByTestId("load-error")).toBeVisible();
     await expect(attention.getByText(/within its limit/i)).toHaveCount(0);
 
-    await page.getByRole("button", { name: /^Monthly Budget$/i }).click();
+    await openTab(/^Monthly Budget$/i);
     await expect(attention).toHaveCount(0);
     await expect(failure).toBeVisible();
     await expect(page.getByText(/No budgets configured/i)).toHaveCount(0);
 
-    await page.getByRole("button", { name: /^Yearly/i }).click();
+    await openTab(/^Yearly/i);
     await expect(failure).toBeVisible();
     await expect(page.getByText(/No yearly rules yet/i)).toHaveCount(0);
 
-    await page.getByRole("button", { name: /^Project Budgets$/i }).click();
+    await openTab(/^Project Budgets$/i);
     await expect(failure).toBeVisible();
     await expect(page.getByText(/No Projects Found/i)).toHaveCount(0);
 

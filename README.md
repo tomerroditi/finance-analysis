@@ -98,7 +98,7 @@ Then launch it from Spotlight or Launchpad. Because you built it locally, the bu
 
 - Conventional Commits via Commitizen — `cz commit` is your friend
 - PRs target `main` (the `dev` staging branch is dormant — see `.claude/rules/ci_and_release.md`)
-- CI runs pytest + lint + build + vitest on every PR, plus the 4-shard
+- CI runs pytest + lint + build + vitest on every PR, plus the sharded
   Playwright e2e suite and an API-fuzz job on PRs to `main`
 - Merging to `main` cuts a release, so pick the conventional-commit type with
   the version bump in mind

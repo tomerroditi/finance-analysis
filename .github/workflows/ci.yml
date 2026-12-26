@@ -21,69 +21,88 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The gate is as slow as its slowest job, and every job pays the same ~20 s to
+# start. So the suites are split until a part takes about as long as that, and
+# no further: past it, more jobs only add start-up. The whole set, with CodeQL
+# and the Windows smoke build, stays within the 20 jobs GitHub runs at once.
 jobs:
   backend:
     runs-on: ubuntu-latest
-    name: Backend (pytest)
+    name: Backend (pytest, shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-
-      - name: Install Poetry
-        run: pip install poetry
-
-      - name: Cache Poetry virtualenv
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/pypoetry/virtualenvs
-          key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            poetry-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: poetry install --no-root
+          python: "true"
 
       - name: Lint backend (ruff)
+        if: matrix.shard == 1
         run: |
-          poetry run ruff check backend --output-format github
-          poetry run ruff format --check backend
+          ruff check backend --output-format github
+          ruff format --check backend
 
+      # Each shard clears the 40% coverage gate on its own, so the suite does.
+      # Files are packed by the durations in pytest_shard_timings.json.
       - name: Run backend tests
-        run: poetry run pytest
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: pytest --cov-report= --durations=10 $(python .claude/scripts/pytest_shard_files.py "$SHARD" "$SHARDS")
 
-  frontend:
+  frontend-static:
     runs-on: ubuntu-latest
     name: Frontend (lint + typecheck + build)
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Node 24
-        uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup
         with:
-          node-version: "24"
-          cache: "npm"
-          cache-dependency-path: frontend/package-lock.json
+          node: "true"
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Lint, i18n keys, type-check and build (in parallel)
+        run: |
+          declare -A pids
+          check() {
+            local name=$1; shift
+            "$@" > "$RUNNER_TEMP/$name.log" 2>&1 &
+            pids[$name]=$!
+          }
+          check eslint npm run lint
+          check i18n python3 ../.claude/scripts/check_i18n_keys.py
+          check typecheck npx tsc -b
+          check build npx vite build
 
-      - name: Lint
-        run: npm run lint
+          status=0
+          for name in "${!pids[@]}"; do
+            if wait "${pids[$name]}"; then result=passed; else result=FAILED; status=1; fi
+            echo "::group::$name: $result"; cat "$RUNNER_TEMP/$name.log"; echo "::endgroup::"
+            [ "$result" = passed ] || echo "::error::$name failed"
+          done
+          exit "$status"
 
-      - name: i18n key check
-        run: python3 ../.claude/scripts/check_i18n_keys.py
+  frontend-unit:
+    runs-on: ubuntu-latest
+    name: Frontend (vitest)
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Type-check + build
-        run: npm run build
+      - uses: ./.github/actions/setup
+        with:
+          node: "true"
 
       - name: Unit tests
+        working-directory: frontend
         run: npm test
 
   e2e:
@@ -94,97 +113,38 @@ jobs:
     if: github.base_ref == 'main' || github.base_ref == 'dev'
     timeout-minutes: 15
     strategy:
-      # Six shards bring a shard down to about the length of the backend
-      # and frontend jobs, so more of them would not make the gate shorter:
-      # each one repeats ~50 s of setup. GitHub Actions minutes are
-      # unlimited on public repos, and PR feedback is what we wait for.
-      # Specs land on shards by the durations in e2e_shard_timings.json;
-      # when one shard runs much longer than the rest, refresh them from
-      # the per-test times this job prints.
+      # Each job runs three isolated backend + frontend pairs side by side, so
+      # nine jobs are 27 lanes — enough that the longest spec file, not the
+      # job count, sets the length. Specs land on lanes by the durations in
+      # e2e_shard_timings.json; a full `npm run test:e2e:isolated` refreshes it.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
+          python: "true"
+          node: "true"
+          browser: "true"
 
-      - name: Install Poetry
-        run: pip install poetry
-
-      - name: Cache Poetry virtualenv
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/pypoetry/virtualenvs
-          key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            poetry-${{ runner.os }}-
-
-      - name: Install backend deps
-        run: poetry install --no-root
-
-      - name: Set up Node 24
-        uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: "npm"
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend deps
-        working-directory: frontend
-        run: npm ci
-
-      - name: Cache Playwright browsers
-        id: pw-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: pw-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
-
-      # Headless runs only ever launch chromium-headless-shell, so skip the
-      # full Chrome build (~185 MB) the plain `chromium` target also fetches.
-      - name: Install Playwright chromium
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        working-directory: frontend
-        run: npx playwright install --with-deps --only-shell chromium
-
-      # The production bundle, not the dev server: every test opens a fresh
-      # browser context with an empty HTTP cache, and against `vite` (dev)
-      # each of those boots re-fetched hundreds of unbundled modules. The
-      # bundle is a handful of chunks, and measured ~16% faster per test.
-      # No `tsc -b` here — the frontend job already type-checks.
-      - name: Build frontend
-        working-directory: frontend
-        run: npx vite build
-
-      - name: Start backend + run Playwright
-        working-directory: frontend
+      # The runner builds the production bundle and serves that, not the dev
+      # server: every test opens a fresh browser context with an empty HTTP
+      # cache, and `vite` (dev) re-fetched hundreds of modules on each boot.
+      - name: Run Playwright
         env:
-          CI: "true"
+          # The OS keyring isn't available on GitHub runners.
           PYTHON_KEYRING_BACKEND: keyrings.alt.file.PlaintextKeyring
-          SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: ${{ strategy.job-total }}
-        run: |
-          # OS keyring isnt available on GitHub runners — the env above
-          # routes keyring access to a plaintext file backend.
-          poetry --directory=.. run uvicorn backend.main:app --port 8000 \
-            > /tmp/backend.log 2>&1 &
-          npx vite preview --port 5173 --strictPort > /tmp/frontend.log 2>&1 &
-          npx -y wait-on http://localhost:8000/openapi.json http://localhost:5173 \
-            -t 60000
-          # Spec files packed by recorded duration, not Playwright's
-          # count-based --shard, which left one job at 2.5 min of tests beside
-          # another at 1 min.
-          npx playwright test --reporter=list,html $(python3 ../.claude/scripts/e2e_shard_files.py "$SHARD_INDEX" "$SHARD_TOTAL")
+        run: >
+          python .claude/scripts/e2e_parallel_isolated.py
+          --shards 3 --job ${{ matrix.shard }}/${{ strategy.job-total }}
 
       # A spec that passes on its retry leaves no report behind, so a 500 the
       # backend answered on the way would otherwise go unexplained.
       - name: Show backend errors
         if: always()
-        run: grep -A60 -E '^Traceback|^ERROR' /tmp/backend.log | tail -n 400 || true
+        run: grep -h -A60 -E '^Traceback|^ERROR' /tmp/e2e-isolated-*/backend-*.log | tail -n 400 || true
 
       - name: Upload Playwright report on failure
         if: failure()
@@ -193,7 +153,6 @@ jobs:
           name: playwright-report-shard-${{ matrix.shard }}
           path: frontend/playwright-report
           retention-days: 7
-
 
   api-fuzz:
     runs-on: ubuntu-latest
@@ -208,32 +167,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-
-      - name: Install Poetry
-        run: pip install poetry
-
-      - name: Cache Poetry virtualenv
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/pypoetry/virtualenvs
-          key: poetry-${{ runner.os }}-${{ hashFiles('poetry.lock') }}
-          restore-keys: |
-            poetry-${{ runner.os }}-
-
-      - name: Install backend deps
-        run: poetry install --no-root
+          python: "true"
 
       - name: Start backend
         env:
           PYTHON_KEYRING_BACKEND: keyrings.alt.file.PlaintextKeyring
         run: |
-          poetry run uvicorn backend.main:app --port 8000 \
-            > /tmp/backend.log 2>&1 &
-          npx -y wait-on http://localhost:8000/openapi.json -t 60000
+          uvicorn backend.main:app --port 8000 > /tmp/backend.log 2>&1 &
+          timeout 60 bash -c 'until curl -sf -o /dev/null http://localhost:8000/openapi.json; do sleep 0.2; done' \
+            || { cat /tmp/backend.log; exit 1; }
 
       - name: Run Schemathesis
         env:

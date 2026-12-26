@@ -109,6 +109,9 @@ export default defineConfig({
   },
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:5173",
+    // A click on something that never comes otherwise waits out the whole test
+    // timeout: two minutes, on a suite whose jobs take under one.
+    actionTimeout: 20_000,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     // CI serves the production build (`vite preview`), where the PWA service

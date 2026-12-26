@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 // Initialize i18n for all tests
 import "./src/i18n";
 import { server } from "./src/mocks/server";
+import { useAppStore } from "./src/stores/appStore";
 import { useScrapingStore } from "./src/stores/scrapingStore";
 import { clearEntryState } from "./src/utils/entryState";
 
@@ -16,6 +17,12 @@ if (typeof globalThis.ResizeObserver === "undefined") {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
 }
+
+// Most files share a worker (see vitest.config.ts), and this runs before each
+// one: start it on empty storage and a fresh app store, as a new tab would.
+localStorage.clear();
+sessionStorage.clear();
+useAppStore.setState(useAppStore.getInitialState(), true);
 
 // MSW lifecycle. Tests assume API calls go through the mock server, not the
 // network. Unhandled requests log a warning rather than failing the test —

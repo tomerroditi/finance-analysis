@@ -402,8 +402,7 @@ python .claude/scripts/with_server.py -- bash -c \
 
 `npm run test:e2e` is a bare `playwright test` — it runs every project
 **serially** and is always safe. read-only and mutating are both plain,
-shardable projects (CI splits the spec files 4 ways by recorded duration —
-`e2e_shard_files.py`); each
+shardable projects (CI splits the spec files by recorded duration); each
 spec self-heals its own browser's Demo Mode flag in its own `beforeAll` (a
 no-op once the flag is already set), so they can run in any order or
 interleave within a shard without one spec's teardown pulling the demo DB out
@@ -420,7 +419,7 @@ data.
 **Do not make `read-only` a dependency of `mutating`.** Playwright never shards
 dependency projects — they run in full in every shard — so a `mutating ->
 read-only` dependency makes CI run the entire (slow, chart-heavy) read-only
-project 4× (once per shard) instead of sharding it. Self-healing `beforeAll`s
+project once per shard instead of sharding it. Self-healing `beforeAll`s
 are what keep interleaving safe, not a project dependency.
 
 **Why not parallel by default?** `npm run test:e2e:parallel` runs
@@ -441,19 +440,16 @@ against one backend saturate the serialized SQLite path. Use
 fix for the shared-backend ceiling is to remove the sharing:
 `.claude/scripts/e2e_parallel_isolated.py` starts **N fully isolated
 (backend + frontend) pairs**, each with its own port and its own
-`FAD_USER_DIR` (hence its own demo SQLite), then runs Playwright `--shard=i/N`
-once per pair — each shard pinned to its backend via `BASE_URL` (browser
+`FAD_USER_DIR` (hence its own demo SQLite), then runs Playwright
+once per pair on its own list of spec files — each shard pinned to its backend via `BASE_URL` (browser
 origin) and `E2E_API_BASE` (the env var `frontend/e2e/helpers.ts` reads for
 Node-side API calls). With no shared DB there are **zero cross-shard races**,
 so every shard runs concurrently and the only ceiling is real CPU cores. It
-auto-picks a shard count (~1 per 3 cores, clamped 2–6); override with
+auto-picks a shard count (3 per 4 cores, clamped 2–8); override with
 `--shards N`, and forward Playwright args after `--`
-(`… e2e_parallel_isolated.py --shards 4 -- categories`). This is an **opt-in
-local tool** — CI keeps its 4-job matrix (one backend per job), but packs
-those jobs' spec files with the same duration table via
-`.claude/scripts/e2e_shard_files.py`. It needs the worktree's `.venv` (auto-detected) and
-`npm`; each pair costs a uvicorn + a Vite dev server, so it's for multi-core
-dev boxes, not the 4-core sandbox.
+(`… e2e_parallel_isolated.py --shards 4 -- categories`). CI runs the
+same script, each job taking its part with `--job i/N`. It needs the worktree's
+`.venv` (auto-detected) and `frontend/node_modules`. Details: `e2e.md`.
 
 **Ports are allocated, not fixed — several worktrees can run it at once.**
 `--backend-port-base` / `--frontend-port-base` (env: `E2E_BACKEND_PORT_BASE` /
@@ -473,6 +469,21 @@ into the committed timings file). Unit tests for the allocation logic:
 What this does *not* isolate: CPU (N worktrees × N shards each all drive
 Chromium — halve `--shards` when sharing a box) and the OS keyring's shared
 `finance-analysis-app-demo` namespace.
+
+**Vitest files share a worker unless they touch shared state.**
+`vitest.config.ts` reads every test file and isolates only those that mock a
+module, reset the module registry, or write browser storage, a DOM property or a
+store directly (`TOUCHES_SHARED_STATE`); the rest run one after another in one
+context, which took the suite from 57 s to 23 s on 4 cores. So module-level state in
+`src/` outlives a test file. A test that passes alone and fails in the suite is
+leaking from a file before it: reproduce with
+`npx vitest run --project shared --maxWorkers=1 --sequence.shuffle.files --sequence.seed=N`,
+then restore the state in the leaking file, reset it in `vitest.setup.ts`, or
+extend the pattern.
+
+**Backend test engines share compiled SQL.** `make_memory_engine`
+(`tests/conftest.py`) hands every engine one statement cache; a test that builds
+its own engine with `create_engine` recompiles everything it runs.
 
 **Prefer auto-waiting assertions over `waitForLoadState("networkidle")`.** A
 bare `networkidle` after navigation waits for *every* straggler request plus a
