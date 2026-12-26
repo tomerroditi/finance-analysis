@@ -459,3 +459,26 @@ describe("RecurringSection", () => {
     });
   });
 });
+
+describe("a recurring payback", () => {
+  it("reads as money coming back and lowers the total", async () => {
+    await renderCard([
+      makeItem({ label: "RENT", normalized: "rent", confirmation: "confirmed", amount: 1000, monthly_equivalent: 1000 }),
+      makeItem({
+        label: "FLATMATE",
+        normalized: "flatmate @back",
+        confirmation: "confirmed",
+        is_payback: true,
+        amount: 400,
+        monthly_equivalent: -400,
+      }),
+    ]);
+
+    const row = (await screen.findByText("FLATMATE")).closest(
+      '[data-testid="recurring-confirmed-item"]',
+    ) as HTMLElement;
+    expect(within(row).getByTestId("recurring-payback")).toBeInTheDocument();
+    expect(row.textContent).toMatch(/\+.*400/);
+    expect(screen.getByTestId("recurring-total").textContent).toContain("600");
+  });
+});

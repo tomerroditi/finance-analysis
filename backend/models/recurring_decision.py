@@ -30,6 +30,15 @@ class RecurringDecision(Base, TimestampMixin):
         Median charge amount at decision time, for audit.
     decided_cadence : str, optional
         Cadence at decision time, for audit.
+    price_decision : str, optional
+        The user's answer to the last "did the price change?" question:
+        ``'new_price'`` or ``'one_off'``. None when never asked.
+    price_date : str, optional
+        Date (YYYY-MM-DD) of the charge that answer was about.
+    price_amount : float, optional
+        Amount of that charge.
+    price_previous : float, optional
+        The price before it, as shown when the user answered.
     """
 
     __tablename__ = Tables.RECURRING_DECISIONS.value
@@ -40,3 +49,7 @@ class RecurringDecision(Base, TimestampMixin):
     decision = Column(String, nullable=False)
     decided_amount = Column(Float, nullable=True)
     decided_cadence = Column(String, nullable=True)
+    price_decision = Column(String, nullable=True)
+    price_date = Column(String, nullable=True)
+    price_amount = Column(Float, nullable=True)
+    price_previous = Column(Float, nullable=True)

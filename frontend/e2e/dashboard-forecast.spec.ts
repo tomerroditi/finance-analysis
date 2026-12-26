@@ -238,5 +238,25 @@ test.describe("Dashboard — forecast, recurring, goals", () => {
       );
     expect(metaHeights.length).toBeGreaterThan(0);
     for (const height of metaHeights) expect(height).toBeLessThan(24);
+
+    // --- A changed price asks on its first bill ---
+    // The demo's arnona went up on its latest bill. "Needs you" counts it, and
+    // calling it one-time settles the row and is still settled after a reload.
+    await expect(page.getByTestId("needs-you-recurring-price")).toBeVisible();
+    const question = page
+      .getByTestId("recurring-price-question")
+      .filter({ hasText: /ARNONA/i });
+    await expect(question).toContainText("→");
+    const saved = page.waitForResponse((res) =>
+      res.url().includes("/api/analytics/recurring/price-decisions"),
+    );
+    await question.getByRole("button", { name: /One-time amount for/i }).click();
+    await expect(question).toHaveCount(0);
+    expect((await saved).ok()).toBeTruthy();
+    await page.reload();
+    await expect(
+      page.getByTestId("recurring-confirmed-item").filter({ hasText: /ARNONA/i }),
+    ).toBeVisible({ timeout: 45_000 });
+    await expect(question).toHaveCount(0);
   });
 });

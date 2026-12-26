@@ -129,6 +129,7 @@ class ForecastMixin:
         dict
             The forecast payload.
         """
+        from backend.services.pending_refunds_service import PendingRefundsService
         from backend.services.recurring_service import RecurringService
 
         # How far each account has been synced. The days after an account's
@@ -196,8 +197,15 @@ class ForecastMixin:
             for item in confirmed
             if item["status"] != "ended"
         )
-        committed_remaining = float(
-            sum(charge["amount"] for charge in running.charges_due(confirmed))
+        # The month's spending is already net of refunds it awaits.
+        due = running.charges_due(
+            confirmed, PendingRefundsService(self.db).awaited_by_category(month_start)
+        )
+        # Paybacks offset the bills still due, and never go past them: money
+        # that has not arrived is not extra to spend.
+        committed_remaining = max(
+            0.0,
+            float(sum(charge["amount"] for charge in due)),
         )
 
         # --- Expense projection: trend for the unscheduled part only ---

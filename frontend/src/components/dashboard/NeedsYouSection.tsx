@@ -23,6 +23,7 @@ import { useBudgetAlertDismissals } from "../../hooks/useBudgetAlertDismissals";
 import { useStaleSources } from "../../hooks/useStaleSources";
 import { isPensionOnly } from "../../utils/lastScrapes";
 import { dashboardCardLink } from "../../hooks/useScrollToDashboardCard";
+import { ForwardArrow } from "../common/ForwardArrow";
 import { formatCurrency } from "../../utils/numberFormatting";
 
 type Tone = "amber" | "rose" | "blue";
@@ -48,8 +49,8 @@ interface NeedsYouItem {
 
 /**
  * Everything waiting on a decision, in one place at the top of the dashboard:
- * transactions to categorize, recurring charges to confirm, budgets at their
- * limit, refunds still owed and accounts that stopped syncing. Every one is
+ * transactions to categorize, recurring charges to confirm or whose price
+ * moved, budgets at their limit, refunds still owed and accounts that stopped syncing. Every one is
  * handled without leaving the dashboard: a row opens its dialog over the page,
  * and recurring charges bring up their own card. The section is absent when
  * nothing is waiting, but an open dialog outlives it — tagging the last
@@ -114,6 +115,28 @@ export function NeedsYouSection() {
           <>
             <span dir="ltr">{formatCurrency(recurring?.pending_monthly ?? 0)}</span>{" "}
             {t("dashboard.needsYou.recurringDetail")}
+          </>
+        ),
+        action: { to: dashboardCardLink("recurring") },
+      });
+    }
+
+    const repriced = (recurring?.items ?? []).filter((item) => item.needs_price_answer);
+    if (repriced.length > 0) {
+      const [first] = repriced;
+      list.push({
+        id: "recurring-price",
+        icon: Repeat,
+        tone: "amber",
+        count: repriced.length,
+        label: t("dashboard.needsYou.recurringPrice"),
+        detail: (
+          <>
+            <span>
+              <span dir="ltr">{formatCurrency(first.previous_amount)}</span> <ForwardArrow />{" "}
+              <span dir="ltr">{formatCurrency(first.last_amount)}</span>
+            </span>{" "}
+            · <span dir="auto">{first.label}</span>
           </>
         ),
         action: { to: dashboardCardLink("recurring") },

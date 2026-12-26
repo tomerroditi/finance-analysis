@@ -44,7 +44,8 @@ def insights(ctx: InsightContext) -> list[Card]:
             }
         )
     for item in summary["items"]:
-        if item["confirmation"] != "confirmed":
+        # The cards speak of charges; money coming back is not one.
+        if item["confirmation"] != "confirmed" or item.get("is_payback"):
             continue
         subject = item.get("normalized") or item["label"]
         if item["status"] == "new":

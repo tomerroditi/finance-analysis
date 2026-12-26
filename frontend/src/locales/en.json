@@ -217,6 +217,7 @@
       "uncategorizedDetail": "Not counted in any budget until tagged",
       "recurring": "recurring to confirm",
       "recurringDetail": "a month, not yet counted as fixed",
+      "recurringPrice": "recurring prices to check",
       "budgets": "budgets near or over their limit",
       "refunds": "refunds still owed",
       "refundsDetail": "expected back",
@@ -376,6 +377,15 @@
         "quarterly": "Quarterly",
         "semiannual": "Biannual",
         "annual": "Annual"
+      },
+      "payback": "Paid back to you",
+      "price": {
+        "title": "Did the price change?",
+        "subtitle": "New price updates your expected expenses. One-time keeps the previous amount.",
+        "newPrice": "New price",
+        "oneOff": "One-time",
+        "newPriceFor": "New price for {{label}}",
+        "oneOffFor": "One-time amount for {{label}}"
       },
       "noneConfirmed": "Nothing confirmed yet — review the detected charges above",
       "noneRunning": "No running charges — everything here has ended",

@@ -331,7 +331,8 @@ export const OverviewBudgetView: React.FC<OverviewBudgetViewProps> = ({
                     <span className="font-semibold truncate" dir="auto">
                       {charge.label}
                     </span>
-                    <span className="tabular-nums">{formatCurrency(charge.amount)}</span>
+                    <span className="tabular-nums" dir="ltr">{charge.amount < 0 && "+"}
+                      {formatCurrency(Math.abs(charge.amount))}</span>
                     <span className="text-[var(--text-muted)]">
                       {formatShortDate(charge.expected_date)}
                     </span>

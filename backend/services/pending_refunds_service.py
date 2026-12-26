@@ -580,6 +580,30 @@ class PendingRefundsService:
         """
         return self.get_all_pending(status=OPEN_STATUSES)
 
+    def awaited_by_category(self, since: Any) -> dict[str, float]:
+        """
+        Sum what open refunds still owe on purchases made since a date.
+
+        Parameters
+        ----------
+        since : date-like
+            First purchase day to count.
+
+        Returns
+        -------
+        dict[str, float]
+            Category of the purchase -> money still expected back on it.
+        """
+        start = pd.Timestamp(since)
+        totals: dict[str, float] = {}
+        for refund in self.get_open():
+            bought = refund.get("date")
+            if not bought or pd.Timestamp(bought) < start:
+                continue
+            category = refund.get("category") or ""
+            totals[category] = totals.get(category, 0.0) + refund["remaining"]
+        return totals
+
     def get_all_pending(
         self, status: str | Collection[str] | None = None
     ) -> list[dict[str, Any]]:

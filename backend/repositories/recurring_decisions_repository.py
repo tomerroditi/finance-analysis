@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.errors import EntityNotFoundException
 from backend.models.recurring_decision import RecurringDecision
 
 #: The two verdicts that can be stored. Anything else is *pending*, which is
@@ -78,4 +79,43 @@ class RecurringDecisionsRepository:
                 row.decided_amount = entry["amount"]
             if entry.get("cadence") is not None:
                 row.decided_cadence = entry["cadence"]
+        self.db.commit()
+
+    def set_price_ruling(
+        self,
+        normalized: str,
+        decision: str,
+        charge_date: str,
+        amount: float,
+        previous_amount: float,
+    ) -> None:
+        """Store the user's answer about one charge's changed price.
+
+        Parameters
+        ----------
+        normalized : str
+            Key of a charge that already has a verdict.
+        decision : str
+            ``'new_price'`` or ``'one_off'``.
+        charge_date : str
+            Date (YYYY-MM-DD) of the charge the answer is about.
+        amount : float
+            Amount of that charge.
+        previous_amount : float
+            The price before it.
+
+        Raises
+        ------
+        EntityNotFoundException
+            If the charge has no stored verdict.
+        """
+        row = self.get_all().get(normalized)
+        if row is None:
+            raise EntityNotFoundException(
+                f"No recurring charge confirmed under '{normalized}'."
+            )
+        row.price_decision = decision
+        row.price_date = charge_date
+        row.price_amount = amount
+        row.price_previous = previous_amount
         self.db.commit()

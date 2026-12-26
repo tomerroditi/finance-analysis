@@ -64,6 +64,29 @@ class TestChargesDue:
         running = RunningMonth(today=TODAY, edges={})
         assert running.charges_due([_charge("2026-03-25", status="ended")]) == []
 
+    def test_a_monthly_charge_seen_this_month_is_not_due_again(self):
+        """Thirty days after the 1st is still the same 31-day month."""
+        running = RunningMonth(today=TODAY, edges={})
+        seen = {
+            **_charge("2026-03-31"),
+            "cadence": "monthly",
+            "last_date": "2026-03-01",
+        }
+        assert running.charges_due([seen]) == []
+
+    def test_a_payback_offsets_only_what_no_refund_awaits(self):
+        """Money the month's spending is already netted for is not used twice."""
+        running = RunningMonth(today=TODAY, edges={})
+        payback = {**_charge("2026-03-25"), "is_payback": True, "category": "Home"}
+
+        def amounts(awaited):
+            return [c["amount"] for c in running.charges_due([payback], awaited)]
+
+        assert amounts(None) == [-100.0]
+        assert amounts({"Food": 100.0}) == [-100.0]
+        assert amounts({"Home": 60.0}) == [-40.0]
+        assert amounts({"Home": 100.0}) == []
+
     def test_charges_come_soonest_first(self):
         """The Overview lists them in the order they will land."""
         running = RunningMonth(today=TODAY, edges={})

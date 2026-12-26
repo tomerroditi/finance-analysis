@@ -10,7 +10,7 @@ calls every first week an overspend. Instead the month's monthly-pool spend is
 split into recurring charges that were always going to happen and day-to-day
 spend, and the recurring charges still due before month end are held back as
 *committed*. Deciding whether a transaction is one of those recurring charges
-relies on :func:`recurring_detection.normalize`, so the split has to
+relies on :func:`recurring_detection.charge_matcher`, so the split has to
 happen here rather than in the client, where the normalisation rules would have
 to be duplicated and would silently drift.
 
@@ -53,7 +53,7 @@ from backend.services.budget.core import BudgetService, _today
 from backend.services.budget.monthly import MonthlyBudgetService
 from backend.services.budget.project import ProjectBudgetService
 from backend.services.budget.yearly import YearlyBudgetService
-from backend.services.recurring_detection import normalize
+from backend.services.recurring_detection import charge_matcher
 from backend.services.recurring_service import RecurringService
 from backend.services.running_month import RunningMonth
 
@@ -146,12 +146,17 @@ class BudgetOverviewService(BudgetService):
         # held back rather than counted nowhere.
         charges_due = (
             RunningMonth.read(self.db, today).charges_due(
-                self._paid_from_monthly_pool(recurring, claims, today)
+                self._paid_from_monthly_pool(recurring, claims, today),
+                self.pending_refunds_service.awaited_by_category(today.replace(day=1)),
             )
             if is_current
             else []
         )
-        committed_remaining = float(sum(charge["amount"] for charge in charges_due))
+        # A payback offsets the bills it is due beside; on its own it is money
+        # that has not arrived, never extra to spend.
+        committed_remaining = max(
+            0.0, float(sum(charge["amount"] for charge in charges_due))
+        )
 
         variable_per_day = variable_spent / days_elapsed if days_elapsed else 0.0
 
@@ -214,8 +219,8 @@ class BudgetOverviewService(BudgetService):
     ) -> tuple[float, float, int]:
         """Split a month's transactions into recurring and day-to-day spend.
 
-        A transaction counts as fixed when its description normalises onto a
-        detected recurring charge. Detection status is deliberately ignored: a
+        A transaction counts as fixed when it matches a detected recurring
+        charge. Detection status is deliberately ignored: a
         subscription that has since ended was still a fixed charge in the months
         it ran, and a past month must not be reclassified by what happens to be
         live today. Everything else is day-to-day. Refunds inside a month can
@@ -228,7 +233,7 @@ class BudgetOverviewService(BudgetService):
         """
         if not month_data:
             return 0.0, 0.0, 0
-        keys = {item["normalized"] for item in recurring if item.get("normalized")}
+        match = charge_matcher(recurring)
         description = TransactionsTableFields.DESCRIPTION.value
         amount = TransactionsTableFields.AMOUNT.value
         fixed = 0.0
@@ -236,7 +241,7 @@ class BudgetOverviewService(BudgetService):
         fixed_count = 0
         for txn in month_data:
             value = float(txn.get(amount) or 0.0) * -1
-            if normalize(txn.get(description)) in keys:
+            if match(txn.get(description), txn.get(amount)) is not None:
                 fixed += value
                 fixed_count += 1
             else:
@@ -271,14 +276,22 @@ class BudgetOverviewService(BudgetService):
         """
         if not recurring or claims.empty:
             return []
-        descriptions = claims[TransactionsTableFields.DESCRIPTION.value]
-        normalized = descriptions.map(
-            {text: normalize(text) for text in descriptions.dropna().unique()}
+        match = charge_matcher(recurring)
+        normalized = pd.Series(
+            [
+                match(description, amount)
+                for description, amount in zip(
+                    claims[TransactionsTableFields.DESCRIPTION.value],
+                    claims[TransactionsTableFields.AMOUNT.value],
+                    strict=True,
+                )
+            ],
+            index=claims.index,
+            dtype=object,
         )
-        wanted = {item["normalized"] for item in recurring}
         latest = (
             claims.assign(normalized=normalized)
-            .loc[normalized.isin(wanted)]
+            .loc[normalized.notna()]
             .sort_values(TransactionsTableFields.DATE.value)
             .drop_duplicates("normalized", keep="last")
         )

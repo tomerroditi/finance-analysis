@@ -19,16 +19,18 @@ import {
   analyticsApi,
   type RecurringDecisionInput,
   type RecurringItem,
+  type RecurringPriceDecisionInput,
   type RecurringSummary,
 } from "../../services/api";
 import { useQueryKeys } from "../../hooks/useQueryKeys";
 import { useScrollCap } from "../../hooks/useScrollCap";
-import { applyDecisions } from "./recurringOptimistic";
+import { applyDecisions, applyPriceDecision } from "./recurringOptimistic";
 import { qkPrefix } from "../../services/queryKeys";
 import { UNCHANGED_BY_RETAG } from "../budget/budgetOptimistic";
 import type { RefreshPlan } from "../../queryInvalidation";
 import { LoadError } from "../common/LoadError";
 import { Skeleton } from "../common/Skeleton";
+import { ForwardArrow } from "../common/ForwardArrow";
 import { formatCurrency } from "../../utils/numberFormatting";
 import { formatDate } from "../../utils/dateFormatting";
 
@@ -74,6 +76,19 @@ function StatusBadge({ item }: { item: RecurringItem }) {
       className={`shrink-0 inline-flex items-center justify-center size-4 md:size-5 rounded ${className}`}
     >
       <Icon size={11} aria-hidden />
+    </span>
+  );
+}
+
+/** Marks a recurring item that is money coming back, not going out. */
+function PaybackChip() {
+  const { t } = useTranslation();
+  return (
+    <span
+      data-testid="recurring-payback"
+      className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-2xs text-emerald-300"
+    >
+      {t("dashboard.recurring.payback")}
     </span>
   );
 }
@@ -169,7 +184,31 @@ export function RecurringSection() {
     // so there is nothing to refetch either.
   });
 
+  const answerPrice = useMutation({
+    mutationFn: (answer: RecurringPriceDecisionInput) =>
+      analyticsApi.setRecurringPriceDecision(answer),
+    onMutate: async (answer) => {
+      const filter = { queryKey: qkPrefix.recurring };
+      await queryClient.cancelQueries(filter);
+      const snapshot = queryClient.getQueriesData<RecurringSummary>(filter);
+      snapshot.forEach(([key, summary]) => {
+        if (!summary) return;
+        queryClient.setQueryData<RecurringSummary>(
+          key,
+          applyPriceDecision(summary, answer, key[2] === true),
+        );
+      });
+      return {
+        refresh: VERDICT_PLAN,
+        restore: () =>
+          snapshot.forEach(([key, summary]) => queryClient.setQueryData(key, summary)),
+      };
+    },
+    onError: (_error, _answer, context) => context?.restore(),
+  });
+
   const items = data?.items ?? [];
+  const repriced = items.filter((item) => item.needs_price_answer);
   // A charge whose last sighting is long past is over, and an ended one is
   // never in the monthly total, never in committed spend and has no next
   // date — so it is history, not a commitment, and listing it alongside the
@@ -326,6 +365,7 @@ export function RecurringSection() {
                             },
                           )}
                         </span>
+                        {item.is_payback && <PaybackChip />}
                         {item.status === "ended" && <StatusBadge item={item} />}
                         <span
                           className={`text-2xs px-1.5 py-0.5 rounded ${
@@ -366,6 +406,70 @@ export function RecurringSection() {
             </section>
           )}
 
+          {repriced.length > 0 && (
+            <section
+              aria-label={t("dashboard.recurring.price.title")}
+              className="rounded-xl border border-[var(--primary)]/30 bg-[var(--primary)]/5 p-2.5"
+            >
+              <p className="text-sm font-bold text-[var(--primary-text)]">
+                {t("dashboard.recurring.price.title")}
+              </p>
+              <p className="mb-2 text-xs text-[var(--text-muted)]">
+                {t("dashboard.recurring.price.subtitle")}
+              </p>
+              <div className="space-y-1.5">
+                {repriced.map((item) => {
+                  const answer = (decision: RecurringPriceDecisionInput["decision"]) =>
+                    answerPrice.mutate({
+                      normalized: item.normalized,
+                      decision,
+                      charge_date: item.last_date,
+                      amount: item.last_amount,
+                      previous_amount: item.previous_amount,
+                    });
+                  return (
+                    <div
+                      key={item.normalized}
+                      data-testid="recurring-price-question"
+                      className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--surface)] px-2.5 py-2"
+                    >
+                      <div className="min-w-0 flex-1 basis-40">
+                        <p className="truncate text-sm font-medium" dir="auto" title={item.label}>
+                          {item.label}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          <span className="font-semibold tabular-nums text-[var(--text)]">
+                            <span dir="ltr">{formatCurrency(item.previous_amount)}</span> <ForwardArrow />{" "}
+                            <span dir="ltr">{formatCurrency(item.last_amount)}</span>
+                          </span>{" "}
+                          · {formatDate(item.last_date)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label={t("dashboard.recurring.price.newPriceFor", { label: item.label })}
+                          onClick={() => answer("new_price")}
+                          className="rounded-lg bg-[var(--primary)]/15 px-2.5 py-1.5 text-xs text-[var(--primary-text)] transition-colors hover:bg-[var(--primary)]/25"
+                        >
+                          {t("dashboard.recurring.price.newPrice")}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t("dashboard.recurring.price.oneOffFor", { label: item.label })}
+                          onClick={() => answer("one_off")}
+                          className="rounded-lg bg-[var(--surface-light)] px-2.5 py-1.5 text-xs transition-colors hover:bg-[var(--surface-light)]/70"
+                        >
+                          {t("dashboard.recurring.price.oneOff")}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {confirmed.length === 0 ? (
             <p className="text-[var(--text-muted)] text-xs py-2 text-center">
               {t(
@@ -398,6 +502,7 @@ export function RecurringSection() {
                       >
                         {t(`dashboard.recurring.cadenceShort.${item.cadence}`)}
                       </span>
+                      {item.is_payback && <PaybackChip />}
                       <StatusBadge item={item} />
                       {item.status !== "ended" && (
                         <span
@@ -412,9 +517,15 @@ export function RecurringSection() {
                     </div>
                   </div>
                   <div className="text-end shrink-0">
-                    <p dir="ltr" className="text-sm font-bold tabular-nums">{formatCurrency(item.amount)}</p>
+                    <p
+                      dir="ltr"
+                      className={`text-sm font-bold tabular-nums ${item.is_payback ? "text-emerald-400" : ""}`}
+                    >
+                      {item.is_payback && "+"}
+                      {formatCurrency(item.amount)}
+                    </p>
                     <p className="text-2xs text-[var(--text-muted)]">
-                      {t("dashboard.recurring.perMonth", { amount: formatCurrency(item.monthly_equivalent) })}
+                      {t("dashboard.recurring.perMonth", { amount: formatCurrency(Math.abs(item.monthly_equivalent)) })}
                     </p>
                   </div>
                   {/* Two different retractions: send it back to review when

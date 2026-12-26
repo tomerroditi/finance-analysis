@@ -3,7 +3,6 @@
 import pandas as pd
 
 from backend.services.insights.context import Card, InsightContext, row_keys
-from backend.services.recurring_detection import normalize
 
 RATIO = 4.0
 # The shekel floor is ``max(MIN_AMOUNT, MIN_SHARE × typical monthly outflow)``.
@@ -70,7 +69,7 @@ def insights(ctx: InsightContext) -> list[Card]:
         category = row.get("category")
         if row["_key"] in ctx.envelope_rows:
             continue
-        if normalize(row.get("description")) in ctx.confirmed_recurring_keys:
+        if ctx.is_confirmed_recurring(row.get("description"), -amount):
             continue
         peers = history.loc[history["category"] == category, "amount_abs"]
         if not peers.empty and amount <= float(peers.max()):

@@ -61,6 +61,20 @@ class RecurringDecisionsRequest(BaseModel):
     decisions: list[RecurringDecisionRequest]
 
 
+class RecurringPriceDecisionRequest(BaseModel):
+    """The user's answer to "is this the new price?" for one charge."""
+
+    normalized: str = Field(..., max_length=500, description="The item's key.")
+    decision: str = Field(..., description="'new_price' or 'one_off'.")
+    charge_date: date = Field(..., description="The item's latest charge date.")
+    amount: float = Field(
+        ..., gt=0, allow_inf_nan=False, description="The latest charge's amount."
+    )
+    previous_amount: float = Field(
+        ..., gt=0, allow_inf_nan=False, description="The price shown before it."
+    )
+
+
 @router.get("/overview")
 def get_overview(
     db: Session = Depends(get_database),
@@ -313,6 +327,32 @@ def set_recurring_decisions(
     """
     service = RecurringService(db)
     return service.set_decisions([entry.model_dump() for entry in payload.decisions])
+
+
+@router.post("/recurring/price-decisions")
+def set_recurring_price_decision(
+    payload: RecurringPriceDecisionRequest,
+    db: Session = Depends(get_database),
+) -> dict[str, str]:
+    """Record whether a confirmed charge's changed price is there to stay.
+
+    Parameters
+    ----------
+    payload : RecurringPriceDecisionRequest
+        The answer and the charge it is about.
+
+    Returns
+    -------
+    dict
+        ``{normalized, decision}``.
+    """
+    return RecurringService(db).set_price_decision(
+        payload.normalized,
+        payload.decision,
+        payload.charge_date,
+        payload.amount,
+        payload.previous_amount,
+    )
 
 
 @router.get("/insights")
