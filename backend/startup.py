@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from backend.config import AppConfig
 from backend.data_fixes import run_pending_data_fixes
 from backend.database import get_db_context, get_engine
+from backend.demo_setup import demo_database_exists, sync_demo_schema
 from backend.migrations_runner import upgrade_to_head
 from backend.models import Base
 
@@ -68,6 +69,21 @@ def _migrate_credentials(db: Session, config: AppConfig) -> None:
     creds_repo.encrypt_plaintext_rows()
 
 
+def _upgrade_demo_database() -> None:
+    """Give an existing demo database the current schema.
+
+    A browser left in Demo Mode reads it right away and does not go through
+    ``/demo/prepare`` again after an upgrade. A failure costs Demo Mode only,
+    so it never stops the app from starting.
+    """
+    if not demo_database_exists():
+        return
+    try:
+        sync_demo_schema()
+    except Exception:
+        logger.exception("Could not bring the demo database up to date")
+
+
 def run_startup_tasks() -> None:
     """Bring the database up to date and seed first-run data."""
     logger.info("Starting Finance Analysis API...")
@@ -83,6 +99,7 @@ def run_startup_tasks() -> None:
         _seed_categories(db, config)
         _migrate_credentials(db, config)
         run_pending_data_fixes(db)
+    _upgrade_demo_database()
 
     from backend.services.sync_scheduler import start_sync_scheduler
 

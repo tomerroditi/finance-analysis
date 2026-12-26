@@ -56,6 +56,7 @@ class TestScrapeLaunchRouteThroughThreadpool:
         mock_history_repo = MagicMock()
         mock_history_repo.IN_PROGRESS = "in_progress"
         mock_history_repo.get_last_successful_scrape_date.return_value = None
+        mock_history_repo.count_failures_reaching_back.return_value = 0
         mock_history_repo.record_scrape_start.return_value = 42
 
         @contextmanager
@@ -84,7 +85,6 @@ class TestScrapeLaunchRouteThroughThreadpool:
                     "service": "banks",
                     "provider": "onezero",
                     "account": "Acc",
-                    "scraping_period_days": 30,
                 },
             )
 

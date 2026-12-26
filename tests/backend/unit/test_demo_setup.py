@@ -473,7 +473,7 @@ class TestFrozenDemoSnapshotContents:
         assert ("banks", "hapoalim", "Main Account") in accounts
         assert ("credit_cards", "max", "Family Card") in accounts
         assert ("credit_cards", "visa cal", "Online Shopping") in accounts
-        assert ("insurance", "mislaka", "The Cohens") in accounts
+        assert ("insurances", "mislaka", "The Cohens") in accounts
 
     @pytest.mark.parametrize("merchant", ["NETFLIX", "SPOTIFY"])
     def test_a_subscription_rule_agrees_with_its_charges(self, merchant):

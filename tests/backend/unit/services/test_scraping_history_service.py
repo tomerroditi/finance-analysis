@@ -19,7 +19,9 @@ class TestGetLastScrapeDates:
         """Build a service over stubbed repositories."""
         svc = ScrapingHistoryService(MagicMock())
         svc.credentials_repo = MagicMock()
-        svc.credentials_repo.list_accounts.return_value = accounts
+        svc.credentials_repo.list_accounts.return_value = [
+            {"storage_mode": "all", **account} for account in accounts
+        ]
         svc.scraping_history_repo = MagicMock()
         svc.scraping_history_repo.get_last_successful_scrape_date.side_effect = (
             lambda s, p, a: dates.get((s, p, a))
@@ -27,7 +29,32 @@ class TestGetLastScrapeDates:
         svc.scraping_history_repo.get_last_scrape_dates_by_status.return_value = list(
             by_status
         )
+        svc.schedule_repo = MagicMock()
+        svc.schedule_repo.get_default.return_value = (7, 9)
+        svc.schedule_repo.get_all.return_value = {}
         return svc
+
+    def test_reports_the_schedule_each_account_follows(self):
+        """An account's own schedule wins; one that asks at each sync has none."""
+        accounts = [
+            {"service": "banks", "provider": "hapoalim", "account_name": "Main"},
+            {"service": "banks", "provider": "leumi", "account_name": "Main"},
+            {
+                "service": "banks",
+                "provider": "yahav",
+                "account_name": "Asks",
+                "storage_mode": "no_password",
+            },
+        ]
+        svc = self._service(accounts, {})
+        svc.schedule_repo.get_default.return_value = (30, 9)
+        svc.schedule_repo.get_all.return_value = {
+            ("banks", "leumi", "Main"): MagicMock(interval_days=3)
+        }
+
+        result = svc.get_last_scrape_dates()
+
+        assert [r["sync_interval_days"] for r in result] == [30, 3, 0]
 
     def test_pairs_each_configured_account_with_its_last_success(self):
         """Every configured account gets one row carrying its watermark."""
@@ -49,6 +76,7 @@ class TestGetLastScrapeDates:
                 "account_name": "Main",
                 "last_scrape_date": "2026-09-01T08:30:00",
                 "last_failed_date": None,
+                "sync_interval_days": 7,
             },
             {
                 "service": "credit_cards",
@@ -56,6 +84,7 @@ class TestGetLastScrapeDates:
                 "account_name": "Family",
                 "last_scrape_date": "2026-09-02T08:35:00",
                 "last_failed_date": None,
+                "sync_interval_days": 7,
             },
         ]
 
@@ -74,6 +103,7 @@ class TestGetLastScrapeDates:
                 "account_name": "Savings",
                 "last_scrape_date": None,
                 "last_failed_date": None,
+                "sync_interval_days": 7,
             }
         ]
 

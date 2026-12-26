@@ -19,7 +19,7 @@ function Harness() {
   const { scrapeAll } = useScraping();
   return (
     <>
-      <button onClick={() => scrapeAll([saved, asksPassword, asksAll], 30)}>sync all</button>
+      <button onClick={() => scrapeAll([saved, asksPassword, asksAll])}>sync all</button>
       <CredentialPrompt />
     </>
   );
@@ -76,7 +76,6 @@ describe("CredentialPrompt", () => {
     await screen.findByLabelText("Username");
     expect(started[1]).toMatchObject({
       account: "Asks",
-      scraping_period_days: 30,
       credentials: { password: "s3cret" },
     });
 

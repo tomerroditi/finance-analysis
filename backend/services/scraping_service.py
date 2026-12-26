@@ -31,6 +31,14 @@ logger = logging.getLogger(__name__)
 # How far back an automatic scrape follows a charge that never posted.
 MAX_PENDING_REACH_BACK = timedelta(days=90)
 
+# How far back an account's first scrape asks for.
+FIRST_SCRAPE_REACH_BACK = timedelta(days=730)
+
+# What it asks for instead once the full reach has failed this many times, so
+# a provider that cannot serve two years does not keep the account out for good.
+REDUCED_FIRST_REACH_BACK = timedelta(days=365)
+FULL_REACH_ATTEMPTS = 2
+
 # Scrapers run on their own event loop, on a dedicated daemon thread, never on
 # the server's. Browser scrapers launch Playwright's driver with
 # ``asyncio.create_subprocess_exec``, which on Windows only a
@@ -344,7 +352,6 @@ class ScrapingService:
         service: str,
         provider: str,
         account: str,
-        scraping_period_days: int | None = None,
         notify_otp: bool = False,
         credentials: dict[str, Any] | None = None,
     ) -> int:
@@ -374,10 +381,6 @@ class ScrapingService:
             Provider identifier (e.g. ``"isracard"``, ``"hapoalim"``).
         account : str
             Account name used to look up credentials.
-        scraping_period_days : int, optional
-            Number of days to scrape back from today, never less than the
-            automatic start date reaches (see ``_get_scraper_start_date``).
-            ``None`` uses the automatic start date.
         notify_otp : bool, optional
             Push a notification to every subscribed browser when the provider
             asks for a one-time code. Set for automatic syncs, which nobody is
@@ -406,9 +409,7 @@ class ScrapingService:
         if existing is not None:
             return existing.process_id
 
-        start_date = self._get_scraper_start_date(
-            service, provider, account, scraping_period_days
-        )
+        start_date = self._get_scraper_start_date(service, provider, account)
         creds = add_typed_credentials(
             provider,
             self.credentials_repo.get_storage_mode(service, provider, account),
@@ -688,7 +689,6 @@ class ScrapingService:
         service: str,
         provider: str,
         account: str,
-        period_days: int | None = None,
     ) -> date:
         """Calculate the start date for a scraping run.
 
@@ -696,13 +696,10 @@ class ScrapingService:
         catch any late-posted transactions, reaching further back to the
         account's oldest pending charge (``MAX_PENDING_REACH_BACK`` at most):
         only a scrape that covers it can learn that it posted or was dropped.
-        Falls back to 365 days ago if no prior successful scrape exists or the
-        stored date cannot be parsed.
-
-        A chosen period can only reach further back than that. A shorter one
-        would leave the days before it unfetched for good, because its success
-        moves the date every later automatic scrape starts from. An account
-        never scraped before has no such gap, so its period is used as chosen.
+        Falls back to ``FIRST_SCRAPE_REACH_BACK`` ago if no prior successful
+        scrape exists or the stored date cannot be parsed (a provider known to
+        serve less clamps it), and to ``REDUCED_FIRST_REACH_BACK`` once that
+        failed ``FULL_REACH_ATTEMPTS`` times.
 
         Parameters
         ----------
@@ -712,19 +709,12 @@ class ScrapingService:
             Provider identifier of the account.
         account : str
             Account name.
-        period_days : int, optional
-            Number of days back the user asked for.
 
         Returns
         -------
         date
             Earliest date from which to fetch transactions.
         """
-        chosen = (
-            date.today() - timedelta(days=period_days)
-            if period_days is not None
-            else None
-        )
         last_scrape = self.scraping_history_repo.get_last_successful_scrape_date(
             service, provider, account
         )
@@ -742,5 +732,11 @@ class ScrapingService:
                 if pending:
                     reach = date.today() - MAX_PENDING_REACH_BACK
                     start = min(start, max(date.fromisoformat(pending[:10]), reach))
-                return min(start, chosen) if chosen else start
-        return chosen or date.today() - timedelta(days=365)
+                return start
+        reduced = date.today() - REDUCED_FIRST_REACH_BACK
+        failures = self.scraping_history_repo.count_failures_reaching_back(
+            service, provider, account, reduced
+        )
+        if failures >= FULL_REACH_ATTEMPTS:
+            return reduced
+        return date.today() - FIRST_SCRAPE_REACH_BACK

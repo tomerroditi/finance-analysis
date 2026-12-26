@@ -6,12 +6,11 @@ import pytest
 
 from backend.models.scraping import ScrapingHistory
 from backend.services.credentials_service import CredentialsService
-from backend.services.sync_schedule_service import (
+from backend.repositories.sync_schedule_repository import (
     DEFAULT_HOUR,
     DEFAULT_INTERVAL_DAYS,
-    SyncScheduleService,
-    next_run_at,
 )
+from backend.services.sync_schedule_service import SyncScheduleService, next_run_at
 from backend.errors import EntityNotFoundException, ValidationException
 
 NOW = datetime(2026, 12, 18, 12, 0)
@@ -108,6 +107,49 @@ class TestSyncScheduleService:
             service.update_schedule("banks", "hapoalim", "Main", 7, 24)
         with pytest.raises(EntityNotFoundException):
             service.update_schedule("banks", "hapoalim", "Nope", 7, 9)
+
+    def test_default_reaches_accounts_without_their_own(self, db_session, accounts):
+        """A new default moves the accounts that follow it, not the overrides."""
+        service = SyncScheduleService(db_session)
+        assert service.get_default() == {
+            "interval_days": DEFAULT_INTERVAL_DAYS,
+            "hour": DEFAULT_HOUR,
+        }
+        service.update_schedule("banks", "hapoalim", "Main", 1, 20)
+        assert service.update_default(14, 13) == {"interval_days": 14, "hour": 13}
+
+        by_name = {e["account_name"]: e for e in service.list_schedules(NOW)}
+        assert (by_name["Main"]["interval_days"], by_name["Main"]["hour"]) == (1, 20)
+        assert by_name["Main"]["is_default"] is False
+        assert (by_name["Card"]["interval_days"], by_name["Card"]["hour"]) == (14, 13)
+        assert by_name["Card"]["is_default"] is True
+
+        entry = service.reset_schedule("banks", "hapoalim", "Main")
+        assert entry["is_default"] is True and entry["interval_days"] == 14
+
+    def test_default_can_replace_every_override(self, db_session, accounts):
+        """``clear_overrides`` puts every account on the new default."""
+        service = SyncScheduleService(db_session)
+        service.update_schedule("banks", "hapoalim", "Main", 1, 20)
+        service.update_default(3, 8)
+        service.update_default(2, 10, clear_overrides=True)
+        for entry in service.list_schedules(NOW):
+            assert entry["is_default"] is True
+            assert (entry["interval_days"], entry["hour"]) == (2, 10)
+
+    def test_default_off_and_validation(self, db_session, accounts):
+        """An off default stops its accounts; bad values and accounts are refused."""
+        _history(db_session, "hapoalim", "Main", datetime(2026, 12, 1, 9), "success")
+        service = SyncScheduleService(db_session)
+        assert service.due_accounts(NOW)
+        service.update_default(0, 9)
+        assert service.due_accounts(NOW) == []
+        with pytest.raises(ValidationException):
+            service.update_default(91, 9)
+        with pytest.raises(ValidationException):
+            service.update_default(7, 24)
+        with pytest.raises(EntityNotFoundException):
+            service.reset_schedule("banks", "hapoalim", "Nope")
 
     def test_due_accounts(self, db_session, accounts, monkeypatch):
         """Only overdue, re-entry-free, idle, enabled accounts are due."""

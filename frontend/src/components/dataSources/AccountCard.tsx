@@ -43,7 +43,7 @@ interface AccountCardProps {
   onSetCardCanceled: (card: CardBilling, canceled: boolean) => void;
   /** Whether this account was scraped today (gates balance entry + badge). */
   scrapedToday: boolean;
-  /** Whether this account has gone over a week without a successful sync. */
+  /** Whether this account is overdue a sync (`isStaleScrape`). */
   needsSync: boolean;
   /** Whether this source is picked for the toolbar's multi-source scrape. */
   selected: boolean;

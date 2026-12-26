@@ -1,13 +1,17 @@
-"""Repository for per-account automatic-sync schedules."""
+"""Repository for the automatic-sync schedules: the default and the overrides."""
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from backend.models.sync_schedule import SyncSchedule
+from backend.models.sync_schedule import SyncSchedule, SyncScheduleDefault
+
+# The default schedule until the user changes it.
+DEFAULT_INTERVAL_DAYS = 7
+DEFAULT_HOUR = 9
 
 
 class SyncScheduleRepository:
-    """Read and write the ``sync_schedules`` table."""
+    """Read and write the default schedule and the accounts' own ones."""
 
     def __init__(self, db: Session) -> None:
         """Initialize the repository.
@@ -29,6 +33,48 @@ class SyncScheduleRepository:
         """
         rows = self.db.execute(select(SyncSchedule)).scalars().all()
         return {(r.service, r.provider, r.account_name): r for r in rows}
+
+    def _default_row(self) -> SyncScheduleDefault | None:
+        """Return the stored default, or ``None`` when it was never changed."""
+        return self.db.execute(select(SyncScheduleDefault)).scalars().first()
+
+    def get_default(self) -> tuple[int, int]:
+        """Return the default schedule.
+
+        Returns
+        -------
+        tuple[int, int]
+            Days between automatic syncs (``0`` = off) and the earliest local
+            hour one may start; the built-in ones until the user changes them.
+        """
+        row = self._default_row()
+        if row is None:
+            return DEFAULT_INTERVAL_DAYS, DEFAULT_HOUR
+        return row.interval_days, row.hour
+
+    def set_default(
+        self, interval_days: int, hour: int, clear_overrides: bool = False
+    ) -> None:
+        """Store the default schedule.
+
+        Parameters
+        ----------
+        interval_days : int
+            Days between automatic syncs (``0`` = off).
+        hour : int
+            Earliest local hour an automatic sync may start.
+        clear_overrides : bool, optional
+            Also delete every account's own schedule, in the same commit.
+        """
+        row = self._default_row()
+        if row is None:
+            row = SyncScheduleDefault()
+            self.db.add(row)
+        row.interval_days = interval_days
+        row.hour = hour
+        if clear_overrides:
+            self.db.execute(delete(SyncSchedule))
+        self.db.commit()
 
     def upsert(
         self,

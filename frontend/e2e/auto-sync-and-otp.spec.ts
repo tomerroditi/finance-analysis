@@ -12,7 +12,7 @@ test.describe("Automatic sync and the notification code prompt", () => {
     await enableDemoMode(page);
   });
 
-  test("every account syncs weekly by default, and the schedule can be changed", async ({
+  test("every account follows the default schedule unless it has its own", async ({
     page,
   }) => {
     await navigateTo(page, "/data-sources");
@@ -22,11 +22,11 @@ test.describe("Automatic sync and the notification code prompt", () => {
     await expect(chips.first()).toBeVisible();
     await expect(chips.first()).toContainText("Weekly");
 
-    // --- edit one account's schedule ---
+    // --- give one account a schedule of its own ---
     await chips.first().click();
     const dialog = page.getByTestId("sync-schedule-modal");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Weekly" }).click();
+    await dialog.getByRole("button", { name: /Default \(Weekly, from 09:00\)/ }).click();
     await page.getByRole("option", { name: "Daily" }).click();
 
     const save = page.waitForResponse(
@@ -39,7 +39,40 @@ test.describe("Automatic sync and the notification code prompt", () => {
 
     // --- persisted server-side ---
     await page.reload();
-    await expect(page.getByTestId("auto-sync-chip").first()).toContainText("Daily");
+    await expect(chips.first()).toContainText("Daily");
+
+    // --- a new default moves the other accounts, not that one ---
+    const defaultButton = page.getByTestId("default-schedule");
+    const defaultDialog = page.getByTestId("default-schedule-modal");
+    const pickDefault = async (from: string, to: string) => {
+      await defaultButton.click();
+      await defaultDialog.getByRole("button", { name: from }).click();
+      await page.getByRole("option", { name: to }).click();
+    };
+    await pickDefault("Weekly", "Every 2 weeks");
+    await defaultDialog.getByRole("button", { name: "Save" }).click();
+    await expect(defaultDialog).toBeHidden();
+    await expect(defaultButton).toContainText("Every 2 weeks");
+    await expect(chips.nth(1)).toContainText("Every 2 weeks");
+    await expect(chips.first()).toContainText("Daily");
+
+    // --- back to the default from the account's own dialog ---
+    await chips.first().click();
+    await dialog.getByRole("button", { name: "Daily" }).click();
+    await page.getByRole("option", { name: /^Default/ }).click();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(chips.first()).toContainText("Every 2 weeks");
+
+    // --- or every account at once, from the default's ---
+    await chips.first().click();
+    await dialog.getByRole("button", { name: /^Default|Sync this account/ }).click();
+    await page.getByRole("option", { name: "Monthly" }).click();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(chips.first()).toContainText("Monthly");
+    await pickDefault("Every 2 weeks", "Every 3 days");
+    await defaultDialog.getByRole("checkbox").check();
+    await defaultDialog.getByRole("button", { name: "Save" }).click();
+    await expect(chips.filter({ hasText: "Every 3 days" })).toHaveCount(await chips.count());
   });
 
   test("an open page refreshes when an account synced while nobody was looking", async ({

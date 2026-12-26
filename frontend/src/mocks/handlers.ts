@@ -816,6 +816,12 @@ export const handlers = [
     ]),
   ),
 
+  // ── Sync schedules API ──
+  http.get("/api/sync-schedules/", () => HttpResponse.json([])),
+  http.get("/api/sync-schedules/default", () =>
+    HttpResponse.json({ interval_days: 7, hour: 9 }),
+  ),
+
   // ── Pending Refunds API ──
   http.get("/api/pending-refunds/", () => HttpResponse.json([])),
   http.get("/api/pending-refunds/budget-adjustment", () =>
