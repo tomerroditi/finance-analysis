@@ -460,7 +460,7 @@ describe("RecurringSection", () => {
       expect(screen.queryByText("Price changed")).toBeNull();
     });
 
-    it("keeps the cadence, status and next date on one unwrapped line", async () => {
+    it("wraps the next date whole rather than cutting it short", async () => {
       await renderCard([
         makeItem({
           confirmation: "confirmed",
@@ -470,9 +470,11 @@ describe("RecurringSection", () => {
       ]);
 
       const meta = await screen.findByTestId("recurring-item-meta");
-      expect(meta.className).not.toMatch(/flex-wrap/);
+      expect(meta.className).toMatch(/flex-wrap/);
+      const date = within(meta).getByText("01/10/2026");
+      expect(date.className).not.toMatch(/truncate/);
+      expect(date.parentElement?.className).toMatch(/whitespace-nowrap/);
       expect(meta.textContent).toContain("Biannual");
-      expect(meta.textContent).toContain("01/10/2026");
       expect(screen.getByRole("img", { name: "New" })).toBeTruthy();
     });
   });
