@@ -1,3 +1,9 @@
+## v2.45.0 (2026-12-26)
+
+### Feat
+
+- **refunds**: edit, reopen or remove a refund closed as not refunded (#599)
+
 ## v2.44.0 (2026-12-26)
 
 ### Feat

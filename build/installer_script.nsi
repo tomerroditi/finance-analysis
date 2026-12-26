@@ -14,7 +14,7 @@
 ; of truth for "what counts as Finance Analysis state on this machine".
 
 !define APP_NAME "Finance Analysis"
-!define APP_VERSION "2.44.0"
+!define APP_VERSION "2.45.0"
 !define APP_PUBLISHER "Tomer Roditi"
 !define APP_URL "https://github.com/tomerroditi/finance-analysis"
 !define OUTPUT_EXE "FinanceAppInstaller.exe"
