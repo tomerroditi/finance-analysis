@@ -1,3 +1,9 @@
+## v2.51.1 (2027-01-02)
+
+### Fix
+
+- **scraper**: stop saving OneZero's login token (#613)
+
 ## v2.51.0 (2026-12-26)
 
 ### Feat
