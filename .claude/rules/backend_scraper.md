@@ -117,25 +117,19 @@ The live-adapter registry looks redundant and isn't: it is keyed so a second
 launch for a 2FA provider doesn't fire a second `/otp/prepare` and a duplicate
 SMS.
 
-**OneZero's login has three tokens; only the `idToken` is worth saving.**
-- `otpToken` (`/otp/verify`): one login, expires within the hour. It used to be
-  saved as `otpLongTermToken`, so every later sync failed with HTTP 500
-  `ErrorInvalidToken`. `CredentialsRepository` deletes any that are left.
-- `idToken` (`/getIdToken`): claims about ten years. With the password it opens
-  a session through `/sessions/token` alone, with no SMS. It lives in the
-  keyring as `idToken`, saved by `ScraperAdapter._save_id_token`.
+**OneZero's login has three tokens, and none is saved.** Every sync asks for an
+SMS code.
+- `otpToken` (`/otp/verify`): one login, expires within the hour.
+- `idToken` (`/getIdToken`): claims about ten years, and with the password
+  opens a session with no SMS. It was saved in the keyring from 2026-12-25 until
+  the owner asked for it to go (2027-01): that is too long-lived a way past the
+  second factor to keep on disk. Don't save it again without asking.
 - `accessToken` (`/sessions/token`): one hour, held in memory only.
 
-Others report that the bank revokes the `idToken` when a new one is issued, and
-when the user logs in to the OneZero phone app
-(eshaham/israeli-bank-scrapers#1209, sergienko4/israeli-bank-scrapers#576 and
-#580). It works the other way too: a sync's login signs the user out of the phone
-app (seen by the owner 2026-12-25; whether one that reuses the `idToken` does is
-not known). So a refused one (400/401/403, `ErrorIdTokenRevoke`,
-`ErrorInvalidToken`) falls back to the SMS once; a network failure, another
-server error or a bot-protection page fails the scrape without sending a code.
-The token is deleted when the account's login fields change, or it would go on
-opening the old login.
+`CredentialsRepository` never reads or writes the first two
+(`_RETIRED_SECRETS`), and startup deletes any an earlier version saved
+(`delete_retired_secrets`). A sync's login signs the user out of the OneZero
+phone app (seen by the owner 2026-12-25).
 
 ## Accounts that don't save their whole login
 
@@ -152,8 +146,6 @@ earlier mode is deleted. Any new write of a login detail goes through it.
   refuses a missing required one (400).
 - Typed values live in the adapter for that run and nowhere else. A 2FA resend
   relaunches with the adapter's own copy, since they can't be re-read.
-- OneZero's `idToken` is kept in `no_password` (it is useless without the
-  password) and never in `nothing`, which means an SMS every sync.
 - Such an account has no `next_run`: nobody is there to type.
 - In the frontend every sync goes through `useScraping.startScraper`, which
   reads the accounts list afresh and queues the account in

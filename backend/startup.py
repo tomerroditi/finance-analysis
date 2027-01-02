@@ -53,7 +53,8 @@ def _migrate_credentials(db: Session, config: AppConfig) -> None:
 
     The YAML import only runs while the credentials table is empty, and it
     also removes the legacy plaintext file; rows written before at-rest field
-    encryption existed are then encrypted in place.
+    encryption existed are then encrypted in place. Login tokens earlier versions
+    saved are deleted; a keyring that refuses does not stop the app.
 
     Parameters
     ----------
@@ -67,6 +68,10 @@ def _migrate_credentials(db: Session, config: AppConfig) -> None:
     creds_repo = CredentialsRepository(db)
     creds_repo.migrate_from_yaml(config.get_credentials_path())
     creds_repo.encrypt_plaintext_rows()
+    try:
+        creds_repo.delete_retired_secrets()
+    except Exception:
+        logger.exception("Could not delete the login tokens of earlier versions")
 
 
 def _upgrade_demo_database() -> None:

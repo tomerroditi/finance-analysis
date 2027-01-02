@@ -735,34 +735,6 @@ def _extract_result_data(response: dict, key: str) -> any:
     return result_data[key]
 
 
-def _is_token_rejection(error: Exception) -> bool:
-    """Tell the bank refusing a saved ID token apart from not reaching the bank.
-
-    Only a refusal is worth an SMS. After a dropped connection, a timeout or
-    another server error the token is as good as it was, and a new code would
-    go to a login that fails all the same.
-
-    Parameters
-    ----------
-    error : Exception
-        What opening the session raised.
-
-    Returns
-    -------
-    bool
-        True for an HTTP 400, 401 or 403, a body naming a revoked or invalid
-        token (seen with HTTP 500 too), or a reply without the access token.
-    """
-    if isinstance(error, httpx.HTTPStatusError):
-        body = error.response.text
-        return (
-            error.response.status_code in (400, 401, 403)
-            or "ErrorIdTokenRevoke" in body
-            or "ErrorInvalidToken" in body
-        )
-    return isinstance(error, OneZeroReplyError)
-
-
 def _is_sms_provider_block(error: httpx.HTTPStatusError) -> bool:
     """Detect whether an HTTP error is the Twilio SMS-provider block.
 
@@ -837,9 +809,6 @@ class OneZeroScraper(ApiScraper):
 
     _otp_context: Optional[str] = None
     _access_token: Optional[str] = None
-    # The ID token an SMS login obtained; None when a saved one was used. The
-    # backend adapter saves it, so the next login needs no code.
-    refreshed_id_token: Optional[str] = None
 
     async def initialize(self) -> None:
         """Create an mTLS-authenticated HTTP client.
@@ -1041,7 +1010,7 @@ class OneZeroScraper(ApiScraper):
         return await self._verify_otp_code(otp_code)
 
     async def _request_id_token(self, otp_token: str) -> str:
-        """Exchange the OTP token and login for a reusable ID token.
+        """Exchange the OTP token and login for an ID token.
 
         Parameters
         ----------
@@ -1051,7 +1020,8 @@ class OneZeroScraper(ApiScraper):
         Returns
         -------
         str
-            The ID token. The bank revokes the one it issued before.
+            The ID token. It stays valid for years, so it is used for this
+            login and never saved.
         """
         logger.debug("Requesting id token")
         id_token_response = await fetch_post(
@@ -1072,7 +1042,7 @@ class OneZeroScraper(ApiScraper):
         Parameters
         ----------
         id_token : str
-            The ID token, saved or just issued.
+            The ID token this login was just issued.
         """
         logger.debug("Requesting session token")
         session_token_response = await fetch_post(
@@ -1088,8 +1058,7 @@ class OneZeroScraper(ApiScraper):
     async def login(self) -> LoginResult:
         """Authenticate with One Zero Bank.
 
-        Opens the session with the saved ID token. Without one, or when the
-        bank refuses it, asks for an SMS code and obtains a new one.
+        Every login asks for an SMS code; no token is kept for the next one.
 
         Returns
         -------
@@ -1104,19 +1073,6 @@ class OneZeroScraper(ApiScraper):
         AutomationBlockedError
             When the bank's edge refuses the client, whatever the token.
         """
-        saved_id_token = self.credentials.get("idToken")
-        if saved_id_token:
-            try:
-                await self._open_session(saved_id_token)
-                return LoginResult.SUCCESS
-            except ScraperError:
-                raise
-            except Exception as e:
-                if not _is_token_rejection(e):
-                    logger.error("Login failed: %s", e)
-                    return self._fail_login(LoginResult.UNKNOWN_ERROR, e)
-                logger.info("Saved ID token refused; asking for a new code")
-
         try:
             otp_token = await self._resolve_otp_token()
         except OtpCanceledError:
@@ -1136,9 +1092,7 @@ class OneZeroScraper(ApiScraper):
             )
 
         try:
-            # Kept before the session opens: the old token is already revoked.
-            self.refreshed_id_token = await self._request_id_token(otp_token)
-            await self._open_session(self.refreshed_id_token)
+            await self._open_session(await self._request_id_token(otp_token))
         except ScraperError:
             raise
         except Exception as e:
