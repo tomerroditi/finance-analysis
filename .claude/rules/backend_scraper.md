@@ -131,6 +131,10 @@ SMS code.
 (`delete_retired_secrets`). A sync's login signs the user out of the OneZero
 phone app (seen by the owner 2026-12-25).
 
+**OneZero's balance comes from its own query** (`GetAccountBalance`), and from
+the latest movement's `runningBalance` only when that query fails. With neither
+it is `None` (unknown), never 0. A log line says when the two disagree.
+
 ## Accounts that don't save their whole login
 
 `credentials.storage_mode` (`CredentialStorage`: `all`, `no_password`,

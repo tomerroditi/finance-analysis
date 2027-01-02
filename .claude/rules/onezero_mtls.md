@@ -61,7 +61,10 @@ vendor the two PEM files directly in the repo at
 being public is that OneZero might notice and rotate it sooner — in which case
 you re-extract (below). Validity of the current cert: **2026-08-05 →
 2027-08-05**; re-extract before expiry or after any OneZero app update that
-ships a new cert.
+ships a new cert. From 30 days before expiry every OneZero scrape logs a
+warning (`_check_certificate_expiry`), and once it has expired a Cloudflare
+block's error names it. A newer one already ships with app 4.7.0 (build 564):
+2026-10-05 → 2027-10-05, seen in other projects, not extracted or tried here.
 
 ## How it's wired in the code
 
