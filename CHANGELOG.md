@@ -1,3 +1,9 @@
+## v2.51.3 (2027-01-02)
+
+### Fix
+
+- **deps**: clear the open security alerts and land the pending bumps (#615)
+
 ## v2.51.2 (2027-01-02)
 
 ### Fix
