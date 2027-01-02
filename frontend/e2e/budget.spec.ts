@@ -271,6 +271,9 @@ test.describe("Budget", () => {
     // The catch-all's first action slot toggles a per-category breakdown;
     // each category row expands to just its own transactions. The row renders
     // its actions twice (desktop inline, mobile row), so take the visible one.
+    // Read on last month: in its first days a month may have no such spending.
+    await prevMonth.click();
+    await expect(monthLabel).not.toHaveText(initialMonth ?? "");
     const breakdownToggle = page
       .getByTestId("other-expenses-breakdown-toggle")
       .locator("visible=true");
@@ -289,6 +292,8 @@ test.describe("Budget", () => {
     await expect(categoryRows.first().getByTestId("budget-tx-list")).toHaveCount(0);
     await breakdownToggle.click();
     await expect(page.getByTestId("other-expenses-breakdown")).toHaveCount(0);
+    await nextMonth.click();
+    await expect(monthLabel).toHaveText(initialMonth ?? "");
 
     await page.getByRole("button", { name: /^Yearly$/i }).click();
     const yearlySpark = page.getByTestId("rule-sparkline").first();
@@ -572,6 +577,9 @@ test.describe("Budget", () => {
     // It reaches back past the first month with a budget (months with only
     // spending get a column too), so the demo history overflows a phone. ---
     const monthStrip = page.getByTestId("month-trend-strip");
+    // The steps above leave the page scrolled; bring the strip back without
+    // touching its own sideways scroll, which is what this checks.
+    await monthStrip.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expect(monthStrip.locator('[aria-current="date"]')).toBeInViewport();
     const overflow = await monthStrip.evaluate((el) => el.scrollWidth - el.clientWidth);
     expect(overflow).toBeGreaterThan(0);
