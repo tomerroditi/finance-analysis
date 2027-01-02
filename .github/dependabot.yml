@@ -18,6 +18,13 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      # Packages whose majors require each other: bumped alone, `npm ci` fails
+      # with ERESOLVE (react-i18next 18 needs i18next 27, #609) or the peer
+      # range is broken (jest-dom 8 needs vitest 5, #610).
+      i18n:
+        patterns: [i18next, react-i18next]
+      vitest:
+        patterns: [vitest, "@vitest/*", "@testing-library/jest-dom"]
       frontend-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
