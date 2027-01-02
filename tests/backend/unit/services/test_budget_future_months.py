@@ -10,13 +10,15 @@ from backend.services.budget import (
     MonthlyBudgetService,
     YearlyBudgetService,
     core,
+    monthly,
 )
 
 
 @pytest.fixture(autouse=True)
 def november(monkeypatch):
     """Pin today to November 2026."""
-    monkeypatch.setattr(core, "_today", lambda: date(2026, 11, 15))
+    for module in (core, monthly):
+        monkeypatch.setattr(module, "_today", lambda: date(2026, 11, 15))
 
 
 @pytest.fixture
