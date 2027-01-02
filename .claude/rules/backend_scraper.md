@@ -137,6 +137,10 @@ server error or a bot-protection page fails the scrape without sending a code.
 The token is deleted when the account's login fields change, or it would go on
 opening the old login.
 
+**OneZero's balance comes from its own query** (`GetAccountBalance`), and from
+the latest movement's `runningBalance` only when that query fails. With neither
+it is `None` (unknown), never 0. A log line says when the two disagree.
+
 ## Accounts that don't save their whole login
 
 `credentials.storage_mode` (`CredentialStorage`: `all`, `no_password`,

@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -13,7 +13,7 @@ from scraper.base.base_scraper import (
     OtpCanceledError,
     ScraperOptions,
 )
-from scraper.exceptions import AutomationBlockedError
+from scraper.exceptions import AutomationBlockedError, ErrorType, ScraperError
 from scraper.models.result import LoginResult
 from scraper.providers.banks import onezero
 from scraper.providers.banks.onezero import IDENTITY_SERVER_URL, OneZeroScraper
@@ -552,6 +552,11 @@ def _movements_response(movements: list[dict]) -> dict:
     }
 
 
+def _balance_response(amount: float | None) -> dict:
+    """Wrap a balance in the GraphQL response envelope."""
+    return {"balance": {"currentAccountBalance": amount}}
+
+
 class TestMovementDateBasis:
     """The start-date filter must use the same basis as the stored date.
 
@@ -575,7 +580,9 @@ class TestMovementDateBasis:
             with patch.object(
                 onezero,
                 "fetch_graphql",
-                new=AsyncMock(return_value=_movements_response(movements)),
+                new=AsyncMock(
+                    side_effect=[_movements_response(movements), _balance_response(1)]
+                ),
             ):
                 return await scraper._fetch_portfolio_movements(portfolio, start)
 
@@ -632,7 +639,7 @@ class TestHistoryReach:
         }
         page = _movements_response([aged("kept", 700), aged("dropped", 760)])
         with patch.object(
-            onezero, "fetch_graphql", new=AsyncMock(side_effect=[customer, page])
+            onezero, "fetch_graphql", new=AsyncMock(side_effect=[customer, page, _balance_response(1)])
         ):
             [account] = asyncio.run(scraper.fetch_data())
 
@@ -646,11 +653,15 @@ class TestBalanceFromLatestMovement:
 
     Movements arrive newest first and several can share a timestamp. A stable
     ascending sort kept such a tie newest first, so the "last" movement was
-    the oldest of the tie and the account showed a balance from mid-day.
+    the oldest of the tie and the account showed a balance from mid-day. It is
+    what the account shows when the bank's own balance query fails.
     """
 
-    def _fetch(self, pages: list[list[dict]]):
-        """Run _fetch_portfolio_movements over canned pages, newest page first."""
+    def _fetch(self, pages: list[list[dict]], balance: dict | Exception | None = None):
+        """Run _fetch_portfolio_movements over canned pages, newest page first.
+
+        ``balance`` answers the balance query, which fails by default.
+        """
         scraper = _make_scraper()
         scraper._access_token = "token"
         scraper.client = None
@@ -671,6 +682,7 @@ class TestBalanceFromLatestMovement:
             }
             for i, page in enumerate(pages)
         ]
+        responses.append(balance or ScraperError("no balance", ErrorType.GENERIC))
 
         async def run():
             with patch.object(
@@ -705,6 +717,131 @@ class TestBalanceFromLatestMovement:
         ])
         assert result.balance == 300.0
         assert [t.identifier for t in result.transactions] == ["a", "b", "c"]
+
+    def test_the_bank_s_own_balance_wins(self):
+        """The balance query's answer is used over the latest movement's."""
+        result = self._fetch([[_movement(runningBalance="300")]], _balance_response(450.5))
+        assert result.balance == 450.5
+
+    def test_a_zero_balance_is_an_answer(self):
+        """Zero from the bank is kept, not read as a missing balance."""
+        result = self._fetch([[_movement(runningBalance="300")]], _balance_response(0))
+        assert result.balance == 0.0
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            ScraperError("no such field", ErrorType.GENERIC),
+            AutomationBlockedError("blocked"),
+            httpx.ReadTimeout("slow"),
+            {"balance": None},
+            _balance_response(None),
+        ],
+        ids=["graphql", "blocked", "timeout", "no-balance", "null-amount"],
+    )
+    def test_a_failed_query_keeps_the_sync(self, failure):
+        """The transactions survive, with the latest movement's balance."""
+        result = self._fetch([[_movement(runningBalance="300")]], failure)
+        assert result.balance == 300.0
+        assert len(result.transactions) == 1
+
+    def test_an_unknown_balance_is_not_zero(self):
+        """With no movements and no answer, the balance is unknown."""
+        assert self._fetch([[]]).balance is None
+
+
+class TestPortfolioWithoutAccounts:
+    """A portfolio that holds no accounts must not fail the whole sync."""
+
+    @pytest.mark.parametrize("accounts", [[], None])
+    def test_it_is_skipped_and_the_others_are_read(self, accounts):
+        """Only the portfolio with an account comes back."""
+        scraper = _make_scraper()
+        scraper._access_token = "token"
+        customer = {
+            "customer": {
+                "portfolios": [
+                    {"portfolioId": "p0", "portfolioNum": "0", "accounts": accounts},
+                    {
+                        "portfolioId": "p1",
+                        "portfolioNum": "1",
+                        "accounts": [{"accountId": "a1"}],
+                    },
+                ]
+            }
+        }
+        replies = [customer, _movements_response([]), _balance_response(7)]
+        with patch.object(onezero, "fetch_graphql", new=AsyncMock(side_effect=replies)):
+            [account] = asyncio.run(scraper.fetch_data())
+
+        assert (account.account_number, account.balance) == ("1", 7.0)
+
+
+class TestCertificateExpiry:
+    """The log says when the app certificate needs replacing."""
+
+    def _check(self, days_left: float | None) -> OneZeroScraper:
+        """Run the check against a certificate with ``days_left`` to go."""
+        expiry = (
+            None
+            if days_left is None
+            else datetime.now(timezone.utc) + timedelta(days=days_left)
+        )
+        scraper = _make_scraper()
+        with patch.object(onezero, "_mtls_cert_expiry", return_value=expiry):
+            scraper._check_certificate_expiry()
+        return scraper
+
+    def test_a_certificate_with_time_left_says_nothing(self, caplog):
+        """More than 30 days to go: no warning."""
+        self._check(31)
+        assert caplog.text == ""
+
+    def test_one_about_to_expire_warns(self, caplog):
+        """Inside 30 days the warning says how long is left."""
+        scraper = self._check(10.5)
+        assert "10 days left" in caplog.text
+        assert scraper._blocked_hint == onezero.BLOCKED_HINT
+
+    def test_an_expired_one_is_named_in_a_block(self, caplog):
+        """Past expiry, the log and the error of a later block both say so."""
+        scraper = self._check(-1)
+        assert "expired on" in caplog.text
+        assert "expired on" in scraper._blocked_hint
+
+    def test_an_unreadable_expiry_does_not_fail_the_scrape(self, tmp_path):
+        """A file that is no certificate gives no expiry, and no error."""
+        broken = tmp_path / "cert.pem"
+        broken.write_text("not a certificate")
+        with patch.object(onezero, "MTLS_CERT_PATH", str(broken)):
+            assert onezero._mtls_cert_expiry() is None
+        self._check(None)
+
+    def test_the_bundled_certificate_can_be_read(self):
+        """The expiry comes out of the file that ships with the scraper."""
+        assert onezero._mtls_cert_expiry() is not None
+
+
+class TestBlockedMessage:
+    """A Cloudflare block gives advice that applies to OneZero."""
+
+    def test_it_does_not_suggest_a_browser_or_a_proxy(self):
+        """The real request path carries OneZero's hint, not the general one."""
+        scraper = _make_scraper()
+        page = "<html><title>Attention Required! | Cloudflare</title></html>"
+
+        async def run() -> None:
+            transport = httpx.MockTransport(lambda _: httpx.Response(403, text=page))
+            async with httpx.AsyncClient(transport=transport) as client:
+                scraper.client = client
+                await scraper._open_session("ID")
+
+        with pytest.raises(AutomationBlockedError) as excinfo:
+            asyncio.run(run())
+
+        assert onezero.BLOCKED_HINT in str(excinfo.value)
+        assert "show_browser" not in str(excinfo.value)
+        assert "residential" not in str(excinfo.value)
 
 
 class TestMutualTls:

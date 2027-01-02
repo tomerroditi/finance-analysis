@@ -117,7 +117,9 @@ def _describe_waf_evidence(resp: httpx.Response) -> Optional[str]:
     return None
 
 
-def _raise_for_status_with_body(resp: httpx.Response) -> None:
+def _raise_for_status_with_body(
+    resp: httpx.Response, blocked_hint: str = _REMEDIATION
+) -> None:
     """Like ``resp.raise_for_status()`` but include the response body in the error.
 
     httpx's default ``HTTPStatusError`` message contains only the status line and
@@ -139,6 +141,8 @@ def _raise_for_status_with_body(resp: httpx.Response) -> None:
     ----------
     resp : httpx.Response
         The response to validate.
+    blocked_hint : str
+        What to try, appended to the message of a WAF block.
 
     Raises
     ------
@@ -154,7 +158,7 @@ def _raise_for_status_with_body(resp: httpx.Response) -> None:
         if evidence is not None:
             raise AutomationBlockedError(
                 f"Blocked before reaching the provider ({evidence}). "
-                f"Status: {resp.status_code}, URL: {resp.request.url}. {_REMEDIATION}"
+                f"Status: {resp.status_code}, URL: {resp.request.url}. {blocked_hint}"
             ) from error
 
         body = (resp.text or "").strip()
@@ -172,13 +176,18 @@ async def fetch_post(
     data: dict[str, Any],
     extra_headers: dict[str, str] | None = None,
     client: httpx.AsyncClient | None = None,
+    blocked_hint: str = _REMEDIATION,
 ) -> Any:
-    """HTTP POST returning parsed JSON. Uses httpx (no browser)."""
+    """HTTP POST returning parsed JSON. Uses httpx (no browser).
+
+    ``blocked_hint`` replaces the advice in a WAF block's error message, for a
+    provider the general advice does not fit.
+    """
     headers = {**_json_headers(), **(extra_headers or {})}
     _client = client or httpx.AsyncClient()
     try:
         resp = await _client.post(url, json=data, headers=headers)
-        _raise_for_status_with_body(resp)
+        _raise_for_status_with_body(resp, blocked_hint)
         return resp.json()
     finally:
         if not client:
@@ -191,10 +200,11 @@ async def fetch_graphql(
     variables: dict[str, Any] | None = None,
     extra_headers: dict[str, str] | None = None,
     client: httpx.AsyncClient | None = None,
+    blocked_hint: str = _REMEDIATION,
 ) -> Any:
     """GraphQL query via HTTP POST. Returns the `data` field."""
     payload = {"operationName": None, "query": query, "variables": variables or {}}
-    result = await fetch_post(url, payload, extra_headers, client)
+    result = await fetch_post(url, payload, extra_headers, client, blocked_hint)
     if result.get("errors"):
         raise ScraperError(result["errors"][0]["message"], ErrorType.GENERIC)
     return result["data"]

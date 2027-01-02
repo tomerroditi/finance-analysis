@@ -1,10 +1,11 @@
 import logging
 import os
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
+from cryptography import x509
 
 from backend.utils.phone_numbers import normalize_israeli_mobile
 from scraper.base import OTP_CANCEL_SENTINEL, ApiScraper, OtpCanceledError
@@ -48,6 +49,15 @@ MTLS_MISSING_MESSAGE = (
     ".claude/rules/onezero_mtls.md."
 )
 
+# How long before the certificate expires the log starts to warn.
+MTLS_EXPIRY_WARNING_DAYS = 30
+
+BLOCKED_HINT = (
+    "Showing the browser or using a proxy does not help: OneZero is reached "
+    "without a browser. Try again later. If it keeps failing, the app "
+    "certificate, connection fingerprint or app version needs updating — see "
+    ".claude/rules/onezero_mtls.md."
+)
 
 # Since ~2026-10 Cloudflare also rejects non-browser TLS fingerprints, so a
 # plain httpx handshake is 403'd even with the certificate. Measured
@@ -136,6 +146,14 @@ fragment Portfolio on Portfolio {
   status
   subType
   onboardingCompleted
+}
+"""
+
+GET_ACCOUNT_BALANCE = """
+query GetAccountBalance($portfolioId: String!, $accountId: String!) {
+  balance(portfolioId: $portfolioId, accountId: $accountId) {
+    currentAccountBalance
+  }
 }
 """
 
@@ -628,6 +646,23 @@ fragment MovementsFragment on Movements {
 }"""
 
 
+def _mtls_cert_expiry() -> Optional[datetime]:
+    """Read when the vendored client certificate expires.
+
+    Returns
+    -------
+    datetime or None
+        The expiry in UTC, or None when the file cannot be read as a
+        certificate: the check only warns, so it never fails a scrape.
+    """
+    try:
+        with open(MTLS_CERT_PATH, "rb") as cert_file:
+            return x509.load_pem_x509_certificate(cert_file.read()).not_valid_after_utc
+    except (OSError, ValueError) as error:
+        logger.warning("Could not read the OneZero certificate's expiry: %s", error)
+        return None
+
+
 def _movement_date_str(movement: dict) -> str:
     """Israel-local ``YYYY-MM-DD`` date a movement is recorded under.
 
@@ -840,6 +875,7 @@ class OneZeroScraper(ApiScraper):
     # The ID token an SMS login obtained; None when a saved one was used. The
     # backend adapter saves it, so the next login needs no code.
     refreshed_id_token: Optional[str] = None
+    _blocked_hint: str = BLOCKED_HINT
 
     async def initialize(self) -> None:
         """Create an mTLS-authenticated HTTP client.
@@ -856,6 +892,7 @@ class OneZeroScraper(ApiScraper):
         """
         if not os.path.isfile(MTLS_CERT_PATH) or not os.path.isfile(MTLS_KEY_PATH):
             raise OneZeroMtlsError(MTLS_MISSING_MESSAGE)
+        self._check_certificate_expiry()
         self.client = httpx.AsyncClient(
             transport=CurlCffiTransport(
                 impersonate=TLS_IMPERSONATE_PROFILE,
@@ -864,6 +901,28 @@ class OneZeroScraper(ApiScraper):
             headers={"User-Agent": APP_USER_AGENT},
             follow_redirects=True,
         )
+
+    def _check_certificate_expiry(self) -> None:
+        """Warn when the client certificate has expired or soon will.
+
+        An expired one does not stop the scrape, since the bank decides what
+        it accepts, but a block that follows then names it as the likely cause.
+        """
+        expiry = _mtls_cert_expiry()
+        if expiry is None:
+            return
+        remaining = expiry - datetime.now(timezone.utc)
+        if remaining <= timedelta(0):
+            expired = f"The OneZero app certificate expired on {expiry.date()}."
+            logger.warning("%s Replace it: .claude/rules/onezero_mtls.md", expired)
+            self._blocked_hint = f"{expired} {BLOCKED_HINT}"
+        elif remaining <= timedelta(days=MTLS_EXPIRY_WARNING_DAYS):
+            logger.warning(
+                "The OneZero app certificate expires on %s (%d days left). "
+                "Replace it before then: .claude/rules/onezero_mtls.md",
+                expiry.date(),
+                remaining.days,
+            )
 
     async def _trigger_two_factor_auth(self, phone_number: str) -> dict:
         """Trigger OTP SMS to the user's phone number.
@@ -906,6 +965,7 @@ class OneZeroScraper(ApiScraper):
             f"{IDENTITY_SERVER_URL}/devices/token",
             {"extClientId": "mobile", "os": "Android"},
             client=self.client,
+            blocked_hint=self._blocked_hint,
         )
         device_token = _extract_result_data(device_token_response, "deviceToken")
 
@@ -919,6 +979,7 @@ class OneZeroScraper(ApiScraper):
                     "otpChannel": "SMS_OTP",
                 },
                 client=self.client,
+                blocked_hint=self._blocked_hint,
             )
         except httpx.HTTPStatusError as error:
             if not _is_sms_provider_block(error):
@@ -998,6 +1059,7 @@ class OneZeroScraper(ApiScraper):
                     "otpCode": otp_code,
                 },
                 client=self.client,
+                blocked_hint=self._blocked_hint,
             )
         except httpx.HTTPStatusError as error:
             if _is_invalid_otp_code(error):
@@ -1063,6 +1125,7 @@ class OneZeroScraper(ApiScraper):
                 "pinCode": "",
             },
             client=self.client,
+            blocked_hint=self._blocked_hint,
         )
         return _extract_result_data(id_token_response, "idToken")
 
@@ -1082,6 +1145,7 @@ class OneZeroScraper(ApiScraper):
                 "pass": self.credentials["password"],
             },
             client=self.client,
+            blocked_hint=self._blocked_hint,
         )
         self._access_token = _extract_result_data(session_token_response, "accessToken")
 
@@ -1147,6 +1211,39 @@ class OneZeroScraper(ApiScraper):
 
         return LoginResult.SUCCESS
 
+    async def _fetch_balance(self, portfolio_id: str, account_id: str) -> Optional[float]:
+        """Ask the bank for an account's current balance.
+
+        Parameters
+        ----------
+        portfolio_id : str
+            The portfolio holding the account.
+        account_id : str
+            The account.
+
+        Returns
+        -------
+        float or None
+            The balance, or None when the bank did not give one. That must not
+            cost the sync its transactions, so the failure is only logged.
+        """
+        try:
+            result = await fetch_graphql(
+                GRAPHQL_API_URL,
+                GET_ACCOUNT_BALANCE,
+                variables={"portfolioId": portfolio_id, "accountId": account_id},
+                extra_headers={"authorization": f"Bearer {self._access_token}"},
+                client=self.client,
+                blocked_hint=self._blocked_hint,
+            )
+            return float(result["balance"]["currentAccountBalance"])
+        except (ScraperError, httpx.HTTPError, KeyError, TypeError, ValueError) as error:
+            logger.warning(
+                "Balance query failed (%s); using the latest movement's balance",
+                type(error).__name__,
+            )
+            return None
+
     async def _fetch_portfolio_movements(
         self, portfolio: dict, start_date: date
     ) -> AccountResult:
@@ -1190,6 +1287,7 @@ class OneZeroScraper(ApiScraper):
                 },
                 extra_headers=auth_headers,
                 client=self.client,
+                blocked_hint=self._blocked_hint,
             )
 
             movements_data = result["movements"]
@@ -1227,9 +1325,15 @@ class OneZeroScraper(ApiScraper):
             if date.fromisoformat(_movement_date_str(m)) >= start_date
         ]
 
-        balance = 0.0
+        balance = await self._fetch_balance(
+            portfolio["portfolioId"], account["accountId"]
+        )
         if movements:
-            balance = float(movements[-1]["runningBalance"])
+            running_balance = float(movements[-1]["runningBalance"])
+            if balance is None:
+                balance = running_balance
+            elif abs(balance - running_balance) >= 0.01:
+                logger.info("The bank's balance differs from its latest movement's")
 
         transactions = []
         for movement in matching_movements:
@@ -1297,6 +1401,7 @@ class OneZeroScraper(ApiScraper):
             variables={},
             extra_headers=auth_headers,
             client=self.client,
+            blocked_hint=self._blocked_hint,
         )
 
         # The GET_CUSTOMER query returns a singular `customer` object, but be
@@ -1316,6 +1421,9 @@ class OneZeroScraper(ApiScraper):
 
         accounts: list[AccountResult] = []
         for portfolio in portfolios:
+            if not portfolio.get("accounts"):
+                logger.info("Skipping a portfolio that has no accounts")
+                continue
             account_result = await self._fetch_portfolio_movements(
                 portfolio, effective_start
             )
