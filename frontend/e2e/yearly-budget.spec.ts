@@ -19,6 +19,13 @@ function ruleRow(page: Page, name: string) {
   return page.locator("div.rounded-xl", { hasText: name }).first();
 }
 
+/** Today as ``YYYY-MM-DD`` in the browser's own timezone. */
+function localToday(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 test.describe("Yearly budget", () => {
   test.beforeAll(async () => {
     await resetDemoData();
@@ -115,6 +122,24 @@ test.describe("Yearly budget", () => {
     ).toBeTruthy();
     const [freeCategory, freeCategoryTags] = freeCategoryEntry!;
 
+    // The demo history follows today's date, so early in January the year may
+    // hold no spend in this category yet. Add some rather than depend on it.
+    const seededSpend = 850;
+    const seedRes = await page.request.post("/api/transactions/", {
+      headers: DEMO_HEADERS,
+      data: {
+        date: localToday(),
+        description: "E2E yearly spend",
+        amount: -seededSpend,
+        account_name: "Wallet",
+        category: freeCategory,
+        tag: freeCategoryTags[0],
+        service: "cash",
+      },
+    });
+    expect(seedRes.ok(), `${seedRes.status()} ${await seedRes.text()}`).toBeTruthy();
+    const freeCategorySpend = (spendThisYear.get(freeCategory) ?? 0) + seededSpend;
+
     // ---- 1. Create a yearly rule and confirm it renders with a progress bar. ----
     const ruleName = `E2E Yearly ${Date.now()}`;
     // Ceiling picked so the rule lands at ~85% used: inside the green
@@ -123,7 +148,7 @@ test.describe("Yearly budget", () => {
     // row a green bar and an amber trend line at the same time.
     const TARGET_SHARE = 0.85;
     const ceiling = Math.max(
-      Math.round((spendThisYear.get(freeCategory) ?? 0) / TARGET_SHARE),
+      Math.round(freeCategorySpend / TARGET_SHARE),
       1,
     );
 

@@ -489,7 +489,9 @@ test.describe("Income & Expenses dashboard card", () => {
     // --- The window chips narrow what the donut folds ---
     const ranges = card.getByTestId("range-chips");
     const legendBefore = await legendRows.allTextContents();
-    await ranges.getByRole("button", { name: "This year" }).click();
+    // Not "This year": early in January it holds no income, so the donut and
+    // its open legend would give way to the empty state.
+    await ranges.getByRole("button", { name: "Last 12 months" }).click();
     await expect
       .poll(() => legendRows.allTextContents(), { timeout: 20_000 })
       .not.toEqual(legendBefore);

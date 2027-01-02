@@ -170,7 +170,6 @@
   "tests/backend/unit/test_scraper/test_adapter_active_scrapers.py": 0.02,
   "tests/backend/unit/test_scraper/test_adapter_dedup_and_status.py": 0.05,
   "tests/backend/unit/test_scraper/test_adapter_demo_context.py": 0.01,
-  "tests/backend/unit/test_scraper/test_adapter_id_token.py": 0.02,
   "tests/backend/unit/test_scraper/test_adapter_reported_balance.py": 0.01,
   "tests/backend/unit/test_scraper/test_adapter_resend.py": 0.02,
   "tests/backend/unit/test_scraper/test_bank_login_results.py": 0.03,
