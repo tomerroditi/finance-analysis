@@ -1,3 +1,9 @@
+## v2.51.2 (2027-01-02)
+
+### Fix
+
+- **scraper**: ask OneZero for its balance and warn before its certificate expires (#612)
+
 ## v2.51.1 (2027-01-02)
 
 ### Fix
